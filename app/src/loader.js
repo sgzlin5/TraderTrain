@@ -1,6 +1,6 @@
 // 从 data/manifest.json 导入 bin 分片到 IndexedDB
 // 关键：新分片写在独立 importId 前缀下，成功后才切换档案并清理旧版本；失败/取消只回滚本次
-import { checkImportBudget, chunkKey, delChunk, listChunkKeys, putChunk, saveProfile, getProfile } from './db.js';
+import { checkImportBudget, chunkKey, delChunk, listChunkKeys, replaceProfileChunks, getProfile } from './db.js';
 
 export const BASE = new URL('../../', import.meta.url);
 
@@ -17,7 +17,7 @@ async function sha256(buf) {
 }
 
 /**
- * 导入一个 profile
+ * 导入一个 profile：取数/校验在 plan 的 write() 里，落盘与回滚交给 db.replaceProfileChunks
  * @param {object} profile manifest.profiles[i]
  * @param {{onProgress?:Function, signal?:AbortSignal, verify?:boolean}} opt
  */
@@ -25,19 +25,17 @@ export async function importProfile(profile, { onProgress = () => {}, signal, ve
   const gate = checkImportBudget(profile.bytes);
   if (!gate.ok) throw new Error(gate.message);
 
-  const prev = await getProfile(profile.id);            // 旧版本先记着，成功后才清
   const importId = Date.now().toString(36);
   const total = profile.bytes;
   let done = 0;
-  const written = [];
-  const saved = { ...profile, importedAt: new Date().toISOString(), importId, chunks: [] };
 
-  try {
-    for (let i = 0; i < profile.chunks.length; i++) {
-      if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
-      const ch = profile.chunks[i];
+  const plan = profile.chunks.map((ch, i) => ({
+    year: ch.year,
+    key: chunkKey(profile.id, ch.year, importId),
+    file: ch.file,
+    describe: () => ({ bars: ch.bars, first: ch.first, last: ch.last }),
+    write: async () => {
       onProgress({ phase: 'fetch', file: ch.file, fileIndex: i, fileCount: profile.chunks.length, doneBytes: done, totalBytes: total });
-
       const res = await fetch(new URL(`${profile.dir}/${ch.file}`, BASE));
       if (!res.ok) {
         // 404 基本都是「清单列了但 bin 没随包/没放到 data/bin」—— 别报成泛泛的下载失败
@@ -54,31 +52,23 @@ export async function importProfile(profile, { onProgress = () => {}, signal, ve
         const got = await sha256(buf);
         if (got && got !== ch.sha256) throw new Error(`${ch.file} 校验和不匹配`);
       }
-
-      if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
-      const key = chunkKey(profile.id, ch.year, importId);
-      await putChunk(key, buf);
-      written.push(key);
       done += buf.byteLength;
-      saved.chunks.push({ year: ch.year, bytes: ch.bytes, bars: ch.bars, first: ch.first, last: ch.last, key });
-      onProgress({ phase: 'write', file: ch.file, fileIndex: i, fileCount: profile.chunks.length, doneBytes: done, totalBytes: total });
+      return buf;
     }
+  }));
 
-    saved.importedBytes = done;
-    await saveProfile(saved);                            // 档案指向新版本分片
-
-    // 清理旧版本分片（失败不影响新数据可用）
-    if (prev?.chunks?.length) {
-      for (const c of prev.chunks) {
-        if (c.key && !written.includes(c.key)) { try { await delChunk(c.key); } catch {} }
-      }
-    }
-    return saved;
-  } catch (err) {
-    // 只回滚本次写入，旧版本数据保持可用
-    for (const k of written) { try { await delChunk(k); } catch {} }
-    throw err;
-  }
+  return replaceProfileChunks(profile.id, (chunks) => ({
+    ...profile,
+    importedAt: new Date().toISOString(),
+    importId,
+    importedBytes: chunks.reduce((s, c) => s + c.bytes, 0),
+    chunks
+  }), plan, {
+    signal,
+    onProgress: (i, n, it) => onProgress({
+      phase: 'write', file: it.file, fileIndex: i - 1, fileCount: n, doneBytes: done, totalBytes: total
+    })
+  });
 }
 
 /** 清理孤立分片（上次异常退出留下的 importId 版本） */

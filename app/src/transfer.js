@@ -5,7 +5,7 @@
 //       行情清单随行情包一起走。
 import {
   openDB, kvGet, kvSet, getProfiles, saveProfile, chunkKey,
-  listChunkKeys, putChunk, getChunk, deleteProfile
+  listChunkKeys, getChunk, withChunkWrite
 } from './db.js';
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
 
@@ -189,21 +189,38 @@ export async function importData(file, onProgress = () => {}) {
   const { header, payloadOffset } = await peekData(file);
   const chunks = header.chunks || [];
   const profiles = header.profiles || [];
-  let offset = payloadOffset, done = 0, i = 0;
   const total = chunks.reduce((s, c) => s + (c.bytes || 0), 0);
 
+  // 先把每段的偏移算好：write() 是惰性的，偏移不能依赖循环的瞬时状态
+  const offsets = [];
+  let off = payloadOffset;
   for (const c of chunks) {
-    const end = offset + (c.bytes || 0);
+    const end = off + (c.bytes || 0);
     if (end > file.size) throw new Error(`行情包被截断（缺 ${(end - file.size)} 字节）`);
-    const buf = await file.slice(offset, end).arrayBuffer();
-    await putChunk(c.key, buf);
-    offset = end; done += c.bytes || 0;
-    onProgress({ done, total, pct: total ? Math.round(done / total * 100) : 100, chunk: ++i, chunks: chunks.length });
-    if (i % 8 === 0) await new Promise(r => setTimeout(r, 0));
+    offsets.push([off, end]);
+    off = end;
   }
 
-  // 合并行情清单：同 id 以包内为准（包里的 chunks[] 与实际写入的分片一致）
-  for (const p of profiles) await saveProfile(p);
+  let done = 0;
+  const plan = chunks.map((c, i) => ({
+    year: c.year,
+    key: c.key,
+    describe: () => ({ bars: c.bars, first: c.first, last: c.last }),
+    write: async () => {
+      const buf = await file.slice(offsets[i][0], offsets[i][1]).arrayBuffer();
+      done += c.bytes || 0;
+      if ((i + 1) % 8 === 0) await new Promise(r => setTimeout(r, 0));   // 每 8 段让出一次主线程
+      return buf;
+    }
+  }));
+
+  // 包内档案与分片必须一起落地：任一分片写失败就回滚本次新建的 key，不留半包半档案
+  await withChunkWrite(plan, {
+    onProgress: (i, n) => onProgress({ done, total, pct: total ? Math.round(done / total * 100) : 100, chunk: i, chunks: n })
+  }, async () => {
+    for (const p of profiles) await saveProfile(p);
+    return true;
+  });
 
   return {
     chunks: chunks.length, profiles: profiles.length, bytes: done,

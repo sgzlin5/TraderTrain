@@ -2,7 +2,7 @@
 // 两个入口：
 //   importCsvSources  —— 整段导入（替换该品种档案）
 //   appendCsvSources  —— 增量续传（只重写受影响的年份分片，其余年份沿用旧 key）
-import { checkImportBudget, chunkKey, delChunk, putChunk, getProfile, saveProfile, getChunk } from './db.js';
+import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks } from './db.js';
 
 export const RECORD_BYTES = 28;
 export const PRICE_SCALE = 1000;
@@ -198,8 +198,15 @@ export async function importCsvSources(sources, opt = {}) {
 
   const { onProgress = () => {}, signal } = opt;
   const importId = Date.now().toString(36);
-  const prev = await getProfile(built.id);
-  const saved = {
+
+  const plan = built.years.map((y) => ({
+    year: y,
+    key: chunkKey(built.id, y, importId),
+    describe: () => ({ bars: built.counts.get(y), first: built.yearFirst.get(y), last: built.yearLast.get(y) }),
+    write: async () => exactBuffer(built.bufs.get(y))
+  }));
+
+  return replaceProfileChunks(built.id, (chunks) => ({
     id: built.id, symbol: built.sym, period: { span: 1, type: 'minute' }, recordBytes: RECORD_BYTES,
     priceScale: built.scale, zeroVolume: built.zeroVol === built.bars,
     bars: built.bars, bytes: built.bytes, importedBytes: built.bytes,
@@ -207,33 +214,11 @@ export async function importCsvSources(sources, opt = {}) {
     source: opt?.source || 'csv',            // 数据源记进档案：补洞时按同一源拉（dukascopy / binance）
     ...(opt?.price ? { price: opt.price } : {}),   // 价格类型（BID/ASK）也记下来，避免后续把 ASK 混进 BID 历史
     skipped: built.skipped, dupeTimestamps: built.dupes,
-    importedAt: new Date().toISOString(), importId, chunks: []
-  };
-
-  const written = [];
-  try {
-    for (let i = 0; i < built.years.length; i++) {
-      if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
-      const y = built.years[i];
-      const buf = built.bufs.get(y);
-      const key = chunkKey(built.id, y, importId);
-      await putChunk(key, exactBuffer(buf));
-      written.push(key);
-      saved.chunks.push({
-        year: y, bytes: buf.byteLength, bars: built.counts.get(y), key,
-        first: built.yearFirst.get(y), last: built.yearLast.get(y)
-      });
-      onProgress({ phase: 'write', file: `${y}`, fileIndex: i, fileCount: built.years.length, doneBytes: 0, totalBytes: built.bytes });
-    }
-    await saveProfile(saved);
-    if (prev?.chunks?.length) {
-      for (const c of prev.chunks) if (c.key && !written.includes(c.key)) { try { await delChunk(c.key); } catch {} }
-    }
-  } catch (err) {
-    for (const k of written) { try { await delChunk(k); } catch {} }
-    throw err;
-  }
-  return saved;
+    importedAt: new Date().toISOString(), importId, chunks
+  }), plan, {
+    signal,
+    onProgress: (i, n, it) => onProgress({ phase: 'write', file: `${it.year}`, fileIndex: i - 1, fileCount: n, doneBytes: 0, totalBytes: built.bytes })
+  });
 }
 
 /**
@@ -255,37 +240,30 @@ export async function appendCsvSources(sources, opt = {}) {
   const allYears = [...new Set([...prev.chunks.map(c => String(c.year)), ...built.years.map(String)])]
     .map(Number).sort((a, b) => a - b);
 
-  const written = [];
-  const chunks = [];
-  let replacedKeys = [];
-  try {
-    for (let i = 0; i < allYears.length; i++) {
-      const y = allYears[i];
-      const newBuf = built.bufs.get(y);
-      const oldChunk = prevByYear.get(String(y));
-      if (!newBuf && oldChunk) {                 // 没动过：沿用旧分片
-        chunks.push(oldChunk);
-        continue;
-      }
-      let buf = newBuf;
-      if (newBuf && oldChunk) {
+  const plan = allYears.map((y) => {
+    const newBuf = built.bufs.get(y);
+    const oldChunk = prevByYear.get(String(y));
+    if (!newBuf && oldChunk) return { reuse: oldChunk };   // 没动过：沿用旧分片
+    return {
+      year: y,
+      key: chunkKey(built.id, y, importId),
+      describe: (buf) => chunkMeta(buf),
+      write: async () => {
+        if (!newBuf) throw new Error(`${y} 年既没有新数据也没有旧分片`);
+        if (!oldChunk) return exactBuffer(newBuf);
         const oldBuf = await getChunk(oldChunk.key);
-        if (oldBuf) { buf = mergeYearBuffers(oldBuf, newBuf); replacedKeys.push(oldChunk.key); }
+        return exactBuffer(oldBuf ? mergeYearBuffers(oldBuf, newBuf) : newBuf);
       }
-      if (signal?.aborted) throw new DOMException('用户取消续传', 'AbortError');
-      const key = chunkKey(built.id, y, importId);
-      await putChunk(key, exactBuffer(buf));
-      written.push(key);
-      const meta = chunkMeta(buf);
-      chunks.push({ year: y, bytes: buf.byteLength, bars: meta.bars, key, first: meta.first, last: meta.last });
-      onProgress({ phase: 'write', file: `${y}`, fileIndex: i, fileCount: allYears.length, doneBytes: 0, totalBytes: built.bytes });
-    }
+    };
+  });
 
+  // 旧分片里被替换的那些，由 replaceProfileChunks 按「没被沿用」统一清掉
+  return replaceProfileChunks(built.id, (chunks) => {
     const bars = chunks.reduce((s, c) => s + (c.bars || 0), 0);
     const bytes = chunks.reduce((s, c) => s + (c.bytes || 0), 0);
     const first = Math.min(prev.first ?? Infinity, built.first);
     const last = Math.max(prev.last ?? -Infinity, built.last);
-    const saved = {
+    return {
       ...prev,
       bars, bytes, first, last,
       importedBytes: bytes,
@@ -295,11 +273,8 @@ export async function appendCsvSources(sources, opt = {}) {
       appendedBars: built.bars,
       importId, chunks
     };
-    await saveProfile(saved);
-    for (const k of replacedKeys) { try { await delChunk(k); } catch {} }
-    return saved;
-  } catch (err) {
-    for (const k of written) { try { await delChunk(k); } catch {} }
-    throw err;
-  }
+  }, plan, {
+    signal,
+    onProgress: (i, n, it) => onProgress({ phase: 'write', file: `${it.year}`, fileIndex: i - 1, fileCount: n, doneBytes: 0, totalBytes: built.bytes })
+  });
 }

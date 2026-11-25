@@ -51,6 +51,64 @@ export async function putChunk(key, buffer) { const db = await openDB(); return 
 export async function getChunk(key) { const db = await openDB(); return reqp(tx(db, 'chunks', 'readonly').get(key)); }
 export async function delChunk(key) { const db = await openDB(); return reqp(tx(db, 'chunks', 'readwrite').delete(key)); }
 
+/** 所有分片键：回滚时用来区分「本次新建」与「覆盖已有」 */
+export async function listAllChunkKeys() {
+  const db = await openDB();
+  return reqp(tx(db, 'chunks', 'readonly').getAllKeys());
+}
+
+/**
+ * 原子写入一组分片 —— 导入 / 续传 / 换机迁移的唯一写入口。
+ *
+ * plan 每项二选一：
+ *   { reuse: <chunk 描述符> }  不写，原样带进档案（续传时没被碰过的年份）
+ *   { year, key, write: () => Promise<ArrayBuffer>, describe?: (buf) => {bars,first,last} }
+ *
+ * 语义：全部写成功后才调 commit(chunks) 切档案；commit 抛错或 signal 取消时，
+ * **只删本次新建的 key** —— 覆盖了已存在的同 key 分片（重复导入同一份包）不会被误删。
+ *
+ * @returns {Promise<any>} commit 的返回值
+ */
+export async function withChunkWrite(plan, { onProgress = () => {}, signal } = {}, commit) {
+  const existed = new Set(await listAllChunkKeys());
+  const written = [];
+  const chunks = [];
+  try {
+    for (let i = 0; i < plan.length; i++) {
+      const it = plan[i];
+      if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
+      if (it.reuse) { chunks.push(it.reuse); continue; }
+      const buf = await it.write();
+      if (!buf) throw new Error(`分片 ${it.key} 没有内容（plan 写回空）`);
+      await putChunk(it.key, buf);
+      written.push(it.key);
+      chunks.push({ year: it.year, key: it.key, bytes: buf.byteLength, ...(it.describe ? it.describe(buf) : {}) });
+      onProgress(i + 1, plan.length, it, buf);
+    }
+    return await commit(chunks);
+  } catch (err) {
+    for (const k of written) { if (!existed.has(k)) { try { await delChunk(k); } catch {} } }
+    throw err;
+  }
+}
+
+/**
+ * 单档案的原子替换：切档案 + 删掉旧版本里没被沿用的分片。
+ * buildProfile 收 chunks 返回值作为新档案（派生字段如 bars/bytes 在这里算）。
+ */
+export async function replaceProfileChunks(profileId, buildProfile, plan, { onProgress = () => {}, signal } = {}) {
+  const prev = await getProfile(profileId);
+  return withChunkWrite(plan, { onProgress, signal }, async (chunks) => {
+    const saved = await buildProfile(chunks);
+    await saveProfile(saved);
+    const keep = new Set(chunks.map(c => c.key));
+    for (const c of prev?.chunks || []) {
+      if (c.key && !keep.has(c.key)) { try { await delChunk(c.key); } catch {} }
+    }
+    return saved;
+  });
+}
+
 // 已存数据档案：kv 'profiles' = [{id, symbol, name, bytes, bars, first, last, chunks:[{year,bytes,bars,first,last}]}]
 export async function getProfiles() { return (await kvGet('profiles')) || []; }
 export async function getProfile(id) { return (await getProfiles()).find(p => p.id === id) || null; }
