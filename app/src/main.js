@@ -72,15 +72,24 @@ const MB = (n) => +(n / 1048576).toFixed(1);
 const store = new SessionStore();
 
 const state = {
-  manifest: null, profiles: [], app: null, profile: null, importing: null,
-  replay: null, draw: null, trade: null, marks: [],
-  session: null, sessions: [], pine: null, pineEntry: null, prevPos: null,
+  manifest: null, profiles: [], profile: null, importing: null,
+  trade: null, marks: [],
+  session: null, sessions: [], pineEntry: null, prevPos: null,
   layout: normalize(null), theme: 'dark', indCat: 'key', indQuery: '', layoutPanes: 1,
   tools: null, drawStyles: null, selOverlay: null, drawTemplates: null,
   arq: null, store: null, indPrefs: {},
   workspace: null, wsLayout: '1', wsPeriods: null,
   tabs: [], activeTab: null
 };
+// 活动格子的图表 / 绘图 / Pine 与回放时钟都是 workspace 的视图，不再存副本。
+// 副本一旦漏同步就是「看着是 A 图、画到 B 图」那类 bug；现在只有一个真相：state.workspace。
+// 只读 —— 换活动格子请改 state.workspace（或 workspace.setActive(i)），不要给这里赋值。
+Object.defineProperties(state, {
+  app: { get: () => state.workspace?.app ?? null, enumerable: true },
+  draw: { get: () => state.workspace?.draw ?? null, enumerable: true },
+  pine: { get: () => state.workspace?.pine ?? null, enumerable: true },
+  replay: { get: () => state.workspace?.multi ?? null, enumerable: true }
+});
 window.__APP__ = state;
 state.store = store;
 
@@ -252,7 +261,6 @@ function activateTab(id) {
   }
 
   state.workspace = tab.ws;
-  state.replay = tab.ws.multi;
   state.wsLayout = tab.layout;
   state.wsPeriods = tab.periods;
   state._tabOfReplay = id;
@@ -468,13 +476,10 @@ function applyThemePaneLayout() {
   });
 }
 
-/** 切到某一格：绘图/指标/交易/周期显示都跟着走 */
+/** 切到某一格：绘图/指标/交易/周期显示都跟着走（app/draw/pine 是 getter，无需重绑） */
 function bindActiveCell() {
   const ws = state.workspace;
   if (!ws) return;
-  state.app = ws.app;
-  state.draw = ws.draw;
-  state.pine = ws.pine;
   hideOvBar();
   renderPeriods();
   renderTools();
@@ -1679,10 +1684,6 @@ async function applyWorkspaceSnapshot(snap) {
       state.wsLayout = snap.split.key;
       state.wsPeriods = Array.isArray(snap.split.periods) ? snap.split.periods : null;
       await state.workspace.applyLayout(snap.split.key, { periods: state.wsPeriods });
-      state.app = state.workspace.app;
-      state.draw = state.workspace.draw;
-      state.pine = state.workspace.pine;
-      state.replay = state.workspace.multi;
       state.replay.setEmitter((s) => { renderReplay(s); updateStatus(); });
     }
     if (snap.period && state.app && snap.period !== state.app.periodKey) {
@@ -2903,8 +2904,7 @@ function syncLayoutMenu() {
         const keepCursor = state.replay?.cursor || null;
         state.wsLayout = key;
         await state.workspace.applyLayout(key, { periods });
-        // applyLayout 会重建 MultiReplay：必须把 state.replay 换过去，并把游标对齐到新格子
-        state.replay = state.workspace.multi;
+        // applyLayout 会重建 MultiReplay：state.replay 是 workspace 的 getter，自动跟着换
         state.cxSync?.refresh();
         if (state.replay) {
           state.replay.setEmitter((s) => { renderReplay(s); updateStatus(); });
@@ -4303,7 +4303,7 @@ async function renderProfiles() {
       }
       clearTimeout(timer);
       await deleteProfile(p.id);
-      if (state.profile?.id === p.id) { state.profile = null; state.app?.dispose(); state.app = null; }
+      if (state.profile?.id === p.id) { state.profile = null; state.workspace?.dispose(); state.workspace = null; }
       await refresh();
     };
     box.append(use, del);
@@ -4510,9 +4510,7 @@ async function loadProfile(profile) {
   // 自检/外部脚本的等待点：loadProfile 全部装完才 resolve
   window.__APP_READY__ = new Promise((res) => { state._appReady = res; });
   try { state.pine?.clear(); } catch {}
-  resetTabs();                                   // 先拆干净，再按新数据源重建
-  try { state.app?.dispose(); } catch {}
-  state.app = null;
+  resetTabs();                                   // 先拆干净，再按新数据源重建（workspace=null，app/draw/pine 随之归 null）
   state.profile = profile;
   try { await kvSet('ui:profile', profile.id); } catch {}
   if (state.pine) state.pine.symbol = profile.symbol;
@@ -4531,7 +4529,6 @@ async function loadProfile(profile) {
     await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods });
   }
   activateTab(state.tabs[0].id);
-  state.app = state.workspace.app;
   window.__BOOT_STAGE__ = 'mounted';
   await state.app.waitLoaded();
   state.app.applyPrecisionFromData();
