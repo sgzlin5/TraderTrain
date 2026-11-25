@@ -12,7 +12,7 @@ export async function run(state) {
     await wait(300);
 
     const names = ['FLOW_VOL', 'FLOW_VP', 'FLOW_WALL', 'FLOW_DEPTH'];
-    log('registered', names.filter(n => (window.klinecharts.getSupportedIndicators() || []).includes(n)));
+    log('registered', names.filter(n => (chart.getSupportedIndicators() || []).includes(n)));
 
     // 指标库「订单流」分类
     if (document.getElementById('indicatorPanel').hidden) document.getElementById('btnIndicator').click();

@@ -28,7 +28,7 @@ export async function run(state) {
     log('panelAfterClose', { hidden: panel.hidden, display: getComputedStyle(panel).display });
 
     // 1) 自建指标注册
-    const supported = (window.klinecharts.getSupportedIndicators() || []);
+    const supported = (chart.getSupportedIndicators() || []);
     const custom = ['PDHL', 'ORB', 'AVWAP'].filter(n => supported.includes(n));
     log('registered', custom);
 

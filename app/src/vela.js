@@ -19,23 +19,6 @@ function velaTheme() {
 
 /** 把 klinecharts 形状的方法挂到 Vela 实例上（`app.chart` 就是它，存量自检/旧代码直接调）。
  *  语义全落到 VelaChartApp 的兼容实现，这里只做转接 —— 不给内核塞状态。 */
-/** 旧全局 `window.klinecharts` 的查询面（存量自检/插件会直接问它要清单）。
- *  只放查询类方法，不放注册类 —— 注册一律走 vela-ind。 */
-function installGlobalCompat(app) {
-  const g = (window.klinecharts = window.klinecharts || {});
-  if (g.__ttProxy) return g;
-  g.__ttProxy = true;
-  g.getSupportedIndicators = () => app.getSupportedIndicators();
-  g.getSupportedFigures = () => [];
-  // 旧 drawStyles / 仓位工具按这份清单挑工具名（Vela 侧是原生 drawing 类型）
-  g.getSupportedOverlays = () => [
-    'longPosition', 'shortPosition', 'segment', 'polyline', 'rayLine',
-    'horizontalStraightLine', 'horizontalRayLine', 'priceLine', 'fibonacciLine',
-    'priceChannelLine', 'brush', 'text', 'arrow', 'rect', 'circle'
-  ];
-  return g;
-}
-
 function installChartCompat(chart, app) {
   if (!chart || chart.__ttCompat) return chart;
   const def = (k, fn) => { try { chart[k] = fn; } catch {} };
@@ -136,7 +119,6 @@ export class VelaChartApp {
     }, { dataFeed: this.feed });
     this._theme = buildVelaTheme(velaTheme());     // 主题对象基线：setStyles 在它上面盖用户改的涨跌色/网格
     installChartCompat(this.chart, this);
-    installGlobalCompat(this);
     await this.reloadWindow(this.anchor);
     // 容器尺寸变化兜底（Vela 自带观察，这里只防面板开合的极端情况）
     if (typeof ResizeObserver !== 'undefined') {

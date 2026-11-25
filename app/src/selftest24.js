@@ -14,7 +14,7 @@ export async function run(state) {
     await wait(300);
 
     const names = ['SMC_FVG', 'SMC_MST', 'SMC_ICT', 'SMC_HTF'];
-    log('registered', names.filter(n => (window.klinecharts.getSupportedIndicators() || []).includes(n)));
+    log('registered', names.filter(n => (chart.getSupportedIndicators() || []).includes(n)));
 
     // 指标库 SMC 分类
     if (document.getElementById('indicatorPanel').hidden) document.getElementById('btnIndicator').click();

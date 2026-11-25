@@ -150,13 +150,12 @@ async def run_one(br, base, n, fresh, timeout_s, ready_timeout=25):
 
 # 已知缺口：口径不适用于 Vela 内核，单独计数，不算红（见 docs/VELA-REMAINING.md §9）
 SKIP = {
-    5: "扩展包 overlay 未移植（Vela 用官方绘图内核，旧工具栏在 Vela 分支隐藏）",
+    5: "扩展包已删除（第 1 批 #7a）；Vela 用官方原生绘图工具",
     6: "Vela 无 chart.createOverlay 兼容面（绘图走 vela-draw）",
     7: "Vela 无 chart.createOverlay 兼容面（绘图走 vela-draw）",
-    9: "扩展包 overlay 未移植（Vela 用官方绘图内核）",
-    14: "扩展包 overlay 未移植（Vela 用官方绘图内核）",
-    16: "扩展包 overlay 未移植（Vela 用官方绘图内核）",
-    17: "扩展包 overlay 未移植（Vela 用官方绘图内核）",
+    9: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
+    14: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
+    17: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
 }
 
 
