@@ -118,6 +118,33 @@ export async function saveProfile(p) {
   if (i >= 0) all[i] = p; else all.push(p);
   await kvSet('profiles', all);
 }
+/**
+ * 实时摘要只在一处落库：kv `live:<id>`（写入方读它拿 days）与 profiles[].live（读路径看它）
+ * 必须在**同一个事务**里更新。分两次写的话，中途失败会让两边分叉——读路径以为没有实时段，
+ * 分片却还在库里（反过来也一样）。
+ * days 为空表示「没有实时数据」，此时删掉 profiles[].live 而不是留一个空壳。
+ * @param {string} profileId
+ * @param {{days:Array, last:number|null, volumeKind?:string}} meta
+ */
+export async function putLiveMeta(profileId, meta) {
+  const all = await getProfiles();
+  const p = all.find(x => x.id === profileId);
+  if (p) {
+    if ((meta.days || []).length) p.live = { days: meta.days, last: meta.last, volumeKind: meta.volumeKind };
+    else delete p.live;
+  }
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction('kv', 'readwrite');
+    const kv = t.objectStore('kv');
+    kv.put(meta, 'live:' + profileId);
+    kv.put(all, 'profiles');
+    t.oncomplete = () => res(meta);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('putLiveMeta aborted'));
+  });
+}
+
 export async function deleteProfile(id) {
   await deleteChunkKeys(id);
   await deleteLiveKeys(id);
