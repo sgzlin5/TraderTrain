@@ -28,6 +28,7 @@ import { fetchRange, analyze as analyzeBacktest, btParity, parityLabel, BT_MAX_B
 import { DEFAULT_LAYOUT, normalize, loadLayout, saveLayout, applyLayout as chartApplyLayout, loadTheme, saveTheme, applyThemeMode, migrateLayoutColors, THEMES, themeMeta } from './theme.js';
 import { buildChartTheme, indicatorPalette } from './chart.js';
 import { fmtTs, fmtTsShort, fmtDay, fmtLocalInput } from './fmt.js';
+import { decideCatchUp } from './replayPolicy.js';
 import {
   builtinList, activeNames, toggleBuiltin, PANE_LAYOUTS, paneCount, applyPaneLayout, LABELS as IND_LABELS, CUSTOM_META,
   loadIndPrefs, saveIndPrefs, applyIndPrefs, OVERLAY_INDS,
@@ -251,21 +252,17 @@ function activateTab(id) {
   }
 
   state.workspace = tab.ws;
-  state.app = tab.ws.app;
-  state.draw = tab.ws.draw;
-  state.pine = tab.ws.pine;
   state.replay = tab.ws.multi;
   state.wsLayout = tab.layout;
   state.wsPeriods = tab.periods;
   state._tabOfReplay = id;
   if (state.replay) state.replay.setEmitter((s) => { renderReplay(s); updateStatus(); });
 
+  // 活动格子的 app/draw/pine 由 bindActiveCell 单点写入（别再手抄三份副本）
+  bindActiveCell();
   applyChartThemeAll();
   applyThemePaneLayout();
   renderTabs();
-  renderPeriods();
-  renderTools();
-  renderPineApplied();
   renderReplay();
   updateStatus();
   setTimeout(() => { try { tab.ws.resizeAll(); } catch {} }, 60);
@@ -4846,25 +4843,29 @@ async function applyReplayMode(on, opts = {}) {
 
 /**
  * 实时窗口掉队时追赶：优先「把缺的 bar 一根根补进去」（增量，可靠），
- * 落后太多（>120 根）才退化成整窗重载。3 s 内只追一次，避免抖动。
+ * 落后太多才退化成整窗重载。何时该追 / 追多少由 replayPolicy 的纯函数决定，
+ * 这里只负责副作用（取数、推 bar、跟窗口右端）。
  */
 async function catchUpLive(newestTs) {
   const now = Date.now();
-  if (state._catchupAt && now - state._catchupAt < 3_000) return;
-  state._catchupAt = now;
   const ch = state.app;
-  if (!ch || state.replayMode) return;
-  const tail = ch.lastTs();
-  if (!tail) return;
-  const behindBars = Math.ceil(((newestTs || now) - tail) / 60_000);
+  const tail = ch?.lastTs?.() ?? null;
+  const d = decideCatchUp({
+    newestTs, tailTs: tail, now,
+    lastAt: state._catchupAt, replaying: !!state.replayMode, hasChart: !!ch
+  });
+  if (d.action === 'skip') {
+    if (d.reason !== 'throttled') state._catchupAt = now;   // 与旧实现一致：非节流的跳过也吃掉这一轮
+    return;
+  }
+  state._catchupAt = now;
   try {
-    if (behindBars > 120) {
-      const at = Math.min(Date.now(), (newestTs || now) + 60_000);
-      await state.replay?.setStart(at, { enter: false });
-      console.info('[live] 落后太多，整窗重载到', new Date(at).toISOString());
+    if (d.action === 'full') {
+      await state.replay?.setStart(d.at, { enter: false });
+      console.info('[live] 落后太多，整窗重载到', new Date(d.at).toISOString());
       return;
     }
-    const bars = await ch.source.frame((newestTs || now), 60_000, behindBars + 2);
+    const bars = await ch.source.frame((newestTs || now), 60_000, d.need);
     let pushed = 0;
     let lastPushed = 0;
     for (const b of bars) {
@@ -4876,7 +4877,7 @@ async function catchUpLive(newestTs) {
     // 窗口右端必须跟着推：否则 lastTs() 停在旧锚点，下一轮又判定"落后 N 根"、重复推同一批根
     // （实测症状：日志每 5 s 刷一次"已增量补齐 8 根"，图表纹丝不动）
     if (lastPushed) { try { ch.followLive?.(lastPushed); } catch {} }
-    if (pushed) console.info('[live] 窗口落后 %d 根，已增量补齐 %d 根', behindBars, pushed);
+    if (pushed) console.info('[live] 窗口落后 %d 根，已增量补齐 %d 根', d.behindBars, pushed);
   } catch (e) { logErr('live:追赶', e); }
 }
 
