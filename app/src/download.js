@@ -305,7 +305,7 @@ async function dlFinish(job) {
 
 export async function scanInteriorGaps(code) {
   const { getProfile, getChunk } = await import('./db.js');
-  const { RECORD_BYTES } = await import('./binread.js');
+  const { countOf, tsAt, asDataView } = await import('./record.js');
   const prev = await getProfile(`${code}-1m`);
   if (!prev?.chunks?.length) return { gaps: [], bars: 0 };
   const crypto = isCryptoCode(code) || prev.source === 'binance';   // 7×24：周末本就不休市，别把真断档当休市
@@ -316,11 +316,11 @@ export async function scanInteriorGaps(code) {
   for (const ch of [...prev.chunks].sort((a, b) => a.year - b.year)) {
     const buf = await getChunk(ch.key);
     if (!buf) continue;
-    const dv = new DataView(buf);
-    const total = Math.floor(buf.byteLength / RECORD_BYTES);
+    const dv = asDataView(buf);
+    const total = countOf(buf);
     bars += total;
     for (let i = 0; i < total; i++) {
-      const ts = Number(dv.getBigInt64(i * RECORD_BYTES, true));
+      const ts = tsAt(dv, i);
       if (prevTs != null) {
         const dt = ts - prevTs;
         if (dt > MIN) {

@@ -1,6 +1,6 @@
 // 从 IndexedDB 的年分片里按需读窗口（年块常驻缓存，窗口解码）
 import { getChunk } from './db.js';
-import { createDecoder } from './binread.js';
+import { createDecoder } from './record.js';
 import { aggregate, aggregateBuffer } from './aggregate.js';
 import { readLiveRange } from './liveStore.js';
 
