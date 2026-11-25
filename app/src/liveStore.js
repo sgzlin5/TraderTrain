@@ -7,7 +7,7 @@ import {
   getLive, putLive, delLive, listLiveKeys, liveKey,
   getProfiles, saveProfile, kvGet, kvSet
 } from './db.js';
-import { RECORD_BYTES, PRICE_SCALE } from './binread.js';
+import { PRICE_SCALE, encode as encodeRecords, decode as decodeRecords } from './record.js';
 
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
@@ -31,38 +31,12 @@ export function encodeBars(bars, scale = PRICE_SCALE) {
     if (uniq.length && uniq[uniq.length - 1].timestamp === b.timestamp) uniq[uniq.length - 1] = b;
     else uniq.push(b);
   }
-  const buf = new ArrayBuffer(uniq.length * RECORD_BYTES);
-  const dv = new DataView(buf);
-  uniq.forEach((b, i) => {
-    const o = i * RECORD_BYTES;
-    dv.setBigInt64(o, BigInt(Math.trunc(b.timestamp)), true);
-    dv.setInt32(o + 8, Math.round(b.open * scale), true);
-    dv.setInt32(o + 12, Math.round(b.high * scale), true);
-    dv.setInt32(o + 16, Math.round(b.low * scale), true);
-    dv.setInt32(o + 20, Math.round(b.close * scale), true);
-    dv.setFloat32(o + 24, Number(b.volume) || 0, true);
-  });
-  return buf;
+  return encodeRecords(uniq, scale);
 }
 
 /** 28 B/根 → bars[] */
 export function decodeBars(buf, scale = PRICE_SCALE) {
-  if (!buf) return [];
-  const dv = new DataView(buf);
-  const total = Math.floor(buf.byteLength / RECORD_BYTES);
-  const out = new Array(total);
-  for (let i = 0; i < total; i++) {
-    const o = i * RECORD_BYTES;
-    out[i] = {
-      timestamp: Number(dv.getBigInt64(o, true)),
-      open: dv.getInt32(o + 8, true) / scale,
-      high: dv.getInt32(o + 12, true) / scale,
-      low: dv.getInt32(o + 16, true) / scale,
-      close: dv.getInt32(o + 20, true) / scale,
-      volume: dv.getFloat32(o + 24, true)
-    };
-  }
-  return out;
+  return decodeRecords(buf, scale);
 }
 
 /* ------------------------------------------------ 摘要 */

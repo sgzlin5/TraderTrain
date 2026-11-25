@@ -3,9 +3,7 @@
 //   importCsvSources  —— 整段导入（替换该品种档案）
 //   appendCsvSources  —— 增量续传（只重写受影响的年份分片，其余年份沿用旧 key）
 import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks } from './db.js';
-
-export const RECORD_BYTES = 28;
-export const PRICE_SCALE = 1000;
+import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, firstTs, lastTs, tsAt } from './record.js';
 
 /** 自动长块的紧凑行缓冲：ts(Float64) + 4×价格(Int32) + 量(Float32)，约 28 B/行 */
 class RowSink {
@@ -119,12 +117,12 @@ async function buildFromSources(sources, { symbol, onProgress = () => {}, signal
     const buf = bufs.get(y);
     const o = offs.get(y);
     const dv = new DataView(buf.buffer);
-    dv.setBigInt64(o, BigInt(Math.trunc(ts)), true);
-    dv.setInt32(o + 8, sink.px[i * 4], true);
-    dv.setInt32(o + 12, sink.px[i * 4 + 1], true);
-    dv.setInt32(o + 16, sink.px[i * 4 + 2], true);
-    dv.setInt32(o + 20, sink.px[i * 4 + 3], true);
-    dv.setFloat32(o + 24, sink.vol[i], true);
+    dv.setBigInt64(o + FIELD.TS, BigInt(Math.trunc(ts)), true);
+    dv.setInt32(o + FIELD.OPEN, sink.px[i * 4], true);
+    dv.setInt32(o + FIELD.HIGH, sink.px[i * 4 + 1], true);
+    dv.setInt32(o + FIELD.LOW, sink.px[i * 4 + 2], true);
+    dv.setInt32(o + FIELD.CLOSE, sink.px[i * 4 + 3], true);
+    dv.setFloat32(o + FIELD.VOLUME, sink.vol[i], true);
     offs.set(y, o + RECORD_BYTES);
     if (!yearFirst.has(y)) yearFirst.set(y, ts);
     yearLast.set(y, ts);
@@ -162,8 +160,8 @@ function mergeYearBuffers(oldBuf, newBuf) {
   const out = new Uint8Array((nOld + nNew) * rec);
   let i = 0, j = 0, o = 0;
   const copy = (arr, idx) => { out.set(arr.subarray(idx * rec, idx * rec + rec), o); o += rec; };
-  const tsOld = (i) => Number(dvOld.getBigInt64(i * rec, true));
-  const tsNew = (j) => Number(dvNew.getBigInt64(j * rec, true));
+  const tsOld = (i) => tsAt(dvOld, i);
+  const tsNew = (j) => tsAt(dvNew, j);
   while (i < nOld && j < nNew) {
     const a = tsOld(i);
     const b = tsNew(j);
@@ -179,15 +177,7 @@ function mergeYearBuffers(oldBuf, newBuf) {
 }
 
 function chunkMeta(buf) {
-  const rec = RECORD_BYTES;
-  const arr = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  const n = Math.floor(arr.byteLength / rec);
-  const dv = new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
-  return {
-    bars: n,
-    first: n ? Number(dv.getBigInt64(0, true)) : null,
-    last: n ? Number(dv.getBigInt64((n - 1) * rec, true)) : null
-  };
+  return { bars: countOf(buf), first: firstTs(buf), last: lastTs(buf) };
 }
 
 /** 整段导入（替换该品种的档案） */
