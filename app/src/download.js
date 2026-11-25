@@ -1,5 +1,6 @@
 // 历史数据下载：Dukascopy → 本地服务的 /api/duka/* → 走同一套 CSV 导入管线
 // 服务端负责 LZMA 解压、按天缓存、重试退避；浏览器只负责进度与导入
+import { startJob, pollJob, fetchJobCsv, cancelJob, jobUnitOf } from './dlJob.js';
 
 const DL = {
   instruments: null,
@@ -155,13 +156,12 @@ async function dlAppend(opts = {}) {
   document.getElementById('dlCancel').hidden = false;
   try {
     const source = DL.picked.source || await dlSourceOf(code);
-    const url = `/api/job?symbol=${encodeURIComponent(code)}&source=${source}`
-      + `&tf=M1&from=${isoDay(fromDay)}&to=${isoDay(toDay)}&price=${DL.jobPrice}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const data = await startJob({
+      symbol: code, source, tf: 'M1',
+      from: isoDay(fromDay), to: isoDay(toDay), price: DL.jobPrice
+    });
     DL.jobId = data.id;
-    DL.unit = data.source === 'binance' ? '个月' : '天';
+    DL.unit = jobUnitOf(data.source);
     dlPoll(data.total);
   } catch (err) {
     DL.appendMode = false;
@@ -211,13 +211,9 @@ async function dlStart() {
   document.getElementById('dlCancel').hidden = false;
   try {
     const source = DL.picked.source || await dlSourceOf(DL.picked.code);
-    const url = `/api/job?symbol=${encodeURIComponent(DL.picked.code)}&source=${source}`
-      + `&tf=${tf}&from=${from}&to=${to}&price=${price}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const data = await startJob({ symbol: DL.picked.code, source, tf, from, to, price });
     DL.jobId = data.id;
-    DL.unit = data.source === 'binance' ? '个月' : '天';
+    DL.unit = jobUnitOf(data.source);
     dlPoll(data.total);
   } catch (err) {
     dlMsg(`下载失败：${err.message}`, true);
@@ -229,9 +225,7 @@ async function dlStart() {
 function dlPoll(total) {
   DL.timer = setInterval(async () => {
     try {
-      const res = await fetch(`/api/job/${DL.jobId}`, { cache: 'no-store' });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      const j = await pollJob(DL.jobId);
       const pct = j.total ? (j.done / j.total) * 100 : 0;
       dlSetProgress(pct * 0.85, `下载 ${j.done}/${j.total} ${DL.unit || '天'} · ${j.bars.toLocaleString()} 根`);
       if (j.state === 'done') { clearInterval(DL.timer); DL.timer = null; await dlFinish(j); }
@@ -267,9 +261,7 @@ async function dlFinish(job) {
   const to = DL.jobTo || document.getElementById('dlTo').value;
   dlSetProgress(88, '读取 CSV…');
   try {
-    const res = await fetch(`/api/job/${DL.jobId}/csv`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`取 CSV 失败（${res.status}）`);
-    const text = await res.text();
+    const text = await fetchJobCsv(DL.jobId);
     dlSetProgress(92, DL.appendMode ? '合并入库…' : '解析并入库…');
     const ing = await import('./ingest.js');
     const src = [{ name: `${sym}_${from}_${to}.csv`, getText: async () => text }];
@@ -288,7 +280,7 @@ async function dlFinish(job) {
   } catch (err) {
     dlMsg(`导入失败：${err.message}`, true);
   } finally {
-    try { await fetch(`/api/job/${DL.jobId}`, { method: 'DELETE' }); } catch {}
+    await cancelJob(DL.jobId);
     DL.jobId = null;
     DL.appendMode = false;
     DL.notify = null;
@@ -383,7 +375,7 @@ export async function fillGaps(code, gaps, onStatus = () => {}) {
     if (DL.cancelled) { onStatus(`已取消：完成 ${done}/${gaps.length} 段`); return false; }
     if (DL.failed) { onStatus(`下载失败：${DL.failed}（已中止剩余 ${gaps.length - i} 段）`, true); return false; }
     if (DL.jobId) {                                            // 超时：清掉任务，别把队列卡死
-      try { await fetch(`/api/job/${DL.jobId}`, { method: 'DELETE' }); } catch {}
+      await cancelJob(DL.jobId);
       DL.jobId = null;
       onStatus(`[${i + 1}/${gaps.length}] ${g.startDay} → ${g.endDay}：等待超时，已中止`, true);
       dlStop();
@@ -512,7 +504,7 @@ export function wireDownload() {
   document.getElementById('dlCancel').onclick = async () => {
     DL.cancelled = true;                       // 补洞流程看到这个标记就整轮停下，而不是跳下一段
     if (!DL.jobId) return;
-    try { await fetch(`/api/job/${DL.jobId}`, { method: 'DELETE' }); } catch {}
+    await cancelJob(DL.jobId);
     dlStop();
     DL.jobId = null;
     DL.appendMode = false;

@@ -5,7 +5,7 @@
 //   · 与 Dukascopy 历史分片（chunks）完全隔离：不改 importId 命名空间，导出时再合并
 import {
   getLive, putLive, delLive, listLiveKeys, liveKey,
-  getProfiles, saveProfile, kvGet, kvSet
+  putLiveMeta, kvGet
 } from './db.js';
 import { PRICE_SCALE, encode as encodeRecords, decode as decodeRecords } from './record.js';
 
@@ -48,12 +48,21 @@ export async function getLiveMeta(profileId) {
   catch { return { days: [], last: null, volumeKind: 'tickCount' }; }
 }
 
+/** 天摘要：last 由 days 推出来，免得每个调用点各算一遍 */
+function summarize(days) {
+  const sorted = days.slice().sort((a, b) => a.date.localeCompare(b.date));
+  return { days: sorted, last: sorted.length ? Math.max(...sorted.map(d => d.last)) : null };
+}
+
+/** 空摘要：与「从未有过实时数据」同形 */
+const EMPTY_META = () => ({ days: [], last: null, volumeKind: 'tickCount' });
+
+/**
+ * 写入方只看 kv `live:<id>`，读路径只看 profiles[].live —— 两处由 db.putLiveMeta 在一次事务里写完，
+ * 不会再出现「分片写了、摘要只写了一半」的分叉。
+ */
 async function setLiveMeta(profileId, meta) {
-  await kvSet(metaKey(profileId), meta);
-  // 挂到 profile 上：读路径（source.js）与状态栏都看这一个字段
-  const all = await getProfiles();
-  const p = all.find(x => x.id === profileId);
-  if (p) { p.live = { days: meta.days, last: meta.last, volumeKind: meta.volumeKind }; await saveProfile(p); }
+  await putLiveMeta(profileId, meta);
   return meta;
 }
 
@@ -94,10 +103,9 @@ export async function appendLiveBars(profileId, bars, opts = {}) {
     written += list.length;
   }
 
-  const days = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
-  const last = days.length ? Math.max(...days.map(d => d.last)) : null;
-  await setLiveMeta(profileId, { days, last, volumeKind: opts.volumeKind || meta.volumeKind || 'tickCount' });
-  return { days: byDay.size, bars: written, last };
+  const sum = summarize([...dayMap.values()]);
+  await setLiveMeta(profileId, { ...sum, volumeKind: opts.volumeKind || meta.volumeKind || 'tickCount' });
+  return { days: byDay.size, bars: written, last: sum.last };
 }
 
 /* ------------------------------------------------ 读取 */
@@ -147,10 +155,8 @@ export async function liveLastTs(profileId) {
 export async function dropLiveDay(profileId, date) {
   await delLive(liveKey(profileId, date));
   const meta = await getLiveMeta(profileId);
-  meta.days = (meta.days || []).filter(d => d.date !== date);
-  meta.last = meta.days.length ? Math.max(...meta.days.map(d => d.last)) : null;
-  await setLiveMeta(profileId, meta);
-  return meta;
+  const sum = summarize((meta.days || []).filter(d => d.date !== date));
+  return setLiveMeta(profileId, { ...sum, volumeKind: meta.volumeKind });
 }
 
 /** 删掉 fromTs 之前（含）的实时天（Dukascopy 补过之后调用） */
@@ -159,19 +165,15 @@ export async function dropLiveBefore(profileId, ts) {
   const drop = (meta.days || []).filter(d => d.last <= ts).map(d => d.date);
   for (const date of drop) await delLive(liveKey(profileId, date));
   if (!drop.length) return 0;
-  meta.days = (meta.days || []).filter(d => !drop.includes(d.date));
-  meta.last = meta.days.length ? Math.max(...meta.days.map(d => d.last)) : null;
-  await setLiveMeta(profileId, meta);
+  const sum = summarize((meta.days || []).filter(d => !drop.includes(d.date)));
+  await setLiveMeta(profileId, { ...sum, volumeKind: meta.volumeKind });
   return drop.length;
 }
 
 export async function clearLive(profileId) {
   const keys = await listLiveKeys(profileId);
   for (const k of keys) await delLive(k);
-  await kvSet(metaKey(profileId), { days: [], last: null, volumeKind: 'tickCount' });
-  const all = await getProfiles();
-  const p = all.find(x => x.id === profileId);
-  if (p) { delete p.live; await saveProfile(p); }
+  await setLiveMeta(profileId, EMPTY_META());
   return keys.length;
 }
 
