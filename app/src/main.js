@@ -1,13 +1,10 @@
 // 入口：装配 UI + 数据 + 图表 + 回放 + 绘图 + 交易 + 场次统计 + Pine 指标（M3）
 import { PERIODS } from './aggregate.js';
-import { CrosshairSyncV as CrosshairSync } from './vela-ws.js';   // [vela P2] 原生外置十字光标
+import { CrosshairSyncV } from './vela-ws.js';   // [vela P2] 原生外置十字光标
 import { drawCurve } from './pineStrategy.js';
 import { fmtPrice, fmtQty } from './instruments.js';
-import { ChartApp } from './chart.js';
 import { importProfile, loadManifest } from './loader.js';
 import { deleteProfile, getProfiles, storageEstimate, MAX_IMPORT_BYTES, kvGet, kvSet } from './db.js';
-import { startSmcRender } from './smcRender.js';
-import { Replay } from './replay.js';
 import { initTradeUI, priceUnderPointer, tradeMenuState, placeLimitAtPrice, applyStopAtPrice, flatAtMarket, cancelAllOrders } from './trade-ui.js';
 import { DrawLayer, TOOLS, TOOL_ACTIONS } from './draw.js';
 import {
@@ -16,12 +13,7 @@ import {
   loadTemplateStore, saveTemplateStore, addTemplate, removeTemplate, setDefaultTemplate,
   defaultTemplateOf, templateOf, resolveToolStyles
 } from './drawStyles.js';
-import { registerFibOverlay } from './fibOverlay.js';
-import { registerPositionOverlays } from './positionOverlay.js';
-import { registerPolylineOverlay } from './polylineOverlay.js';
 import { Workspace, LAYOUTS, layoutByKey } from './workspace.js';
-import * as KEXT from '../vendor/klinecharts-extension/index.js';
-import { registerSegmentOverlay } from './segmentOverlay.js';
 import { isMagnetOn, loadMagnet, toggleMagnet, setMagnetOn, bindModifierKeys, isSnapActive } from './magnet.js';
 import { loadConfigSnapshot, saveConfigSnapshot } from './config.js';
 import { TradeSim } from './trade.js';
@@ -29,7 +21,7 @@ import {
   SessionStore, computeStats, tradesToCsv, sessionToJson, download, captureChart, captureWindowShot
 } from './session.js';
 import {
-  PineManager, SAMPLE_PINE, parseInputs, libList, libSave, libRemove,
+  SAMPLE_PINE, parseInputs, libList, libSave, libRemove,
   loadPineMap, loadPineActive, scanCompat, compilePine, compileBacktest, cancelBacktest
 } from './pine.js';
 import { fetchRange, analyze as analyzeBacktest, btParity, parityLabel, BT_MAX_BARS, BT_SLOW_BARS, parseStrategyParams } from './backtest.js';
@@ -142,83 +134,6 @@ function pineMsg(text, bad = false) {
 }
 
 /* ---------------- 周期 / 状态栏 ---------------- */
-
-/* ---------------- 扩展工具弹层 ---------------- */
-
-function renderMoreTools() {
-  const grid = $('moreToolsGrid');
-  if (!grid) return;
-  const active = state.draw?.activeTool;
-  grid.innerHTML = EXT_TOOLS.map(t => `<button data-ext="${t.key}" class="${active === t.key ? 'on' : ''}" title="${t.label}">${t.label}</button>`).join('');
-  grid.querySelectorAll('[data-ext]').forEach(b => {
-    b.onclick = () => {
-      if (!state.draw) return;
-      hideOvBar();
-      state.draw.activate(b.dataset.ext);
-      closeMoreTools();
-      renderTools();
-      $('toolHint').textContent = `绘制：${b.textContent}（按提示落点，Esc 取消）`;
-    };
-  });
-}
-
-function closeMoreTools() { $('moreTools').hidden = true; $('tools')?.classList.remove('mt-on'); }
-
-function toggleMoreTools() {
-  const el = $('moreTools');
-  if (!el.hidden) { closeMoreTools(); return; }
-  renderMoreTools();
-  const host = $('tools').getBoundingClientRect();
-  placeAt(el, Math.round(Math.min(host.left, window.innerWidth - 300)), Math.round(host.bottom + 8));
-  el.hidden = false;
-  document.addEventListener('mousedown', function onDoc(e) {
-    if (el.hidden) { document.removeEventListener('mousedown', onDoc, true); return; }
-    if (el.contains(e.target) || $('tools').contains(e.target)) return;
-    closeMoreTools();
-    document.removeEventListener('mousedown', onDoc, true);
-  }, true);
-}
-
-/* ---------------- 官方扩展工具（@klinecharts/extension 0.1.0） ---------------- */
-
-/** 扩展包里的 18 个 overlay：注册到全局，工具栏「更多」里可选 */
-export const EXT_TOOLS = [
-  { key: 'measure', label: '测量' },
-  { key: 'gannBox', label: '江恩箱' },
-  { key: 'fibonacciExtension', label: '斐波那契扩展' },
-  { key: 'fibonacciSegment', label: '斐波那契段' },
-  { key: 'fibonacciCircle', label: '斐波那契圆' },
-  { key: 'fibonacciSpeedResistanceFan', label: '速阻扇形' },
-  { key: 'fibonacciSpiral', label: '斐波那契螺旋' },
-  { key: 'abcd', label: 'AB=CD' },
-  { key: 'xabcd', label: '蝴蝶 XABCD' },
-  { key: 'threeWaves', label: '三浪' },
-  { key: 'fiveWaves', label: '五浪' },
-  { key: 'eightWaves', label: '八浪' },
-  { key: 'anyWaves', label: '任意浪' },
-  { key: 'arrow', label: '箭头' },
-  { key: 'rect', label: '矩形' },
-  { key: 'circle', label: '圆' },
-  { key: 'triangle', label: '三角' },
-  { key: 'parallelogram', label: '平行四边形' }
-];
-
-// 让「选中绘图」操作条也能显示扩展工具的中文名
-try { EXT_TOOLS.forEach(t => { OV_LABELS[t.key] = t.label; }); } catch {}
-
-let _extRegistered = false;
-function registerExtensionOverlays() {
-  if (_extRegistered) return 0;
-  const K = window.klinecharts;
-  if (!K || typeof K.registerOverlay !== 'function') return 0;
-  let n = 0;
-  for (const tpl of Object.values(KEXT)) {
-    if (!tpl || typeof tpl !== 'object' || !tpl.name) continue;
-    try { K.registerOverlay(tpl); n++; } catch (e) { console.warn('[ext]', tpl.name, e?.message); }
-  }
-  _extRegistered = true;
-  return n;
-}
 
 /* ---------------- 图表 TAB ---------------- */
 
@@ -770,7 +685,6 @@ function renderTools() {
     <button data-act="removeLast" title="删除最后一根绘图">${TOOL_ACTIONS.removeLast}</button>
     <button data-act="clear" title="清空当前周期的绘图">${TOOL_ACTIONS.clear}</button>
     <button data-act="manage" title="绘图管理（多选 / 批量删除）">▤</button>
-    <button data-act="more" title="更多绘图工具（扩展包）">${TOOL_ACTIONS.more}</button>
     <button data-act="style" title="绘图样式">${TOOL_ACTIONS.style}</button>
     <span class="tb-sep"></span>
     <button data-act="collapse" title="${toolsState().mode === 'rail' ? '切回悬浮工具栏' : '收起到左侧工具栏'}">${toolsState().mode === 'rail' ? TOOL_ACTIONS.float : TOOL_ACTIONS.collapse}</button>
@@ -814,7 +728,6 @@ function renderTools() {
       else if (act === 'redo') { d2.redo(); renderTools(); }
       else if (act === 'removeLast') { d2.removeLast(); renderTools(); }
       else if (act === 'clear') { d2.clear(); renderTools(); }
-      else if (act === 'more') { toggleMoreTools(); }
       else if (act === 'style') {
         if ($('drawStylePanel').hidden) openDrawStylePanel(); else closeDrawStylePanel();
       }
@@ -2465,7 +2378,6 @@ function wireIndSettings() {
       { key: 'indicator', open: () => $('indicatorPanel').hidden === false, close: () => closeIndicatorPanel() },
       { key: 'strat', open: () => $('stratPanel').hidden === false, close: () => { $('stratPanel').hidden = true; } },
       { key: 'pine', open: () => $('pinePanel').hidden === false, close: () => { $('pinePanel').hidden = true; $('btnPine')?.classList.remove('on'); } },
-      { key: 'moreTools', open: () => $('moreTools')?.hidden === false, close: () => closeMoreTools() },
       { key: 'copyDraw', open: () => $('copyDrawPanel')?.hidden === false, close: () => { $('copyDrawPanel').hidden = true; } },
       { key: 'ctx', open: () => $('ctxMenu')?.hidden === false, close: () => closeCtx() },
       { key: 'layout', open: () => $('layoutMenu')?.hidden === false, close: () => closeLayoutMenu() },
@@ -3051,7 +2963,6 @@ function wireLayoutMenu() {
       updateStatus(on ? '十字光标已跨图同步' : '十字光标同步已关闭');
     };
   }
-  $('closeMoreTools') && ($('closeMoreTools').onclick = (e) => { e.stopPropagation(); closeMoreTools(); });
   $('layoutMenu').querySelectorAll('#paneRows .layout-opt').forEach(b => {
     b.onclick = () => {
       const n = Number(b.dataset.panes);
@@ -4637,7 +4548,7 @@ async function loadProfile(profile) {
     const box = $('cxSync');
     if (box) box.checked = on;
     state.cxSync?.destroy?.();
-    state.cxSync = new CrosshairSync(state.workspace, { enabled: on });
+    state.cxSync = new CrosshairSyncV(state.workspace, { enabled: on });
     state.cxSync.refresh();
   } catch {}
 
@@ -5084,21 +4995,6 @@ async function boot() {
     import('./vela-float-ui.js').then((m) => { window.__TT_FLOAT_UI = m; }).catch(() => {});   // [P5] 收藏工具条模块（每格 mount 后接线）
     window.__A_wireSmc = wireSmcLayerTriggers;
   } catch (e) { logErr('vela-ind:注册', e); }   // [vela P4] 纯 calc + SMC/flow 指标 → native
-  if (window.klinecharts) {          // [vela P1] 本分支图表内核是 Vela：klinecharts overlay/指标注册全部跳过（P3/P4 接回）
-    registerFibOverlay(window.klinecharts);
-    registerPositionOverlays(window.klinecharts);
-    registerPolylineOverlay(window.klinecharts);
-    try {
-      const { registerCustomIndicators } = await import('./customIndicators.js');
-      registerCustomIndicators(window.klinecharts);
-      const { registerSmcIndicators } = await import('./smc.js');
-      registerSmcIndicators(window.klinecharts);
-      const { registerFlowIndicators } = await import('./flow.js');
-      registerFlowIndicators(window.klinecharts);
-    } catch (e) { console.warn('[customInd]', e?.message); }
-    registerExtensionOverlays();
-    registerSegmentOverlay(window.klinecharts, () => state.app?.chart || null);
-  }
   state.pineMap = await loadPineMap();
   state.indFavs = await loadFavs();
   state.indCombos = await loadCombos();
@@ -5172,7 +5068,6 @@ async function boot() {
     else if (e.key === 'Escape' && !helpEl.hidden) { helpEl.hidden = true; }
   });
   wireLive();
-  if (window.klinecharts) { try { startSmcRender(state); } catch (e) { logErr('smc:启动', e); } }   // [vela P1] P4 接回
 /* ---------------- 换机迁移：配置 / 行情 导出导入 ---------------- */
 function wireTransfer() {
   const msg = $('xferMsg');

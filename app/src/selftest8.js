@@ -27,7 +27,8 @@ export async function run(state) {
     const chart = app.chart;
     const draw = state.draw;
 
-    const supported = (window.klinecharts.getSupportedOverlays() || []).filter(n => /Position$/.test(n));
+    const { TOOL_MAP } = await import('./vela-draw.js');
+    const supported = Object.keys(TOOL_MAP).filter(k => /Position$/.test(k));
 
     // 做多：入场 → 止损 → 止盈
     chart.removeOverlay();

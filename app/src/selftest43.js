@@ -37,7 +37,7 @@ export async function run(state) {
     const inds = await import('./indicators.js');
 
     // 1) 注册 + 库分类
-    const supported = (window.klinecharts?.getSupportedIndicators?.() || []);
+    const supported = (app.chart?.getSupportedIndicators?.() || []);
     const lib = inds.builtinList();
     const byName = (n) => lib.find(x => x.name === n) || null;
     const metaOf = (n) => ci.CUSTOM_META[n] || null;
