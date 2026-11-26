@@ -29,6 +29,7 @@ import { DEFAULT_LAYOUT, normalize, loadLayout, saveLayout, applyLayout as chart
 import { buildChartTheme, indicatorPalette } from './chart.js';
 import { fmtTs, fmtTsShort, fmtDay, fmtLocalInput } from './fmt.js';
 import { decideCatchUp } from './replayPolicy.js';
+import { registerClose, installEscape } from './escStack.js';
 import {
   builtinList, activeNames, toggleBuiltin, PANE_LAYOUTS, paneCount, applyPaneLayout, LABELS as IND_LABELS, CUSTOM_META,
   loadIndPrefs, saveIndPrefs, applyIndPrefs, OVERLAY_INDS,
@@ -2366,26 +2367,19 @@ function wireIndSettings() {
   $('indSetApply').onclick = () => applyIndSettings();
   $('indSetCancel').onclick = closeIndSettings;
   $('indSetClose').onclick = closeIndSettings;
-  // Esc：按“最上层先关”的次序收起所有可关闭面板（原来只有部分面板响应）
-  // 用捕获阶段 + window：画图/图表库自己在 document 上也有 keydown，冒泡阶段容易被 stopPropagation 吃掉
-  window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' && e.code !== 'Escape') return;
-    if (document.querySelector('.tab-in')) return;   // 改名输入框自己处理
-    if (state.draw?.active) return;                  // 画图取消优先
-    const closers = [
-      { key: 'indSet', open: () => $('indSettingsPanel').hidden === false, close: () => closeIndSettings() },
-      { key: 'indicator', open: () => $('indicatorPanel').hidden === false, close: () => closeIndicatorPanel() },
-      { key: 'strat', open: () => $('stratPanel').hidden === false, close: () => { $('stratPanel').hidden = true; } },
-      { key: 'pine', open: () => $('pinePanel').hidden === false, close: () => { $('pinePanel').hidden = true; $('btnPine')?.classList.remove('on'); } },
-      { key: 'copyDraw', open: () => $('copyDrawPanel')?.hidden === false, close: () => { $('copyDrawPanel').hidden = true; } },
-      { key: 'ctx', open: () => $('ctxMenu')?.hidden === false, close: () => closeCtx() },
-      { key: 'layout', open: () => $('layoutMenu')?.hidden === false, close: () => closeLayoutMenu() },
-      { key: 'theme', open: () => $('themeMenu')?.hidden === false, close: () => closeThemeMenu() },
-      { key: 'archive', open: () => $('archivePanel')?.hidden === false, close: () => closeArchive() }
-    ];
-    const hit = closers.find(c => { try { return c.open(); } catch { return false; } });
-    if (hit) { e.preventDefault(); e.stopPropagation(); try { hit.close(); } catch {} }
-  }, true);
+  // Esc：按「最上层先关」的次序收起所有可关闭面板。表在 escStack 里（见该模块注释），
+  // 这里只负责登记；顺序即注册顺序，别打乱。
+  registerClose('indSet', () => $('indSettingsPanel').hidden === false, () => closeIndSettings());
+  registerClose('indicator', () => $('indicatorPanel').hidden === false, () => closeIndicatorPanel());
+  registerClose('strat', () => $('stratPanel').hidden === false, () => { $('stratPanel').hidden = true; });
+  registerClose('pine', () => $('pinePanel').hidden === false, () => { $('pinePanel').hidden = true; $('btnPine')?.classList.remove('on'); });
+  registerClose('copyDraw', () => $('copyDrawPanel')?.hidden === false, () => { $('copyDrawPanel').hidden = true; });
+  registerClose('ctx', () => $('ctxMenu')?.hidden === false, () => closeCtx());
+  registerClose('layout', () => $('layoutMenu')?.hidden === false, () => closeLayoutMenu());
+  registerClose('theme', () => $('themeMenu')?.hidden === false, () => closeThemeMenu());
+  registerClose('archive', () => $('archivePanel')?.hidden === false, () => closeArchive());
+  // 改名输入框自己吃 Esc；画图进行中 Esc 是「取消当前画」的，都不该被面板吃掉
+  installEscape(() => !!document.querySelector('.tab-in') || !!state.draw?.active);
   $('indSetParams').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyIndSettings(); });
   $('indSetInputs').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyIndSettings(); });
   $('indSetReset').onclick = async () => {
@@ -2428,11 +2422,7 @@ function wireIndSettings() {
     updateStatus(`指标 ${name} 已恢复默认`);
     closeIndSettings();
   };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('indSettingsPanel').hidden) closeIndSettings();
-  });
 }
-
 /* ---------------- 指标库 ---------------- */
 
 function indLabel(name) {
