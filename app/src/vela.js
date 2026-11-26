@@ -6,6 +6,11 @@ import { TTFeed } from './vela-data.js';
 import { decimalsFor } from './instruments.js';
 import { registerVelaZhHans } from './vela-locale-zh.js';
 import { buildVelaTheme } from './chart.js';
+import {
+  calcLen, clearCalcLen, setCalcLen, setStyles, nativeTypes,
+  figures, figureKeys, styles as indStyles,
+  lastValues as indLastValues, rows as indRows
+} from './indState.js';
 
 const VELA = () => window.VelaSDK;
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
@@ -246,6 +251,7 @@ export class VelaChartApp {
     return raw.map((h) => {
       const nt = h.nativeType || h.id || '';
       const pr = pineOf(h);
+      const lname = String(nt).replace(/^TT_/, '');      // 旧口径名（不带 TT_）
       return {
         id: h.id,
         nativeType: pr ? pr.kernelId : h.nativeType,
@@ -257,17 +263,17 @@ export class VelaChartApp {
           try {
             const v = typeof h.inputValues === 'function' ? h.inputValues() : (h.values || {});
             const arr = Object.keys(v || {}).sort().map((k) => Number(v[k])).filter((n) => Number.isFinite(n));
-            const lim = (window.__TT_CALC_LEN || {})[String(nt).replace(/^TT_/, '')];
+            const lim = calcLen(lname);
             return (Number.isFinite(lim) && lim > 0) ? arr.slice(0, lim) : arr;
           } catch { return []; }
         })(),
         styles: (() => {
           if (pr) return { lines: (pr.lines || []).map((l) => ({ key: l.key, c: l.color, color: l.color, size: l.size })) };
-          const over = (window.__TT_IND_STYLES || {})[String(nt).replace(/^TT_/, '')] || {};
-          const defs = (window.__TT_FIG_DEF || {})[String(nt).replace(/^TT_/, '')] || [];
-          const keys = (window.__TT_FIG_KEYS || {})[String(nt).replace(/^TT_/, '')] || [];
+          const over = indStyles(lname) || {};
+          const defs = figures(lname);
+          const keys = figureKeys(lname);
           const src0 = defs.length ? defs : keys.map((k) => ({ key: k, color: '#8adeff', size: 1 }));
-          const lim = (window.__TT_CALC_LEN || {})[String(nt).replace(/^TT_/, '')];
+          const lim = calcLen(lname);
           const src = (Number.isFinite(lim) && lim > 0) ? src0.slice(0, lim) : src0;
           return { lines: src.map((d) => {
             const c = over[d.key]?.color || d.color;
@@ -276,17 +282,17 @@ export class VelaChartApp {
         })(),
         figures: pr
           ? (pr.names || []).map((n) => ({ key: n, title: n, type: 'line', color: '#8adeff', size: 1 }))
-          : ((window.__TT_FIG_DEF || {})[String(nt).replace(/^TT_/, '')] || []),
+          : figures(lname),
         // Pine 用自留快照，其余指标读 emit 时发布的末根值
         lastValues: pr
           ? ((pr.data || [])[(pr.data || []).length - 1] || null)
-          : ((window.__TT_LASTVAL || {})[String(nt).replace(/^TT_/, '')] || null),
+          : indLastValues(lname),
         // 旧口径把指标载荷挂在 result.__smc（SMC/Flow 自绘层的数据源）
         result: (() => {
           if (pr) return (pr.data || []).slice();          // Pine 脚本：逐根快照
           const t = String(nt || '');
           if (!t.startsWith('TT_')) return undefined;
-          const per = (window.__TT_IND_RESULT || {})[String(t).replace(/^TT_/, '')];
+          const per = indRows(lname);
           const lay = (window.__TT_LAYER_DATA || {})[t];
           const flow = (window.__TT_FLOW_DATA || {})[t];
           const pay = lay?.__smc || flow || null;
@@ -337,7 +343,7 @@ export class VelaChartApp {
   createIndicator(cfg = {}) {
     try {
       const nm = typeof cfg === 'string' ? cfg : (cfg?.name || cfg?.nativeType);
-      if (nm) delete (window.__TT_CALC_LEN || {})[String(nm).replace(/^TT_/, '')];
+      if (nm) clearCalcLen(String(nm).replace(/^TT_/, ''));
     } catch {}
     const name = typeof cfg === 'string' ? cfg : (cfg.name || cfg.nativeType);
     if (!name) return null;
@@ -346,24 +352,23 @@ export class VelaChartApp {
       if (Array.isArray(cfg.calcParams) && cfg.calcParams.length) {
         cfg.inputs = Object.assign({}, cfg.inputs);
         cfg.calcParams.forEach((v, i) => { cfg.inputs['p' + i] = v; });
-        window.__TT_CALC_LEN = window.__TT_CALC_LEN || {};
-        window.__TT_CALC_LEN[name] = cfg.calcParams.length;
+        setCalcLen(name, cfg.calcParams.length);
       }
       if (Array.isArray(cfg.styles?.lines) && cfg.styles.lines.length) {
-        const keys = (window.__TT_FIG_KEYS || {})[name] || [];
-        window.__TT_IND_STYLES = window.__TT_IND_STYLES || {};
-        const bag = (window.__TT_IND_STYLES[name] = window.__TT_IND_STYLES[name] || {});
+        const keys = figureKeys(name);
+        const bag = { ...(indStyles(name) || {}) };
         cfg.styles.lines.forEach((l, i) => {
           const k = l?.key || keys[i];
           if (!k || !l) return;
           bag[k] = { ...(bag[k] || {}), ...(l.hidden ? { color: 'rgba(0,0,0,0)' } : (l.c || l.color ? { color: l.c || l.color } : {})), ...(Number.isFinite(l.size || l.width) ? { size: l.size || l.width } : {}) };
         });
+        setStyles(name, bag);
       }
     }
     // 先按自研指标（TT_<name>）找，找不到就用内核自带原生类型（MACD/RSI/KDJ/BOLL…）
     let type = name.startsWith('TT_') ? name : 'TT_' + name;
     try {
-      const known = window.__TT_NATIVE_TYPES__;
+      const known = nativeTypes();
       if (Array.isArray(known) && known.length && !known.includes(type) && !name.startsWith('TT_')) type = name;
     } catch {}
     try {
@@ -453,7 +458,7 @@ export class VelaChartApp {
   getSupportedIndicators() {
     const out = new Set();
     try {
-      for (const t of (window.__TT_NATIVE_TYPES__ || [])) out.add(String(t).replace(/^TT_/, ''));
+      for (const t of nativeTypes()) out.add(String(t).replace(/^TT_/, ''));
     } catch {}
     try {
       const kern = this.chart?.availableNativeIndicators?.();
@@ -481,16 +486,14 @@ export class VelaChartApp {
       inputs = {};
       cfg.calcParams.forEach((v, i) => { inputs['p' + i] = v; });
       // 旧口径：参数个数即线数，多于该数的线不再画
-      window.__TT_CALC_LEN = window.__TT_CALC_LEN || {};
-      window.__TT_CALC_LEN[h.name] = cfg.calcParams.length;
+      setCalcLen(h.name, cfg.calcParams.length);
     }
     // 线样式覆盖：内核不承载业务线色（props 面为空），改由 emit 时按 key 覆盖
     let styleTouched = false;
     const lines = cfg.styles?.lines || cfg.styles?.series;
     if (Array.isArray(lines) && lines.length) {
-      const keys = (window.__TT_FIG_KEYS || {})[h.name] || [];
-      window.__TT_IND_STYLES = window.__TT_IND_STYLES || {};
-      const bag = (window.__TT_IND_STYLES[h.name] = window.__TT_IND_STYLES[h.name] || {});
+      const keys = figureKeys(h.name);
+      const bag = { ...(indStyles(h.name) || {}) };
       lines.forEach((ln, i) => {
         const key = ln?.key || keys[i];
         if (!key || !ln) return;
@@ -501,6 +504,7 @@ export class VelaChartApp {
           ...(Number.isFinite(ln.width) ? { size: ln.width } : {}) };
         styleTouched = true;
       });
+      setStyles(h.name, bag);
     }
     if (!inputs && !styleTouched) return false;
     // 参数变更走内核输入面；只改颜色时用同样的参数回灌一次，强制重算重绘
