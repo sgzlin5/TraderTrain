@@ -1,0 +1,864 @@
+/**
+ * 策略回测面板 —— 第 7 批 7c
+ *
+ * 区间 / 进度 / 取消 / 存档对比 / CSV 导出 / 复制绘制，Pine 策略跑批，
+ * 外加右键菜单（wireContextMenu，回测入口就挂在它上面）。
+ * 整段从一个 796 行的 section 搬出来，正文一行没改；宿主依赖走模块级注入。
+ */
+
+import { PERIODS } from './aggregate.js';
+import {
+  fetchRange, analyze as analyzeBacktest, btParity, parityLabel,
+  BT_MAX_BARS, BT_SLOW_BARS, parseStrategyParams,
+} from './backtest.js';
+import { compileBacktest, cancelBacktest, parseInputs } from './pine.js';
+import { readEditorInputs } from './pineUi.js';
+import { drawCurve } from './pineStrategy.js';
+import { fmtPrice } from './instruments.js';
+import { fmtTs, fmtTsShort } from './fmt.js';
+import { kvGet, kvSet } from './db.js';
+import { normalize, saveLayout } from './theme.js';
+import { setBtTrades } from './layerBus.js';
+import { download } from './session.js';
+import { placeLimitAtPrice, applyStopAtPrice, flatAtMarket, cancelAllOrders } from './trade-ui.js';
+
+/* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
+let state = null;
+let $ = (id) => document.getElementById(id);
+let updateStatus = () => {};
+let renderAlerts = () => {};
+let logErr = (tag, e) => console.warn(tag, e);
+let confirmDialog = async () => false;
+let renderTools = () => {};
+let applyThemePaneLayout = () => {};
+let syncLayoutUI = () => {};
+let commitLayout = () => {};
+let resetChartView = () => {};
+let copyChartImage = () => Promise.resolve(null);
+let closeSubs = () => {};
+let closeCtx = () => {};
+let openCtx = () => {};
+let openSub = () => {};
+
+export function initBtUi(deps) {
+  state = deps.state;
+  if (deps.$) $ = deps.$;
+  if (deps.updateStatus) updateStatus = deps.updateStatus;
+  if (deps.renderAlerts) renderAlerts = deps.renderAlerts;
+  if (deps.logErr) logErr = deps.logErr;
+  if (deps.confirmDialog) confirmDialog = deps.confirmDialog;
+  if (deps.renderTools) renderTools = deps.renderTools;
+  if (deps.applyThemePaneLayout) applyThemePaneLayout = deps.applyThemePaneLayout;
+  if (deps.syncLayoutUI) syncLayoutUI = deps.syncLayoutUI;
+  if (deps.commitLayout) commitLayout = deps.commitLayout;
+  if (deps.resetChartView) resetChartView = deps.resetChartView;
+  if (deps.copyChartImage) copyChartImage = deps.copyChartImage;
+  if (deps.closeSubs) closeSubs = deps.closeSubs;
+  if (deps.closeCtx) closeCtx = deps.closeCtx;
+  if (deps.openCtx) openCtx = deps.openCtx;
+  if (deps.openSub) openSub = deps.openSub;
+}
+
+/* ---------------- 策略回测（区间 + 进度/取消 + 存档对比） ---------------- */
+
+const BT_KV = 'bt:runs';
+const _bt = { busy: false, cancelled: false, result: null, compare: [], plotOn: false };
+
+/** UI 上的区间/周期 → {startTs, endTs, periodMin}（datetime-local 一律按 UTC 解析，与「起点」一致） */
+function btRangeSpec() {
+  const v = $('btRange')?.value || '90';
+  const periodMin = Math.max(1, Number($('btPeriod')?.value || 1));
+  const p = state.profile || {};
+  const end = p.live?.last || p.last || Date.now();
+  if (v === 'custom') {
+    const from = $('btFrom')?.value ? Date.parse($('btFrom').value + ':00Z') : null;
+    const to = $('btTo')?.value ? Date.parse($('btTo').value + ':00Z') : null;
+    return { startTs: Number.isFinite(from) ? from : end - 90 * 86400000, endTs: Number.isFinite(to) ? to : end, periodMin };
+  }
+  if (v === 'all') return { startTs: p.first || 0, endTs: end, periodMin };
+  const days = Number(v) || 90;
+  return { startTs: end - days * 86400000, endTs: end, periodMin };
+}
+
+function btProgress(show, frac, text) {
+  const box = $('btProg');
+  if (!box) return;
+  box.hidden = !show;
+  const bar = $('btBar');
+  if (!show) { if (bar) { bar.style.width = '0%'; bar.classList.remove('indet'); } return; }
+  if (frac == null) { if (bar) bar.classList.add('indet'); }
+  else if (bar) { bar.classList.remove('indet'); bar.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%'; }
+  if (text != null) $('btProgText').textContent = text;
+}
+
+/** 计算阶段引擎没有逐根进度 → 用时间把进度条从 from 推到 92%，并显示已用秒数 */
+function startBtPulse(from, label = '计算中') {
+  const t0 = Date.now();
+  const timer = setInterval(() => {
+    const sec = (Date.now() - t0) / 1000;
+    const v = Math.min(0.92, from + (0.92 - from) * Math.min(1, sec / 45));
+    btProgress(true, v, `${label}… ${sec.toFixed(0)} s（可取消）`);
+  }, 400);
+  return timer;
+}
+
+/** 策略回测：区间取数 → worker 只跑 strategy → 逐 bar 权益/统计 → 可选存档 */
+async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {}) {
+  const src = srcOverride ?? $('pineSrc').value.trim();
+  const name = nameOverride ?? ($('pineName').value.trim() || '策略');
+  if (!src) { updateStatus('先粘贴脚本', true); return null; }
+  if (!/\bstrategy\s*\(/.test(src)) {
+    updateStatus('这个脚本没有 strategy()，没有回测数据', true);
+    return null;
+  }
+  const prof = state.profile;
+  if (!prof) { updateStatus('还没有行情数据', true); return null; }
+  if (_bt.busy) { updateStatus('已有一次回测在跑（先取消，或等它跑完）', true); return null; }
+
+  const spec = opts.range || btRangeSpec();
+  const spanMs = Math.max(60_000, spec.periodMin * 60_000);
+  const estBars = Math.min(BT_MAX_BARS, Math.max(1, Math.round((spec.endTs - spec.startTs) / spanMs) + 2));
+
+  _bt.busy = true; _bt.cancelled = false;
+  if ($('btRun')) $('btRun').disabled = true;
+  if ($('btCancel')) $('btCancel').hidden = false;
+  btProgress(true, 0, `取数：预计 ${estBars.toLocaleString()} 根（${spec.periodMin}m）`);
+  const t0 = performance.now();
+
+  let pulse = 0;
+  try {
+    // 面板上的 input 值优先；没点过「检查代码」时面板是空的 → 从源码里取 input 的默认值
+    const inputs = readEditorInputs();
+    if (!Object.keys(inputs).length) {
+      for (const d of parseInputs(src)) {
+        if (d?.name && d.def !== undefined && d.def !== '') inputs[d.name] = d.def;
+      }
+    }
+    const fetched = await fetchRange(prof, {
+      startTs: spec.startTs, endTs: spec.endTs, spanMs, maxBars: BT_MAX_BARS,
+      onProgress: (p) => btProgress(true, 0.3 * Math.min(1, p.got / Math.max(1, estBars)), `取数：已读 ${p.got.toLocaleString()} 根`)
+    });
+    if (!fetched.bars.length) { btProgress(false); updateStatus('这个区间没有数据', true); return null; }
+    const slow = fetched.total > BT_SLOW_BARS;
+    btProgress(true, 0.3, `计算中：${fetched.total.toLocaleString()} 根${slow ? ' · 可能要几十秒，可取消' : ''}`);
+    pulse = startBtPulse(0.3, `计算中 ${fetched.total.toLocaleString()} 根`);
+
+    const r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol: prof.symbol });
+    clearInterval(pulse); pulse = 0;
+    if (!r.ok) {
+      btProgress(false);
+      updateStatus(r.cancelled ? '回测已取消' : `回测失败：${r.error}`, !r.cancelled);
+      return null;
+    }
+
+    btProgress(true, 0.95, '汇总统计…');
+    const sum = analyzeBacktest({ bars: fetched.bars, strategy: r.strategy, spanMs, src });
+    const repaint = /request\.security(_lower_tf)?\s*\(/.test(src);
+    const range = {
+      from: fetched.from, to: fetched.to, bars: fetched.total, spanMs,
+      truncated: fetched.truncated, periodMin: spec.periodMin,
+      fetchMs: fetched.ms, computeMs: r.ms ?? null, totalMs: Math.round(performance.now() - t0)
+    };
+    const openRows = (r.strategy?.open || []).map((t) => ({
+      entryTime: t.entry_time, entryPrice: t.entry_price,
+      side: (Number(t.size) || 0) >= 0 ? '多' : '空', pnl: null
+    }));
+    _bt.result = { sum, name, src, range, symbol: prof.symbol, params: parseStrategyParams(src), inputs: inputs || {}, repaint, parity: btParity(src), openRows, at: Date.now() };
+    renderAlerts(r.alerts || [], name);
+    renderStratPanel(_bt.result);
+    $('pinePanel').hidden = true;
+    $('stratPanel').hidden = false;
+    if ($('btSave')) $('btSave').disabled = false;
+    if ($('btSavedHint')) $('btSavedHint').textContent = '';
+    btProgress(false);
+    if (_bt.plotOn) btTogglePlot(true);   // 开关开着就跟着新结果刷新
+    if (repaint) updateStatus('回测完成（⚠ 脚本用了 request.security：HTF 数据可能重绘，结论按「含未来数据」看）', true);
+    else updateStatus(`回测完成：${sum.trades} 笔 · 净盈亏 ${sum.net.toFixed(2)} · ${sum.bars.toLocaleString()} 根 · ${(range.totalMs / 1000).toFixed(1)} s`);
+    return _bt.result;
+  } catch (e) {
+    if (pulse) clearInterval(pulse);
+    btProgress(false);
+    updateStatus(`回测失败：${e?.message || e}`, true);
+    return null;
+  } finally {
+    if (pulse) clearInterval(pulse);
+    _bt.busy = false;
+    if ($('btRun')) $('btRun').disabled = false;
+    if ($('btCancel')) $('btCancel').hidden = true;
+  }
+}
+
+function btCancel() {
+  if (!_bt.busy) return;
+  _bt.cancelled = true;
+  cancelBacktest();
+  btProgress(false);
+  updateStatus('已取消回测');
+}
+
+/* ---- 存档 / 对比 ---- */
+const BT_METRIC_ROWS = [
+  ['trades', '成交笔数', (v) => String(v)],
+  ['net', '净盈亏', (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(2)],
+  ['winRate', '胜率', (v) => (v * 100).toFixed(1) + '%'],
+  ['pf', '盈亏比 PF', (v) => (v === Infinity || v >= 999 ? '∞' : Number(v).toFixed(2))],
+  ['maxDDpct', '最大回撤', (v) => (v * 100).toFixed(2) + '%'],
+  ['sharpe', '夏普(日频/252)', (v) => (v == null ? '—' : Number(v).toFixed(2))],
+  ['buyHold', '买持基准', (v) => (v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%')],
+  ['fees', '手续费', (v) => Number(v || 0).toFixed(2)],
+  ['expectancy', '期望/笔', (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(2)],
+  ['bars', '回测根数', (v) => Number(v || 0).toLocaleString()],
+  ['periodMin', '周期', (v) => `${v}m`],
+  ['computeMs', '计算耗时', (v) => (v == null ? '—' : (v / 1000).toFixed(1) + ' s')]
+];
+
+function btMetricsOf(rec) {
+  const m = rec?.metrics || {};
+  const r = rec?.range || {};
+  return { ...m, bars: rec?.bars ?? r.bars ?? m.bars, periodMin: rec?.periodMin ?? r.periodMin, computeMs: r.computeMs ?? m.computeMs };
+}
+
+async function btLoadRuns() { try { return (await kvGet(BT_KV)) || []; } catch { return []; } }
+
+async function btSaveCurrent() {
+  const res = _bt.result;
+  if (!res) { updateStatus('先跑一次回测', true); return; }
+  const runs = await btLoadRuns();
+  const sum = res.sum;
+  const rec = {
+    id: 'bt' + Date.now().toString(36),
+    at: Date.now(),
+    name: res.name,
+    symbol: res.symbol,
+    periodMin: res.range.periodMin,
+    from: res.range.from, to: res.range.to, bars: res.range.bars,
+    truncated: !!res.range.truncated,
+    repaint: !!res.repaint,
+    params: res.params || {},
+    parity: res.parity || null,
+    inputs: res.inputs || {},
+    metrics: {
+      trades: sum.trades, net: +sum.net.toFixed(2), winRate: +sum.winRate.toFixed(4),
+      pf: sum.pf === Infinity ? 999 : +sum.pf.toFixed(2), maxDDpct: +sum.maxDDPct.toFixed(4),
+      sharpe: sum.sharpe == null ? null : +sum.sharpe.toFixed(2),
+      buyHold: sum.buyHold == null ? null : +sum.buyHold.toFixed(4),
+      fees: +(sum.fees || 0).toFixed(2), expectancy: +sum.expectancy.toFixed(2),
+      bars: sum.bars, periodMin: res.range.periodMin, computeMs: res.range.computeMs
+    },
+    curve: (sum.curve || []).slice(0, 600)
+  };
+  runs.unshift(rec);
+  const keep = runs.slice(0, 30);
+  await kvSet(BT_KV, keep).catch(() => {});
+  if ($('btSavedHint')) $('btSavedHint').textContent = `已保存（共 ${keep.length} 条）`;
+  await renderBtRuns();
+}
+
+async function btClearRuns() {
+  await kvSet(BT_KV, []).catch(() => {});
+  _bt.compare = [];
+  if ($('btCompare')) { $('btCompare').hidden = true; $('btCompare').innerHTML = ''; }
+  await renderBtRuns();
+  if ($('btSavedHint')) $('btSavedHint').textContent = '已清空';
+}
+
+/** 回测成交 → 图层数据（存档没有逐笔，只有「当前这次」能画） */
+function btTradePack(res) {
+  const sum = res?.sum;
+  if (!sum) return null;
+  const conv = (t, open) => ({
+    t0: t.entryTime, p0: Number(t.entryPrice),
+    t1: open ? null : t.exitTime, p1: open ? null : Number(t.exitPrice),
+    side: t.side === '空' ? 'short' : 'long',
+    pnl: open ? null : Number(t.pnl) || 0,
+    open: !!open
+  });
+  const rows = (sum.rows || []).map((t) => conv(t, false));
+  const opens = (res.openRows || []).map((t) => conv(t, true));
+  const trades = [...rows, ...opens].filter((t) => Number.isFinite(t.t0) && Number.isFinite(t.p0));
+  return { name: res.name || '回测', symbol: res.symbol || '', trades };
+}
+
+/** 「画到图上」开关：默认关（保持图面干净） */
+function btTogglePlot(force) {
+  const on = typeof force === 'boolean' ? force : !_bt.plotOn;
+  if (on && !_bt.result) { updateStatus('先跑一次回测', true); return false; }
+  _bt.plotOn = on;
+  if (!on) { setBtTrades(null); btRepaint(); }
+  else {
+    const pack = btTradePack(_bt.result);
+    setBtTrades(pack);
+    btRepaint();
+    const n = pack ? pack.trades.length : 0;
+    updateStatus(n ? `已把 ${n} 笔成交画到图上（切周期/换品种后需重画）` : '这次回测没有成交可画', !n);
+  }
+  const btn = $('btPlot');
+  if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  return on;
+}
+
+/** 触发图表重画：手动重画图层 + 让内核再排一帧（缩放/平移后会自然重画） */
+function btRepaint() {
+  try { window.__TT_BT_REPAINT__?.(); } catch (e) { logErr('bt:repaint-layer', e); }
+  const ch = state.app?.chart;
+  try {
+    const r = ch?.getVisibleRange?.();
+    if (r) ch.setVisibleRange(r);
+  } catch {}
+  setTimeout(() => { try { window.__TT_BT_REPAINT__?.(); } catch {} }, 80);
+}
+
+/** inputs 摘要（对比/标题用）：k=v · k=v … */
+function btInputSummary(inputs) {
+  const keys = Object.keys(inputs || {});
+  if (!keys.length) return '';
+  const head = keys.slice(0, 6).map((k) => `${k}=${inputs[k]}`).join(' · ');
+  return keys.length > 6 ? `${head} · +${keys.length - 6}` : head;
+}
+
+async function renderBtRuns() {
+  const box = $('btRuns');
+  if (!box) return;
+  const all = await btLoadRuns();
+  const cur = state.profile?.symbol;
+  const mode = $('btRunSym')?.value || 'cur';
+  const runs = mode === 'all' ? all : all.filter((r) => !cur || !r.symbol || r.symbol === cur);
+  if (!runs.length) {
+    box.innerHTML = `<div class="empty">${all.length
+      ? `当前品种（${cur || '—'}）没有历史回测；切到「全部品种」看其他 ${all.length} 条`
+      : '还没有保存过回测（跑完点「保存本次」）'}</div>`;
+    return;
+  }
+  box.innerHTML = runs.map((r) => {
+    const m = btMetricsOf(r);
+    const sel = _bt.compare.includes(r.id);
+    const nm = String(r.name || '策略').replace(/[<>&]/g, '');
+    const warn = r.repaint ? '<span class="warn" title="脚本含 request.security：HTF 数据可能重绘">⚠ </span>' : '';
+    return `<div class="r${sel ? ' sel' : ''}" data-id="${r.id}" title="${fmtTs(r.from)} → ${fmtTs(r.to)} · ${m.bars} 根 · ${m.periodMin}m${r.repaint ? ' · 含 request.security' : ''}">
+      <input type="checkbox" data-cmp="${r.id}"${sel ? ' checked' : ''}>
+      <span class="nm">${warn}${nm}<span class="muted">${r.symbol || '—'} · ${m.periodMin}m · ${fmtTsShort(r.from)} → ${fmtTsShort(r.to)} · ${Number(m.bars || 0).toLocaleString()} 根</span></span>
+      <span class="num ${m.net >= 0 ? 'pos' : 'neg'}">${m.net >= 0 ? '+' : ''}${Number(m.net).toFixed(2)}</span>
+      <span class="num">${(m.winRate * 100).toFixed(0)}%</span>
+      <span class="num">${(m.maxDDpct * 100).toFixed(1)}%</span>
+      <span class="num">${m.sharpe == null ? '—' : Number(m.sharpe).toFixed(2)}</span>
+      <span class="acts">
+        <button type="button" data-act="rename" title="改名（行内输入，Enter 确认 / Esc 取消）">✎</button>
+        <button type="button" data-act="export" title="导出这条存档（统计 + 曲线）CSV">⤓</button>
+        <button type="button" data-act="del" title="删除这条存档">✕</button>
+      </span>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.r').forEach((row) => {
+    const id = row.dataset.id;
+    row.onclick = async (e) => {
+      const btn = e.target && e.target.closest && e.target.closest('button[data-act]');
+      if (btn) {
+        e.stopPropagation();
+        e.preventDefault();
+        const act = btn.dataset.act;
+        if (act === 'rename') return btRenameRun(id);
+        if (act === 'export') return btExportRun(id);
+        if (act === 'del') return btDeleteRun(id);
+        return;
+      }
+      if (e.target && e.target.matches('input[type=checkbox]')) return;
+      btLoadRun(id);
+    };
+    const cb = row.querySelector('input[type=checkbox]');
+    if (cb) cb.onchange = () => btToggleCompare(id, cb.checked);
+  });
+  drawBtCompare();
+}
+
+/** 行内改名（不用 prompt：Enter 确认 / Esc 取消 / 失焦按确认处理） */
+async function btRenameRun(id) {
+  const row = document.querySelector(`#btRuns .r[data-id="${id}"]`);
+  const cell = row?.querySelector('.nm');
+  if (!cell || cell.querySelector('input')) return;
+  const runs = await btLoadRuns();
+  const rec = runs.find((r) => r.id === id);
+  if (!rec) return;
+  const old = String(rec.name || '策略');
+  const mark = cell.querySelector('.warn');
+  const input = document.createElement('input');
+  input.value = old;
+  input.maxLength = 40;
+  let settled = false;
+  const finish = async (commit) => {
+    if (settled) return;
+    settled = true;
+    const v = input.value.trim();
+    if (commit && v && v !== old) {
+      const list = await btLoadRuns();
+      const t = list.find((x) => x.id === id);
+      if (t) { t.name = v; await kvSet(BT_KV, list).catch(() => {}); }
+      if (_bt.result && _bt.result.name === old) _bt.result.name = v;
+      if ($('btSavedHint')) $('btSavedHint').textContent = '已改名';
+    }
+    await renderBtRuns();
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  };
+  input.onblur = () => finish(true);
+  cell.textContent = '';
+  if (mark) cell.appendChild(mark);
+  cell.appendChild(input);
+  input.focus();
+  input.select();
+}
+
+async function btDeleteRun(id, { force = false } = {}) {
+  const runs = await btLoadRuns();
+  const rec = runs.find((r) => r.id === id);
+  if (!rec) return;
+  let ok = true;
+  if (!force) {
+    ok = await confirmDialog({
+      title: '删除这条回测存档？',
+      desc: `${rec.name || '策略'} · ${fmtTs(rec.from)} → ${fmtTs(rec.to)} · ${Number(rec.bars || 0).toLocaleString()} 根（不可撤销）`,
+      ok: '删除'
+    });
+  }
+  if (!ok) return;
+  const next = runs.filter((r) => r.id !== id);
+  await kvSet(BT_KV, next).catch(() => {});
+  _bt.compare = _bt.compare.filter((x) => x !== id);
+  await renderBtRuns();
+  if ($('btSavedHint')) $('btSavedHint').textContent = `已删除（剩 ${next.length} 条）`;
+}
+
+/* ---- CSV 导出 ---- */
+const CRLF = String.fromCharCode(13, 10);
+const BOM = String.fromCharCode(0xFEFF);
+const csvCell = (v) => {
+  const t = String(v == null ? '' : v);
+  const needQ = t.indexOf('"') >= 0 || t.indexOf(',') >= 0
+    || t.indexOf(String.fromCharCode(10)) >= 0 || t.indexOf(String.fromCharCode(13)) >= 0;
+  return needQ ? '"' + t.split('"').join('""') + '"' : t;
+};
+const csvLine = (arr) => arr.map(csvCell).join(',');
+const safeName = (s) => {
+  let out = '';
+  for (const ch of String(s || 'bt')) {
+    const c = ch.codePointAt(0);
+    out += (/[0-9A-Za-z._-]/.test(ch) || c > 0x2e7f) ? ch : '_';
+  }
+  return out.replace(/_+/g, '_').slice(0, 40) || 'bt';
+};
+
+async function btCsvText(id) {
+  const runs = await btLoadRuns();
+  const rec = runs.find((r) => r.id === id);
+  if (!rec) return null;
+  const m = btMetricsOf(rec);
+  const L = [];
+  L.push(csvLine(['# TraderTrain 回测存档']));
+  L.push(csvLine(['名称', rec.name || '策略']));
+  L.push(csvLine(['品种', rec.symbol || '']));
+  L.push(csvLine(['周期', `${m.periodMin}m`]));
+  L.push(csvLine(['区间', `${new Date(rec.from).toISOString()} → ${new Date(rec.to).toISOString()}`]));
+  L.push(csvLine(['根数', m.bars]));
+  L.push(csvLine(['含 request.security', rec.repaint ? '是（可能重绘）' : '否']));
+  L.push(csvLine(['成交口径', rec.parity ? parityLabel(rec.parity) : '未记录']));
+  L.push(csvLine(['strategy() 参数', Object.entries(rec.params || {}).map(([k, v]) => `${k}=${v}`).join(' ') || '']));
+  L.push(csvLine(['input 参数', btInputSummary(rec.inputs) || '']));
+  L.push('');
+  L.push(csvLine(['指标', '值']));
+  for (const [k, label, fmt] of BT_METRIC_ROWS) L.push(csvLine([label, fmt(m[k]).replace(/^\+/, '')]));
+  L.push('');
+  L.push(csvLine(['# 权益曲线（抽稀）']));
+  L.push(csvLine(['i', 'equity']));
+  (rec.curve || []).forEach((v, i) => L.push(csvLine([i, v])));
+  const fname = `bt-${safeName(rec.name)}-${new Date(rec.from).toISOString().slice(0, 10)}.csv`;
+  return { text: BOM + L.join(CRLF), fname, rows: L.length, rec };
+}
+
+async function btExportRun(id) {
+  const out = await btCsvText(id);
+  if (!out) return;
+  download(out.fname, out.text, 'text/csv');
+  updateStatus(`已导出 ${out.fname}（${out.rows} 行）`);
+}
+
+/** 直接改名（行内输入的编程版，selftest 用） */
+async function btRenameRunInline(id, name) {
+  const v = String(name || '').trim();
+  if (!v) return false;
+  const list = await btLoadRuns();
+  const t = list.find((x) => x.id === id);
+  if (!t) return false;
+  t.name = v.slice(0, 40);
+  await kvSet(BT_KV, list).catch(() => {});
+  if (_bt.result && _bt.result.name === (t.name)) { /* 当前结果名不变即可 */ }
+  await renderBtRuns();
+  return true;
+}
+
+/** 导出「当前这次」回测的逐笔成交（存档不含逐笔，所以只能从刚跑完的结果导） */
+function btExportTrades() {
+  const res = _bt.result;
+  const rows = res?.sum?.rows || [];
+  if (!rows.length) {
+    updateStatus(res?.range?.archived ? '存档不含逐笔明细，请重新运行后再导出' : '没有可导出的成交（先跑一次回测）', true);
+    return;
+  }
+  const L = [];
+  L.push(csvLine(['# TraderTrain 回测成交明细']));
+  L.push(csvLine(['名称', res.name || '策略', '品种', res.symbol || '', '周期', `${res.range?.periodMin ?? 1}m`]));
+  L.push(csvLine(['区间', `${new Date(res.range?.from || 0).toISOString()} → ${new Date(res.range?.to || 0).toISOString()}`, '根数', res.range?.bars ?? '']));
+  L.push(csvLine(['input 参数', btInputSummary(res.inputs) || '']));
+  L.push('');
+  L.push(csvLine(['#', '方向', '数量', '开仓时间', '开仓价', '平仓时间', '平仓价', '盈亏', '持仓分钟']));
+  for (const t of rows) {
+    L.push(csvLine([
+      t.i, t.side, t.qty,
+      t.entryTime ? new Date(t.entryTime).toISOString() : '',
+      t.entryPrice ?? '', t.exitTime ? new Date(t.exitTime).toISOString() : '',
+      t.exitPrice ?? '', t.pnl,
+      t.bars != null ? t.bars : ''
+    ]));
+  }
+  const fname = `bt-trades-${safeName(res.name)}-${new Date(res.range?.from || Date.now()).toISOString().slice(0, 10)}.csv`;
+  download(fname, BOM + L.join(CRLF), 'text/csv');
+  updateStatus(`已导出 ${rows.length} 笔成交 → ${fname}`);
+}
+
+async function btLoadRun(id) {
+  const runs = await btLoadRuns();
+  const rec = runs.find((r) => r.id === id);
+  if (!rec) return;
+  const m = btMetricsOf(rec);
+  renderStratPanel({
+    sum: {
+      ...m,
+      initialCapital: 10000,
+      curve: rec.curve || [],
+      rows: [],
+      monthly: [],
+      fees: m.fees || 0,
+      openTrades: 0,
+      winStreak: 0, lossStreak: 0, avgWin: 0, avgLoss: 0
+    },
+    name: `${rec.name}（存档）`,
+    range: { from: rec.from, to: rec.to, bars: rec.bars, periodMin: rec.periodMin, spanMs: (rec.periodMin || 1) * 60000, computeMs: m.computeMs, archived: true },
+    params: rec.params || {},
+    inputs: rec.inputs || {},
+    repaint: !!rec.repaint,
+    symbol: rec.symbol
+  });
+  updateStatus(`已载入存档：${rec.name} · ${fmtTs(rec.from)} → ${fmtTs(rec.to)}`);
+}
+
+function btToggleCompare(id, on) {
+  const set = new Set(_bt.compare);
+  if (on) set.add(id); else set.delete(id);
+  _bt.compare = [...set].slice(-2);          // 最多两个
+  document.querySelectorAll('#btRuns input[type=checkbox]').forEach((cb) => { cb.checked = _bt.compare.includes(cb.dataset.cmp); });
+  document.querySelectorAll('#btRuns .r').forEach((r) => r.classList.toggle('sel', _bt.compare.includes(r.dataset.id)));
+  drawBtCompare();
+}
+
+async function drawBtCompare() {
+  const box = $('btCompare');
+  const hint = $('stratCmpHint');
+  if (!box) return;
+  if (_bt.compare.length !== 2) {
+    box.hidden = true; box.innerHTML = '';
+    if (hint) hint.textContent = _bt.compare.length === 1 ? '再勾一个就能对比' : '';
+    const res = _bt.result;                    // 退出对比：把当前这次回测的曲线画回来
+    if (res) requestAnimationFrame(() => { try { drawCurve($('stratCurve'), res.sum.curve); } catch {} });
+    return;
+  }
+  const runs = await btLoadRuns();
+  const [a, b] = _bt.compare.map((id) => runs.find((r) => r.id === id)).filter(Boolean);
+  if (!a || !b) { box.hidden = true; return; }
+  const ma = btMetricsOf(a), mb = btMetricsOf(b);
+  const head = `<div class="row head"><span>指标</span><span class="num">A</span><span class="num">B</span><span class="num">Δ(B−A)</span></div>`;
+  const rows = BT_METRIC_ROWS.map(([k, label, fmt]) => {
+    const va = ma[k], vb = mb[k];
+    let d = '—';
+    if (typeof va === 'number' && typeof vb === 'number' && Number.isFinite(va) && Number.isFinite(vb)) {
+      const delta = vb - va;
+      const pctKeys = k === 'winRate' || k === 'maxDDpct' || k === 'buyHold';
+      const intKeys = k === 'trades' || k === 'bars' || k === 'periodMin';
+      if (pctKeys) d = (delta >= 0 ? '+' : '') + (delta * 100).toFixed(2) + 'pp';
+      else if (intKeys) d = (delta >= 0 ? '+' : '') + Math.round(delta);
+      else d = (delta >= 0 ? '+' : '') + delta.toFixed(2);
+    }
+    return `<div class="row"><span>${label}</span><span class="num">${fmt(va)}</span><span class="num">${fmt(vb)}</span><span class="num">${d}</span></div>`;
+  }).join('');
+  const meta = `<div class="row head"><span class="nm" style="grid-column:1 / -1">A：${String(a.name).slice(0, 20)} · ${fmtTsShort(a.from)}→${fmtTsShort(a.to)} ｜ B：${String(b.name).slice(0, 20)} · ${fmtTsShort(b.from)}→${fmtTsShort(b.to)}</span></div>`;
+  const inA = btInputSummary(a.inputs) || '—';
+  const inB = btInputSummary(b.inputs) || '—';
+  const inputRow = `<div class="row"><span>参数 A</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${inA}">${inA.slice(0, 58)}</span></div>`
+    + `<div class="row"><span>参数 B</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${inB}">${inB.slice(0, 58)}</span></div>`
+    + (inA !== inB ? '<div class="row"><span class="warn">参数不同（数字不可直接比）</span><span class="num" style="grid-column:2 / -1"></span></div>' : '');
+  const pa = a.parity ? parityLabel(a.parity) : '未记录';
+  const pb = b.parity ? parityLabel(b.parity) : '未记录';
+  const parityRow = `<div class="row"><span>口径 A</span><span class="num" style="text-align:left;grid-column:2 / -1">${pa}</span></div>`
+    + `<div class="row"><span>口径 B</span><span class="num" style="text-align:left;grid-column:2 / -1">${pb}</span></div>`
+    + (pa !== pb ? '<div class="row"><span class="warn">口径不同（数字不可直接比）</span><span class="num" style="grid-column:2 / -1"></span></div>' : '');
+  box.innerHTML = meta + head + rows + inputRow + parityRow;
+  box.hidden = false;
+  if (hint) hint.textContent = 'A 实线 / B 虚线（点「载入」看单条）';
+  requestAnimationFrame(() => drawCurve($('stratCurve'), [
+    { curve: a.curve || [], color: '#8adeff' },
+    { curve: b.curve || [], color: '#f0b90b' }
+  ]));
+}
+
+function renderStratPanel(result, name) {
+  // 新调用：{sum, name, range, ...}；旧调用（selftest / 存档）：直接给 sum
+  const wrap = result && result.sum ? result : { sum: result || null, name: name || '策略', range: null };
+  const sum = wrap.sum;
+  const stats = $('stratStats');
+  const rows = $('stratTrades');
+  const meta = $('stratMeta');
+  const monthlyBox = $('stratMonthly');
+  const tradeHint = $('stratTradeHint');
+  if (!stats) return;
+  if (!sum) {
+    stats.innerHTML = '';
+    rows.innerHTML = '<div class="strat-empty">这个脚本没有产生成交</div>';
+    if (monthlyBox) monthlyBox.innerHTML = '';
+    meta.textContent = `${wrap.name} · 无回测数据`;
+    return;
+  }
+  const money = (v) => (Number(v) >= 0 ? '+' : '') + Number(v || 0).toFixed(2);
+  const pct = (v, d = 1) => (v == null || !Number.isFinite(Number(v)) ? '—' : (Number(v) * 100).toFixed(d) + '%');
+  const num = (v, d = 2) => (v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(d));
+  const items = [
+    ['成交笔数', String(sum.trades ?? 0)],
+    ['净盈亏', money(sum.net)],
+    ['胜率', pct(sum.winRate)],
+    ['盈亏比 PF', sum.pf === Infinity || sum.pf >= 999 ? '∞' : num(sum.pf)],
+    ['最大回撤', `${num(sum.maxDD)}${sum.maxDDPct ? ` (${pct(sum.maxDDPct, 2)})` : ''}`],
+    ['夏普（日/252）', num(sum.sharpe)],
+    ['买持基准', pct(sum.buyHold)],
+    ['手续费', num(sum.fees)],
+    ['期望/笔', money(sum.expectancy)],
+    ['连胜/连亏', `${sum.winStreak ?? 0} / ${sum.lossStreak ?? 0}`],
+    ['持仓时间', pct(sum.exposure, 0)],
+    ['年化 CAGR', pct(sum.cagr)]
+  ];
+  stats.innerHTML = items.map(([k, v]) => `<div class="it"><span>${k}</span><b>${v}</b></div>`).join('');
+
+  const r = wrap.range || null;
+  const bits = [wrap.name || '策略', wrap.symbol || state.profile?.symbol || ''];
+  if (r) {
+    bits.push(`${r.periodMin ?? 1}m`, `${Number(r.bars || sum.bars || 0).toLocaleString()} 根`,
+      `${fmtTs(r.from)} → ${fmtTs(r.to)}`);
+    if (r.truncated) bits.push(`已按上限 ${BT_MAX_BARS.toLocaleString()} 根截断`);
+    if (r.archived) bits.push('存档');
+    else if (r.totalMs != null) bits.push(`取数 ${r.fetchMs ?? '—'} ms · 计算 ${((r.computeMs ?? 0) / 1000).toFixed(1)} s`);
+  } else {
+    bits.push(`${sum.bars ?? '—'} 根（图表窗口）`);
+  }
+  bits.push(`本金 ${sum.initialCapital ?? 10000}`);
+  const par = wrap.parity || sum.parity || null;
+  if (par) bits.push(`口径 ${parityLabel(par)}`);
+  if (par && par.unsupported && par.unsupported.length) {
+    bits.push(`⚠ ${par.unsupported.join('/')} 引擎未实现（按普通 OHLC 回测，结论偏乐观）`);
+  }
+  if (wrap.repaint) bits.push('⚠ 含 request.security：HTF 数据可能重绘');
+  const ins = btInputSummary(wrap.inputs || {});
+  if (ins) bits.push(`参数 ${ins}`);
+  meta.textContent = bits.filter(Boolean).join(' · ');
+
+  if (monthlyBox) {
+    const ms = (sum.monthly || []).slice(-24);
+    monthlyBox.innerHTML = ms.length
+      ? ms.map((m) => `<span class="m ${m.pnl >= 0 ? 'pos' : 'neg'}">${m.ym} ${m.pnl >= 0 ? '+' : ''}${m.pnl.toFixed(0)}</span>`).join('')
+      : '<span class="m">无月度数据（存档或未平仓）</span>';
+  }
+
+  const fmtT = (ts) => (ts ? fmtTs(ts) : '—');
+  const fmtQ = (q) => {
+    const n = Number(q);
+    if (!Number.isFinite(n)) return '—';
+    const a = Math.abs(n);
+    if (a === 0) return '0';
+    return a >= 1 ? n.toFixed(2) : n.toPrecision(2);     // 极小仓位（引擎 percent_of_equity 首笔）别显示成 0.00
+  };
+  const head = '<div class="r head"><span>#</span><span>方向</span><span>数量</span><span>开仓</span><span>平仓</span><span>盈亏</span></div>';
+  const all = sum.rows || [];
+  const body = all.slice(0, 300).map((t) => `<div class="r">
+      <span>${t.i}</span><span>${t.side}</span><span>${fmtQ(t.qty)}</span>
+      <span>${fmtT(t.entryTime)}<br>${t.entryPrice != null ? fmtPrice(t.entryPrice, state.profile?.symbol) : '—'}</span>
+      <span>${fmtT(t.exitTime)}<br>${t.exitPrice != null ? fmtPrice(t.exitPrice, state.profile?.symbol) : '—'}</span>
+      <b class="${t.pnl >= 0 ? 'pos' : 'neg'}">${money(t.pnl)}</b>
+    </div>`).join('');
+  rows.innerHTML = head + (body || `<div class="strat-empty">${r?.archived ? '存档只保留统计与曲线；逐笔明细请重新运行' : '没有已平仓交易'}</div>`);
+  if (tradeHint) tradeHint.textContent = all.length ? `前 ${Math.min(300, all.length)} / 共 ${all.length} 笔` : '';
+  // 抽屉有开合动画：rAF 一帧时 canvas 还可能是 300px 的初始宽度，补两拍再画
+  // 对比视图开着时不要覆盖（那是两条曲线的叠画，见 drawBtCompare）
+  const paint = () => {
+    if ($('btCompare') && !$('btCompare').hidden) return;
+    try { drawCurve($('stratCurve'), sum.curve); } catch {}
+  };
+  requestAnimationFrame(() => requestAnimationFrame(paint));
+  setTimeout(paint, 140);
+}
+
+/* ---- 从其他图复制绘制 ---- */
+
+async function renderCopyDrawList() {
+  const box = $('copyDrawList');
+  box.innerHTML = '';
+  const symbol = state.profile?.symbol;
+  const cur = state.app?.periodKey;
+  const found = [];
+  for (const p of PERIODS) {
+    if (p.key === cur) continue;
+    let items = null;
+    try { items = await kvGet(`draw:${symbol}:${p.key}`); } catch {}
+    if (Array.isArray(items) && items.length) found.push({ key: p.key, label: p.label, items });
+  }
+  if (!found.length) {
+    box.innerHTML = '<div class="sub-empty">没有其他周期的绘图</div>';
+    return;
+  }
+  for (const f of found) {
+    const b = document.createElement('button');
+    b.className = 'sub-item';
+    b.innerHTML = `<span>${f.label} 周期</span><small>${f.items.length} 条</small>`;
+    b.onclick = () => copyDrawings(f);
+    box.appendChild(b);
+  }
+}
+
+async function copyDrawings(from) {
+  const draw = state.draw;
+  const list = state.app?.bars?.allBars() || [];
+  if (!draw || !list.length) return;
+  // 按「整段数据范围」判断能否复制（不在当前可视窗口也可以，滚过去就能看到）
+  const first = state.profile?.first ?? list[0].timestamp;
+  const last = state.profile?.last ?? list[list.length - 1].timestamp;
+  let added = 0;
+  for (const it of from.items) {
+    const pts = (it.points || []).filter(pt => pt.timestamp >= first && pt.timestamp <= last);
+    if (pts.length) { draw.items.push({ name: it.name, points: pts }); added++; }
+  }
+  if (!added) { updateStatus(`${from.label} 周期的绘图不在当前数据范围内`); return; }
+  const shown = draw.restore();
+  await draw.persist();
+  updateStatus(`已从 ${from.label} 周期复制 ${added} 条绘图${shown < added ? '（部分在当前视图外）' : ''}`);
+  closeCtx();
+}
+
+/** 正在画图（折线取点中 / 普通工具已落部分点）时，右键应该“结束/取消绘制”，不弹菜单 */
+function abortDrawingIfAny() {
+  const d = state.draw;
+  if (!d) return false;
+  const done = () => { state._suppressCtxUntil = Date.now() + 500; renderTools(); };
+  if (d._poly) { d.endPolyline(true); done(); return true; }
+  if (d.pending) { d.cancelPending(); done(); return true; }
+  return false;
+}
+
+/** 右键收尾绘制后，紧跟的 contextmenu 要吞掉，否则会连带弹出图表菜单 */
+function ctxSuppressed() { return Date.now() < (state._suppressCtxUntil || 0); }
+
+function wireContextMenu() {
+  // 右键：整页都拦掉浏览器原生菜单（只放过输入框/文本域），
+  // 只有落在图表区域里才弹我们自己的菜单。
+  const editable = (el) => !!(el && el.closest && el.closest('input, textarea, [contenteditable="true"]'));
+  const inChart = (el) => !!(el && el.closest && el.closest('#chart'));
+  // TAB 条有自己的右键菜单（重命名/关闭/新建），别被图表的全局拦截吃掉
+  const inTabs = (el) => !!(el && el.closest && el.closest('#tabList, #tabMenu'));
+
+  // 注：菜单只在 contextmenu 里打开（mousedown 只负责拦默认行为 + 收尾绘制），
+  // 否则同一次右键里“点外部关闭菜单”的监听会把刚打开的菜单立刻关掉。
+  const onRightDown = (e) => {
+    if (e.button !== 2) return;
+    if (inTabs(e.target)) return;
+    if (editable(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    abortDrawingIfAny();                  // 绘制中：右键 = 收尾
+    if (!inChart(e.target)) closeCtx();
+  };
+  const onCtx = (e) => {
+    if (inTabs(e.target)) return;
+    if (editable(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (abortDrawingIfAny()) return;
+    if (ctxSuppressed()) return;
+    if (inChart(e.target)) openCtx(e.clientX, e.clientY);
+    else closeCtx();
+  };
+
+  // 挂 document（capture），图表/工具栏/状态栏任何位置右键都不会再弹浏览器菜单
+  document.addEventListener('mousedown', (e) => { if (e.button === 2) onRightDown(e); }, true);
+  document.addEventListener('contextmenu', onCtx, true);
+
+  $('ctxMenu').querySelectorAll('.mi').forEach(item => {
+    item.addEventListener('mouseenter', () => {
+      const sub = item.dataset.sub;
+      if (sub === 'layout') { syncLayoutUI(); openSub('layoutPanel', item); }
+      else if (sub === 'draw') { renderCopyDrawList(); openSub('copyDrawPanel', item); }
+      else closeSubs();
+    });
+    item.addEventListener('click', () => {
+      const act = item.dataset.act;
+      if (act === 'reset') { resetChartView(); closeCtx(); }
+      else if (act === 'copy') { copyChartImage(); closeCtx(); }
+      else if (act === 'limit-buy') { placeLimitAtPrice('long', Number($('ctxMenu').dataset.price)); closeCtx(); }
+      else if (act === 'limit-sell') { placeLimitAtPrice('short', Number($('ctxMenu').dataset.price)); closeCtx(); }
+      else if (act === 'set-sl') { applyStopAtPrice('sl', Number($('ctxMenu').dataset.price)); closeCtx(); }
+      else if (act === 'set-tp') { applyStopAtPrice('tp', Number($('ctxMenu').dataset.price)); closeCtx(); }
+      else if (act === 'flat') { flatAtMarket(); closeCtx(); }
+      else if (act === 'cancel-orders') { cancelAllOrders(); closeCtx(); }
+      else if (item.dataset.sub === 'layout') { syncLayoutUI(); openSub('layoutPanel', item); }
+      else if (item.dataset.sub === 'draw') { renderCopyDrawList(); openSub('copyDrawPanel', item); }
+    });
+  });
+
+  $('closeLayout').onclick = () => { $('layoutPanel').hidden = true; };
+  $('lyDone').onclick = () => { $('layoutPanel').hidden = true; };
+  $('closeCopyDraw').onclick = () => { $('copyDrawPanel').hidden = true; };
+
+  // 版面设置控件
+  [...$('bgMode').children].forEach(b => {
+    b.onclick = () => commitLayout({ bgMode: b.dataset.mode });
+  });
+  $('lyBg').oninput = (e) => commitLayout({ bg: e.target.value, bgMode: 'custom' });
+  $('lyGrid').onchange = (e) => commitLayout({ grid: e.target.checked });
+  $('lyGridColor').oninput = (e) => commitLayout({ gridColor: e.target.value });
+  $('lyUp').oninput = (e) => commitLayout({ up: e.target.value });
+  $('lyDown').oninput = (e) => commitLayout({ down: e.target.value });
+  $('lyUpBorder').oninput = (e) => commitLayout({ upBorder: e.target.value });
+  $('lyDownBorder').oninput = (e) => commitLayout({ downBorder: e.target.value });
+  $('lyBorderAuto').onchange = (e) => {
+    const on = e.target.checked;
+    commitLayout(on ? { borderAuto: true } : { borderAuto: false, upBorder: state.layout.up, downBorder: state.layout.down });
+  };
+  $('lyReset').onclick = () => {
+    state.layout = normalize(null);
+    applyThemePaneLayout();
+    syncLayoutUI();
+    saveLayout(state.layout);
+  };
+
+  // 点外面 / Esc 关闭
+  document.addEventListener('mousedown', (e) => {
+    if ($('ctxMenu').hidden) return;
+    if ($('ctxMenu').contains(e.target) || $('layoutPanel').contains(e.target) || $('copyDrawPanel').contains(e.target)) return;
+    closeCtx();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('ctxMenu').hidden) closeCtx();
+  });
+}
+
+/* ---- 对外接口：main.js 只留同名薄壳；_bt 导出成活对象，属性读取照旧 ---- */
+export {
+  runPineBacktest, btCancel, btSaveCurrent, btExportTrades, btTogglePlot,
+  btClearRuns, renderBtRuns, btLoadRuns, btRangeSpec, btRenameRunInline,
+  btDeleteRun, btExportRun, btCsvText, wireContextMenu, renderStratPanel,
+};
+export { _bt as btState };
