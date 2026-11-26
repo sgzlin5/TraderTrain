@@ -4132,9 +4132,7 @@ async function checkPine() {
   const src = $('pineSrc').value.trim();
   if (!src) { pineMsg('源码为空', true); return null; }
   if (!state.app) { pineMsg('先导入并加载数据', true); return null; }
-  const bars = state.app.bars.allBars();
-  pineMsg('编译中…');
-  const { compilePine } = await import('./pine.js');
+  pineMsg('检查中…');
   // 编辑器里的源码即当前编辑对象，参数改动要作用在这份源码上
   state.pineEntry = { ...(state.pineEntry || {}), src, name: $('pineName').value.trim() || 'PINE 指标' };
   const inputs = state.pineEntry.inputs || null;
@@ -4146,12 +4144,16 @@ async function checkPine() {
   for (const h of compat.hits) notes.push((h.level === 'bad' ? '✕ ' : '! ') + h.msg);
   if (!compat.hasPlot) notes.push('✕ 脚本里没有 plot()：数值型输出才算指标，label/table/box 画的东西不会上图');
 
-  const r = await compilePine(src, bars, inputs, state.profile?.symbol);
+  // 与「应用」同一条路：内核 PineEngine 真跑一遍再摘掉。
+  // 所以检查通过 = 应用能起，不再有 PineTS 说能跑、内核说不能的第二份口径。
+  const r = await state.pine.check({
+    src, name: state.pineEntry.name, inputs, overlay: state.pineEntry.overlay
+  });
   if (!r.ok) {
-    pineMsg([`编译失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
+    pineMsg([`检查失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
     return null;
   }
-  const head = `编译通过：${r.names.length} 条输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
+  const head = `检查通过：${r.names.length} 条输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
   if (!r.names.length) notes.unshift('请注意：这次没有任何数值输出，图上不会出现线');
   pineMsg([head, ...notes].join('\n'), compat.worst === 'bad' || !r.names.length);
   renderInputs(parseInputs(src), state.pineEntry?.inputs || {});

@@ -13,7 +13,8 @@ import { kvGet } from './db.js';
 import { setLayer, setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
 import {
   addNativeType, nativeTypes, supportedNames, calcLen,
-  setFigures, setLastValue, setRows, styleOverride
+  setFigures, setLastValue, setRows, styleOverride,
+  setPine, pineOf, dropPine
 } from './indState.js';
 
 const V = () => window.VelaSDK;
@@ -717,11 +718,17 @@ export async function resolvePineImport(path) {
 }
 
 /* ---------------- Pine 管理器（Vela 版） ---------------- */
+/** 内核报错里的行号（与 pine.js 旧口径同一套正则） */
+function pineErrLine(msg) {
+  const s = String(msg || '');
+  const m = s.match(/line[^\d]*(\d+)/i) || s.match(/\sat\s+(\d+):(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
 /** 公开面 = 旧 pine.js 的 PineManager（apply/list/remove/compute/clear/symbol/findByIndName） */
-/** Pine 指标快照：window.__TT_PINE_IND[indName] = { names, data:[{key:val}], lines } */
+/** Pine 指标快照：indState 里按 indName 存 { names, data:[{key:val}], lines } */
 function publishPine(item, plots, entry) {
-  window.__TT_PINE_IND = window.__TT_PINE_IND || {};
-  const rec = (window.__TT_PINE_IND[item.indName] = window.__TT_PINE_IND[item.indName] || {
+  const rec = pineOf(item.indName) || setPine(item.indName, {
     kernelId: item.kernelId, names: item.names, data: [], lines: []
   });
   rec.kernelId = item.kernelId;
@@ -783,7 +790,8 @@ export class PineManagerV {
         ...(entry.inputs ? { inputs: entry.inputs } : {})
       });
       if (!res || res.ok === false) {
-        return { ok: false, error: (res && (res.error?.message || res.error)) || 'runScript 失败' };
+        const msg = String((res && (res.error?.message || res.error)) || 'runScript 失败');
+        return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
       }
       // Vela 的 runScript 只回最新一根：{ ok, run:{ id, title, plots:{...} }, onUpdate, remove }
       const run = res.run || {};
@@ -812,9 +820,46 @@ export class PineManagerV {
       } catch {}
       this.items = this.items.filter(x => x.id !== item.id);
       this.items.push(item);
-      return { ok: true, names, overlay: item.overlay, title: item.title, plots: res.plots || null, alerts: res.alerts || [] };
+      return { ok: true, names, overlay: item.overlay, title: item.title, plots: run.plots || null, warnings: run.warnings || [] };
     } catch (e) {
-      return { ok: false, error: String(e?.message || e) };
+      const msg = String(e?.message || e);
+      return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
+    }
+  }
+
+  /** 检查（不落图）：与 apply 走同一条路 —— 同一个 ensureEngine、同一份 preprocessPineV、
+   *  同一个 chart.runScript，成功后立刻 remove。所以「检查通过」等价于「应用能起」，
+   *  不再有 PineTS 说能跑、内核说不能的第二份口径。返回 { ok, names, title, overlay, line, error }。 */
+  async check(entry) {
+    if (!this.chart) return { ok: false, error: '图表未就绪' };
+    await this.ensureEngine();
+    const src = preprocessPineV(entry.src);
+    // 一次性 id：不占用指标列表、不写 pine:map、不影响已挂的同名脚本
+    const id = 'chk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    try {
+      const res = await this.chart.runScript(src, {
+        id,
+        ...(entry.inputs ? { inputs: entry.inputs } : {})
+      });
+      if (!res || res.ok === false) {
+        const msg = String((res && (res.error?.message || res.error)) || 'runScript 失败');
+        return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
+      }
+      const run = res.run || {};
+      const out = {
+        ok: true,
+        names: Object.keys(run.plots || {}),
+        title: run.title || entry.name || 'PINE 指标',
+        kind: run.kind || 'indicator',
+        overlay: run.kind !== 'indicator' ? true : (entry.overlay ?? true),
+        warnings: Array.isArray(run.warnings) ? run.warnings.slice(0, 5) : []
+      };
+      // 检查不留痕：内核在编译失败时本来就不留图例行，这里把成功的那次也摘掉
+      try { await (res.remove || res.run?.remove)?.(); } catch {}
+      return out;
+    } catch (e) {
+      const msg = String(e?.message || e);
+      return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
     }
   }
 
@@ -827,7 +872,7 @@ export class PineManagerV {
       if (it) {
         try { it._off?.(); } catch {}
         try { (it._res?.remove || it._res?.run?.remove)?.(); } catch {}
-        delete (window.__TT_PINE_IND || {})[it.indName];
+        dropPine(it.indName);
         try { await forgetPine(it.indName, it.id); } catch {}
       }
       const h = (this.chart.indicators?.() || []).find(x => x.id === id);

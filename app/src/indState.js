@@ -121,6 +121,30 @@ export function supportedNames() {
   return [...NATIVE_TYPES].map((t) => t.replace(/^TT_/, ''));
 }
 
+/* ---------------- Pine 脚本指标的运行快照 ---------------- */
+
+/** indName（'PINE_<kernelId>'） → { kernelId, names, name, data:[{key:val}], lines }
+ *  形态保留旧口径（面板/图例/自检按它读），只是不再放 window 上。 */
+const PINE = new Map();
+
+export function setPine(indName, rec) {
+  PINE.set(indName, rec);
+  return rec;
+}
+
+export function pineOf(indName) {
+  return PINE.get(indName) || null;
+}
+
+/** 全部快照（旧口径 `window.__TT_PINE_IND` 的只读替身） */
+export function pineSnapshots() {
+  return Object.fromEntries(PINE);
+}
+
+export function dropPine(indName) {
+  PINE.delete(indName);
+}
+
 /* ---------------- 整指标下线 ---------------- */
 
 /** 清掉「上一份实例留下的偏好」：参数个数与线色覆盖。
