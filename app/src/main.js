@@ -21,8 +21,8 @@ import {
   SessionStore, computeStats, tradesToCsv, sessionToJson, download, captureChart, captureWindowShot
 } from './session.js';
 import {
-  SAMPLE_PINE, parseInputs, libList, libSave, libRemove,
-  loadPineMap, loadPineActive, scanCompat, compileBacktest, cancelBacktest
+  SAMPLE_PINE, parseInputs,
+  loadPineMap, compileBacktest, cancelBacktest
 } from './pine.js';
 import { fetchRange, analyze as analyzeBacktest, btParity, parityLabel, BT_MAX_BARS, BT_SLOW_BARS, parseStrategyParams } from './backtest.js';
 import { DEFAULT_LAYOUT, normalize, loadLayout, saveLayout, applyLayout as chartApplyLayout, loadTheme, saveTheme, applyThemeMode, migrateLayoutColors, THEMES, themeMeta } from './theme.js';
@@ -31,6 +31,7 @@ import { fmtTs, fmtTsShort, fmtDay, fmtLocalInput } from './fmt.js';
 import { decideCatchUp } from './replayPolicy.js';
 import { registerClose, installEscape } from './escStack.js';
 import * as indUi from './indUi.js';   // [7a-2] 指标 UI 族（图例 / 指标库 / 参数设置）
+import * as pineUi from './pineUi.js';  // [7b] Pine 指标面板（编辑器 / 指标库 / 应用到图）
 import {
   paneCount, applyPaneLayout,
   loadIndPrefs, IND_CATS, loadFavs, loadCombos
@@ -136,11 +137,6 @@ function logErr(where, e) {
 
 function msg(text, bad = false) {
   const el = $('importMsg');
-  el.textContent = text || '';
-  el.classList.toggle('bad', !!bad);
-}
-function pineMsg(text, bad = false) {
-  const el = $('pineMsg');
   el.textContent = text || '';
   el.classList.toggle('bad', !!bad);
 }
@@ -3290,207 +3286,17 @@ function wireContextMenu() {
   });
 }
 
-/* ---------------- Pine 指标 ---------------- */
-
-/** 刷新页面后把上次上图的 Pine 指标重新算一遍挂回来（否则管理器为空，设置面板也认不出来） */
-async function restorePineIndicators() {
-  try {
-    const ids = await loadPineActive();
-    if (!ids?.length) return 0;
-    const chart = state.app?.chart;
-    if (!chart) return 0;
-    const bars = state.app?.bars?.allBars?.() || [];
-    if (!bars?.length) return 0;
-    const lib = await libList();
-    let n = 0;
-    for (const id of ids) {
-      const entry = lib.find(e => e.id === id);
-      if (!entry) continue;
-      const r = await state.pine.apply({ ...entry }, bars);
-      if (r?.ok) n++;
-    }
-    state.pineMap = await loadPineMap();
-    renderPineApplied?.();
-    updateIndBadge();
-    refreshLegend();
-    return n;
-  } catch (e) { console.warn('[pine restore]', e?.message); return 0; }
-}
-
-async function refreshPine() {
-  if (!state.pine || !state.app) return;
-  const bars = state.app.bars.allBars();
-  if (!bars.length) return;
-  const applied = state.pine.list();
-  for (const it of applied) {
-    const entry = (await libList()).find(x => x.id === it.id);
-    if (entry) await state.pine.apply(entry, bars);
-  }
-  renderPineApplied();
-}
-
-function renderPineApplied() {
-  const box = $('pineApplied');
-  const list = state.pine ? state.pine.list() : [];
-  box.innerHTML = list.length
-    ? list.map(it => `<div class="t"><span>${it.name} <span class="muted">${it.names.join('/')} · ${it.overlay ? '主图' : '子图'}</span></span>
-        <button class="ghost" data-rm="${it.id}">移除</button></div>`).join('')
-    : '<div class="muted">还没有上图的指标</div>';
-  box.querySelectorAll('button[data-rm]').forEach(b => {
-    b.onclick = () => {
-      state.pine.remove(b.dataset.rm);
-      renderPineApplied();
-      updateIndBadge();
-    };
-  });
-}
-
-async function renderLib() {
-  const list = await libList();
-  const ul = $('libList');
-  ul.innerHTML = list.length ? '' : '<li class="muted">（空）保存后出现在这里</li>';
-  for (const e of list) {
-    const li = document.createElement('li');
-    li.innerHTML = `<span>${e.name}<div class="meta">${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符</div></span>`;
-    const box = document.createElement('span');
-    const use = document.createElement('button');
-    use.textContent = '载入';
-    use.onclick = () => {
-      state.pineEntry = { ...e };
-      $('pineName').value = e.name;
-      $('pineSrc').value = e.src;
-      renderInputs(parseInputs(e.src), e.inputs || {});
-      pineMsg(`已载入「${e.name}」`);
-    };
-    const apply = document.createElement('button');
-    apply.textContent = '上图';
-    apply.onclick = async () => {
-      const bars = state.app.bars.allBars();
-      const r = await state.pine.apply({ ...e }, bars);
-      pineMsg(r.ok ? `已上图：${r.names.join(', ')}` : `失败：${r.error}`, !r.ok);
-      renderPineApplied();
-    };
-    const del = document.createElement('button');
-    del.className = 'ghost'; del.textContent = '删除';
-    del.onclick = async () => {
-      await libRemove(e.id);
-      state.pine?.remove(e.id);
-      renderPineApplied();
-      await renderLib();
-    };
-    box.append(use, apply, del);
-    li.appendChild(box);
-    ul.appendChild(li);
-  }
-}
-
-/** 读编辑器里的参数（#pineInputs） */
-function readEditorInputs() {
-  const out = {};
-  const box = $('pineInputs');
-  if (!box) return out;
-  for (const el of box.querySelectorAll('[data-piname]')) {
-    const k = el.dataset.piname, t = el.dataset.pitype;
-    if (t === 'bool') out[k] = el.checked;
-    else if (t === 'int') { const n = parseInt(el.value, 10); if (Number.isFinite(n)) out[k] = n; }
-    else if (t === 'float') { const n = parseFloat(el.value); if (Number.isFinite(n)) out[k] = n; }
-    else if (el.value !== '') out[k] = el.value;
-  }
-  return out;
-}
-
-function renderInputs(inputs, values = {}) {
-  const wrap = $('pineInputsWrap');
-  const box = $('pineInputs');
-  if (!inputs.length) { wrap.hidden = true; box.innerHTML = ''; return; }
-  wrap.hidden = false;
-  box.innerHTML = '';
-  for (const p of inputs) {
-    const label = document.createElement('span');
-    label.textContent = `${p.title} (${p.type})`;
-    const inp = document.createElement('input');
-    inp.type = p.type === 'bool' ? 'checkbox' : (p.type === 'string' ? 'text' : 'number');
-    inp.dataset.piname = p.title;
-    inp.dataset.pitype = p.type;
-    if (p.type === 'bool') inp.checked = values[p.title] ?? values[p.name] ?? p.def;
-    else inp.value = values[p.title] ?? values[p.name] ?? p.def;
-    inp.onchange = async () => {
-      const entry = state.pineEntry;
-      if (!entry) return;
-      const v = p.type === 'bool' ? inp.checked : (p.type === 'string' ? inp.value : Number(inp.value));
-      entry.inputs = { ...(entry.inputs || {}), [p.title]: v };
-      const bars = state.app.bars.allBars();
-      const r = await state.pine.apply(entry, bars);
-      pineMsg(r.ok ? `参数已应用（${p.title}=${v}）` : `应用失败：${r.error}`, !r.ok);
-      renderPineApplied();
-    };
-    box.append(label, inp);
-  }
-}
-
-async function checkPine() {
-  const src = $('pineSrc').value.trim();
-  if (!src) { pineMsg('源码为空', true); return null; }
-  if (!state.app) { pineMsg('先导入并加载数据', true); return null; }
-  pineMsg('检查中…');
-  // 编辑器里的源码即当前编辑对象，参数改动要作用在这份源码上
-  state.pineEntry = { ...(state.pineEntry || {}), src, name: $('pineName').value.trim() || 'PINE 指标' };
-  const inputs = state.pineEntry.inputs || null;
-
-  // 先做兼容性预检：v6 / 绘图原语 / 表格这些在 v5 运行时会被静默忽略
-  const compat = scanCompat(src);
-  const notes = [];
-  if (compat.versionNote) notes.push(compat.versionNote);
-  for (const h of compat.hits) notes.push((h.level === 'bad' ? '✕ ' : '! ') + h.msg);
-  if (!compat.hasPlot) notes.push('✕ 脚本里没有 plot()：数值型输出才算指标，label/table/box 画的东西不会上图');
-
-  // 与「应用」同一条路：内核 PineEngine 真跑一遍再摘掉。
-  // 所以检查通过 = 应用能起，不再有 PineTS 说能跑、内核说不能的第二份口径。
-  const r = await state.pine.check({
-    src, name: state.pineEntry.name, inputs, overlay: state.pineEntry.overlay
-  });
-  if (!r.ok) {
-    pineMsg([`检查失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
-    return null;
-  }
-  const head = `检查通过：${r.names.length} 条输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
-  if (!r.names.length) notes.unshift('请注意：这次没有任何数值输出，图上不会出现线');
-  pineMsg([head, ...notes].join('\n'), compat.worst === 'bad' || !r.names.length);
-  renderInputs(parseInputs(src), state.pineEntry?.inputs || {});
-  return r;
-}
-
-async function applyPine() {
-  const src = $('pineSrc').value.trim();
-  const name = $('pineName').value.trim() || 'PINE 指标';
-  if (!src) { pineMsg('源码为空', true); return; }
-  if (!state.app) { pineMsg('先导入并加载数据', true); return; }
-  const bars = state.app.bars.allBars();
-  const entry = {
-    id: state.pineEntry?.id || `P${Date.now().toString(36)}`,
-    name, src,
-    inputs: state.pineEntry?.inputs || {},
-    savedAt: Date.now()
-  };
-  const compat = scanCompat(src);
-  const r = await state.pine.apply(entry, bars);
-  if (!r.ok) {
-    const notes = [compat.versionNote, ...compat.hits.map(h => (h.level === 'bad' ? '✕ ' : '! ') + h.msg)].filter(Boolean);
-    pineMsg([`编译/应用失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
-    return;
-  }
-  entry.overlay = r.overlay;
-  state.pineEntry = entry;
-  await libSave(entry);
-  await renderLib();
-  renderPineApplied();
-  updateIndBadge();
-  renderInputs(parseInputs(src), entry.inputs);
-  renderAlerts(r.alerts || [], entry.name);
-  const warn = [compat.versionNote, ...compat.hits.filter(h => h.level === 'bad').map(h => '✕ ' + h.msg)].filter(Boolean);
-  const alertNote = (r.alerts || []).length ? ` / ${r.alerts.length} 条提醒` : '';
-  pineMsg([`已保存并上图：${r.names.join(', ') || '（无输出）'}${alertNote}`, ...warn].join('\n'), !r.names.length);
-}
+/* ---------------- Pine 指标面板（编辑器 / 指标库 / 应用到图） ---------------- */
+// 第 7 批 7b：这一族整体搬到 app/src/pineUi.js，这里只留同名薄壳，
+// 好在 main.js 里十几处既有调用点一行都不用改。
+const restorePineIndicators = () => pineUi.restorePineIndicators();
+const refreshPine = () => pineUi.refreshPine();
+const renderPineApplied = () => pineUi.renderPineApplied();
+const renderLib = () => pineUi.renderLib();
+const readEditorInputs = () => pineUi.readEditorInputs();
+const renderInputs = (inputs, values) => pineUi.renderInputs(inputs, values);
+const checkPine = () => pineUi.checkPine();
+const applyPine = () => pineUi.applyPine();
 
 function wirePine() {
   $('closePine').onclick = () => { $('pinePanel').hidden = true; };
@@ -4274,7 +4080,9 @@ function wireLive() {
 
 async function boot() {
   window.__BOOT_STAGE__ = 'boot:start';
-  // 指标 UI 族的宿主注入必须最早：下面 loadProfile() 就会调到 updateIndBadge/renderLegend
+  // 宿主注入必须最早：下面 loadProfile() 就会调到 renderPineApplied / updateIndBadge。
+  // Pine 面板先注入 —— 指标 UI 族拿的是它的 renderPineApplied。
+  pineUi.initPineUi({ state, $, renderAlerts });
   indUi.initIndUi({
     state, $, updateStatus, renderAlerts, renderPineApplied, renderInputs, copyWindowShot, closeIndicatorPanel,
   });
