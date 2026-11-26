@@ -30,10 +30,12 @@ export async function run(state) {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } });
     let reqs = 0, delay = 0, bars = [];
 
+    // 只数本用例自己的符号：应用自身的实时采集（活跃档案，如 XAUUSD）也在打 /api/live，
+    // 把它的请求算进来会让「轮询不叠请求」误报（实测多出 1 条 symbol=XAUUSD&limit=1000 的回补）
     window.fetch = async (u, o) => {
       const s = String(u);
       if (!s.startsWith('/api/')) return realFetch(u, o);
-      reqs++;
+      if (s.includes('ZZS49')) reqs++;
       if (delay) await wait(delay);
       return json({ symbol: 'ZZS49', source: 'biquote', at: Date.now(), bars });
     };
