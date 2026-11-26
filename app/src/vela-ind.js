@@ -10,12 +10,12 @@ import { FLOW_INDS } from './flow.js';
 import { OSC_INDS } from './oscIndicators.js';
 import { libList, rememberPine, forgetPine } from './pine.js';
 import { kvGet } from './db.js';
+import { setLayer, setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
 import {
   addNativeType, nativeTypes, supportedNames, calcLen,
   setFigures, setLastValue, setRows, styleOverride
 } from './indState.js';
 
-window.__VI_COPIES = (window.__VI_COPIES || 0) + 1;   // 模块副本计数（诊断双实例）
 const V = () => window.VelaSDK;
 const LINE_STYLE_MAP = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dash: 'dashed', dot: 'dotted' };
 
@@ -135,8 +135,6 @@ export function registerNativeVelaIndicators() {
 function queueHostUpdate() { /* worker 作用域无 host；由 wireSmcLayerTriggers 的图表事件驱动 */ }
 // SMC 的 calc 返回 rows（含 __smc 载荷：zones/events/swings/eq/fvgs），旧方案由 smcRender
 // 用 overlay 池画 rect/hline/tag；Vela 下直接 emit 数据空间原语（xloc=bar_time），坐标零换算。
-const LAYER_DATA = window.__TT_LAYER_DATA_REF = (window.__TT_LAYER_DATA_REF || new Map());   // 全局共享：防双模块实例
-window.__VI_TAG = 'vi@' + (window.__VI_TAG || '');
 const SMC_BULL = '#5fe3c0';
 const SMC_BEAR = '#ff6f85';
 const SMC_WARN = '#ffc36b';
@@ -209,7 +207,7 @@ function smcPayloadToItems(name, p, biz) {
   return items;
 }
 
-/** 交易标记层：host 写 window.__TT_TRADE_DATA = { entry, sl, tp, side, qty }，层画
+/** 交易标记层：host 通过 layerBus.setTradeMarks 写 { entry, sl, tp, side, qty }，层画
  *  入场/SL/TP 全宽虚线 + 右缘方向 chip（多绿/空红）。R14 同路自绘。 */
 export function registerTradeMarksLayer() {
   const { registerRendererLayer } = V() || {};
@@ -219,15 +217,10 @@ export function registerTradeMarksLayer() {
       id: 'TT_TRADE_MARKS',
       placement: 'above-data',
       create() {
-        let cv = null;
         return {
-          mount(canvas) {
-            cv = canvas;
-            window.__LAYER_CV = window.__LAYER_CV || {};
-            window.__LAYER_CV.TT_TRADE_MARKS = canvas;
-          },
+          mount(canvas) { setCanvas('TT_TRADE_MARKS', canvas); },
           render(args) {
-            try { paintTradeMarks(args, cv || (window.__LAYER_CV || {}).TT_TRADE_MARKS); } catch {}
+            try { paintTradeMarks(args, canvasOf('TT_TRADE_MARKS')); } catch {}
           }
         };
       }
@@ -236,7 +229,7 @@ export function registerTradeMarksLayer() {
 }
 
 function paintTradeMarks(args, cv) {
-  const t = window.__TT_TRADE_DATA || null;
+  const t = tradeMarksOf();
   if (!cv) return;
   const ctx2 = cv.getContext('2d');
   const dpr = cv.clientWidth ? cv.width / cv.clientWidth : 1;
@@ -272,7 +265,7 @@ function paintTradeMarks(args, cv) {
   }
 }
 
-/** 回测成交层：host 写 window.__TT_BT_TRADES__ = { trades:[{t0,p0,t1,p1,side,pnl,open}] }
+/** 回测成交层：host 通过 layerBus.setBtTrades 写 { trades:[{t0,p0,t1,p1,side,pnl,open}] }
  *  画入场三角 + 出场方块 + 连线（盈绿亏红），时间轴用内核 coords.timeToX。 */
 export function registerBtTradesLayer() {
   const { registerRendererLayer } = V() || {};
@@ -282,18 +275,12 @@ export function registerBtTradesLayer() {
       id: 'TT_BT_TRADES',
       placement: 'above-data',
       create() {
-        let cv = null;
         return {
-          mount(canvas) {
-            cv = canvas;
-            window.__LAYER_CV = window.__LAYER_CV || {};
-            window.__LAYER_CV.TT_BT_TRADES = canvas;
-          },
+          mount(canvas) { setCanvas('TT_BT_TRADES', canvas); },
           render(args) {
             try {
-              window.__LAYER_ARGS = window.__LAYER_ARGS || {};
-              window.__LAYER_ARGS.TT_BT_TRADES = args;
-              paintBtTrades(args, cv || (window.__LAYER_CV || {}).TT_BT_TRADES);
+              setArgs('TT_BT_TRADES', args);
+              paintBtTrades(args, canvasOf('TT_BT_TRADES'));
             } catch {}
           }
         };
@@ -302,16 +289,16 @@ export function registerBtTradesLayer() {
   } catch (e) { console.warn('[vela:bt-trades-layer]', e?.message); }
 }
 
-/** 手动重画（host 改了 window.__TT_BT_TRADES__ 后调用；没有渲染帧时也能立刻上屏） */
+/** 手动重画（host 改了成交包后调用；没有渲染帧时也能立刻上屏） */
 export function repaintBtTrades() {
-  const args = (window.__LAYER_ARGS || {}).TT_BT_TRADES;
-  const cv = (window.__LAYER_CV || {}).TT_BT_TRADES;
+  const args = argsOf('TT_BT_TRADES');
+  const cv = canvasOf('TT_BT_TRADES');
   if (!args || !cv) return false;
   try { paintBtTrades(args, cv); return true; } catch { return false; }
 }
 
 function paintBtTrades(args, cv) {
-  const pack = window.__TT_BT_TRADES || null;
+  const pack = btTradesOf();
   if (!cv) return;
   const ctx2 = cv.getContext('2d');
   const dpr = cv.clientWidth ? cv.width / cv.clientWidth : 1;
@@ -388,27 +375,25 @@ export function registerSmcLayers() {
         placement: 'above-data',
         create() {
           const TYPE = type;                    // 闭包：本层的 native type
-          let cv = null;
           // 绘制必须是闭包函数：渲染器会包装实例（mount/render），this 上没有自定义方法（实测）
           const paint = (args, cvs) => {
-            const cv2 = cvs || (window.__LAYER_CV || {})[TYPE];
+            const cv2 = cvs || canvasOf(TYPE);
             if (!cv2) return;
             const ctx2 = cv2.getContext('2d');
             ctx2.setTransform(cv2.clientWidth ? cv2.width / cv2.clientWidth : 1, 0, 0, cv2.clientWidth ? cv2.width / cv2.clientWidth : 1, 0, 0);
             ctx2.clearRect(0, 0, cv2.width, cv2.height);
-            // [R14] 载荷走 window 全局表（0.9.3 的 pushData→scene.nativeData 通了，但层 args.data 装配拿不到）
+            // [R14] 载荷走 layerBus（0.9.3 的 pushData→scene.nativeData 通了，但层 args.data 装配拿不到）
             if (TYPE.indexOf('TT_FLOW') === 0) { paintFlow(TYPE, args, cv2); return; }   // flow 像素画派
-            const d = (window.__TT_LAYER_DATA || {})[TYPE];
+            const d = layer(TYPE);
             if (!d?.items?.length) return;
             const co = args.coords;
             try {
               const s0 = d.items[0];
-              window.__PAINT_TRACE = window.__PAINT_TRACE || [];
-              if (window.__PAINT_TRACE.length < 3) window.__PAINT_TRACE.push({
+              pushTrace({
                 n: d.items.length, x1: co.timeToX(s0.x1), y1: (() => { try { return Y(s0.y1); } catch (e) { return 'Y-ERR ' + e.message; } })(),
                 cvW: cv2.width, cw: cv2.clientWidth, transform: ctx2.getTransform().a
               });
-            } catch (e) { window.__PAINT_TRACE = window.__PAINT_TRACE || []; window.__PAINT_TRACE.push('trace-err ' + e.message); }
+            } catch (e) { pushTrace('trace-err ' + e.message); }
             const sc = args.scale, bd = args.bounds;
             const X = (t) => co.timeToX(t);
             // coords.priceToY 内部读未接线的 scale（.log undefined）会炸——用 scale(min/max)+bounds 手工映射
@@ -459,20 +444,11 @@ export function registerSmcLayers() {
             }
           };
           return {
-            mount(canvas) {
-              cv = canvas;
-              (window.__LAYER_CV = window.__LAYER_CV || {})[TYPE] = canvas;   // 跨层实例共享（create 会被调多次）
-            },
+            mount(canvas) { setCanvas(TYPE, canvas); },   // 跨层实例共享（create 会被调多次）
             render(args) {
-              window.__M = window.__M || {};
-              window.__M.render = (window.__M.render || 0) + 1;
-              window.__M.closureCv = !!cv;
-              window.__M.winCv = !!(window.__LAYER_CV || {})[TYPE];
               try {
-                window.__LAYER_FRAMES = window.__LAYER_FRAMES || {};
-                window.__LAYER_FRAMES[TYPE] = (window.__LAYER_FRAMES[TYPE] || 0) + 1;
-                paint(args, cv || (window.__LAYER_CV || {})[TYPE]);
-                window.__M.paintDone = (window.__M.paintDone || 0) + 1;
+                countFrame(TYPE);
+                paint(args, canvasOf(TYPE));
               } catch (e) {
                 // 早期帧 scale/coords 未就绪会炸——吞掉等下一帧，避免整层被拆
                 if (!this._warned) { this._warned = true; console.warn('[vela-smc:layer]', e?.message); }
@@ -493,9 +469,7 @@ export function registerSmcLayers() {
 const FLOW_C = { WARN: '#ffc36b', ICE: 'rgba(172,234,255,.9)', BULL: '#5fe3c0', BEAR: '#ff6f85' };
 
 function paintFlow(TYPE, args, cv2) {
-  const payload = (window.__TT_FLOW_DATA || {})[TYPE];
-  window.__FLOW_TRACE = window.__FLOW_TRACE || [];
-  if (window.__FLOW_TRACE.length < 3) window.__FLOW_TRACE.push({ type: TYPE, hasPayload: !!payload, hasSc: !!args.scale, hasBd: !!args.bounds, scMinMax: args.scale ? [Math.round(args.scale.min), Math.round(args.scale.max)] : null, cvW: cv2.width, cw: cv2.clientWidth });
+  const payload = flow(TYPE);
   if (!payload) return;
   const ctx2 = cv2.getContext('2d');
   const dpr = cv2.clientWidth ? cv2.width / cv2.clientWidth : 1;
@@ -547,7 +521,7 @@ function paintFlow(TYPE, args, cv2) {
     chip(xRight, 14, hasVolume ? 'VP·VOL' : 'VP·TIME', 'rgba(190,205,220,.85)', 'right');
   } else if (TYPE === 'TT_FLOW_WALL') {
     const { walls, hasVolume } = payload;
-    const x0 = W * 0.46, x1 = W - axisW - (window.__TT_FLOW_DATA?.TT_FLOW_VP ? 112 : 0);
+    const x0 = W * 0.46, x1 = W - axisW - (hasFlow('TT_FLOW_VP') ? 112 : 0);
     for (const w of walls || []) {
       const y = Y(w.price);
       if (!Number.isFinite(y) || y < 0 || y > H) continue;
@@ -558,7 +532,7 @@ function paintFlow(TYPE, args, cv2) {
   } else if (TYPE === 'TT_FLOW_DEPTH') {
     const { prof, hasVolume, last } = payload;
     if (!prof?.rows?.length) return;
-    const shift = (window.__TT_FLOW_DATA?.TT_FLOW_VP) ? 118 : 0;
+    const shift = hasFlow('TT_FLOW_VP') ? 118 : 0;
     const width = Math.min(90, Math.max(56, W * 0.09));
     const xMid = W - 6 - axisW - shift;
     for (const r of prof.rows) {
@@ -586,14 +560,13 @@ function max(sc) { return sc?.max; }
 /* ---------------- host 侧 SMC 计算（喂给自绘层） ---------------- */
 const HOST_THROTTLE = new Map();
 
-/** 主作用域跑 SMC calc → window.__TT_LAYER_DATA（自绘层每帧读它）。
+/** 主作用域跑 SMC calc → layerBus（自绘层每帧读它）。
  *  由图表事件（load:end / bar / market:changed）触发，200ms 节流。 */
 export function updateSmcLayers(app) {
   if (!app?.chart || typeof window === 'undefined') return;
   if (!app.chart.indicators) return;
   let present;
   try { present = new Set((app.chart.indicators() || []).map(h => h.nativeType).filter(Boolean)); } catch { return; }
-  (window.__TT_LAYER_DATA = window.__TT_LAYER_DATA || {});
   let wrote = false;
   for (const tpl of SMC_INDS) {
     const type = 'TT_' + tpl.name;
@@ -609,7 +582,7 @@ export function updateSmcLayers(app) {
       const payload = rows.__smc || null;
       const items = payload ? smcPayloadToItems(tpl.name, payload, bars.map(b => ({ time: b.timestamp }))) : [];
       // __smc 载荷同时留住：图例/自检按旧口径读 ind.result.__smc
-      if (items.length) { window.__TT_LAYER_DATA[type] = { items, __smc: payload }; wrote = true; }
+      if (items.length) { setLayer(type, { items, __smc: payload }); wrote = true; }
     } catch (e) { console.warn('[vela-smc:host]', tpl.name, e?.message); }
   }
   // FLOW_VP/WALL/DEPTH：像素层载荷（原始 __smc 直接给画派）
@@ -626,7 +599,7 @@ export function updateSmcLayers(app) {
     try {
       const rows = tpl.calc(bars, { params, calcParams: params }) || [];
       const payload = rows.__smc || null;
-      if (payload) { (window.__TT_FLOW_DATA = window.__TT_FLOW_DATA || {})[type] = payload; wrote = true; }
+      if (payload) { setFlow(type, payload); wrote = true; }
     } catch (e) { console.warn('[vela-flow:host]', tpl.name, e?.message); }
   }
   // 载荷更新后主动触发一帧（静态图无数据帧，层不会自发重绘）
@@ -643,7 +616,7 @@ export function wireSmcLayerTriggers(app) {
     try { c.on(ev, kick); } catch {}
   }
   app._smcKick = kick;
-  window.__TT_SMC_KICK = kick;   // 面板添加/移除后手动触发
+  setKick(kick);   // 面板添加/移除后手动触发
 }
 
 /** SMC_FVG/ICT/HTF/MST + MACD/RSI/KDJ/ATR；FLOW_VP/WALL/DEPTH 走像素层，后续批次 */

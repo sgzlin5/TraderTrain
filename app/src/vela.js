@@ -11,6 +11,7 @@ import {
   figures, figureKeys, styles as indStyles,
   lastValues as indLastValues, rows as indRows
 } from './indState.js';
+import { layer, flow, dropLayer, canvasOf, kick } from './layerBus.js';
 
 const VELA = () => window.VelaSDK;
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
@@ -293,9 +294,8 @@ export class VelaChartApp {
           const t = String(nt || '');
           if (!t.startsWith('TT_')) return undefined;
           const per = indRows(lname);
-          const lay = (window.__TT_LAYER_DATA || {})[t];
-          const flow = (window.__TT_FLOW_DATA || {})[t];
-          const pay = lay?.__smc || flow || null;
+          const lay = layer(t);
+          const pay = lay?.__smc || flow(t) || null;
           const arr = Array.isArray(per) ? per.slice() : (pay ? [] : null);
           if (!arr) return undefined;
           if (pay) arr.__smc = pay;
@@ -327,15 +327,15 @@ export class VelaChartApp {
       hit.remove();
       // 自绘层（SMC/Flow）摘指标后画布不会自己擦：清载荷 + 直接擦 canvas，避免残影
       if (nt && String(nt).startsWith('TT_')) {
-        try { delete (window.__TT_LAYER_DATA || {})[nt]; } catch {}
+        try { dropLayer(nt); } catch {}
         try {
-          const cv = (window.__LAYER_CV || {})[nt];
+          const cv = canvasOf(nt);
           if (cv?.width) cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
         } catch {}
       }
       removed++;
     }
-    try { window.__TT_SMC_KICK?.(); } catch {}
+    try { kick(); } catch {}
     return removed > 0;
   }
 
@@ -373,7 +373,7 @@ export class VelaChartApp {
     } catch {}
     try {
       this.chart?.addNativeIndicator?.(type, cfg.inputs ? { inputs: cfg.inputs } : undefined);
-      try { window.__TT_SMC_KICK?.(); } catch {}     // SMC/Flow 自绘层：载荷由 host 侧算，加完要踢一下
+      try { kick(); } catch {}     // SMC/Flow 自绘层：载荷由 host 侧算，加完要踢一下
       return { id: type, name, paneId: cfg.paneId || 'candle_pane' };
     } catch (e) { console.warn('[vela:createIndicator]', type, e?.message || e); return null; }
   }

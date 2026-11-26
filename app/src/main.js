@@ -34,6 +34,7 @@ import {
   loadIndPrefs, saveIndPrefs, applyIndPrefs, OVERLAY_INDS,
   IND_CATS, loadFavs, saveFavs, loadCombos, saveCombos, saveComboFromChart, applyCombo, removeCombo
 } from './indicators.js';
+import { setTradeMarks, setBtTrades, btTradesOf } from './layerBus.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1236,9 +1237,9 @@ function renderTradeMarks(s) {
   const pos = s.pos;
   // [vela P5] 标记走自绘层：写载荷即画（无需清 overlay）
   if (chart.isVela || !chart.createOverlay) {
-    window.__TT_TRADE_DATA = pos ? {
+    setTradeMarks(pos ? {
       entry: pos.entry, sl: pos.sl, tp: pos.tp, side: pos.side, qty: pos.qty
-    } : null;
+    } : null);
     _markSig = pos ? `${pos.side}@${pos.entry}/${pos.sl}/${pos.tp}` : '-';
     try { chart.resize(); } catch {}   // 静态图无自发帧——标记变更后主动触发重绘
     return;
@@ -3418,10 +3419,10 @@ function btTogglePlot(force) {
   const on = typeof force === 'boolean' ? force : !_bt.plotOn;
   if (on && !_bt.result) { updateStatus('先跑一次回测', true); return false; }
   _bt.plotOn = on;
-  if (!on) { window.__TT_BT_TRADES = null; btRepaint(); }
+  if (!on) { setBtTrades(null); btRepaint(); }
   else {
     const pack = btTradePack(_bt.result);
-    window.__TT_BT_TRADES = pack;
+    setBtTrades(pack);
     btRepaint();
     const n = pack ? pack.trades.length : 0;
     updateStatus(n ? `已把 ${n} 笔成交画到图上（切周期/换品种后需重画）` : '这次回测没有成交可画', !n);
@@ -4273,7 +4274,7 @@ function wireBacktest() {
     setCompare: (ids) => { _bt.compare = (ids || []).slice(0, 2); return renderBtRuns(); },
     plot: (on) => btTogglePlot(on),
     plotOn: () => !!_bt.plotOn,
-    tradePack: () => window.__TT_BT_TRADES
+    tradePack: () => btTradesOf()
   };
 }
 
@@ -4505,7 +4506,7 @@ function resetTabs() {
 async function loadProfile(profile) {
   try { if (state.live) { await state.live.stop(); state.live = null; paintLive({ state: 'idle' }); } } catch {}
   // 换数据源：回测成交层是上一个品种的，先清掉（开关也复位）
-  try { window.__TT_BT_TRADES = null; _bt.plotOn = false; $('btPlot')?.classList.remove('on'); $('btPlot')?.setAttribute('aria-pressed', 'false'); } catch {}
+  try { setBtTrades(null); _bt.plotOn = false; $('btPlot')?.classList.remove('on'); $('btPlot')?.setAttribute('aria-pressed', 'false'); } catch {}
   window.__BOOT_STAGE__ = 'loadProfile:start';
   // 自检/外部脚本的等待点：loadProfile 全部装完才 resolve
   window.__APP_READY__ = new Promise((res) => { state._appReady = res; });
