@@ -16,6 +16,9 @@ desktop.ini
 # 依赖（本项目不引入构建链，留个兜底）
 node_modules/
 
+# 本地 DSH 插件（会话里临时装的，不入库）
+dsh-plugins/
+
 # 打包（v0.1 exe）：venv / PyInstaller 中间物 / 产物 / 构建戳
 packaging/.venv/
 packaging/build/
