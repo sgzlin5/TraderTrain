@@ -9,7 +9,7 @@ import { buildVelaTheme } from './chart.js';
 import {
   calcLen, clearCalcLen, setCalcLen, setStyles, nativeTypes,
   figures, figureKeys, styles as indStyles,
-  lastValues as indLastValues, rows as indRows
+  lastValues as indLastValues, rows as indRows, pineSnapshots
 } from './indState.js';
 import { layer, flow, dropLayer, canvasOf, kick } from './layerBus.js';
 
@@ -241,7 +241,7 @@ export class VelaChartApp {
       }
     } catch {}
     // Pine 脚本指标：内核按脚本 id 建，旧口径按 PINE_<id> 认它
-    const pineAll = window.__TT_PINE_IND || {};
+    const pineAll = pineSnapshots();
     const pineOf = (h) => {
       const kids = [h.id, h.nativeType].filter(Boolean).map(String);
       for (const rec of Object.values(pineAll)) {
