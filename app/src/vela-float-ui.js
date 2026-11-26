@@ -1,4 +1,5 @@
 import { labelZh } from './vela-locale-zh.js';
+import { kick } from './layerBus.js';
 // 收藏工具条（官方 drawings API 驱动，原生风格）
 // - Vela 0.9.3 原生只有「收藏数据面」（工具 flyout 里的星标 + drawing:favorites 事件 + setFavorites），
 //   没有收藏工具条 UI，所以这条自绘；几何/配色直接借用原生 .vela-dtb 的 chrome（adoptNativeChrome）
@@ -510,7 +511,7 @@ export function wireDrawingFloatingUI(app) {
   wirePrefsPersistence(chart);
   wireDpopTemplates(chart, chartEl);
   wireToolbarClear(chart);
-  chart.on('drawing:created', () => window.__TT_SMC_KICK?.());
+  chart.on('drawing:created', () => kick());
   if (!favBox) return;
 
   const iconOf = (type) => {

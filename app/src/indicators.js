@@ -2,6 +2,7 @@ import { kvGet, kvSet } from './db.js';
 import { CUSTOM_META } from './customIndicators.js';
 import { OSC_META } from './oscIndicators.js';
 import { supportedNames, forget, setCalcLen, setStyles, figureKeys, styles } from './indState.js';
+import { kick } from './layerBus.js';
 export { CUSTOM_META, OSC_META };
 
 // 指标库：klinecharts 内置指标 + 本地 Pine 自编
@@ -197,7 +198,7 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
     if (has) {
       const h = (chart.indicators?.() || []).find(i => i.nativeType === type || i.id === type);
       try { h?.remove?.(); } catch {}
-      try { window.__TT_SMC_KICK?.(); } catch {}
+      try { kick(); } catch {}
       return false;
     }
     // 新建即默认：把上一个实例留下的「活跃参数个数 / 线色覆盖」清掉，否则恢复默认后仍被裁成 1 条线
@@ -222,7 +223,7 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
         });
         setStyles(name, bag);
       }
-      try { window.__TT_SMC_KICK?.(); } catch {}
+      try { kick(); } catch {}
       return true;
     }
     catch (e) { console.warn('[vela-ind:add]', name, e?.message); return false; }

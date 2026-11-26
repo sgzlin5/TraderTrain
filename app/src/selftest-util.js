@@ -6,6 +6,7 @@ import { CUSTOM_INDS } from './customIndicators.js';
 import { SMC_INDS } from './smc.js';
 import { FLOW_INDS } from './flow.js';
 import { supportedNames } from './indState.js';
+import { canvasOf } from './layerBus.js';
 
 /** 已注册的 native 指标旧名（TT_ 前缀已去）；对应旧 window.klinecharts.getSupportedIndicators() */
 export function supportedIndicators() {
@@ -39,7 +40,7 @@ export function clearDrawings(chart) {
 /** 自绘渲染层的着墨像素数（vela 里 SMC/Flow/BT 走 renderer layer，不进 overlayList）
  *  -1 = 层 canvas 还没挂；-2 = 取像素失败；>=0 = 有效 */
 export function layerInk(type) {
-  const cv = (window.__LAYER_CV || {})[type];
+  const cv = canvasOf(type);
   if (!cv || !cv.width) return -1;
   try {
     const ctx = cv.getContext('2d');
