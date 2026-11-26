@@ -5,10 +5,11 @@
 import { CUSTOM_INDS } from './customIndicators.js';
 import { SMC_INDS } from './smc.js';
 import { FLOW_INDS } from './flow.js';
+import { supportedNames } from './indState.js';
 
 /** 已注册的 native 指标旧名（TT_ 前缀已去）；对应旧 window.klinecharts.getSupportedIndicators() */
 export function supportedIndicators() {
-  try { return window.__TT_SUPPORTED__ ? window.__TT_SUPPORTED__() : []; } catch { return []; }
+  try { return supportedNames(); } catch { return []; }
 }
 
 /** 指标是否已挂到图上（旧口径 chart.getIndicators().find(i => i.name === name)） */

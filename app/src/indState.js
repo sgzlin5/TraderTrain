@@ -1,0 +1,132 @@
+/**
+ * 指标身份与派生量 —— 第 5 批 #12
+ *
+ * 一个指标在图上除了「注册类型」，还有六件事要记：线条 key 与默认色、末根有效值、
+ * 逐根结果、参数长度（决定留几条线）、overrideIndicator 写的线色覆盖、以及已注册类型清单。
+ * 这六件事此前各占一张 window 表（__TT_FIG_KEYS / __TT_FIG_DEF / __TT_FIG_TITLE /
+ * __TT_LASTVAL / __TT_IND_RESULT / __TT_CALC_LEN / __TT_IND_STYLES / __TT_NATIVE_TYPES__ /
+ * __TT_SUPPORTED__），写方在 vela-ind.js，读方在 vela.js 与 indicators.js —— 跨模块只能
+ * 走 window，于是「谁是最新真相」永远要靠时序保证。
+ *
+ * 收成一份模块状态之后，写方与读方 import 的是同一个实例（vela-ind.js 只被 workspace.js
+ * 静态引入一次，main.js 的动态 import 解析到同一 specifier），window 表全部下线。
+ * 键统一是不带 TT_ 前缀的旧名（'EMA' 而不是 'TT_EMA'），与旧口径断言保持一致。
+ */
+
+/** name → { figs, last, rows, calcLen, styles }，按需建槽 */
+const store = new Map();
+
+function slot(name) {
+  let s = store.get(name);
+  if (!s) { s = { figs: null, last: null, rows: null, calcLen: undefined, styles: null }; store.set(name, s); }
+  return s;
+}
+
+/* ---------------- 线条身份 ---------------- */
+
+/** defs: [{key,title,type,color,size}]，注册或重算时发布一次 */
+export function setFigures(name, defs) {
+  slot(name).figs = Array.isArray(defs) ? defs : [];
+}
+
+/** 线条定义（含 title/type/color/size），未发布过返回空数组 */
+export function figures(name) {
+  return store.get(name)?.figs || [];
+}
+
+/** 只有 key 的清单（旧 __TT_FIG_KEYS 口径） */
+export function figureKeys(name) {
+  return figures(name).map((f) => f.key);
+}
+
+/* ---------------- 末根有效值与逐根结果 ---------------- */
+
+/** 图例数值：内核句柄不暴露 result，指标端算末根有效值后写这里 */
+export function setLastValue(name, key, value) {
+  const s = slot(name);
+  s.last = s.last || {};
+  s.last[key] = value;
+}
+
+/** 旧口径 `(window.__TT_LASTVAL || {})[name] || null` —— 没写过就是 null */
+export function lastValues(name) {
+  return store.get(name)?.last || null;
+}
+
+/** 逐根结果快照（旧口径按 ind.result[i] 读值） */
+export function setRows(name, rows) {
+  slot(name).rows = rows;
+}
+
+export function rows(name) {
+  return store.get(name)?.rows ?? null;
+}
+
+/* ---------------- 参数长度决定线数 ---------------- */
+
+export function setCalcLen(name, n) {
+  slot(name).calcLen = n;
+}
+
+export function calcLen(name) {
+  return store.get(name)?.calcLen;
+}
+
+export function clearCalcLen(name) {
+  const s = store.get(name);
+  if (s) s.calcLen = undefined;
+}
+
+/* ---------------- 线色/线宽覆盖 ---------------- */
+
+/** 整袋替换：overrideIndicator 一次写入某指标的全部线样式 */
+export function setStyles(name, bag) {
+  slot(name).styles = bag || {};
+}
+
+export function styles(name) {
+  return store.get(name)?.styles || null;
+}
+
+export function clearStyles(name) {
+  const s = store.get(name);
+  if (s) s.styles = null;
+}
+
+/** 单个 key 的覆盖样式（重算时按 key 覆盖默认色） */
+export function styleOverride(name, key) {
+  const o = store.get(name)?.styles;
+  return (o && o[key]) || null;
+}
+
+/* ---------------- 已注册类型清单 ---------------- */
+
+const NATIVE_TYPES = new Set();
+
+export function addNativeType(type) {
+  NATIVE_TYPES.add(type);
+}
+
+export function hasNativeType(type) {
+  return NATIVE_TYPES.has(type);
+}
+
+/** 带 TT_ 前缀的注册名（'TT_EMA'） */
+export function nativeTypes() {
+  return [...NATIVE_TYPES];
+}
+
+/** 去掉 TT_ 前缀的旧名（'EMA'） */
+export function supportedNames() {
+  return [...NATIVE_TYPES].map((t) => t.replace(/^TT_/, ''));
+}
+
+/* ---------------- 整指标下线 ---------------- */
+
+/** 清掉「上一份实例留下的偏好」：参数个数与线色覆盖。
+ *  图形身份（figures）与逐根结果不在这里清 —— 它们由注册与下一次重算重新发布，
+ *  清掉会让紧接着的「按 key 覆盖线色」拿到空 keys。 */
+export function forget(name) {
+  clearCalcLen(name);
+  clearStyles(name);
+}

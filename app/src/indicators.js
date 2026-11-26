@@ -1,6 +1,7 @@
 import { kvGet, kvSet } from './db.js';
 import { CUSTOM_META } from './customIndicators.js';
 import { OSC_META } from './oscIndicators.js';
+import { supportedNames, forget, setCalcLen, setStyles, figureKeys, styles } from './indState.js';
 export { CUSTOM_META, OSC_META };
 
 // 指标库：klinecharts 内置指标 + 本地 Pine 自编
@@ -83,10 +84,10 @@ export function starsHtml(rate) {
 }
 
 /** 全部可用指标（内置 + 自建），带分类与说明
- *  [vela] 可用清单来自 vela-ind 的注册表（window.__TT_SUPPORTED__），不再问 klinecharts —— 它在这儿是死的 */
+ *  [vela] 可用清单来自 vela-ind 的注册表（indState.supportedNames），不再问 klinecharts —— 它在这儿是死的 */
 export function builtinList() {
   const custom = { ...CUSTOM_META, ...OSC_META };
-  const reg = (window.__TT_SUPPORTED__?.() || []);
+  const reg = supportedNames();
   const all = [...new Set(reg)].filter(n => !custom[n]);
   const list = all.map(name => ({
     name,
@@ -200,10 +201,7 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
       return false;
     }
     // 新建即默认：把上一个实例留下的「活跃参数个数 / 线色覆盖」清掉，否则恢复默认后仍被裁成 1 条线
-    try {
-      delete (window.__TT_CALC_LEN || {})[name];
-      delete (window.__TT_IND_STYLES || {})[name];
-    } catch {}
+    forget(name);
     const inputs = {};
     if (prefs && Array.isArray(prefs.calcParams) && prefs.calcParams.length) {
       prefs.calcParams.forEach((v, i) => { inputs['p' + i] = v; });
@@ -212,18 +210,17 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
       chart.addNativeIndicator(type, Object.keys(inputs).length ? { inputs } : undefined);
       // 偏好回填：参数个数决定线数，线色/线宽按图形 key 覆盖（内核 props 面不承载业务线色）
       if (prefs && Array.isArray(prefs.calcParams) && prefs.calcParams.length) {
-        window.__TT_CALC_LEN = window.__TT_CALC_LEN || {};
-        window.__TT_CALC_LEN[name] = prefs.calcParams.length;
+        setCalcLen(name, prefs.calcParams.length);
       }
       if (prefs && Array.isArray(prefs.lines) && prefs.lines.length) {
-        const keys = (window.__TT_FIG_KEYS || {})[name] || [];
-        window.__TT_IND_STYLES = window.__TT_IND_STYLES || {};
-        const bag = (window.__TT_IND_STYLES[name] = window.__TT_IND_STYLES[name] || {});
+        const keys = figureKeys(name);
+        const bag = { ...(styles(name) || {}) };
         prefs.lines.forEach((l, i) => {
           const k = keys[i];
           if (!k || !l) return;
           bag[k] = { color: l.hidden ? 'rgba(0,0,0,0)' : l.color, size: l.size };
         });
+        setStyles(name, bag);
       }
       try { window.__TT_SMC_KICK?.(); } catch {}
       return true;
