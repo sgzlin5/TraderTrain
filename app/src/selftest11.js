@@ -39,7 +39,11 @@ export async function run(state) {
     }
 
     const distinct = new Set(picks.map(p => p.cursor)).size;
-    const allEndOk = picks.every(p => p.windowEnd === p.cursor);
+    // 游标是「时间」，末根本是「对齐后的开盘时间」：末根必须 ≤ 游标，且落后不到一根。
+    // 原来写成 `windowEnd === cursor`，只要游标落在两根之间（04:16 这种）就一定假红。
+    const { periodSpanMs } = await import('./aggregate.js');
+    const span = periodSpanMs(app.periodKey || '5m');
+    const allEndOk = picks.every(p => p.windowEnd != null && p.windowEnd <= p.cursor && p.cursor - p.windowEnd < span);
     const allInRange = picks.every(p => p.inRange);
     const allBars = picks.every(p => p.bars > 100);
     const allInput = picks.every(p => p.input && p.input.length >= 16);
