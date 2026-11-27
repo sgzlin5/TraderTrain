@@ -1,0 +1,228 @@
+// 数据管理（行情档案列表 / 可用包 / 占用估算）+ 从 ZIP / CSV 直接导入
+// —— 第 7 批 7h 从 main.js 整段搬出，正文一行未改。
+// 只做「宿主依赖注入」：这些名字在 main.js 里是模块级函数/对象，搬过来由 initDataUi() 传入。
+
+import { deleteProfile, storageEstimate, MAX_IMPORT_BYTES } from './db.js';
+import { importProfile } from './loader.js';
+import { fmtDay } from './fmt.js';
+
+let state = null;
+let $ = null;
+let MB = null;
+let msg = null;
+let store = null;
+let refresh = null;
+let loadProfile = null;
+
+export function initDataUi(deps) {
+  ({ state, $, MB, msg, store, refresh, loadProfile } = deps);
+}
+
+/* ---------------- 数据管理 ---------------- */
+
+async function renderProfiles() {
+  const ul = $('profileList');
+  ul.innerHTML = '';
+  if (!state.profiles.length) { ul.innerHTML = '<li class="muted">（空）先导入数据</li>'; return; }
+  for (const p of state.profiles) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span><strong>${p.symbol}</strong> <span class="tag">1m</span>
+      <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.importedBytes || p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}</div></span>`;
+    const box = document.createElement('span');
+    const use = document.createElement('button');
+    use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
+    use.onclick = () => loadProfile(p);
+    const del = document.createElement('button');
+    del.textContent = '删除';
+    del.className = 'ghost';
+    let armed = false, timer = null;
+    del.onclick = async () => {
+      if (!armed) {
+        armed = true; del.textContent = '再点一次';
+        timer = setTimeout(() => { armed = false; del.textContent = '删除'; }, 3000);
+        return;
+      }
+      clearTimeout(timer);
+      await deleteProfile(p.id);
+      if (state.profile?.id === p.id) { state.profile = null; state.workspace?.dispose(); state.workspace = null; }
+      await refresh();
+    };
+    box.append(use, del);
+    li.appendChild(box);
+    ul.appendChild(li);
+  }
+}
+
+async function renderAvail() {
+  const ul = $('availList');
+  ul.innerHTML = '';
+  if (!state.manifest) { ul.innerHTML = '<li class="muted">无 manifest</li>'; return; }
+  for (const p of state.manifest.profiles) {
+    const li = document.createElement('li');
+    const tooBig = p.bytes > MAX_IMPORT_BYTES;
+    li.innerHTML = `<span><strong>${p.symbol}</strong> <span class="tag">1m</span>
+      <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}
+      ${p.zeroVolume ? ' · volume 全 0' : ''}</div></span>`;
+    const btn = document.createElement('button');
+    btn.textContent = tooBig ? '超 1 GB' : '导入';
+    btn.disabled = tooBig;
+    btn.onclick = () => doImport(p);
+    li.appendChild(btn);
+    ul.appendChild(li);
+  }
+}
+
+async function renderUsage() {
+  const est = await storageEstimate();
+  const local = state.profiles.reduce((s, p) => s + (p.importedBytes || p.bytes), 0);
+  const shots = await store.shotBytes();
+  $('usage').textContent = est
+    ? `行情 ${MB(local)} MB · 截图 ${MB(shots)} MB · 浏览器已用 ${est.usageMB} MB / 配额 ${est.quotaMB} MB`
+    : `行情 ${MB(local)} MB · 截图 ${MB(shots)} MB`;
+}
+
+async function doImport(profile) {
+  if (state.importing) return;
+  const ac = new AbortController();
+  state.importing = ac;
+  $('progWrap').hidden = false;
+  $('cancel').onclick = () => ac.abort();
+  msg(`准备导入 ${profile.symbol} …`);
+  const t0 = performance.now();
+  try {
+    const saved = await importProfile(profile, {
+      signal: ac.signal,
+      onProgress: ({ phase, file, fileIndex, fileCount, doneBytes, totalBytes }) => {
+        $('prog').value = totalBytes ? (doneBytes / totalBytes * 100) : 0;
+        $('progText').textContent = `${phase === 'fetch' ? '读取' : '写入'} ${file} (${fileIndex + 1}/${fileCount}) · ${MB(doneBytes)}/${MB(totalBytes)} MB`;
+      }
+    });
+    msg(`导入完成：${saved.bars.toLocaleString()} 根 · ${MB(saved.importedBytes)} MB · 用时 ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    await refresh();
+    await loadProfile(saved);
+  } catch (err) {
+    if (err.name === 'AbortError') msg('已取消导入，本次写入的分片已回滚');
+    else msg(`导入失败：${err.message}（本次写入已回滚）`, true);
+  } finally {
+    state.importing = null;
+    $('progWrap').hidden = true;
+  }
+}
+
+
+/* ---------------- 从 ZIP / CSV 直接导入 ---------------- */
+
+function csvMsg(text, isErr = false) {
+  const el = $('csvMsg');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('err', !!isErr);
+}
+
+/** 把选中的 File 列表摊平成 [{name, getText}]，zip 里的每个 csv 算一个源 */
+async function collectCsvSources(files) {
+  const { listZipEntries, csvEntries, readZipEntry } = await import('./zip.js');
+  const { decodeText } = await import('./csvparse.js');
+  const sources = [];
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) {
+      const entries = csvEntries(await listZipEntries(f));
+      if (!entries.length) throw new Error(`${f.name} 里没有 csv/txt`);
+      for (const e of entries) {
+        sources.push({
+          name: `${f.name}/${e.name}`,
+          getText: async () => decodeText(await readZipEntry(f, e))
+        });
+      }
+    } else if (/\.(csv|txt|tsv)$/i.test(f.name)) {
+      sources.push({ name: f.name, getText: async () => decodeText(new Uint8Array(await f.arrayBuffer())) });
+    }
+  }
+  return sources;
+}
+
+async function doCsvImport(fileList) {
+  if (state.csvImporting) return;
+  const files = [...fileList];
+  if (!files.length) return;
+  const ac = new AbortController();
+  state.csvImporting = ac;
+  $('csvProgWrap').hidden = false;
+  $('csvProg').value = 0;
+  $('csvText').textContent = '准备中…';
+  $('csvCancel').onclick = () => ac.abort();
+  csvMsg('');
+  const t0 = performance.now();
+
+  try {
+    const sources = await collectCsvSources(files);
+    csvMsg(`解析 ${sources.length} 个文件…`);
+    const { importCsvSources } = await import('./ingest.js');
+    const saved = await importCsvSources(sources, {
+      symbol: $('csvSymbol').value.trim() || undefined,
+      signal: ac.signal,
+      onProgress: ({ phase, file, fileIndex, fileCount, rows }) => {
+        if (phase === 'parse') {
+          $('csvProg').value = fileCount ? (fileIndex / fileCount) * 45 : 0;
+          $('csvText').textContent = `解析 ${file || ''} (${fileIndex + 1}/${fileCount}) · ${(rows || 0).toLocaleString()} 行`;
+        } else if (phase === 'sort') {
+          $('csvProg').value = 50;
+          $('csvText').textContent = `排序 ${(rows || 0).toLocaleString()} 行…`;
+        } else if (phase === 'write') {
+          $('csvProg').value = 55 + (fileCount ? ((fileIndex + 1) / fileCount) * 45 : 0);
+          $('csvText').textContent = `写入分片 ${file} (${fileIndex + 1}/${fileCount})`;
+        }
+      }
+    });
+    $('csvProg').value = 100;
+    $('csvText').textContent = '完成';
+    csvMsg(`导入完成：${saved.symbol} · ${saved.bars.toLocaleString()} 根 · ${MB(saved.bytes)} MB · ${fmtDay(saved.first)} → ${fmtDay(saved.last)} · 用时 ${((performance.now() - t0) / 1000).toFixed(1)} s`
+      + (saved.dupeTimestamps ? ` · 去重 ${saved.dupeTimestamps} 行` : '')
+      + (saved.skipped ? ` · 跳过 ${saved.skipped} 行` : ''));
+    await refresh();
+    await loadProfile(saved);
+  } catch (err) {
+    if (err.name === 'AbortError') csvMsg('已取消，本次写入的分片已回滚');
+    else csvMsg(`导入失败：${err.message}`, true);
+  } finally {
+    state.csvImporting = null;
+    setTimeout(() => { $('csvProgWrap').hidden = true; }, 1200);
+  }
+}
+
+function wireCsvImport() {
+  const drop = $('csvDrop');
+  const input = $('csvFile');
+  if (!drop || !input) return;
+  let pending = null;                       // 选完文件先不导，等用户点「导入」
+
+  const setPending = (files) => {
+    pending = [...files];
+    drop.querySelector('.dz-main').textContent = pending.length
+      ? `${pending.map(f => f.name).join('、').slice(0, 60)}（${pending.length} 个文件）`
+      : '把 .zip（内含多个 csv）或 .csv 拖到这里';
+  };
+
+  $('csvPick').onclick = () => input.click();
+  input.onchange = () => { setPending(input.files); };
+
+  for (const ev of ['dragenter', 'dragover']) {
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('on'); });
+  }
+  for (const ev of ['dragleave', 'drop']) {
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('on'); });
+  }
+  drop.addEventListener('drop', (e) => {
+    const files = [...(e.dataTransfer?.files || [])];
+    if (files.length) setPending(files);
+  });
+
+  $('csvGo').onclick = () => {
+    const files = pending && pending.length ? pending : [...input.files];
+    if (!files.length) { csvMsg('先选一个 .zip 或 .csv', true); return; }
+    doCsvImport(files).then(() => setPending([]));
+  };
+}
+
+
+export { renderProfiles, renderAvail, renderUsage, wireCsvImport };
