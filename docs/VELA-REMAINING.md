@@ -123,18 +123,21 @@ node tools/check_refs.mjs && npx eslint app/src
 - 跑道耗尽（`remaining=0`）→ 以游标为锚重建窗口再续。
 - `lastBar()/lastTs()` 封顶：非回放=窗口锚点、回放=游标；forming 桶取渲染态聚合（store 里只有完整桶，直接查会拿到未来数据）。
 
-### 6.3 自检口径与 SKIP 理由
+### 6.3 自检口径与退场项
 
-`SKIP` 表在 `tools/run_selftests.py`，跑时单独计数、不改用例源码：
+`RETIRED` 表在 `tools/run_selftests.py`：这些用例考的能力已经下线，**没有可考的对象**，所以单独列一节（打 `[退场]` 行、不计入通过数、也不算红）：
 
-| 用例 | 原断言 | 现口径 | 理由 |
+| 用例 | 考的是 | 状态 | 理由 |
 |---|---|---|---|
-| #5 / #9 / #14 / #17 | 扩展包 18 种 overlay | SKIP | 扩展包已删（第 1 批 #7a），Vela 用官方原生工具栏 |
-| #6 / #7 | `chart.createOverlay()` | SKIP | Vela 无该面，绘图走 `vela-draw` |
+| #5 | 扩展包 overlay 工具 | 退场 | 扩展包已删（第 1 批 #7a），Vela 用官方原生工具栏 |
+| #9 / #14 / #17 | 扩展包 18 种 overlay 绘制 | 退场 | 同上，无扩展 overlay 可画 |
+| #6 / #7 | `chart.createOverlay()` | 退场 | Vela 无该面，绘图走 `vela-draw` 自绘层 |
 | #28 | `SMC_DASH` 指标 | 改为「下线守卫」 | 指标已删除，四处断言不存在 |
 | #37 | `if` 块内 `alert()` | 顶层 `alert(三元)` | PineTS 不收集块内 alert |
 | #37 | 成交量取前 300 根 | 全库等距抽 500 根 | 4M 根库里前段无 volume |
 | #42 | 游标落后最新 tick ≤2 min | ≤1 个周期 | 游标只能落在真实 bar 开盘时刻 |
+
+合计口径也因此变成三档：`通过 / 未通过 / 退场`，退出码只看「未通过」。
 
 ### 6.4 兼容面（`ChartCompat`，`app/src/vela-compat.js`）
 

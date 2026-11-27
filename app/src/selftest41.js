@@ -31,13 +31,16 @@ export async function run(state) {
     const kvOff = await db.kvGet('ui:autogap');
     log('switch', { exists: !!box, on: kvOn === true, off: kvOff === false });
 
-    // 前置：档案可能落后于「昨天」（其它用例/离线环境），先补到齐再验 up-to-date；
-    // 否则补缺口任务还在跑，下面第三步一进去就是 busy
+    // 前置：档案可能落后于「昨天」（其它用例/离线环境），先补到齐再验 up-to-date。
+    // 注意 autoGapFill 的两种返回：启动成功 = `{started:true, from, to}`（没有 reason），
+    // 有任务在跑 = `{started:false, reason:'busy'}`。所以「闲下来」的判据是
+    // **既没启动、也有 reason 且不是 busy**；早先只判 `reason !== 'busy'`，
+    // 启动成功那一下 reason 是 undefined，会立刻返回，接着第二步就撞 busy。
     const waitIdle = async (ms = 300000) => {
       const t0 = Date.now();
       while (Date.now() - t0 < ms) {
         const r = await dl.autoGapFill(state.profile.symbol);
-        if (r.reason !== 'busy') return r;
+        if (!r.started && r.reason && r.reason !== 'busy') return r;
         await wait(2000);
       }
       return { reason: 'timeout' };
@@ -73,7 +76,7 @@ export async function run(state) {
     let again = { reason: 'busy' };
     for (let i = 0; i < 12; i++) {
       again = await dl.autoGapFill(p0.symbol);
-      if (again.reason !== 'busy') break;
+      if (!again.started && again.reason && again.reason !== 'busy') break;
       await wait(1000);
     }
 

@@ -2,7 +2,7 @@
 """跑一遍 ?selftest=N 自检并输出汇总（走 Chrome 远程调试协议）。
 
 用法：
-  python tools/run_selftests.py --port 9222 --base http://127.0.0.1:8733 --tests 1-45
+  python tools/run_selftests.py --port 9222 --base http://127.0.0.1:8733 --tests 1-49
   python tools/run_selftests.py --tests 2,11,44 --json out.json --fresh
 
 前提：Chrome 以 --remote-debugging-port=<port> 启动，且已打开 base 页面（脚本会自动新建标签）。
@@ -148,14 +148,16 @@ async def run_one(br, base, n, fresh, timeout_s, ready_timeout=25):
             "errors": (res.get("errors") or [])[:1], "state": "done"}
 
 
-# 已知缺口：口径不适用于 Vela 内核，单独计数，不算红（见 docs/VELA-REMAINING.md §9）
-SKIP = {
-    5: "扩展包已删除（第 1 批 #7a）；Vela 用官方原生绘图工具",
-    6: "Vela 无 chart.createOverlay 兼容面（绘图走 vela-draw）",
-    7: "Vela 无 chart.createOverlay 兼容面（绘图走 vela-draw）",
-    9: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
-    14: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
-    17: "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画",
+# 退场项：这些用例考的是 klinecharts 时代的「扩展包 overlay」能力，能力本身已随第 1 批 #7a
+# 一起下线（Vela 用官方原生绘图工具 + vela-draw 自绘层）。它们不是「跳过」，而是**没有考的对象**：
+# 单独列一节、不计入通过数，也不算红（见 docs/VELA-REMAINING.md §2.2）。
+RETIRED = {
+    5: ("扩展包 overlay", "扩展包已删除（第 1 批 #7a）；Vela 用官方原生绘图工具"),
+    6: ("chart.createOverlay 兼容面", "Vela 无此接口，绘图走 vela-draw 自绘层"),
+    7: ("chart.createOverlay 兼容面", "同上（第 6 条的子用例）"),
+    9: ("扩展包 overlay 绘制", "扩展包已删除（第 1 批 #7a），无扩展 overlay 可画"),
+    14: ("扩展包 overlay 绘制", "同上"),
+    17: ("扩展包 overlay 绘制", "同上"),
 }
 
 
@@ -165,10 +167,12 @@ async def main_async(args):
     tests = parse_tests(args.tests)
     results = []
     for n in tests:
-        if n in SKIP:
-            r = {"test": n, "pass": True, "ms": 0, "state": "SKIP", "skip": SKIP[n], "errors": []}
+        if n in RETIRED:
+            cap, why = RETIRED[n]
+            r = {"test": n, "pass": None, "ms": 0, "state": "RETIRED",
+                 "retired": cap, "reason": why, "errors": []}
             results.append(r)
-            print(f"[SKIP   ] #{n:<3} {SKIP[n]}", flush=True)
+            print(f"[退场   ] #{n:<3} {cap} —— {why}", flush=True)
             continue
         try:
             r = await run_one(br, args.base, n, args.fresh, args.timeout)
@@ -179,18 +183,23 @@ async def main_async(args):
             await br.connect()
             r = {"test": n, "pass": None, "ms": 0, "state": "CDP_ERROR", "errors": [str(e)[:120]]}
         results.append(r)
-        if r.get("skip"):
-            mark = "SKIP"
+        r["state"] = r.get("state") or "done"
+        if r.get("state") == "RETIRED":
+            pass                                  # 已在上面打过「退场」行
         else:
             mark = "PASS" if r["pass"] else ("FAIL" if r["pass"] is False else "TIMEOUT")
-        print(f"[{mark:7}] #{n:<3} {r.get('ms')} ms {r.get('skip') or r.get('errors') or ''}", flush=True)
+            print(f"[{mark:7}] #{n:<3} {r.get('ms')} ms {r.get('errors') or ''}", flush=True)
     await br.close()
 
-    ok = [r for r in results if r["pass"]]
-    bad = [r for r in results if not r["pass"]]
-    print(f"\n合计 {len(results)}：通过 {len(ok)}，未通过 {len(bad)}")
+    ran = [r for r in results if r.get("state") != "RETIRED"]
+    retired = [r for r in results if r.get("state") == "RETIRED"]
+    ok = [r for r in ran if r["pass"]]
+    bad = [r for r in ran if not r["pass"]]
+    print(f"\n合计 {len(results)}：通过 {len(ok)}，未通过 {len(bad)}，退场 {len(retired)}")
     if bad:
         print("未通过：", ", ".join(f"#{r['test']}({r['state']})" for r in bad))
+    if retired:
+        print("退场：", ", ".join(f"#{r['test']}({r.get('retired')})" for r in retired))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "results": results}, f, ensure_ascii=False, indent=1)
@@ -202,7 +211,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", default="9222", help="Chrome 远程调试端口")
     ap.add_argument("--base", default="http://127.0.0.1:8733")
-    ap.add_argument("--tests", default="1-45")
+    ap.add_argument("--tests", default="1-49")
     ap.add_argument("--fresh", action="store_true", help="每个用例前清会话/成交/提醒/SMC 指标")
     ap.add_argument("--timeout", type=int, default=90, help="单个用例最长等待秒数")
     ap.add_argument("--json", default="")

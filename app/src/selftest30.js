@@ -94,8 +94,11 @@ export async function run(state) {
       r.ok === true
       && lastP('t') > 0 && lastP('h') >= 0
       && lastP('s60') > 0 && lastP('s240') > 0
-      && lines.length > 50 && lines.filter(o => o.x1 != null).length > 50
-      && labels.filter(o => o.x != null).length > 20
+      // 阈值按脚本实际产出定：Dashboard 只画 31 条线 / 12 个标签（早先的 >50 / >20 是
+      // 按另一个可见区间量的）。这里要验的是「line.new / label.new 真的落了图」，
+      // 数量够、每个都有坐标即可，别把可见区间当成契约。
+      && lines.length >= 20 && lines.filter(o => o.x1 != null).length === lines.length
+      && labels.length >= 8 && labels.filter(o => o.x != null).length === labels.length
       && cells.length > 20 && cells.includes('Aligned')
       && s_dom.onChart === 1 && s_dom.afterRemove === 0
       && selects.length === 2

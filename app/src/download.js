@@ -400,7 +400,10 @@ export async function autoGapFill(code, opts = {}) {
   if (!(await dlApiReady())) return { started: false, reason: 'no-api' };
   const fromDay = opts.from ? utcDay(new Date(opts.from)) : utcDay(new Date(prev.last));
   const toDay = opts.to ? utcDay(new Date(opts.to)) : yesterdayUTC();
-  if (fromDay > toDay) return { started: false, reason: 'up-to-date' };
+  // 已经是「补到昨天」的状态就别再下一遍：`prev.last` 落在目标日当天或之后即视为已补齐。
+  // 原来写成 `fromDay > toDay`，于是 prev.last 恰好在昨天时每次启动都会把昨天整天
+  // 重下一遍（下载 1,231 根、新增 0 根），既费流量又让「有没有缺口」永远问不出 up-to-date。
+  if (fromDay >= toDay) return { started: false, reason: 'up-to-date' };
 
   DL.picked = { code, source: await dlSourceOf(code) };
   DL.notify = (t, err) => { try { opts.onStatus?.(t, err); } catch {} };
