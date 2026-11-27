@@ -15,10 +15,10 @@ import { compileBacktest, cancelBacktest, parseInputs } from './pine.js';
 import { readEditorInputs } from './pineUi.js';
 import { drawCurve } from './pineStrategy.js';
 import { fmtPrice } from './instruments.js';
-import { fmtTs, fmtTsShort } from './fmt.js';
+import { fmtTs, fmtTsShort, fmtLocalInput } from './fmt.js';
 import { kvGet, kvSet } from './db.js';
 import { normalize, saveLayout } from './theme.js';
-import { setBtTrades } from './layerBus.js';
+import { setBtTrades, btTradesOf } from './layerBus.js';
 import { download } from './session.js';
 import { placeLimitAtPrice, applyStopAtPrice, flatAtMarket, cancelAllOrders } from './trade-ui.js';
 
@@ -855,10 +855,63 @@ function wireContextMenu() {
   });
 }
 
+
+/* ---------------- 回测面板：区间 / 进度 / 取消 / 存档 ---------------- */
+
+function wireBacktest() {
+  const range = $('btRange');
+  const syncCustom = () => {
+    const custom = range?.value === 'custom';
+    if ($('btFrom')) $('btFrom').hidden = !custom;
+    if ($('btTo')) $('btTo').hidden = !custom;
+    if (custom) {
+      const spec = { end: state.profile?.live?.last || state.profile?.last || Date.now() };
+      if ($('btFrom') && !$('btFrom').value) $('btFrom').value = fmtLocalInput(spec.end - 90 * 86400000);
+      if ($('btTo') && !$('btTo').value) $('btTo').value = fmtLocalInput(spec.end);
+    }
+  };
+  range?.addEventListener('change', syncCustom);
+  syncCustom();
+  $('btRun').onclick = () => runPineBacktest();
+  $('btCancel').onclick = () => btCancel();
+  $('btSave').onclick = () => btSaveCurrent();
+  $('btExportTrades').onclick = () => btExportTrades();
+  $('btPlot').onclick = () => btTogglePlot();
+  $('btClearRuns').onclick = () => btClearRuns();
+  $('btRunSym')?.addEventListener('change', () => renderBtRuns());
+  // 面板第一次打开时把历史列表读出来
+  renderBtRuns();
+  window.addEventListener('resize', () => {
+    const res = _bt.result;
+    if (!res || $('btCompare')?.hidden === false) return;
+    try { drawCurve($('stratCurve'), res.sum.curve); } catch {}
+  });
+  window.__TT_BT__ = {
+    run: (opts) => runPineBacktest(null, null, opts || {}),
+    cancel: () => btCancel(),
+    save: () => btSaveCurrent(),
+    runs: () => btLoadRuns(),
+    clear: () => btClearRuns(),
+    result: () => _bt.result,
+    busy: () => _bt.busy,
+    range: () => btRangeSpec(),
+    rename: (id, name) => btRenameRunInline(id, name),
+    remove: (id) => btDeleteRun(id, { force: true }),
+    exportRun: (id) => btExportRun(id),
+    exportTrades: () => btExportTrades(),
+    csvOf: (id) => btCsvText(id),
+    compare: () => _bt.compare.slice(),
+    setCompare: (ids) => { _bt.compare = (ids || []).slice(0, 2); return renderBtRuns(); },
+    plot: (on) => btTogglePlot(on),
+    plotOn: () => !!_bt.plotOn,
+    tradePack: () => btTradesOf()
+  };
+}
+
 /* ---- 对外接口：main.js 只留同名薄壳；_bt 导出成活对象，属性读取照旧 ---- */
 export {
   runPineBacktest, btCancel, btSaveCurrent, btExportTrades, btTogglePlot,
-  btClearRuns, renderBtRuns, btLoadRuns, btRangeSpec, btRenameRunInline,
+  btClearRuns, renderBtRuns, btLoadRuns, btRangeSpec, btRenameRunInline, wireBacktest,
   btDeleteRun, btExportRun, btCsvText, wireContextMenu, renderStratPanel,
 };
 export { _bt as btState };

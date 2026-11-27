@@ -1,7 +1,6 @@
 // 入口：装配 UI + 数据 + 图表 + 回放 + 绘图 + 交易 + 场次统计 + Pine 指标（M3）
 import { PERIODS } from './aggregate.js';
 import { CrosshairSyncV } from './vela-ws.js';   // [vela P2] 原生外置十字光标
-import { drawCurve } from './pineStrategy.js';
 import { fmtPrice } from './instruments.js';
 import { loadManifest } from './loader.js';
 import { getProfiles, kvGet, kvSet } from './db.js';
@@ -41,7 +40,7 @@ import {
   paneCount, applyPaneLayout,
   loadIndPrefs, IND_CATS, loadFavs, loadCombos
 } from './indicators.js';
-import { setBtTrades, btTradesOf } from './layerBus.js';
+import { setBtTrades } from './layerBus.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1739,17 +1738,6 @@ async function copyWindowShot() {
 const _bt = btUi.btState;
 const runPineBacktest = (...a) => btUi.runPineBacktest(...a);
 const btCancel = () => btUi.btCancel();
-const btSaveCurrent = () => btUi.btSaveCurrent();
-const btExportTrades = () => btUi.btExportTrades();
-const btTogglePlot = (...a) => btUi.btTogglePlot(...a);
-const btClearRuns = () => btUi.btClearRuns();
-const renderBtRuns = () => btUi.renderBtRuns();
-const btLoadRuns = () => btUi.btLoadRuns();
-const btRangeSpec = () => btUi.btRangeSpec();
-const btRenameRunInline = (...a) => btUi.btRenameRunInline(...a);
-const btDeleteRun = (...a) => btUi.btDeleteRun(...a);
-const btExportRun = (...a) => btUi.btExportRun(...a);
-const btCsvText = (...a) => btUi.btCsvText(...a);
 const wireContextMenu = () => btUi.wireContextMenu();
 const renderStratPanel = (...a) => btUi.renderStratPanel(...a);
 
@@ -1800,57 +1788,9 @@ function wirePine() {
   wireBacktest();
 }
 
-/* ---------------- 回测面板：区间 / 进度 / 取消 / 存档 ---------------- */
+/* ---------------- 回测面板（实现见 btUi.js） ---------------- */
 
-function wireBacktest() {
-  const range = $('btRange');
-  const syncCustom = () => {
-    const custom = range?.value === 'custom';
-    if ($('btFrom')) $('btFrom').hidden = !custom;
-    if ($('btTo')) $('btTo').hidden = !custom;
-    if (custom) {
-      const spec = { end: state.profile?.live?.last || state.profile?.last || Date.now() };
-      if ($('btFrom') && !$('btFrom').value) $('btFrom').value = fmtLocalInput(spec.end - 90 * 86400000);
-      if ($('btTo') && !$('btTo').value) $('btTo').value = fmtLocalInput(spec.end);
-    }
-  };
-  range?.addEventListener('change', syncCustom);
-  syncCustom();
-  $('btRun').onclick = () => runPineBacktest();
-  $('btCancel').onclick = () => btCancel();
-  $('btSave').onclick = () => btSaveCurrent();
-  $('btExportTrades').onclick = () => btExportTrades();
-  $('btPlot').onclick = () => btTogglePlot();
-  $('btClearRuns').onclick = () => btClearRuns();
-  $('btRunSym')?.addEventListener('change', () => renderBtRuns());
-  // 面板第一次打开时把历史列表读出来
-  renderBtRuns();
-  window.addEventListener('resize', () => {
-    const res = _bt.result;
-    if (!res || $('btCompare')?.hidden === false) return;
-    try { drawCurve($('stratCurve'), res.sum.curve); } catch {}
-  });
-  window.__TT_BT__ = {
-    run: (opts) => runPineBacktest(null, null, opts || {}),
-    cancel: () => btCancel(),
-    save: () => btSaveCurrent(),
-    runs: () => btLoadRuns(),
-    clear: () => btClearRuns(),
-    result: () => _bt.result,
-    busy: () => _bt.busy,
-    range: () => btRangeSpec(),
-    rename: (id, name) => btRenameRunInline(id, name),
-    remove: (id) => btDeleteRun(id, { force: true }),
-    exportRun: (id) => btExportRun(id),
-    exportTrades: () => btExportTrades(),
-    csvOf: (id) => btCsvText(id),
-    compare: () => _bt.compare.slice(),
-    setCompare: (ids) => { _bt.compare = (ids || []).slice(0, 2); return renderBtRuns(); },
-    plot: (on) => btTogglePlot(on),
-    plotOn: () => !!_bt.plotOn,
-    tradePack: () => btTradesOf()
-  };
-}
+const wireBacktest = (...a) => btUi.wireBacktest(...a);
 
 /* ---------------- 数据管理 + ZIP/CSV 导入（实现见 dataUi.js） ---------------- */
 
