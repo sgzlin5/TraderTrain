@@ -62,6 +62,16 @@ function paintLive(s = {}) {
 /** 窗口末根离实时多远还算“贴着实时”（超过就当用户停在历史，不自动拽） */
 const NEAR_LIVE_MS = 10 * 60_000;
 
+/**
+ * 把一根已收盘的 1m 根喂给图表，返回真正落到镜像上的时间戳（5m/1h 周期会折进当前桶）。
+ * 上游只会给 1m；`followLive` 必须用返回值，用入参的 M1 时间会让 5m 图的窗口右端落在桶中间。
+ */
+function pushLiveBar(ch, bar) {
+  try {
+    return ch?.feed?.pushLiveBar?.({ timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: 0 }) ?? null;
+  } catch { return null; }
+}
+
 async function startLiveFeed({ jump = false } = {}) {
   const p = state.profile;
   if (!p) { updateStatus('实时：还没有行情数据'); return; }
@@ -85,8 +95,8 @@ async function startLiveFeed({ jump = false } = {}) {
       const behind = last ? bar.timestamp - last : Infinity;
       if (behind <= 2 * 60_000) {
         if (bar.timestamp >= (last || 0)) {
-          try { ch.feed?.pushLiveBar?.({ timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: 0 }); } catch {}   // [vela P1.5]
-          try { ch.followLive?.(bar.timestamp); } catch {}   // 窗口右端跟着走，否则 lastTs 永远停在旧锚点
+          const at = pushLiveBar(ch, bar);
+          if (at) { try { ch.followLive?.(at); } catch {} }   // 窗口右端跟着走，否则 lastTs 永远停在旧锚点
         }
       } else if (behind <= NEAR_LIVE_MS) {
         catchUpLive(bar.timestamp);          // 窗口还贴着实时（≤10 分钟），补齐掉队的几根
@@ -106,8 +116,8 @@ async function startLiveFeed({ jump = false } = {}) {
       const behind = tail ? last.timestamp - tail : Infinity;
       if (behind <= 2 * 60_000) {
         if (last.timestamp > (tail || 0)) {
-          try { ch.feed?.pushLiveBar?.({ timestamp: last.timestamp, open: last.open, high: last.high, low: last.low, close: last.close, volume: 0 }); } catch {}   // [vela P1.5]
-          try { ch.followLive?.(last.timestamp); } catch {}
+          const at = pushLiveBar(ch, last);
+          if (at) { try { ch.followLive?.(at); } catch {} }
         }
       } else if (behind <= NEAR_LIVE_MS) {
         catchUpLive(last.timestamp);
@@ -231,8 +241,9 @@ async function catchUpLive(newestTs) {
     let lastPushed = 0;
     for (const b of bars) {
       if (b.timestamp <= tail) continue;
-      ch.feed?.pushLiveBar?.({ timestamp: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: 0 });   // [vela P1.5]
-      lastPushed = b.timestamp;
+      const at = pushLiveBar(ch, b);
+      if (!at) continue;
+      lastPushed = at;
       pushed++;
     }
     // 窗口右端必须跟着推：否则 lastTs() 停在旧锚点，下一轮又判定"落后 N 根"、重复推同一批根
