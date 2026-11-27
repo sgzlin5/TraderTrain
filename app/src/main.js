@@ -4,7 +4,7 @@ import { CrosshairSyncV } from './vela-ws.js';   // [vela P2] 原生外置十字
 import { fmtPrice } from './instruments.js';
 import { loadManifest } from './loader.js';
 import { getProfiles, kvGet, kvSet } from './db.js';
-import { initTradeUI, priceUnderPointer, tradeMenuState } from './trade-ui.js';
+import { initTradeUI } from './trade-ui.js';
 import { TOOLS, TOOL_ACTIONS } from './draw.js';
 import {
   loadDrawStyles, themeLineColor,
@@ -37,6 +37,7 @@ import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import * as prefsUi from './prefsUi.js';  // [7i] 配置存档 + 主题
 import * as drawStyleUi from './drawStyleUi.js';  // [7k] 绘图样式面板
 import * as transferUi from './transferUi.js';  // [7l] 换机迁移
+import * as ctxMenu from './ctxMenu.js';  // [7m] 图表右键菜单
 import {
   paneCount, applyPaneLayout,
   loadIndPrefs, IND_CATS, loadFavs, loadCombos
@@ -1500,59 +1501,12 @@ function placeAt(el, x, y) {
   el.style.top = top + 'px';
 }
 
-function closeSubs() {
-  $('layoutPanel').hidden = true;
-  $('copyDrawPanel').hidden = true;
-  document.querySelectorAll('#ctxMenu .mi.on').forEach(el => el.classList.remove('on'));
-}
+/* ---------------- 图表右键菜单（实现见 ctxMenu.js） ---------------- */
 
-function closeCtx() {
-  $('ctxMenu').hidden = true;
-  closeSubs();
-}
-
-function openCtx(x, y) {
-  closeSubs();
-  refreshCtxTrade(x, y);
-  placeAt($('ctxMenu'), x, y);
-}
-
-/** 菜单里的交易行：价格跟随右键落点，无持仓/挂单时相应项置灰 */
-function refreshCtxTrade() {
-  const menu = $('ctxMenu');
-  if (!menu) return;
-  try {
-    const p = priceUnderPointer();
-    const st = tradeMenuState();
-    const txt = p == null ? '' : ' @ ' + p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    menu.querySelectorAll('[data-px]').forEach((el) => { el.textContent = txt; });
-    menu.dataset.price = p == null ? '' : String(p);
-    const setDis = (act, dis) => { const b = menu.querySelector(`[data-act="${act}"]`); if (b) b.disabled = !!dis; };
-    setDis('limit-buy', !st.hasSim || p == null);
-    setDis('limit-sell', !st.hasSim || p == null);
-    setDis('set-sl', !st.hasTrade || p == null);
-    setDis('set-tp', !st.hasTrade || p == null);
-    setDis('flat', !st.hasPos);
-    setDis('cancel-orders', !st.pending);
-  } catch (e) { console.warn('[ctx:trade]', e?.message); }
-}
-
-/** 二级菜单贴着对应的一级条目展开（右侧优先，放不下翻到左侧） */
-function openSub(id, itemEl) {
-  closeSubs();
-  itemEl.classList.add('on');
-  const el = $(id);
-  el.hidden = false;
-  const ir = itemEl.getBoundingClientRect();
-  const er = el.getBoundingClientRect();
-  const menuR = $('ctxMenu').getBoundingClientRect();
-  // 贴着「菜单」外沿展开，而不是贴着条目内沿（否则会压住一级菜单）
-  let left = menuR.right + 2;
-  if (left + er.width > window.innerWidth - 8) left = menuR.left - er.width - 2;
-  const top = Math.min(Math.max(8, ir.top - 6), Math.max(8, window.innerHeight - er.height - 8));
-  el.style.left = Math.max(8, left) + 'px';
-  el.style.top = top + 'px';
-}
+const closeSubs = (...a) => ctxMenu.closeSubs(...a);
+const closeCtx = (...a) => ctxMenu.closeCtx(...a);
+const openCtx = (...a) => ctxMenu.openCtx(...a);
+const openSub = (...a) => ctxMenu.openSub(...a);
 
 /** 复位图表：回到最新一根 + 恢复默认柱宽 */
 async function resetChartView() {
@@ -1887,6 +1841,7 @@ async function boot() {
   // Pine 面板先注入 —— 指标 UI 族拿的是它的 renderPineApplied。
   prefsUi.initPrefsUi({ state, $, updateStatus, renderReplay, applyChartThemeAll, applyThemePaneLayout, syncLayoutUI, toolsState, placeTools, placeAt });
   pineUi.initPineUi({ state, $, renderAlerts });
+  ctxMenu.initCtxMenu({ $, placeAt });
   btUi.initBtUi({
     state, $, updateStatus, renderAlerts, logErr, confirmDialog, renderTools,
     applyThemePaneLayout, syncLayoutUI, commitLayout, resetChartView, copyChartImage,
