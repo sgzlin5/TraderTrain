@@ -77,7 +77,25 @@
 - 断言也顺手收紧：`switch_5m` 除 `alignedTo5m` 外新增 `strictlyRising`（同桶被 push 两次会产生重复 timestamp，这条能抓住）。
 - 验证：`tools/test_live_fold.mjs` 20 条断言（`npm run test:fold`）；浏览器 `#1` 连跑三次 PASS；全量 1-49 `--fresh` = 46/49，只剩 `#11` 漂移、`#32` `#41` 基线红。
 
-## 7. 下一步候选
+## 8. 补记：`vela.js` 拆成三块
 
-- 继续拆 `vela.js`（941 行）、`btUi.js`（917 行）、`vela-ind.js`（887 行）是新的三个大块，其中 `vela.js` 里的 `installChartCompat` 兼容面可以再收一层。
+`vela.js` 941 → 291 行，按「同一份 `this`、不同的关注点」切开：
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `app/src/vela.js` | 291 | `VelaChartApp` core（窗口重建 / 换周期 / 回放闸门 / 资产查询 / 主题样式）+ `installChartCompat` |
+| `app/src/vela-compat.js` | 324 | `ChartCompat` 基类：12 个 klinecharts 兼容口子（indicators / createIndicator / removeIndicator / overrideIndicator / getStyles / setPaneOptions / getPaneOptions / getSize / removeOverlay / getSupportedIndicators / getSupportedOverlays） |
+| `app/src/replayV.js` | 305 | `ReplayV`：游标、跑道续窗、tick 源、预烤 |
+
+约定与坑：
+- 兼容面做成**基类**而不是把方法挂 prototype：`VelaChartApp extends ChartCompat`，方法体一行没改，`this` 语义不变，`instanceof` / JSDoc 也都还成立。
+- 派生类有显式 `constructor` 就必须写 `super()` —— 漏了 eslint 报的是 `no-unreachable`（指到第一个类字段），不是「必须调用 super」，别被误导。
+- `velaTheme()` 与 `chart.js` 的 `currentThemeMode()` 是同一件事，已收成一个（亮暗模式只有 chart.js 一个真相源）。
+- 死代码顺手删：`SPEEDS` 导出（全仓无人引用）、`DrawStub` / `PineStub`（workspace 实际用 `DrawLayerV` / `PineManagerV`，这两个占位类从未被实例化）。
+- `ReplayV` 仍从 `./vela.js` re-export，所以 `workspace.js` 的导入点没动。
+- 验证：`node --check` 0；eslint 0 error / 39 warning；check_refs OK；test:unit ALL OK；浏览器相关 10 条（`#2 #3 #8 #13 #25 #26 #27 #30 #32 #37`）10/10 PASS；全量 1-49 `--fresh` = **47/49**（只剩 `#32` `#41` 基线红）。
+
+## 9. 下一步候选
+
+- `btUi.js`（917 行）、`vela-ind.js`（887 行）、`trade-ui.js`（679 行）是当前最大的三块。
 - `docs/VELA-REMAINING.md` 里的 R14 / R15 / R16 仍是迁移本身的遗留项，与本次结构重构正交。
