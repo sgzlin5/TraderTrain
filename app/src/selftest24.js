@@ -37,15 +37,21 @@ export async function run(state) {
     const onChart = (chart.getIndicators() || []).map(i => i.name);
     log('onChart', onChart);
 
-    // calc 真的算出了东西（payload 挂在 result 上）
-    const payload = {};
-    for (const ind of chart.getIndicators() || []) {
-      const p = ind.result?.__smc;
-      payload[ind.name] = p
-        ? { zones: p.zones?.length ?? 0, events: p.events?.length ?? 0, eq: p.eq?.length ?? 0, swings: p.swings?.length ?? 0, fvgs: p.fvgs?.length ?? 0 }
-        : null;
-    }
-    log('payload', payload);
+    // calc 真的算出了东西 —— SMC 现在由 native 实例直接 emit 原语，判据看 inspect 的框/线/标签数
+    // （旧口径读 ind.result.__smc，只在 host 自绘层方案下成立）
+    const primsOf = (type) => {
+      let n = 0;
+      try {
+        for (const ind of chart.inspect?.()?.indicators || []) {
+          if (ind.nativeType !== type) continue;
+          n += Number(ind.boxes || 0) + Number(ind.lines || 0) + Number(ind.labels || 0);
+        }
+      } catch {}
+      return n;
+    };
+    const prims = {};
+    for (const n of names) prims[n] = primsOf('TT_' + n);
+    log('prims', prims);
 
     // 图例：中文名 + 不能出现占位 figure 的 n/a
     document.getElementById('closeIndicator').click();
@@ -53,9 +59,9 @@ export async function run(state) {
     const legend = [...document.querySelectorAll('#chartLegend .lg-item')].map(e => e.textContent.replace(/\s+/g, ' ').trim());
     log('legend', legend);
 
-    // 移除一个
+    // 移除一个（HTF 要先重采样 1 小时结构，摘除是异步的，给足时间）
     try { chart.removeIndicator({ name: 'SMC_HTF' }); } catch {}
-    await wait(500);
+    for (let i = 0; i < 25 && (chart.getIndicators() || []).some(x => x.name === 'SMC_HTF'); i++) await wait(120);
     log('afterRemove', (chart.getIndicators() || []).map(i => i.name));
 
     // 收尾：清空，别把用户图弄脏
@@ -73,8 +79,7 @@ export async function run(state) {
       && rows.length === onChart.length
       && legend.length === onChart.length
       && legend.every(t => !t.includes('n/a') && !t.startsWith('SMC_'))
-      && payload.SMC_FVG?.zones > 0 && payload.SMC_MST?.events > 0
-      && payload.SMC_ICT?.zones > 0 && payload.SMC_HTF && payload.SMC_HTF.swings >= 0
+      && CORE.every(n => prims[n] > 0)
       && !R.checks.afterRemove.includes('SMC_HTF')
       && R.checks.afterRemove.length === onChart.length - 1
     );

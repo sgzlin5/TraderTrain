@@ -10,7 +10,8 @@ import { FLOW_INDS } from './flow.js';
 import { OSC_INDS } from './oscIndicators.js';
 import { libList, rememberPine, forgetPine } from './pine.js';
 import { kvGet } from './db.js';
-import { setLayer, setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
+import { setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
+import { itemsToPrimitives } from './smcNative.js';
 import {
   addNativeType, nativeTypes, supportedNames, calcLen,
   setFigures, setLastValue, setRows, styleOverride,
@@ -132,8 +133,7 @@ export function registerNativeVelaIndicators() {
   return n;
 }
 
-/* ---------------- SMC×4 + FLOW_VOL：payload → 自绘层 items ---------------- */
-function queueHostUpdate() { /* worker 作用域无 host；由 wireSmcLayerTriggers 的图表事件驱动 */ }
+/* ---------------- SMC×4 + FLOW_VOL：payload → 原语 / 像素载荷 ---------------- */
 // SMC 的 calc 返回 rows（含 __smc 载荷：zones/events/swings/eq/fvgs），旧方案由 smcRender
 // 用 overlay 池画 rect/hline/tag；Vela 下直接 emit 数据空间原语（xloc=bar_time），坐标零换算。
 const SMC_BULL = '#5fe3c0';
@@ -362,14 +362,13 @@ function paintBtTrades(args, cv) {
   ctx2.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/** SMC 自绘层：id = native type → pushData 载荷进 args.data，canvas 2D 直接画
- *  （R14 Tier-1：非 series 原语不上屏的确定通路；绘制代码移植自 smcRender） */
+/** SMC 自绘层：只剩 FLOW_VP/WALL/DEPTH 三块像素画派
+ *  （SMC 结构已改由 native 原语 emit，见 smcNative.js —— 不再需要 host 侧重算） */
 export function registerSmcLayers() {
   const { registerRendererLayer } = V() || {};
   if (typeof registerRendererLayer !== 'function') return 0;
   let n = 0;
-  for (const type of ['TT_SMC_FVG', 'TT_SMC_ICT', 'TT_SMC_HTF', 'TT_SMC_MST',
-                      'TT_FLOW_VP', 'TT_FLOW_WALL', 'TT_FLOW_DEPTH']) {
+  for (const type of ['TT_FLOW_VP', 'TT_FLOW_WALL', 'TT_FLOW_DEPTH']) {
     try {
       registerRendererLayer({
         id: type,
@@ -558,10 +557,11 @@ function paintFlow(TYPE, args, cv2) {
 function min(sc) { return sc?.min; }
 function max(sc) { return sc?.max; }
 
-/* ---------------- host 侧 SMC 计算（喂给自绘层） ---------------- */
+/* ---------------- host 侧 FLOW 计算（喂给像素自绘层） ---------------- */
 const HOST_THROTTLE = new Map();
 
-/** 主作用域跑 SMC calc → layerBus（自绘层每帧读它）。
+/** 主作用域跑 FLOW calc → layerBus（layerBus 是主页面里的载荷通道，每帧读它）。
+ *  SMC 结构不再走这条路（native 原语自己 emit），只有 flow 的三块像素画派还留在 host。
  *  由图表事件（load:end / bar / market:changed）触发，200ms 节流。 */
 export function updateSmcLayers(app) {
   if (!app?.chart || typeof window === 'undefined') return;
@@ -569,23 +569,6 @@ export function updateSmcLayers(app) {
   let present;
   try { present = new Set((app.chart.indicators() || []).map(h => h.nativeType).filter(Boolean)); } catch { return; }
   let wrote = false;
-  for (const tpl of SMC_INDS) {
-    const type = 'TT_' + tpl.name;
-    if (!present.has(type)) continue;               // 未上图：跳过（保留最后载荷，层不画由 add/remove 控制）
-    const key = type + ':' + app.periodKey;
-    const now = performance.now();
-    if (now - (HOST_THROTTLE.get(key) || 0) < 200) continue;
-    HOST_THROTTLE.set(key, now);
-    const bars = app.bars.allBars().map(b => ({ timestamp: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
-    const params = (tpl.calcParams || []).map(d => d);
-    try {
-      const rows = tpl.calc(bars, { params, calcParams: params }) || [];
-      const payload = rows.__smc || null;
-      const items = payload ? smcPayloadToItems(tpl.name, payload, bars.map(b => ({ time: b.timestamp }))) : [];
-      // __smc 载荷同时留住：图例/自检按旧口径读 ind.result.__smc
-      if (items.length) { setLayer(type, { items, __smc: payload }); wrote = true; }
-    } catch (e) { console.warn('[vela-smc:host]', tpl.name, e?.message); }
-  }
   // FLOW_VP/WALL/DEPTH：像素层载荷（原始 __smc 直接给画派）
   for (const tpl of FLOW_INDS) {
     if (tpl.name === 'FLOW_VOL') continue;
@@ -656,15 +639,20 @@ export function registerSmcVelaIndicators() {
               let rows = [];
               try { rows = tpl.calc(biz, { params, calcParams: params }) || []; } catch (e) { console.warn('[vela-smc]', tpl.name, e?.message); }
               if (isSmc) {
-                // [R14 Tier-1 最终方案] native 实例跑在 worker 作用域（window 写入主页面不可见），
-                // 计算+载荷由 host 侧 updateSmcLayers() 承担（见下）；这里只发透明锚 series
-                // 撑起 pane 标尺 + 提供图例行。
+                // SMC 结构由指标自己 emit（boxes/lines/labels）；透明锚 series 只用来
+                // 撑起 overlay 标尺与图例行。R14 结案：native 原语在 0.9.3 上能稳定渲染。
                 const c = biz[biz.length - 1]?.close ?? 0;
-                ctx.emit({ series: [{ id: `tt-${tpl.name.toLowerCase()}-anchor`, title: tpl.shortName || tpl.name,
+                const anchor = {
+                  id: `tt-${tpl.name.toLowerCase()}-anchor`,
+                  title: tpl.shortName || tpl.name,
                   kind: 'line',
                   points: [{ time: biz[0]?.time ?? 0, value: c }, { time: biz[biz.length - 1]?.time ?? 0, value: c }],
-                  style: { color: 'rgba(0,0,0,0)', width: 1, lineStyle: 'solid' } }] });
-                queueHostUpdate();
+                  style: { color: 'rgba(0,0,0,0)', width: 1, lineStyle: 'solid' }
+                };
+                const payload = rows.__smc || null;
+                const items = payload ? smcPayloadToItems(tpl.name, payload, biz.map(b => ({ time: b.timestamp }))) : [];
+                const prim = itemsToPrimitives(items);
+                ctx.emit({ series: [anchor], ...prim });
                 return;
               }
               {
