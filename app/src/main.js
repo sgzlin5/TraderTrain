@@ -1026,7 +1026,7 @@ function wireOverlayBar() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideOvBar(); });
 }
 
-/* ---------------- 绘图样式面板 ---------------- */
+/* ---------------- 绘图用色（样式面板 / 浮动条共用） ---------------- */
 
 function toHexColor(v) {
   return /^#[0-9a-f]{6}$/i.test(v || '') ? v : themeLineColor();
@@ -1465,7 +1465,7 @@ function wireLayoutMenu() {
   });
 }
 
-/* ---------------- 图表右键菜单（一级 + 二级） ---------------- */
+/* ---------------- 版面 UI + 浮层定位 ---------------- */
 
 function syncLayoutUI() {
   const l = state.layout || DEFAULT_LAYOUT;
@@ -1644,6 +1644,10 @@ const renderAvail = (...a) => dataUi.renderAvail(...a);
 const renderUsage = (...a) => dataUi.renderUsage(...a);
 const wireCsvImport = (...a) => dataUi.wireCsvImport(...a);
 
+
+/* ---------------- 换机迁移（实现见 transferUi.js） ---------------- */
+
+const wireTransfer = () => transferUi.wireTransfer();
 
 /* ---------------- 装配 ---------------- */
 
@@ -1953,12 +1957,6 @@ async function boot() {
     else if (e.key === 'Escape' && !helpEl.hidden) { helpEl.hidden = true; }
   });
   wireLive();
-/* ---------------- 换机迁移：配置 / 行情 导出导入 ---------------- */
-/* ---------------- 换机迁移（实现见 transferUi.js） ---------------- */
-
-function wireTransfer() { return transferUi.wireTransfer(); }   // 函数声明：boot() 在模块求值末尾就调用它，const 会撞 TDZ
-
-
   $('goto').onclick = async () => {
     if (!state.app) return;
     const v = $('date').value;
