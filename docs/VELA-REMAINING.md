@@ -9,9 +9,9 @@
 
 | 项 | 事实 |
 |---|---|
-| 工作副本 | `D:/Crypto/code/TraderTrain-vela`，分支 `vela`，工作树 clean，HEAD = `d1bb541` |
-| 与远端 | 领先 `origin/vela` **35 个提交**（2026-11-05 时是 6 个纯文档提交） |
-| 代码规模 | `app/src` **114 个模块 / 22,491 行**（2026-11-05：100 / 14,018） |
+| 工作副本 | `D:/Crypto/code/TraderTrain-vela`，分支 `vela`，工作树 clean，HEAD = `fa819d2` |
+| 与远端 | 领先 `origin/vela` **37 个提交**（2026-11-05 时是 6 个纯文档提交） |
+| 代码规模 | `app/src` **114 个模块 / 22,091 行**（2026-11-05：100 / 14,018）；vendor 2.8 MB（删掉 klinecharts 资产后） |
 | `main.js` | **1,996 行**（起点 5,293；13 个面板模块搬出后） |
 | `window.__*` 唯一名 | **33**（起点 56；指标身份、自绘层载荷、Pine 快照已收进模块） |
 | 自检 1–49 | **通过 43 / 未通过 0 / 退场 6** —— 可跑的全绿，退出码 0（退场项见 §6.3） |
@@ -52,7 +52,7 @@
 | ~~`#32` / `#41` 深查~~ | ✅ 已做：`#41` 是产品真 bug（`autoGapFill` 判据写成 `fromDay > toDay`，`profile.last` 落在昨天时每次启动重下整天，`up-to-date` 永远拿不到，用例因此稳定红 100 s）→ 改 `>=`；`#32` 与 `#11` 是判据假红（tab 重命名 4.5 段、游标与末根的对齐语义）→ 改断言 | 已完成 |
 | **大模块继续拆** | `btUi.js` 917 / `vela-ind.js` 887 / `indUi.js` 754 / `trade-ui.js` 679 / `vela-float-ui.js` 602 / `download.js` 550 | 每块 0.5 人日 |
 | **第 7 批有意跳过** | 装配 183 行（只是 boot 接线清单）、图表 TAB 316 行、选中绘图 279 行（与 tab 生命周期耦合太紧） | 需要时再议 |
-| **#7 残留死重** | `chart.js` 的 `ChartApp` 与 `const K = window.klinecharts`（恒 undefined）、`pineDraw.js`（只剩 `collectDrawings` 被 selftest35 用）、`draw.js` 的 `TOOL_ACTIONS.more`、`vendor/` 里 234 KB `klinecharts.min.js` + 34 KB 扩展包（都已不加载） | 0.5 人日 |
+| ~~#7 残留死重~~ | ✅ 已清：`chart.js` 的 `ChartApp` + `const K = window.klinecharts`（全仓只余注释提及）、`pineDraw.js` 的 canvas 画笔（225→29 行，只留 `collectDrawings`）、`vendor/` 的 `klinecharts.min.js` 234 KB + 扩展包 66 KB 全部删除（提交 `fa819d2`，66 文件 −2,185 行） | 已完成 |
 | **Pine 大脚本性能** | LuxAlgo Dashboard 经 `chart.runScript` ~60 s+/次（引擎直跑 300 根 677 ms），反复跑可压垮页面 | 需剖析 `fetchSeries` / 重跑策略 |
 
 ### 2.3 验收判据（保留，标注状态）
