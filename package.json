@@ -9,7 +9,8 @@
     "test": "python tools/run_selftests.py --tests 1-49 --fresh",
     "test:record": "node tools/test_record.mjs",
     "test:policy": "node tools/test_replay_policy.mjs",
-    "test:unit": "npm run --silent test:record && npm run --silent test:policy",
+    "test:fold": "node tools/test_live_fold.mjs",
+    "test:unit": "npm run --silent test:record && npm run --silent test:policy && npm run --silent test:fold",
     "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js"
   },
   "devDependencies": {

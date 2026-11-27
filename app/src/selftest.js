@@ -113,7 +113,9 @@ export async function run(state) {
       await wait(300);
       const list = app.bars.allBars();
       log('switch_5m', { bars: list.length, first: list[0]?.timestamp, last: list.at(-1)?.timestamp,
-        alignedTo5m: list.every(b => b.timestamp % 300_000 === 0) });
+        alignedTo5m: list.every(b => b.timestamp % 300_000 === 0),
+        // 实时推送把 1m 根混进 5m 序列时，除了时间戳不对齐，还会出现同一桶被 push 两次（重复 timestamp）
+        strictlyRising: list.every((b, i) => i === 0 || b.timestamp > list[i - 1].timestamp) });
       await app.switchPeriod('1m');
     }
 
@@ -150,7 +152,7 @@ export async function run(state) {
       if (k === 'aggregate') return v.aligned && v.bucket_ohlc_ok;
       if (k === 'reconcile') return v.ok;
       if (k === 'render') return v.canvas > 0 && v.dataList > 0 && !v.hasVolumePanel;
-      if (k === 'switch_5m') return v.alignedTo5m && v.bars > 0;
+      if (k === 'switch_5m') return v.alignedTo5m && v.strictlyRising && v.bars > 0;
       if (k === 'ordering') return v.m1 && v.d1 && v.m5;
       if (k === 'budget_gate') return v.rejected === true;
       if (k === 'cancel_rollback') return v.aborted && v.profileKeyUnchanged && v.oldChunkOk;

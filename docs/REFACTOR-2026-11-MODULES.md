@@ -56,8 +56,8 @@
 - `app/src/main.js`：5,293 → 1,996 行（−62%），剩下的是 boot/装配、图表 TAB、绘图与回放这几块与 workspace 生命周期强耦合的部分。
 - `app/src/*.js` 模块数：100 → 110；`window.__*` 全局名：56 → 33，指标身份与自绘层载荷两族已清零。
 - 导入/补数据/实时摘要各只剩一个写入口；`record.js` 是 28 字节格式的唯一 owner。
-- 自检全量 **46/49**（`--fresh`，同一 profile 副本）。稳定红三个：
-  - `#1` flaky：`app/src/selftest.js:153` 的 `switch_5m` 断言把实时尾巴的 M1 时间戳混进 5m 列表；同树连跑是 F/P/F/P，基线 `2c2fa78` 上同样红。
+- 自检全量 **46/49**（`--fresh`，同一 profile 副本）。稳定红两个半：
+  - `#1`（已修，见下节）：原来失败是**真 bug** —— 实时推送把原始 1m 根塞进当前周期序列，5m 图的尾巴上出现 M1 开盘时间。现在 `app/src/liveFold.js` 是实时根落镜像的唯一入口，切周期后按桶对齐/合并。
   - `#11` 档案漂移：`randomStart` 四次抽到同一天；干净副本下能过。
   - `#41` 在基线 `2c2fa78` 的 worktree 上同样红（100 s 量级的长尾用例），`#30` / `#32` 亦然。
   - `#2` / `#3` 偶尔红是活动档案被前面的用例切到 `C1DEMO-1m`，复位 `ui:profile` 后单跑即过。
@@ -67,8 +67,17 @@
 - **装配（183 行）**：本质是 boot 的接线清单，搬出去要再传十几个依赖，收益接近零。
 - **图表 TAB（316 行）**、**选中绘图浮动条（279 行）**：与 workspace / tab 生命周期缠在一起，拆开等于重写状态机，风险远大于收益；要拆应该配合「tab 生命周期」单独一轮设计。
 
-## 6. 下一步候选
+## 6. 补记：实时根落镜像（`#1` 那条真 bug）
 
-- 把 `#1` 的 `switch_5m` 断言修对（5m 聚合不应该看见 M1 尾巴时间戳）。
-- `vela.js`（941 行）、`btUi.js`（917 行）、`vela-ind.js`（887 行）是新的三个大块，其中 `vela.js` 里的 `installChartCompat` 兼容面可以再收一层。
+自检 `#1` 的 `switch_5m` 断言原来在 `2c2fa78` 上也是红的，一度被记成「flaky」。实际上它是真 bug：
+
+- `app/src/liveUi.js` 三个实时入口（onForming / onClosed / catchUpLive）直接把服务端推来的 **1m 根** 塞进 `TTFeed` 的镜像，而 `allBars()` 返回的就是这份镜像 —— 所以切到 5m 后，序列尾部混着 1m 开盘时间（实测 `last=1795664160000`，能被 60000 整除、不能被 300000 整除）。
+- 后果不止断言难看：窗口右端落在桶中间，`lastTs()` / `followLive()` 拿到一个不存在的开盘时间，回放与绘图锚点跟着漂。
+- 修法：新增纯函数模块 `app/src/liveFold.js` —— `bucketTime(ts, spanMs)` 做桶对齐、`applyLiveBar(mirror, bar, spanMs)` 就地合并（新桶 push；同桶 1m 整根覆盖；长周期 open 保留第一根、high/low 取极值、close 用最新、volume 相加；比尾根老的桶返回 `null`）。`TTFeed.pushLiveBar()` 改走它并**返回真正落下的时间戳**，`liveUi` 拿这个时间戳去 `followLive`。
+- 断言也顺手收紧：`switch_5m` 除 `alignedTo5m` 外新增 `strictlyRising`（同桶被 push 两次会产生重复 timestamp，这条能抓住）。
+- 验证：`tools/test_live_fold.mjs` 20 条断言（`npm run test:fold`）；浏览器 `#1` 连跑三次 PASS；全量 1-49 `--fresh` = 46/49，只剩 `#11` 漂移、`#32` `#41` 基线红。
+
+## 7. 下一步候选
+
+- 继续拆 `vela.js`（941 行）、`btUi.js`（917 行）、`vela-ind.js`（887 行）是新的三个大块，其中 `vela.js` 里的 `installChartCompat` 兼容面可以再收一层。
 - `docs/VELA-REMAINING.md` 里的 R14 / R15 / R16 仍是迁移本身的遗留项，与本次结构重构正交。

@@ -6,6 +6,7 @@
 // 硬规则（P0-c 实测）：永不返回整段 —— limit 自保截断，镜像封顶 2×MIRROR_CAP。
 import { BarSource } from './source.js';
 import { periodSpanMs } from './aggregate.js';
+import { applyLiveBar } from './liveFold.js';
 import { decimalsFor } from './instruments.js';
 
 const MAX_DEPTH = 20_000;          // 单次 load 的 store 深度上限（回放窗口深度预算）
@@ -112,14 +113,14 @@ export class TTFeed {
     return () => { if (this._onBar === onBar) this._onBar = null; };
   }
 
-  /** 实时推送入口（P1.5 由 live 桥调用）：更新镜像尾 + 喂给图表 */
+  /** 实时推送入口（P1.5 由 live 桥调用）：更新镜像尾 + 喂给图表。
+   *  @returns {number|null} 真正落到镜像上的时间戳（调用方拿它 followLive，别用入参的 M1 时间） */
   pushLiveBar(bar) {
-    const v = toVela(bar);
-    const m = this.mirror;
-    if (m.length && v.time === m[m.length - 1].time) m[m.length - 1] = v;
-    else if (!m.length || v.time > m[m.length - 1].time) m.push(v);
-    else return;
-    try { this._onBar?.(v); } catch (e) { console.warn('[vela-data:onBar]', e?.message); }
+    const span = periodSpanMs(this.app?.periodKey || '1m');
+    const t = applyLiveBar(this.mirror, bar, span);
+    if (t == null) return null;
+    try { this._onBar?.(this.mirror[this.mirror.length - 1]); } catch (e) { console.warn('[vela-data:onBar]', e?.message); }
+    return t;
   }
 
   symbolInfo(cfg = {}) {
