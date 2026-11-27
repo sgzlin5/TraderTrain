@@ -109,10 +109,7 @@ export class VelaChartApp extends ChartCompat {
       locale: 'zh-Hans',
       animations: { zoom: 180, pan: true, autoScale: true, intro: false, liveBar: false },   // [P5] 官方同款滚轮缩放缓动 + 惯性平移；intro 首绘揭示保持关闭
       drawings: { toolbar: true },   // [P5] 官方原生绘图工具栏（工具全集 + 设置弹窗 + 撤销重做）
-      live: false                       // [R15] 回退：live:true 下 runScript/脚本首跑不落定（4 轮实验：
-                                        // 合成首 tick/稳定后补发均无效），Pine 管线优先。
-                                        // TTFeed.subscribe 的合成 tick 与 pushLiveBar 桥保留，
-                                        // 待 Vela 修复或查明首跑门控后一行重开
+      live: true                        // [R15] 重开实测：干净 profile 下再做一次首跑门控验证
     }, { dataFeed: this.feed });
     this._theme = buildVelaTheme(velaTheme());     // 主题对象基线：setStyles 在它上面盖用户改的涨跌色/网格
     installChartCompat(this.chart, this);

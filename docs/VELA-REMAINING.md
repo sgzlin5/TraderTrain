@@ -15,7 +15,7 @@
 | `main.js` | **1,996 行**（起点 5,293；13 个面板模块搬出后） |
 | `window.__*` 唯一名 | **33**（起点 56；指标身份、自绘层载荷、Pine 快照已收进模块） |
 | 自检 1–49 | **47 通过 / 2 未通过**（`#32` `#41`，两者在基线 `2c2fa78` 上同样红）；`SKIP` 6 条 |
-| 实时 bar | **下线中**（`app/src/vela.js:112` 的 `live: false`，桥代码保留，见 §2.1 R15） |
+| 实时 bar | `live: true` 已重开（见 §2.1 R15：首跑门控在干净 profile 上不复现）；tick 原地刷新待验 |
 
 **结论：迁移主线 P1–P4 第一遍 + P5 自检口径 + 结构重构七批全部落地，剩下的不再是「迁移」而是三块硬未知 + 一批收尾。**
 
@@ -39,8 +39,8 @@
 | # | 问题 | 现状 | 下一步 |
 |---|---|---|---|
 | **R14** | native / Pine 输出的**非 series 原语**（`lines` / `boxes` / `labels` / `tables`）到底能不能上屏 | **已结案：能，是探针自己被 app 污染了。** 干净 harness（只加载 `app/vendor/vela/vela.bundle.js` + 合成 800 根 5m，不经 app 的 boot / profile / tab）实测四种 payload **全部渲染**：`labels` 单独（粉气泡 + legend）、`lines`（粗斜线）、`boxes`（蓝框 + 框内文字）、`series + lines + labels + boxes` 混合（同一实例里全画出来）。逐张截图确认，不是像素扫描。条件矩阵也全覆盖：`nativeBackend` = `canvas2d` 与 `auto`（WebGL2 可用）、注册 renderer 层、`dataFeed` 注入 vs 离线 `data`、`drawings:{toolbar:true}`、`locale:'zh-Hans'`、动画开/关 —— 以上任一组合下都正常。⇒ 之前「挂得进模型、画不出来」是探针在 app 页面里被 app 自身状态（图表生命周期 / 图层 / 数据源）干扰的假象 | 产品侧可以放心让 native 指标直接 emit 原语，自绘层只留给 flow 那类像素画派。**仍有一条真实限制**：锚在**最后一根** bar 的 `label` / `box` 会被右缘裁掉（Vela 没有右侧留白），Pine 里最常见的 `label.new(bar_index, …)` 首屏看不见，需要 +offset 或等上游留白方案 |
-| **R15** | `live:true` 下 `chart.runScript` **首跑不落定**（45 s 超时，模型无产物） | 四轮实验（订阅时 / mirror 就绪后 / 稳定 1 s 后补发首 tick）均无效 ⇒ 门控不在首 tick。**实时 bar 显示暂时下线**（`app/src/vela.js:112` 的 `live: false`；`TTFeed.subscribe` 合成 tick + `pushLiveBar` 桥代码保留，关闭时零开销） | 重开 = 一行改 `live:true` + 解决首跑门控。附带：live 期每秒 `notifyBars` 重跑的性能问题同属这个专项 |
-| **R16** | `setVisibleRange` / 周期快切后 pane 偶发破损（坐标轴塌缩到 0.1–0.9、数据不绘制，重载恢复） | 疑与自绘层的透明锚 series 交互；短期规避是减少程序化 `setVisibleRange` | 隔离实验：只挂自绘层不挂锚 series，看是否复现 |
+| **R15** | `live:true` 下 `chart.runScript` **首跑不落定**（45 s 超时，模型无产物） | **前提已被推翻**：在干净 profile 副本上把 `live` 改回 `true` 后，Pine `apply` 首跑 **47–71 ms 就落定**（`ok:true, names:['#0']`，连续两次），没有 45 s 门控；早期四轮实验的「不落定」与 R14 同源 —— 探针跑在被我玩坏的 profile 上。`vela.js` 的 `live` 已改回 `true` | 剩下唯一未验证项：**实时 tick 是否原地刷新最后一根**。这项要先打开 app 的「实时」开关（`state.live.on`），而当前 profile 里它是关的（`liveOn:false`，我的 `.click()` 没能把它打开），所以还没拿到采样数据。附带：`live:true` 后 SDK 每 tick 会 `notifyBars` 触发脚本重跑，性能待测（全量 1–49 见 §2.3） |
+| **R16** | `setVisibleRange` / 周期快切后 pane 偶发破损（坐标轴塌缩到 0.1–0.9、数据不绘制，重载恢复） | 疑与自绘层的透明锚 series 交互；短期规避是减少程序化 `setVisibleRange` | 隔离实验：只挂自绘层不挂锚 series，看是否复现（SMC 已不走自绘层，只需看 flow 三块） |
 
 ### 2.2 可做但未做（工作量可控）
 
@@ -66,7 +66,7 @@
 | 绘图 | 每个保留工具「画 → 拖 → 刷新后仍在」；撤销/重做/粘贴可用 | ✅ 原生工具栏 + selftest9 |
 | 指标 | 关键位 / SMC / flow / 均线给出「值 + 画法」截图 | ⚠️ SMC 结构与 flow 已上图（#44/#45/#24 用 `chart.inspect()` 原语数判定）；均线族待复核 |
 | Pine 仪表盘 / 表格 / `alert()` 面板 | 可用 | ⚠️ 原语渲染已验证（R14 结案，见 §2.1），产品侧接线未做；`alert()` 面板 ✅ |
-| 实时 | 1 s 轮询最后一根原地刷新；回放不被污染 | ❌ R15 下线中（回放侧 ✅） |
+| 实时 | 1 s 轮询最后一根原地刷新；回放不被污染 | ⚠️ live 已开、首跑正常；tick 采样待做（回放侧 ✅） |
 | 全量自检 | 1–49 全绿 | ⚠️ 47/49（`#32` `#41`） |
 
 ## 3. 建议顺序
@@ -74,7 +74,7 @@
 ```
 1. R14 Tier-0 排错              ✅ 已结案（原语能渲染，见 §2.1）
 2. P4 第二遍 calc 指标（2.5 天）     ← 下一步：结构线补齐后，指标才算「完成」
-3. R15 实时上线（1.5 天）            ← 含首跑门控 + notifyBars 性能
+3. R15 tick 验证（0.5 天）           ← 门控已推翻，只剩「实时开关 → 原地刷新」实采 + notifyBars 性能
 4. R16 pane 破态（1 天，可并行）     ← 只影响体验，不影响数据正确性
 5. 收尾（2 天）                      ← SKIP 改制、#32/#41、模块拆分、死重清理、验收文档与包体
 ```
