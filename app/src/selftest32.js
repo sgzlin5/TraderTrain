@@ -77,7 +77,8 @@ export async function run(state) {
     const inp4 = document.querySelector('.tab-in');
     inp4.value = '日内复盘 B';
     // 真 blur() 需要窗口有焦点；自动化里 Chrome 可能不在前台，直接派发 blur 事件更稳
-    inp4.dispatchEvent(new FocusEvent('blur')); await wait(400);
+    // （用 Event 而不是 FocusEvent：eslint 的浏览器全局表里没有 FocusEvent）
+    inp4.dispatchEvent(new Event('blur')); await wait(400);
     log('afterBlur', nameOf());
 
     const stored = ((await kv.kvGet('ui:tabs')) || []).map(t => t.name);

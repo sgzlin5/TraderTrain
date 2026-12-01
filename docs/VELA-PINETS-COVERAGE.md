@@ -12,7 +12,7 @@
 
 | # | 用例 | 结果 | 实测数据 |
 |---|---|---|---|
-| 1 | **LuxAlgo Structure & Trend Dashboard 全量脚本**（本项目 `app/fixtures/*.pine`，302 行 v6，真实样本） | ✅ ok | prepare 37 ms / run 677 ms；输出 **1 表格**（2 列，`Trend`=`Bull` 单元格有值）、**47 线**、**20 标签**、**5 框**；内部 `request.security` 5 次全部走到 `fetchSeries` |
+| 1 | **LuxAlgo Structure & Trend Dashboard 全量脚本**（本项目 `app/fixtures/*.pine`，302 行 v6，真实样本） | ✅ ok | **2026-12-01 复测（5,213 根 5m）**：`prepare` **19 ms**、`chart.runScript` **559–749 ms**（≈0.11–0.13 ms/根），`apply` 端到端 574–665 ms；产出 **1 表格**、当前可视窗口 13 线 / 7 标签 / 3 框（全历史物化时 498 线 / 433 标签 —— 内核按可见窗口做 LOD，数量随视野变，不是契约）；`request.security` 8 处全部走内核缓存，**不打我方 `feed._slice`**（插桩实测 0 次） |
 | 2 | 同图/同引擎连续两次跑同一脚本（P0-C 遗留的 `ok:false`） | ✅ ok | 两次都 ok（573 ms / 677 ms）⇒ P0-C 的 `ok:false` 是 `chart.runScript` 用法问题，**不是引擎限制** |
 | 3 | `var table t = na` + `barstate.islast` 填格（LuxAlgo 面板通用写法） | ✅ ok | `cells` 数组有真实文本；**我们自己的预处理补丁（改写 `var` 赋值）在这里不需要** |
 | 4 | `request.security` 多周期 / `[a,b]=request.security(...,[open,close])` | ✅ ok | `fetchSeries(symbol, timeframe, range)` → **返回 `OHLCV[]`**（不是包装对象，返回错形状会报 `bars.map is not a function`） |

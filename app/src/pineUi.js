@@ -55,16 +55,20 @@ async function restorePineIndicators() {
   } catch (e) { console.warn('[pine restore]', e?.message); return 0; }
 }
 
+/**
+ * 数据变了之后只刷 Pine 相关 UI，**不再重新上图**（性能）。
+ *
+ * 内核自己盯着 chart 的 bar 集合：切周期 / 进回放 / 追加新 bar 都会让已挂的脚本
+ * 重跑一遍（实测 engine.execute 次数 +1，作图对象按新窗口重建：5m 全量 500 条线 →
+ * 回放 200 根时 110 条）。这里再 apply 一遍 = 重新编译 + 重建全部作图对象，
+ * LuxAlgo Dashboard 这类脚本约 600 ms 主线程；回放播放时每 120 根触发一次，
+ * 会把页面压死。所以只刷新列表/角标。
+ */
 async function refreshPine() {
   if (!state.pine || !state.app) return;
-  const bars = state.app.bars.allBars();
-  if (!bars.length) return;
-  const applied = state.pine.list();
-  for (const it of applied) {
-    const entry = (await libList()).find(x => x.id === it.id);
-    if (entry) await state.pine.apply(entry, bars);
-  }
+  if (!state.app.bars.allBars().length) return;
   renderPineApplied();
+  updateIndBadge();
 }
 
 function renderPineApplied() {
