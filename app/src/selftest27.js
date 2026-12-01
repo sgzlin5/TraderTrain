@@ -21,7 +21,7 @@ export async function run(state) {
     if (!chart) throw new Error('应用未就绪');
     // 干净起点：清掉脚本库 / 映射 / 已上图的 Pine，避免上一轮残留污染断言
     const db = await import('./db.js');
-    await db.kvSet('pine:lib', []); await db.kvSet('pine:active', []); await db.kvSet('pine:map', {});
+    await db.kvSet('pine:lib', []); await db.kvSet('pine:active', []); await db.kvSet('pine:map', {}); await db.kvSet('pine:applied', []);
     state.pineMap = {};
     for (const i of chart.getIndicators() || []) { if (/^PINE_/.test(i.name)) { try { chart.removeIndicator({ name: i.name }); } catch {} } }
     if (state.pine) state.pine.items = [];
@@ -64,7 +64,7 @@ export async function run(state) {
     state.pineMap = {};
     const { kvSet } = await import('./db.js');
     await kvSet('pine:map', {});
-    await kvSet('pine:active', []);
+    await kvSet('pine:active', []); await kvSet('pine:applied', []);
     await kvSet('pine:lib', (await libList()).filter(e => e.id !== entry.id));
     for (const i of chart.getIndicators() || []) { try { chart.removeIndicator({ name: i.name }); } catch {} }
 

@@ -793,7 +793,10 @@ export class PineManagerV {
         names,
         overlay: run.kind !== 'indicator' ? true : (entry.overlay ?? true),
         series: [],
-        title: run.title || entry.name || 'PINE 指标'
+        title: run.title || entry.name || 'PINE 指标',
+        // 自留一份源码与入参：刷新恢复不依赖指标库（库里被删/被同名覆盖都不影响图上这份）
+        src: entry.src || '',
+        inputs: entry.inputs || {}
       };
       // 逐根快照 + 流式更新：内核不给全量 result，这里按 bar 去重累积（图例/自检读它）
       publishPine(item, run.plots || {}, entry);
