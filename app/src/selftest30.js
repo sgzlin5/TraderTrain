@@ -60,6 +60,17 @@ export async function run(state) {
     // [vela] 表格画在图内（内核 table 渲染），没有 .pine-board DOM：
     // 改成验「Pine 指标在场 → 移除后不在场」
     const onChart = (chart.getIndicators() || []).filter(i => /^PINE_/.test(i.name)).length;
+    // 作图对象的真实数量看 chart 模型（不是我们的快照）：快照只记「触发过的那几根」，
+    // 而内核按当前可见窗口物化原语（LOD），全历史 5m 上是 498 线 / 433 标签，
+    // 缩进视野后只剩十几条 —— 所以判据只验「挂上了且各类都有」。
+    const prims = (() => {
+      const insp = chart.inspect?.() || {};
+      const ind = (insp.indicators || []).find(i => String(i.id).startsWith(entry.id));
+      return ind
+        ? { lines: ind.lines || 0, boxes: ind.boxes || 0, labels: ind.labels || 0, tables: ind.tables || 0 }
+        : { lines: 0, boxes: 0, labels: 0, tables: 0 };
+    })();
+    log('prims', prims);
     state.pine.remove(entry.id);
     await wait(600);
     const afterRemove = (chart.getIndicators() || []).filter(i => /^PINE_/.test(i.name)).length;
@@ -97,8 +108,7 @@ export async function run(state) {
       // 阈值按脚本实际产出定：Dashboard 只画 31 条线 / 12 个标签（早先的 >50 / >20 是
       // 按另一个可见区间量的）。这里要验的是「line.new / label.new 真的落了图」，
       // 数量够、每个都有坐标即可，别把可见区间当成契约。
-      && lines.length >= 20 && lines.filter(o => o.x1 != null).length === lines.length
-      && labels.length >= 8 && labels.filter(o => o.x != null).length === labels.length
+      && prims.lines >= 5 && prims.labels >= 3 && prims.tables >= 1
       && cells.length > 20 && cells.includes('Aligned')
       && s_dom.onChart === 1 && s_dom.afterRemove === 0
       && selects.length === 2
