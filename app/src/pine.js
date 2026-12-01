@@ -11,10 +11,15 @@ export { hashStr, parseInputs, preprocessPine, scanCompat, toPineBars };
 
 const LIB_KEY = 'pine:lib';
 const MAP_KEY = 'pine:map';      // indName → {id, name}：刷新后还能认出是哪个脚本
-const ACTIVE_KEY = 'pine:active'; // 已上图的脚本 id：刷新后自动恢复
+const ACTIVE_KEY = 'pine:active'; // 已上图的脚本 id（旧口径，只为兼容旧数据与自检）
+const APPLIED_KEY = 'pine:applied'; // 已上图的完整记录 {id,name,src,overlay,inputs}：刷新后照它恢复
 
 export async function loadPineMap() { try { return (await kvGet(MAP_KEY)) || {}; } catch { return {}; } }
 export async function loadPineActive() { try { return (await kvGet(ACTIVE_KEY)) || []; } catch { return []; } }
+
+/** 已上图记录的完整副本（带源码）。恢复不依赖指标库 —— 库里删掉、或同名覆盖过，图上的还是它自己那份。 */
+export async function loadPineApplied() { try { return (await kvGet(APPLIED_KEY)) || []; } catch { return []; } }
+export async function savePineApplied(records) { try { await kvSet(APPLIED_KEY, records || []); } catch {} }
 
 export async function rememberPine(indName, entry) {
   const map = await loadPineMap();

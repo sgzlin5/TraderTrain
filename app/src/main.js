@@ -117,7 +117,7 @@ async function resetForTest() {
   try {
     // 清“会被上一个用例改掉”的状态：绘图样式/模板、Pine 库与映射、回放开关
     // （主题、页签、布局属于用户偏好，不动）
-    const keys = ['ui:replay', 'ui:drawStyles', 'ui:drawTemplates', 'pine:lib', 'pine:active', 'pine:map'];
+    const keys = ['ui:replay', 'ui:drawStyles', 'ui:drawTemplates', 'pine:lib', 'pine:active', 'pine:map', 'pine:applied'];
     for (const k of keys) { try { await kvSet(k, null); } catch (e) { logErr('reset:kv', e); } }
     // 画在图上/已落盘的绘图（draw:<symbol>:<period>）
     try {

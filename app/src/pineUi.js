@@ -7,7 +7,7 @@
 
 import {
   parseInputs, libList, libSave, libRemove,
-  loadPineMap, loadPineActive, scanCompat,
+  loadPineMap, loadPineActive, loadPineApplied, savePineApplied, scanCompat,
 } from './pine.js';
 import { updateIndBadge, refreshLegend } from './indUi.js';
 
@@ -30,22 +30,32 @@ function pineMsg(text, bad = false) {
 
 /* ---------------- Pine 指标 ---------------- */
 
-/** 刷新页面后把上次上图的 Pine 指标重新算一遍挂回来（否则管理器为空，设置面板也认不出来） */
+/** 刷新页面后把上次上图的 Pine 指标挂回来。
+ *  优先用 pine:applied 里的完整记录（带源码）——指标库里删过、或同名条目被覆盖过都不影响；
+ *  旧数据只有 id（pine:active），退回指标库查找。 */
 async function restorePineIndicators() {
   try {
-    const ids = await loadPineActive();
-    if (!ids?.length) return 0;
     const chart = state.app?.chart;
     if (!chart) return 0;
     const bars = state.app?.bars?.allBars?.() || [];
     if (!bars?.length) return 0;
-    const lib = await libList();
+    const applied = await loadPineApplied();
     let n = 0;
-    for (const id of ids) {
-      const entry = lib.find(e => e.id === id);
-      if (!entry) continue;
-      const r = await state.pine.apply({ ...entry }, bars);
+    for (const rec of applied) {
+      if (!rec?.src) continue;
+      const r = await state.pine.apply({ ...rec }, bars);
       if (r?.ok) n++;
+    }
+    if (!n) {
+      // 旧口径：只有 id，靠指标库找回源码
+      const ids = await loadPineActive();
+      const lib = ids?.length ? await libList() : [];
+      for (const id of ids) {
+        const entry = lib.find(e => e.id === id);
+        if (!entry) continue;
+        const r = await state.pine.apply({ ...entry }, bars);
+        if (r?.ok) n++;
+      }
     }
     state.pineMap = await loadPineMap();
     renderPineApplied?.();
@@ -53,6 +63,16 @@ async function restorePineIndicators() {
     refreshLegend();
     return n;
   } catch (e) { console.warn('[pine restore]', e?.message); return 0; }
+}
+
+/** 把「已上图」的完整记录（带源码）落库，供刷新恢复；返回记录数 */
+async function persistApplied() {
+  const list = state.pine?.list?.() || [];
+  const recs = list
+    .filter(it => it && it.id && it.src)
+    .map(it => ({ id: it.id, name: it.name, src: it.src, overlay: !!it.overlay, inputs: it.inputs || {} }));
+  await savePineApplied(recs);
+  return recs.length;
 }
 
 /**
@@ -80,7 +100,7 @@ function renderPineApplied() {
     : '<div class="muted">还没有上图的指标</div>';
   box.querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = () => {
-      state.pine.remove(b.dataset.rm);
+      state.pine.remove(b.dataset.rm); persistApplied().catch(() => {});
       renderPineApplied();
       updateIndBadge();
     };
@@ -110,6 +130,7 @@ async function renderLib() {
       const bars = state.app.bars.allBars();
       const r = await state.pine.apply({ ...e }, bars);
       pineMsg(r.ok ? `已上图：${r.names.join(', ')}` : `失败：${r.error}`, !r.ok);
+      await persistApplied();
       renderPineApplied();
     };
     const del = document.createElement('button');
@@ -209,7 +230,8 @@ async function applyPine() {
   if (!state.app) { pineMsg('先导入并加载数据', true); return; }
   const bars = state.app.bars.allBars();
   const entry = {
-    id: state.pineEntry?.id || `P${Date.now().toString(36)}`,
+    // 源码没变才算「重算同一个指标」；改过源码算新指标，别覆盖掉上一个指标的库记录
+    id: (state.pineEntry && state.pineEntry.src === src ? state.pineEntry.id : '') || `P${Date.now().toString(36)}`,
     name, src,
     inputs: state.pineEntry?.inputs || {},
     savedAt: Date.now()
@@ -224,6 +246,7 @@ async function applyPine() {
   entry.overlay = r.overlay;
   state.pineEntry = entry;
   await libSave(entry);
+  await persistApplied();
   await renderLib();
   renderPineApplied();
   updateIndBadge();
