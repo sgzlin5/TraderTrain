@@ -5,6 +5,10 @@ import { periodSpanMs } from './aggregate.js';
 
 const BASE_MS = 500;                    // 1x = 500 ms/根（与旧 Replay 一致）
 
+// The account owner registers once; only the primary replay invokes this on a rewind.
+let accountNavigator = null;
+export function setReplayAccountNavigator(fn) { accountNavigator = fn; }
+
 const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
 
 /**
@@ -198,8 +202,9 @@ export class ReplayV {
   /** 设定回放起点：窗口重建（store 锚到 ts）。回放激活时要先 stop 干净退出 ——
    *  周期往返会把回放 carry-over 到新市场（实测进入 cursorTime:null/remaining:0 的僵死态），
    *  重建后再 start 重进。 */
-  async setStart(ts, { enter = true } = {}) {
+  async setStart(ts, { enter = true, skipAccountNavigation = false } = {}) {
     this.pause();
+    if (enter && !skipAccountNavigation && ts < this.cursor && accountNavigator) await accountNavigator(this.cursor, ts, this);
     this.cursor = ts;
     this._startTs = ts;
     this.bucket = null;

@@ -3,6 +3,21 @@ const DB_NAME = 'trader-train';
 const DB_VERSION = 3;
 export const MAX_IMPORT_BYTES = 1024 * 1024 * 1024;   // 单次导入上限 1 GB
 
+// Protect profile reads, staged writes, publication and old-chunk cleanup as
+// one operation across CSV, bin and .ttdata writers (including other tabs).
+let profileWriteTail = Promise.resolve();
+export function withProfileWriteLock(task) {
+  const run = () => {
+    const locks = globalThis.navigator?.locks;
+    if (locks?.request) return locks.request('TraderTrain:profile-write', { mode: 'exclusive' }, task);
+    if (typeof window !== 'undefined') throw new Error('行情写入需要浏览器 Web Locks 支持');
+    return task(); // in-memory Node test harness; browsers must coordinate tabs
+  };
+  const result = profileWriteTail.then(run, run);
+  profileWriteTail = result.then(() => {}, () => {});
+  return result;
+}
+
 let _db = null;
 
 export function openDB() {
@@ -55,6 +70,43 @@ export async function delChunk(key) { const db = await openDB(); return reqp(tx(
 export async function listAllChunkKeys() {
   const db = await openDB();
   return reqp(tx(db, 'chunks', 'readonly').getAllKeys());
+}
+
+/** Reclaim pre-existing import keys only after a profile batch was published.
+ * The profile read and deletes share one transaction so another publication
+ * cannot interleave between the reference check and deletion.
+ */
+export async function reclaimUnreferencedChunks(candidates) {
+  if (!candidates.length) return 0;
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(['kv', 'chunks'], 'readwrite');
+    const chunks = t.objectStore('chunks');
+    let removed = 0;
+    const rq = t.objectStore('kv').get('profiles');
+    rq.onsuccess = () => {
+      const profiles = rq.result || [];
+      const protectedKeys = new Set();
+      for (const p of profiles) for (const ch of p.chunks || []) {
+        if (ch.key) protectedKeys.add(ch.key);
+        else {
+          // Old descriptors have no key. Retain every matching year under
+          // their owner prefix rather than guessing which version is live.
+          const prefix = p.id + '/', versionPrefix = p.id + '@';
+          for (const key of candidates) {
+            if ((key.startsWith(prefix) || key.startsWith(versionPrefix)) &&
+                key.endsWith('/' + ch.year)) protectedKeys.add(key);
+          }
+        }
+      }
+      for (const key of candidates) {
+        if (!protectedKeys.has(key)) { chunks.delete(key); removed++; }
+      }
+    };
+    t.oncomplete = () => resolve(removed);
+    t.onerror = () => reject(t.error || new Error('分片清理失败'));
+    t.onabort = () => reject(t.error || new Error('分片清理中止'));
+  });
 }
 
 /**
@@ -117,6 +169,28 @@ export async function saveProfile(p) {
   const i = all.findIndex(x => x.id === p.id);
   if (i >= 0) all[i] = p; else all.push(p);
   await kvSet('profiles', all);
+}
+
+/** Publish a transfer's staged profiles with a single KV transaction. */
+export async function saveProfilesBatch(profiles) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction('kv', 'readwrite');
+    const os = t.objectStore('kv');
+    let all;
+    const read = os.get('profiles');
+    read.onsuccess = () => {
+      all = read.result || [];
+      for (const p of profiles) {
+        const i = all.findIndex(x => x.id === p.id);
+        if (i >= 0) all[i] = p; else all.push(p);
+      }
+      os.put(all, 'profiles');
+    };
+    t.oncomplete = () => resolve(all);
+    t.onerror = () => reject(t.error || new Error('档案提交失败'));
+    t.onabort = () => reject(t.error || new Error('档案提交中止'));
+  });
 }
 /**
  * 实时摘要只在一处落库：kv `live:<id>`（写入方读它拿 days）与 profiles[].live（读路径看它）

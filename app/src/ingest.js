@@ -2,7 +2,7 @@
 // 两个入口：
 //   importCsvSources  —— 整段导入（替换该品种档案）
 //   appendCsvSources  —— 增量续传（只重写受影响的年份分片，其余年份沿用旧 key）
-import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks } from './db.js';
+import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks, withProfileWriteLock } from './db.js';
 import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, firstTs, lastTs, tsAt } from './record.js';
 
 /** 自动长块的紧凑行缓冲：ts(Float64) + 4×价格(Int32) + 量(Float32)，约 28 B/行 */
@@ -181,7 +181,11 @@ function chunkMeta(buf) {
 }
 
 /** 整段导入（替换该品种的档案） */
-export async function importCsvSources(sources, opt = {}) {
+export function importCsvSources(sources, opt = {}) {
+  return withProfileWriteLock(() => importCsvSourcesUnlocked(sources, opt));
+}
+
+async function importCsvSourcesUnlocked(sources, opt = {}) {
   const built = await buildFromSources(sources, opt);
   const gate = checkImportBudget(built.bytes);
   if (!gate.ok) throw new Error(gate.message);
@@ -217,7 +221,11 @@ export async function importCsvSources(sources, opt = {}) {
  *  - 已存在的年份 → 读出旧分片，与新的按 ts 归并，写新分片
  *  - 没被碰到年份 → 继续沿用旧 key（不重写，省 IO）
  */
-export async function appendCsvSources(sources, opt = {}) {
+export function appendCsvSources(sources, opt = {}) {
+  return withProfileWriteLock(() => appendCsvSourcesUnlocked(sources, opt));
+}
+
+async function appendCsvSourcesUnlocked(sources, opt = {}) {
   const { onProgress = () => {}, signal } = opt;
   const built = await buildFromSources(sources, opt);
   const prev = await getProfile(built.id);

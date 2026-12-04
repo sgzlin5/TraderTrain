@@ -93,9 +93,14 @@ export async function run(state) {
       const mk = async (sym, src, f, t) => {
         const res = await fetch(`/api/job?symbol=${sym}&source=${src}&tf=M1&from=${f}&to=${t}`);
         const j = await res.json();
+        // A 409 is a shared download queue, not a job id. Polling undefined
+        // reaches the static 404 HTML page and used to throw JSON SyntaxError.
+        if (!res.ok || !j.id) return { state: res.status === 409 ? 'busy' : 'error', error: j.error || `HTTP ${res.status}` };
         for (let i = 0; i < 50; i++) {
           await wait(300);
-          const st = await (await fetch(`/api/job/${j.id}`)).json();
+          const poll = await fetch(`/api/job/${j.id}`);
+          if (!poll.ok) return { state: 'error', error: `任务查询 HTTP ${poll.status}` };
+          const st = await poll.json();
           if (st.state === 'done' || st.state === 'error') {
             try { await fetch(`/api/job/${j.id}`, { method: 'DELETE' }); } catch {}
             return st;
@@ -105,9 +110,9 @@ export async function run(state) {
       };
       // 2024-06-08 是周六、06-09 是周日
       const crypto = await mk('BTCUSDT', 'binance', '2024-06-08', '2024-06-09');
-      const fx = await mk('XAUUSD', 'dukascopy', '2024-06-08', '2024-06-09');
+      const fx = crypto.state === 'busy' ? { state: 'busy' } : await mk('XAUUSD', 'dukascopy', '2024-06-08', '2024-06-09');
       cal = { cryptoBars: crypto.bars, cryptoState: crypto.state, cryptoTotal: crypto.total,
-              fxState: fx.state, fxTotal: fx.total, fxError: fx.error };
+              cryptoError: crypto.error, fxState: fx.state, fxTotal: fx.total, fxError: fx.error };
     }
     log('calendar', cal);
 
@@ -115,9 +120,11 @@ export async function run(state) {
       && /^\d{4}-\d{2}-\d{2}$/.test(dates.from) && /^\d{4}-\d{2}-\d{2}$/.test(dates.to)
       && controls.tf.join() === 'M1' && controls.price.join() === 'BID,ASK'
       && mixed && mixed.btcRow && mixed.tag && mixed.priceDisabled === true
-      && cal && cal.cryptoState === 'done' && cal.cryptoBars === 2880     // 周六+周日 各 1440 根
-      && cal.fxState === 'error' && cal.fxTotal === 0) : true));
-    R.skipped = !api ? '没有下载接口（当前服务不是 tools/serve.py）' : null;
+      && (cal.cryptoState === 'busy' || cal.fxState === 'busy'
+      || (cal.cryptoState === 'done' && cal.cryptoBars === 2880
+      && cal.fxState === 'error' && cal.fxTotal === 0))) : true));
+    R.skip = !api ? '没有下载接口（当前服务不是 tools/serve.py）'
+      : cal?.cryptoState === 'busy' || cal?.fxState === 'busy' ? '下载队列忙：日历网络断言未全部执行' : null;
   } catch (err) {
     R.errors.push(String(err && err.stack || err));
     R.pass = false;

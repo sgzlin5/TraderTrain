@@ -45,6 +45,10 @@ import {
 import { setBtTrades } from './layerBus.js';
 
 const $ = (id) => document.getElementById(id);
+// Stored/user-supplied strings are text even when surrounding UI uses HTML templates.
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[c]);
 
 /** 通用二次确认：返回 Promise<boolean>。
  *  用自绘弹层而不是 window.confirm —— 原生 confirm 会阻塞渲染进程（且 CDP 自动化会卡死）。 */
@@ -311,11 +315,11 @@ function renderTabs() {
   if (!box) return;
   box.innerHTML = state.tabs.map(t => {
     const p = t.period || (t.ws?.active?.app?.periodKey) || '1m';
-    return `<div class="tab ${t.id === state.activeTab ? 'on' : ''}" data-tab="${t.id}" role="tab"
+    return `<div class="tab ${t.id === state.activeTab ? 'on' : ''}" data-tab="${escapeHtml(t.id)}" role="tab"
       tabindex="0" title="双击 / 右键 / F2 重命名">
-      <span class="tab-name">${t.name}</span>
-      <span class="tab-sub">${state.profile?.symbol || ''} · ${p.toUpperCase()}${t.layout !== '1' ? ` · ${layoutByKey(t.layout).label}` : ''}</span>
-      <button class="tab-x" data-close="${t.id}" title="关闭">✕</button>
+      <span class="tab-name">${escapeHtml(t.name)}</span>
+      <span class="tab-sub">${escapeHtml(state.profile?.symbol || '')} · ${escapeHtml(p.toUpperCase())}${t.layout !== '1' ? ` · ${escapeHtml(layoutByKey(t.layout).label)}` : ''}</span>
+      <button class="tab-x" data-close="${escapeHtml(t.id)}" title="关闭">✕</button>
     </div>`;
   }).join('');
   box.querySelectorAll('[data-tab]').forEach(el => {
@@ -582,7 +586,8 @@ function wireReplay() {
     // 否则游标落在空档 → app.lastBar() 与 cursor 不一致
     try {
       const feed = state.app?.bars;
-      if (feed?.barAt && !feed.barAt(ts)) {
+      // 当前镜像可能只含最近 300 根实时 bar；不能把几年前的随机起点吸到镜像首根。
+      if (feed?.barAt && feed.mirror?.length && ts >= feed.mirror[0].time && !feed.barAt(ts)) {
         const b = feed.barAtOrAfter?.(ts);
         if (b) ts = b.timestamp;
       }
@@ -1251,9 +1256,9 @@ async function exportSessionReport(session) {
     try { const url = await state.store.shotUrl(k.key); if (url) shots.push(url); } catch {}
   }
   const rows = (session.trades || []).map((t, i) => `<tr>
-      <td>${i + 1}</td><td>${t.side === 'long' ? '多' : '空'}</td><td class="n">${t.qty}</td>
+      <td>${i + 1}</td><td>${t.side === 'long' ? '多' : '空'}</td><td class="n">${escapeHtml(t.qty)}</td>
       <td class="n">${fmtPrice(t.entry, session.symbol)}</td><td class="n">${fmtPrice(t.exit, session.symbol)}</td>
-      <td class="n ${t.pnl >= 0 ? 'pos' : 'neg'}">${money(t.pnl)}</td><td>${t.why || ''}</td>
+      <td class="n ${t.pnl >= 0 ? 'pos' : 'neg'}">${money(t.pnl)}</td><td>${escapeHtml(t.why || '')}</td>
       <td class="t">${t.closeTs ? fmtTs(t.closeTs) : '—'}</td></tr>`).join('');
 
   const html = `<div class="rp">
@@ -1276,8 +1281,8 @@ async function exportSessionReport(session) {
   .shots img{width:100%;border:1px solid #ddd;border-radius:4px}
   .note{margin-top:14px;white-space:pre-wrap;border-top:1px dashed #ccc;padding-top:8px;color:#333}
 </style>
-<h1>复盘报告 · ${session.name || '未命名'}</h1>
-<div class="sub">${session.symbol || ''} · ${session.period || ''} · 创建 ${fmtTs(session.createdAt)}${session.endedAt ? ` · 结束 ${fmtTs(session.endedAt)}` : ' · 进行中'}</div>
+<h1>复盘报告 · ${escapeHtml(session.name || '未命名')}</h1>
+<div class="sub">${escapeHtml(session.symbol || '')} · ${escapeHtml(session.period || '')} · 创建 ${fmtTs(session.createdAt)}${session.endedAt ? ` · 结束 ${fmtTs(session.endedAt)}` : ' · 进行中'}</div>
 <div class="grid">
   <div class="cell"><span>交易笔数</span><b>${st.count || 0}</b></div>
   <div class="cell"><span>净盈亏</span><b class="${(st.netProfit || 0) >= 0 ? 'pos' : 'neg'}">${money(st.netProfit)}</b></div>
@@ -1290,8 +1295,8 @@ async function exportSessionReport(session) {
 </div>
 <table><thead><tr><th>#</th><th>方向</th><th>数量</th><th>开仓</th><th>平仓</th><th>盈亏</th><th>平仓原因</th><th>平仓时间</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="8">没有成交</td></tr>'}</tbody></table>
-${shots.length ? `<div class="shots">${shots.map(u => `<img src="${u}">`).join('')}</div>` : ''}
-${session.note ? `<div class="note">${String(session.note).replace(/[<>]/g, '')}</div>` : ''}
+${shots.length ? `<div class="shots">${shots.filter(u => /^(?:blob:|data:image\/(?:png|jpeg|webp);base64,)/i.test(u)).map(u => `<img src="${escapeHtml(u)}">`).join('')}</div>` : ''}
+${session.note ? `<div class="note">${escapeHtml(session.note)}</div>` : ''}
 <footer>由 TraderTrain 生成 · ${fmtTs(Date.now())}</footer>
 </div>`;
 

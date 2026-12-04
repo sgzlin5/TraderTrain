@@ -19,6 +19,22 @@ import {
 } from './indState.js';
 
 const V = () => window.VelaSDK;
+// Renderer mount supplies only a canvas. Associate it with the wired chart by
+// walking DOM parents; WeakMap avoids retaining chart cells after disposal.
+const chartRoots = new WeakMap();
+/** Register the cell before app.mount(): Vela may mount layers in its constructor. */
+export function registerChartRoot(app) {
+  if (!app?.container) return;
+  chartRoots.set(app.container, app);
+  if (app.chart?.container) chartRoots.set(app.chart.container, app);
+}
+function chartForCanvas(canvas) {
+  for (let node = canvas; node; node = node.parentNode || node.host) {
+    const app = chartRoots.get(node);
+    if (app) return app.chart || null;
+  }
+  return null;
+}
 const LINE_STYLE_MAP = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dash: 'dashed', dot: 'dotted' };
 
 /** klinecharts figure → SeriesSpec（线/圆点） */
@@ -31,7 +47,7 @@ function figToSeries(tpl, fig, biz, rows, paramsHash) {
     title: (fig.title || fig.key).replace(/:\s*$/, '').replace(/:\s*/, ''),
     kind,
     points: rows.map((r, i) => ({
-      time: biz[i].time,
+      time: biz[i].timestamp,
       value: r && r[fig.key] != null ? r[fig.key] : null,
       ...(st.color ? {} : {})
     })),
@@ -158,8 +174,8 @@ function smcPayloadToItems(name, p, biz) {
     if (t == null || !Number.isFinite(price)) return;
     items.push({ t: 'tag', x: t, y: price, text, color });
   };
-  const fill = (dir) => (dir === 1 ? 'rgba(95,227,192,.12)' : 'rgba(255,111,133,.12)');
-  const bord = (dir) => (dir === 1 ? SMC_BULL : SMC_BEAR);
+  const fill = (dir) => (dir === 1 || dir === true ? 'rgba(95,227,192,.12)' : 'rgba(255,111,133,.12)');
+  const bord = (dir) => (dir === 1 || dir === true ? SMC_BULL : SMC_BEAR);
 
   if (name === 'SMC_FVG') {
     for (const z of p.zones || []) {
@@ -218,10 +234,13 @@ export function registerTradeMarksLayer() {
       id: 'TT_TRADE_MARKS',
       placement: 'above-data',
       create() {
+        let canvas = null, chart = null;
         return {
-          mount(canvas) { setCanvas('TT_TRADE_MARKS', canvas); },
+          mount(cv) { canvas = cv; chart = chartForCanvas(cv); if (chart) setCanvas('TT_TRADE_MARKS', cv, chart); },
           render(args) {
-            try { paintTradeMarks(args, canvasOf('TT_TRADE_MARKS')); } catch {}
+            if (!chart) { chart = chartForCanvas(canvas); if (chart) setCanvas('TT_TRADE_MARKS', canvas, chart); }
+            if (!chart) return;
+            try { paintTradeMarks(args, canvas, chart); } catch {}
           }
         };
       }
@@ -229,8 +248,8 @@ export function registerTradeMarksLayer() {
   } catch (e) { console.warn('[vela:marks-layer]', e?.message); }
 }
 
-function paintTradeMarks(args, cv) {
-  const t = tradeMarksOf();
+function paintTradeMarks(args, cv, chart) {
+  const t = tradeMarksOf(chart);
   if (!cv) return;
   const ctx2 = cv.getContext('2d');
   const dpr = cv.clientWidth ? cv.width / cv.clientWidth : 1;
@@ -276,12 +295,15 @@ export function registerBtTradesLayer() {
       id: 'TT_BT_TRADES',
       placement: 'above-data',
       create() {
+        let canvas = null, chart = null;
         return {
-          mount(canvas) { setCanvas('TT_BT_TRADES', canvas); },
+          mount(cv) { canvas = cv; chart = chartForCanvas(cv); if (chart) setCanvas('TT_BT_TRADES', cv, chart); },
           render(args) {
+            if (!chart) { chart = chartForCanvas(canvas); if (chart) setCanvas('TT_BT_TRADES', canvas, chart); }
+            if (!chart) return;
             try {
-              setArgs('TT_BT_TRADES', args);
-              paintBtTrades(args, canvasOf('TT_BT_TRADES'));
+              setArgs('TT_BT_TRADES', args, chart);
+              paintBtTrades(args, canvas, chart);
             } catch {}
           }
         };
@@ -291,15 +313,15 @@ export function registerBtTradesLayer() {
 }
 
 /** 手动重画（host 改了成交包后调用；没有渲染帧时也能立刻上屏） */
-export function repaintBtTrades() {
-  const args = argsOf('TT_BT_TRADES');
-  const cv = canvasOf('TT_BT_TRADES');
+export function repaintBtTrades(chart) {
+  const args = argsOf('TT_BT_TRADES', chart);
+  const cv = canvasOf('TT_BT_TRADES', chart);
   if (!args || !cv) return false;
-  try { paintBtTrades(args, cv); return true; } catch { return false; }
+  try { paintBtTrades(args, cv, chart); return true; } catch { return false; }
 }
 
-function paintBtTrades(args, cv) {
-  const pack = btTradesOf();
+function paintBtTrades(args, cv, chart) {
+  const pack = btTradesOf(chart);
   if (!cv) return;
   const ctx2 = cv.getContext('2d');
   const dpr = cv.clientWidth ? cv.width / cv.clientWidth : 1;
@@ -375,16 +397,16 @@ export function registerSmcLayers() {
         placement: 'above-data',
         create() {
           const TYPE = type;                    // 闭包：本层的 native type
+          let canvas = null, chart = null;
           // 绘制必须是闭包函数：渲染器会包装实例（mount/render），this 上没有自定义方法（实测）
-          const paint = (args, cvs) => {
-            const cv2 = cvs || canvasOf(TYPE);
+          const paint = (args, cv2) => {
             if (!cv2) return;
             const ctx2 = cv2.getContext('2d');
             ctx2.setTransform(cv2.clientWidth ? cv2.width / cv2.clientWidth : 1, 0, 0, cv2.clientWidth ? cv2.width / cv2.clientWidth : 1, 0, 0);
             ctx2.clearRect(0, 0, cv2.width, cv2.height);
             // [R14] 载荷走 layerBus（0.9.3 的 pushData→scene.nativeData 通了，但层 args.data 装配拿不到）
-            if (TYPE.indexOf('TT_FLOW') === 0) { paintFlow(TYPE, args, cv2); return; }   // flow 像素画派
-            const d = layer(TYPE);
+            if (TYPE.indexOf('TT_FLOW') === 0) { paintFlow(TYPE, args, cv2, chart); return; }   // flow 像素画派
+            const d = layer(TYPE, chart);
             if (!d?.items?.length) return;
             const co = args.coords;
             try {
@@ -392,8 +414,8 @@ export function registerSmcLayers() {
               pushTrace({
                 n: d.items.length, x1: co.timeToX(s0.x1), y1: (() => { try { return Y(s0.y1); } catch (e) { return 'Y-ERR ' + e.message; } })(),
                 cvW: cv2.width, cw: cv2.clientWidth, transform: ctx2.getTransform().a
-              });
-            } catch (e) { pushTrace('trace-err ' + e.message); }
+              }, chart);
+            } catch (e) { pushTrace('trace-err ' + e.message, chart); }
             const sc = args.scale, bd = args.bounds;
             const X = (t) => co.timeToX(t);
             // coords.priceToY 内部读未接线的 scale（.log undefined）会炸——用 scale(min/max)+bounds 手工映射
@@ -444,11 +466,13 @@ export function registerSmcLayers() {
             }
           };
           return {
-            mount(canvas) { setCanvas(TYPE, canvas); },   // 跨层实例共享（create 会被调多次）
+            mount(cv) { canvas = cv; chart = chartForCanvas(cv); if (chart) setCanvas(TYPE, cv, chart); },
             render(args) {
+              if (!chart) { chart = chartForCanvas(canvas); if (chart) setCanvas(TYPE, canvas, chart); }
+              if (!chart) return;
               try {
-                countFrame(TYPE);
-                paint(args, canvasOf(TYPE));
+                countFrame(TYPE, chart);
+                paint(args, canvas);
               } catch (e) {
                 // 早期帧 scale/coords 未就绪会炸——吞掉等下一帧，避免整层被拆
                 if (!this._warned) { this._warned = true; console.warn('[vela-smc:layer]', e?.message); }
@@ -468,13 +492,13 @@ export function registerSmcLayers() {
    右缘 = 画布 CSS 宽 - 价格轴余量；Y = args.scale/bounds 手工映射（R14 同款）。 */
 const FLOW_C = { WARN: '#ffc36b', ICE: 'rgba(172,234,255,.9)', BULL: '#5fe3c0', BEAR: '#ff6f85' };
 
-function paintFlow(TYPE, args, cv2) {
-  const payload = flow(TYPE);
-  if (!payload) return;
+function paintFlow(TYPE, args, cv2, chart) {
+  const payload = flow(TYPE, chart);
   const ctx2 = cv2.getContext('2d');
   const dpr = cv2.clientWidth ? cv2.width / cv2.clientWidth : 1;
   ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx2.clearRect(0, 0, cv2.width, cv2.height);
+  if (!payload) return;
   const W = cv2.clientWidth, H = cv2.clientHeight;
   const sc = args.scale, bd = args.bounds;
   if (!sc || !bd || max(sc) === min(sc)) return;
@@ -521,7 +545,7 @@ function paintFlow(TYPE, args, cv2) {
     chip(xRight, 14, hasVolume ? 'VP·VOL' : 'VP·TIME', 'rgba(190,205,220,.85)', 'right');
   } else if (TYPE === 'TT_FLOW_WALL') {
     const { walls, hasVolume } = payload;
-    const x0 = W * 0.46, x1 = W - axisW - (hasFlow('TT_FLOW_VP') ? 112 : 0);
+    const x0 = W * 0.46, x1 = W - axisW - (hasFlow('TT_FLOW_VP', chart) ? 112 : 0);
     for (const w of walls || []) {
       const y = Y(w.price);
       if (!Number.isFinite(y) || y < 0 || y > H) continue;
@@ -532,7 +556,7 @@ function paintFlow(TYPE, args, cv2) {
   } else if (TYPE === 'TT_FLOW_DEPTH') {
     const { prof, hasVolume, last } = payload;
     if (!prof?.rows?.length) return;
-    const shift = hasFlow('TT_FLOW_VP') ? 118 : 0;
+    const shift = hasFlow('TT_FLOW_VP', chart) ? 118 : 0;
     const width = Math.min(90, Math.max(56, W * 0.09));
     const xMid = W - 6 - axisW - shift;
     for (const r of prof.rows) {
@@ -558,7 +582,8 @@ function min(sc) { return sc?.min; }
 function max(sc) { return sc?.max; }
 
 /* ---------------- host 侧 FLOW 计算（喂给像素自绘层） ---------------- */
-const HOST_THROTTLE = new Map();
+const HOST_THROTTLE = new WeakMap();
+const WIRED_CHARTS = new WeakSet();
 
 /** 主作用域跑 FLOW calc → layerBus（layerBus 是主页面里的载荷通道，每帧读它）。
  *  SMC 结构不再走这条路（native 原语自己 emit），只有 flow 的三块像素画派还留在 host。
@@ -574,16 +599,22 @@ export function updateSmcLayers(app) {
     if (tpl.name === 'FLOW_VOL') continue;
     const type = 'TT_' + tpl.name;
     if (!present.has(type)) continue;
-    const key = type + ':' + app.periodKey;
+    const key = app.chart;
     const now = performance.now();
-    if (now - (HOST_THROTTLE.get(key) || 0) < 200) continue;
-    HOST_THROTTLE.set(key, now);
-    const bars = app.bars.allBars().map(b => ({ timestamp: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
+    const cap = app._cursorCap?.();
+    const previous = HOST_THROTTLE.get(key)?.get(type);
+    if (previous && previous.cap === cap && now - previous.now < 200) continue;
+    let byType = HOST_THROTTLE.get(key);
+    if (!byType) { byType = new Map(); HOST_THROTTLE.set(key, byType); }
+    byType.set(type, { now, cap });
+    const bars = app.bars.allBars().filter(b => cap == null || b.timestamp <= cap)
+      .map(b => ({ timestamp: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
+    if (!bars.length) { setFlow(type, null, app.chart); wrote = true; continue; }
     const params = (tpl.calcParams || []).map(d => d);
     try {
       const rows = tpl.calc(bars, { params, calcParams: params }) || [];
       const payload = rows.__smc || null;
-      if (payload) { setFlow(type, payload); wrote = true; }
+      if (payload) { setFlow(type, payload, app.chart); wrote = true; }
     } catch (e) { console.warn('[vela-flow:host]', tpl.name, e?.message); }
   }
   // 载荷更新后主动触发一帧（静态图无数据帧，层不会自发重绘）
@@ -592,15 +623,18 @@ export function updateSmcLayers(app) {
 
 /** 图表事件接线（app.mount 后调一次） */
 export function wireSmcLayerTriggers(app) {
-  const c = app.chart;
+  const c = app?.chart;
   if (!c?.on) return;
+  registerChartRoot(app);
+  if (WIRED_CHARTS.has(c)) return;
+  WIRED_CHARTS.add(c);
   let timer = null;
-  const kick = () => { clearTimeout(timer); timer = setTimeout(() => updateSmcLayers(app), 200); };
+  const kick = () => { clearTimeout(timer); timer = setTimeout(() => { if (app.chart === c) updateSmcLayers(app); }, 200); };
   for (const ev of ['load:end', 'bar', 'market:changed', 'replay:step', 'replay:tick']) {
     try { c.on(ev, kick); } catch {}
   }
   app._smcKick = kick;
-  setKick(kick);   // 面板添加/移除后手动触发
+  setKick(kick, c);   // 面板添加/移除后手动触发
 }
 
 /** SMC_FVG/ICT/HTF/MST + MACD/RSI/KDJ/ATR；FLOW_VP/WALL/DEPTH 走像素层，后续批次 */
@@ -646,7 +680,7 @@ export function registerSmcVelaIndicators() {
                   id: `tt-${tpl.name.toLowerCase()}-anchor`,
                   title: tpl.shortName || tpl.name,
                   kind: 'line',
-                  points: [{ time: biz[0]?.time ?? 0, value: c }, { time: biz[biz.length - 1]?.time ?? 0, value: c }],
+                  points: [{ time: biz[0]?.timestamp ?? 0, value: c }, { time: biz[biz.length - 1]?.timestamp ?? 0, value: c }],
                   style: { color: 'rgba(0,0,0,0)', width: 1, lineStyle: 'solid' }
                 };
                 const payload = rows.__smc || null;
@@ -664,9 +698,9 @@ export function registerSmcVelaIndicators() {
                   series.push({
                     id: `tt-${tpl.name.toLowerCase()}-${fig.key}`,
                     title: (fig.title || fig.key).replace(/:\s*/, ''),
-                    kind: fig.type === 'histogram' ? 'histogram' : 'line',
-                    points: rows.map((r, i) => ({ time: biz[i].time, value: r && r[fig.key] != null ? r[fig.key] : null })),
-                    style: { color: styleOverride(tpl.name, fig.key)?.color || (typeof fig.styles === 'function' ? fig.styles() : fig.styles)?.color || '#8adeff', width: styleOverride(tpl.name, fig.key)?.size ?? 1, lineStyle: 'solid', ...(fig.type === 'histogram' ? { base: 0 } : {}) }
+                    kind: fig.type === 'bar' || fig.type === 'histogram' ? 'histogram' : 'line',
+                    points: rows.map((r, i) => ({ time: biz[i].timestamp, value: r && r[fig.key] != null ? r[fig.key] : null })),
+                    style: { color: styleOverride(tpl.name, fig.key)?.color || (typeof fig.styles === 'function' ? fig.styles() : fig.styles)?.color || '#8adeff', width: styleOverride(tpl.name, fig.key)?.size ?? 1, lineStyle: 'solid', ...(fig.type === 'bar' || fig.type === 'histogram' ? { base: 0 } : {}) }
                   });
                 }
                 // 之前这里写的是 out.series = series / ctx.emit(out)，而 out 在该作用域根本没定义

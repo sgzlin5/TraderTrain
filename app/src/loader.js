@@ -1,6 +1,6 @@
 // 从 data/manifest.json 导入 bin 分片到 IndexedDB
 // 关键：新分片写在独立 importId 前缀下，成功后才切换档案并清理旧版本；失败/取消只回滚本次
-import { checkImportBudget, chunkKey, delChunk, listChunkKeys, replaceProfileChunks, getProfile } from './db.js';
+import { checkImportBudget, chunkKey, delChunk, listChunkKeys, replaceProfileChunks, getProfile, withProfileWriteLock } from './db.js';
 
 export const BASE = new URL('../../', import.meta.url);
 
@@ -21,7 +21,11 @@ async function sha256(buf) {
  * @param {object} profile manifest.profiles[i]
  * @param {{onProgress?:Function, signal?:AbortSignal, verify?:boolean}} opt
  */
-export async function importProfile(profile, { onProgress = () => {}, signal, verify = true } = {}) {
+export function importProfile(profile, opt = {}) {
+  return withProfileWriteLock(() => importProfileUnlocked(profile, opt));
+}
+
+async function importProfileUnlocked(profile, { onProgress = () => {}, signal, verify = true } = {}) {
   const gate = checkImportBudget(profile.bytes);
   if (!gate.ok) throw new Error(gate.message);
 
@@ -72,7 +76,11 @@ export async function importProfile(profile, { onProgress = () => {}, signal, ve
 }
 
 /** 清理孤立分片（上次异常退出留下的 importId 版本） */
-export async function sweepOrphans(profileId) {
+export function sweepOrphans(profileId) {
+  return withProfileWriteLock(() => sweepOrphansUnlocked(profileId));
+}
+
+async function sweepOrphansUnlocked(profileId) {
   const p = await getProfile(profileId);
   if (!p) return 0;
   const keep = new Set((p.chunks || []).map(c => c.key));

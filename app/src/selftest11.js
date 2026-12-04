@@ -1,19 +1,37 @@
 // M11 验收：回放随机起点
+import { getProfiles } from './db.js';
+
 export async function run(state) {
   const R = (window.__RESULT__ = { checks: {}, errors: [], t0: Date.now() });
   const log = (k, v) => { R.checks[k] = v; };
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const previous = state.profile;
+  const previousCellId = state.app?.profile?.id;
+  let switched = false;
 
   try {
-    for (let i = 0; i < 80 && !(window.__APP__ && window.__APP__.app); i++) await wait(150);
+    for (let i = 0; i < 80 && !window.__UI_READY__; i++) await wait(150);
+    if (!window.__UI_READY__ || !window.__TT_LOAD_PROFILE__) throw new Error('图表加载入口未就绪');
     if (window.__APP_READY__) await window.__APP_READY__;
-    const app = state.app;
-    if (!app) throw new Error('应用未就绪（先导入数据）');
-    // 前面的用例可能把档案/周期切走（小样本档案会让 >100 根、区间断言失真）
-    if (state.profile?.id !== 'XAUUSD-1m' && window.__TT_LOAD_PROFILE__) {
-      const t = (state.profiles || []).find(p => p.id === 'XAUUSD-1m');
-      if (t) { await window.__TT_LOAD_PROFILE__(t); if (window.__APP_READY__) await window.__APP_READY__; await wait(600); }
+    // 每个页面重新 boot；不要依赖上一个用例导入后留下的内存 profiles 列表。
+    state.profiles = await getProfiles();
+    const fixture = state.profiles.find(p => p.id === 'XAUUSD-1m');
+    if (!fixture) throw new Error('缺少 XAUUSD-1m 完整数据档案（先运行 #1 导入）');
+    if (!(fixture.last - fixture.first > 2 * 86400000)) throw new Error('随机测试档案区间不足两天');
+    if (state.profile?.id !== fixture.id || state.app?.profile?.id !== fixture.id) {
+      await window.__TT_LOAD_PROFILE__(fixture);
+      switched = true;
+      if (window.__APP_READY__) await window.__APP_READY__;
     }
+    // 保存的多图布局可以覆盖全局 profile；随机按钮看全局区间，图表必须是同一档案。
+    if (state.app?.profile?.id !== fixture.id) {
+      await state.workspace.setCellSymbol(state.workspace.activeIndex, fixture);
+      switched = true;
+    }
+    const app = state.app;
+    if (state.profile?.id !== fixture.id || app?.profile?.id !== fixture.id)
+      throw new Error('随机测试未挂载完整档案');
+    await app.waitLoaded();
     const rp = state.replay;
     const prof = app.profile;
     const btn = document.getElementById('randomStart');
@@ -24,7 +42,7 @@ export async function run(state) {
     const hiBound = Math.max(prof.last, state.profile?.live?.last || 0);   // 有实时段时上界要跟着延长
     const picks = [];
     for (let i = 0; i < 4; i++) {
-      document.getElementById('randomStart').click();
+      btn.click();
       await wait(900);
       const cursor = rp.cursor;
       const lb = app.lastBar();   // [vela] 回放中封顶在游标
@@ -58,6 +76,20 @@ export async function run(state) {
     R.errors.push(String(err && err.message || err));
     R.pass = false;
   } finally {
+    if (switched && previous) {
+      try {
+        const saved = state.profiles.find(p => p.id === previous.id);
+        if (!saved) throw new Error(`无法恢复档案 ${previous.id}`);
+        if (state.profile?.id !== saved.id) await window.__TT_LOAD_PROFILE__(saved);
+        if (previousCellId && state.app?.profile?.id !== previousCellId) {
+          const cellProfile = state.profiles.find(p => p.id === previousCellId);
+          if (!cellProfile) throw new Error(`无法恢复图表档案 ${previousCellId}`);
+          await state.workspace.setCellSymbol(state.workspace.activeIndex, cellProfile);
+        }
+        if (state.profile?.id !== previous.id || (previousCellId && state.app?.profile?.id !== previousCellId))
+          throw new Error('档案恢复后身份不匹配');
+      } catch (e) { R.errors.push(`恢复原档案失败: ${e.message}`); R.pass = false; }
+    }
     R.done = true;
     R.elapsedMs = Date.now() - R.t0;
   }

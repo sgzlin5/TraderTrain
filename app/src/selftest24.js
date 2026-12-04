@@ -1,4 +1,6 @@
 // M24 验收：SMC / ICT 指标（FVG·IFVG / 聪明钱概念 / ICT 杀区 / 波段与中期结构）
+import { SMC_INDS, bucket, HOUR } from './smc.js';
+
 export async function run(state) {
   const R = (window.__RESULT__ = { checks: {}, errors: [], t0: Date.now() });
   const log = (k, v) => { R.checks[k] = v; };
@@ -52,6 +54,12 @@ export async function run(state) {
     const prims = {};
     for (const n of names) prims[n] = primsOf('TT_' + n);
     log('prims', prims);
+    // HTF 默认按 1H 聚合、左右各 3 根确认摆动点。短窗口（不足 7 个小时桶）
+    // 必然没有结构原语；不要把「无信号」误报为渲染失败。用图表实际 feed 镜像核算。
+    const htfBars = (state.app.feed?.mirror || []).map(b => ({ ...b, timestamp: b.time }));
+    const htfPayload = SMC_INDS.find(i => i.name === 'SMC_HTF').calc(htfBars, { calcParams: [1] }).__smc;
+    const htfExpected = (htfPayload.swings?.length || 0) + (htfPayload.events?.length || 0);
+    log('htfData', { bars: htfBars.length, hours: bucket(htfBars, HOUR).length, expectedSignals: htfExpected });
 
     // 图例：中文名 + 不能出现占位 figure 的 n/a
     document.getElementById('closeIndicator').click();
@@ -79,7 +87,9 @@ export async function run(state) {
       && rows.length === onChart.length
       && legend.length === onChart.length
       && legend.every(t => !t.includes('n/a') && !t.startsWith('SMC_'))
-      && CORE.every(n => prims[n] > 0)
+      && CORE.filter(n => n !== 'SMC_HTF').every(n => prims[n] > 0)
+      && htfBars.length > 0
+      && (htfExpected > 0 ? prims.SMC_HTF > 0 : prims.SMC_HTF === 0)
       && !R.checks.afterRemove.includes('SMC_HTF')
       && R.checks.afterRemove.length === onChart.length - 1
     );

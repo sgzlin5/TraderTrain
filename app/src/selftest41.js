@@ -31,28 +31,28 @@ export async function run(state) {
     const kvOff = await db.kvGet('ui:autogap');
     log('switch', { exists: !!box, on: kvOn === true, off: kvOff === false });
 
-    // 前置：档案可能落后于「昨天」（其它用例/离线环境），先补到齐再验 up-to-date。
-    // 注意 autoGapFill 的两种返回：启动成功 = `{started:true, from, to}`（没有 reason），
-    // 有任务在跑 = `{started:false, reason:'busy'}`。所以「闲下来」的判据是
-    // **既没启动、也有 reason 且不是 busy**；早先只判 `reason !== 'busy'`，
-    // 启动成功那一下 reason 是 undefined，会立刻返回，接着第二步就撞 busy。
-    const waitIdle = async (ms = 300000) => {
-      const t0 = Date.now();
-      while (Date.now() - t0 < ms) {
-        const r = await dl.autoGapFill(state.profile.symbol);
-        if (!r.started && r.reason && r.reason !== 'busy') return r;
-        await wait(2000);
-      }
-      return { reason: 'timeout' };
-    };
-    let gate = await dl.autoGapFill(state.profile.symbol);
-    if (gate.started) gate = await waitIdle();
-    log('prefill', { gate });
+    // Don't launch a months-long network prefill from a stale local profile.
+    // This scenario needs an already-current profile and an idle download queue.
+    const baseline = await db.getProfile(state.profile.id);
+    const yesterday = new Date(); yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const lastDay = baseline?.last && new Date(baseline.last).toISOString().slice(0, 10);
+    const readyDay = yesterday.toISOString().slice(0, 10);
+    log('prefill', { lastDay, readyDay, ready: !!baseline && lastDay >= readyDay });
+    if (!baseline || lastDay < readyDay) {
+      R.skip = `需先补档案至 ${readyDay}（当前 ${lastDay || '无档案'}）；未发起下载`;
+      R.pass = R.checks.switch.exists && R.checks.switch.on && R.checks.switch.off;
+      return;
+    }
 
     // 2) 无缺口时明确返回 up-to-date（不启动任务）
     const p0 = await db.getProfile(state.profile.id);
     const noGap = await dl.autoGapFill(p0.symbol);
     log('noGap', { started: noGap.started, reason: noGap.reason });
+    if (noGap.reason === 'busy' || noGap.reason === 'no-api') {
+      R.skip = `下载接口${noGap.reason === 'busy' ? '队列忙' : '不可用'}：未执行管线断言`;
+      R.pass = R.checks.switch.exists && R.checks.switch.on && R.checks.switch.off;
+      return;
+    }
 
     // 3) 同一段区间跑两次：第二次必须 0 新增（幂等）
     const from = new Date(p0.last - 3 * 86400000).toISOString().slice(0, 10);
@@ -60,6 +60,7 @@ export async function run(state) {
     const runOnce = async () => {
       const msgs = [];
       const r = await dl.autoGapFill(p0.symbol, { from, to, onStatus: (t, err) => msgs.push((err ? 'ERR:' : '') + t) });
+      if (!r.started) return { started: false, reason: r.reason, from: r.from, to: r.to, delta: null, msg: document.getElementById('dlMsg')?.textContent || '' };
       for (let i = 0; i < 90; i++) {
         await wait(1000);
         if (msgs.some(t => /已续传|失败|取消/.test(t))) break;
@@ -71,6 +72,12 @@ export async function run(state) {
     };
 
     const a1 = await runOnce();
+    if (!a1.started && a1.reason === 'busy') {
+      R.skip = '下载队列忙：未执行管线断言';
+      log('pipeline', { first: a1 });
+      R.pass = R.checks.switch.exists && R.checks.switch.on && R.checks.switch.off && noGap.reason === 'up-to-date';
+      return;
+    }
     const p1 = await db.getProfile(state.profile.id);
     // 等 jobId 释放（finally 清）后再问一次“还有没有缺口”
     let again = { reason: 'busy' };

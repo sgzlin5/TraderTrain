@@ -4,14 +4,15 @@
 // 说明：配置里**不含行情清单**（'profiles'），避免导入配置把目标机的行情索引清空；
 //       行情清单随行情包一起走。
 import {
-  openDB, kvGet, kvSet, getProfiles, saveProfile, chunkKey,
-  listChunkKeys, getChunk, withChunkWrite
+  openDB, kvGet, kvSet, kvDel, getProfiles, saveProfilesBatch, chunkKey,
+  listChunkKeys, listAllChunkKeys, getChunk, withChunkWrite, reclaimUnreferencedChunks, withProfileWriteLock
 } from './db.js';
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
 
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
-const SKIP_KV = new Set(['profiles']);          // 行情清单不随配置走
+const GC_PENDING_KEY = 'transfer:gc-pending';
+const SKIP_KV = new Set(['profiles', GC_PENDING_KEY]); // internal GC state must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -80,9 +81,25 @@ export async function exportData(onProgress = () => {}, opts = {}) {
   for (const p of profiles) {
     const prof = JSON.parse(JSON.stringify(p));          // 包头里的清单会被改写（并入实时段）
     const byYear = new Map();
-    for (const key of await listChunkKeys(p.id)) {
+    const storedKeys = await listChunkKeys(p.id);
+    // Only published descriptors belong in a package; abandoned staging/older
+    // versions may still exist under the same profile prefix.
+    const selected = new Set();
+    for (const ch of prof.chunks || []) {
+      if (ch.key) { selected.add(ch.key); continue; }
+      const legacy = chunkKey(p.id, ch.year);
+      const candidates = storedKeys.filter(k => k.endsWith('/' + ch.year));
+      const key = storedKeys.includes(legacy) ? legacy : candidates.length === 1 ? candidates[0] : null;
+      if (key) { ch.key = key; selected.add(key); }
+      else throw new Error(`档案 ${p.id} 的 ${ch.year} 年分片缺失，无法导出完整行情`);
+    }
+    for (const key of selected) {
+      if (!storedKeys.includes(key)) throw new Error(`档案 ${p.id} 的分片 ${key} 缺失，无法导出完整行情`);
+    }
+    for (const key of storedKeys) {
+      if (!selected.has(key)) continue;
       const buf = await getChunk(key);
-      if (!buf || !buf.byteLength) continue;
+      if (!buf || !buf.byteLength) throw new Error(`档案 ${p.id} 的分片 ${key} 缺失，无法导出完整行情`);
       const m = String(key).match(/(\d{4})$/);
       const year = m ? m[1] : String(key);
       byYear.set(year, { key, buf });
@@ -185,11 +202,60 @@ export async function peekData(file) {
   return { header, headerBytes: hlen, payloadOffset: 12 + hlen };
 }
 
-export async function importData(file, onProgress = () => {}) {
+export function importData(file, onProgress = () => {}) {
+  return withProfileWriteLock(() => importDataUnlocked(file, onProgress));
+}
+
+async function importDataUnlocked(file, onProgress) {
   const { header, payloadOffset } = await peekData(file);
   const chunks = header.chunks || [];
   const profiles = header.profiles || [];
-  const total = chunks.reduce((s, c) => s + (c.bytes || 0), 0);
+  if (!Array.isArray(chunks) || !Array.isArray(profiles) ||
+      profiles.some(p => !p || typeof p.id !== 'string' || !p.id || !Array.isArray(p.chunks)) ||
+      new Set(profiles.map(p => p.id)).size !== profiles.length ||
+      chunks.some(c => !c || typeof c.key !== 'string' || !c.key || !Number.isSafeInteger(c.bytes) || c.bytes <= 0) ||
+      new Set(chunks.map(c => c.key)).size !== chunks.length) {
+    throw new Error('行情包头损坏（档案或分片清单无效）');
+  }
+  const total = chunks.reduce((s, c) => s + c.bytes, 0);
+  if (total > MAX_PACK) throw new Error('行情包超过单包上限');
+
+  // Older packages omit descriptor.key. In that case resolve the year under the
+  // owning profile's legacy prefix; do not assume every package chunk is live.
+  const refs = new Map();
+  const stagedProfiles = profiles.map(p => ({ ...p, chunks: p.chunks.map(ch => {
+    const candidate = ch.key || chunkKey(p.id, ch.year);
+    let source = chunks.find(c => c.key === candidate);
+    if (!source && !ch.key) {
+      const matches = chunks.filter(c => (c.key.startsWith(p.id + '/') || c.key.startsWith(p.id + '@'))
+        && c.key.endsWith('/' + ch.year));
+      if (matches.length === 1) source = matches[0];
+    }
+    if (!source || refs.has(source.key) || !Number.isInteger(Number(ch.year))) throw new Error('行情包头损坏（档案分片引用无效）');
+    refs.set(source.key, { id: p.id, year: ch.year });
+    return { ...ch, key: source.key };
+  }) }));
+  if (refs.size !== chunks.length) throw new Error('行情包头损坏（存在无档案引用的分片）');
+
+  // Never write the package's original keys: they may already contain live data.
+  // A private namespace is published only after all payloads have landed.
+  const stagedNames = chunks.map(c => `${refs.get(c.key).id}/${refs.get(c.key).year}`);
+  if (new Set(stagedNames).size !== chunks.length) throw new Error('行情包头损坏（重复年份分片）');
+  const ids = stagedProfiles.map(p => p.id);
+  // A CSV/append writer can have an unpublished staged key under the same ID.
+  // Only keys in the previously published profile, plus our own transfer
+  // namespace (serialized by Web Locks), may be collected after publication.
+  const before = await getProfiles();
+  const publishedOldKeys = new Set(before.filter(p => ids.includes(p.id))
+    .flatMap(p => (p.chunks || []).map(ch => ch.key).filter(Boolean)));
+  const existing = new Set(await listAllChunkKeys());
+  let stagedKeys;
+  do {
+    const token = `transfer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    stagedKeys = chunks.map(c => chunkKey(refs.get(c.key).id, refs.get(c.key).year, token));
+  } while (new Set(stagedKeys).size !== chunks.length || stagedKeys.some(k => existing.has(k)));
+  const mapped = new Map(chunks.map((c, i) => [c.key, stagedKeys[i]]));
+  for (const p of stagedProfiles) for (const ch of p.chunks) ch.key = mapped.get(ch.key);
 
   // 先把每段的偏移算好：write() 是惰性的，偏移不能依赖循环的瞬时状态
   const offsets = [];
@@ -203,8 +269,8 @@ export async function importData(file, onProgress = () => {}) {
 
   let done = 0;
   const plan = chunks.map((c, i) => ({
-    year: c.year,
-    key: c.key,
+    year: refs.get(c.key).year,
+    key: stagedKeys[i],
     describe: () => ({ bars: c.bars, first: c.first, last: c.last }),
     write: async () => {
       const buf = await file.slice(offsets[i][0], offsets[i][1]).arrayBuffer();
@@ -214,13 +280,34 @@ export async function importData(file, onProgress = () => {}) {
     }
   }));
 
-  // 包内档案与分片必须一起落地：任一分片写失败就回滚本次新建的 key，不留半包半档案
+  // Publish all profiles together only after every staged chunk has landed.
   await withChunkWrite(plan, {
     onProgress: (i, n) => onProgress({ done, total, pct: total ? Math.round(done / total * 100) : 100, chunk: i, chunks: n })
   }, async () => {
-    for (const p of profiles) await saveProfile(p);
+    await saveProfilesBatch(stagedProfiles);
     return true;
   });
+
+  // Cleanup only superseded published keys and abandoned .ttdata stages. A
+  // concurrent CSV/append writer's unpublished key is never a GC candidate.
+  // The final reference check still protects any keys now used by a profile.
+  const obsolete = [...existing].filter(k => typeof k === 'string' &&
+    ids.some(id => k.startsWith(id + '/') || k.startsWith(id + '@')) &&
+    (publishedOldKeys.has(k) || ids.some(id => k.startsWith(id + '@transfer-'))));
+  try {
+    // Pending keys were previously published or created by a completed
+    // .ttdata import, never by a CSV writer still staging its next profile.
+    const pending = await kvGet(GC_PENDING_KEY);
+    const candidates = [...new Set([...(Array.isArray(pending) ? pending : []), ...obsolete])]
+      .filter(k => typeof k === 'string' && existing.has(k));
+    if (candidates.length) {
+      await kvSet(GC_PENDING_KEY, candidates);
+      await reclaimUnreferencedChunks(candidates);
+    }
+    if (candidates.length || (Array.isArray(pending) && pending.length)) await kvDel(GC_PENDING_KEY);
+  } catch (err) {
+    console.warn('行情导入已完成，旧分片清理将在下次导入重试', err);
+  }
 
   return {
     chunks: chunks.length, profiles: profiles.length, bytes: done,

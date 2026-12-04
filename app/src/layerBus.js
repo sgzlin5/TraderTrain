@@ -13,121 +13,123 @@
  * 键是层的 native type（'TT_SMC_ICT' / 'TT_FLOW_VP' / 'TT_TRADE_MARKS' / 'TT_BT_TRADES'）。
  */
 
-/** 层的绘制载荷：'TT_SMC_*' → { items, __smc } */
-const layerData = new Map();
-/** FLOW 层的像素画派载荷：'TT_FLOW_*' → payload */
-const flowData = new Map();
-/** 层挂上的 canvas（create 会被调多次，按 type 留最后一份给手动重绘用） */
-const canvases = new Map();
-/** 每层收到的渲染帧数（诊断「层到底被调了没有」） */
-const frames = new Map();
-/** 最近一帧 args（手动重绘要复用它才能算出坐标） */
-const lastArgs = new Map();
-
-let tradeMarks = null;    // { entry, sl, tp, side, qty }
-let btTrades = null;      // { trades: [{ t0, p0, t1, p1, side, pnl, open }] }
-let paintTrace = [];      // 头几帧的坐标诊断（不参与绘制）
-let kickFn = null;        // 宿主的「重算 SMC 载荷」入口
+// Weak chart keys let a removed chart and all its channel data be collected.
+// Omitted chart is a separate legacy channel, never another chart's state.
+const channels = new WeakMap();
+const makeChannel = () => ({ layers: new Map(), flows: new Map(), canvases: new Map(),
+  frames: new Map(), args: new Map(), tradeMarks: null, btTrades: null, traces: [], kickFn: null });
+const legacy = makeChannel();
+function channel(chart) {
+  if (!chart || (typeof chart !== 'object' && typeof chart !== 'function')) return legacy;
+  let state = channels.get(chart);
+  if (!state) { state = makeChannel(); channels.set(chart, state); }
+  return state;
+}
 
 /* ---------------- SMC/FLOW 载荷 ---------------- */
 
-export function setLayer(type, payload) {
-  layerData.set(type, payload);
+export function setLayer(type, payload, chart) {
+  channel(chart).layers.set(type, payload);
 }
 
 /** 层每帧读它；没有载荷返回 null（层据此跳过绘制） */
-export function layer(type) {
-  return layerData.get(type) || null;
+export function layer(type, chart) {
+  return channel(chart).layers.get(type) || null;
 }
 
 /** 指标被移除时把载荷一起丢掉，避免下次添加时先画上一份 */
-export function dropLayer(type) {
-  layerData.delete(type);
-  flowData.delete(type);
+export function dropLayer(type, chart) {
+  const c = channel(chart);
+  c.layers.delete(type);
+  c.flows.delete(type);
 }
 
-export function setFlow(type, payload) {
-  flowData.set(type, payload);
+export function setFlow(type, payload, chart) {
+  const flows = channel(chart).flows;
+  if (payload == null) flows.delete(type);
+  else flows.set(type, payload);
 }
 
-export function flow(type) {
-  return flowData.get(type) || null;
+export function flow(type, chart) {
+  return channel(chart).flows.get(type) || null;
 }
 
 /** 'TT_FLOW_VP' 是否在位 —— flow 层用它决定右侧价格轴留多少像素给挂单墙 */
-export function hasFlow(type) {
-  return flowData.has(type);
+export function hasFlow(type, chart) {
+  return channel(chart).flows.has(type);
 }
 
 /* ---------------- canvas 与渲染帧 ---------------- */
 
-export function setCanvas(type, canvas) {
-  canvases.set(type, canvas);
+export function setCanvas(type, canvas, chart) {
+  channel(chart).canvases.set(type, canvas);
 }
 
-export function canvasOf(type) {
-  return canvases.get(type) || null;
+export function canvasOf(type, chart) {
+  return channel(chart).canvases.get(type) || null;
 }
 
-export function setArgs(type, args) {
-  lastArgs.set(type, args);
+export function setArgs(type, args, chart) {
+  channel(chart).args.set(type, args);
 }
 
-export function argsOf(type) {
-  return lastArgs.get(type) || null;
+export function argsOf(type, chart) {
+  return channel(chart).args.get(type) || null;
 }
 
 /** 换层实例时清掉计数，免得把上一个 chart 的帧算进来 */
-export function resetFrames(type) {
-  frames.set(type, 0);
+export function resetFrames(type, chart) {
+  channel(chart).frames.set(type, 0);
 }
 
-export function countFrame(type) {
-  const n = (frames.get(type) || 0) + 1;
-  frames.set(type, n);
+export function countFrame(type, chart) {
+  const c = channel(chart);
+  const n = (c.frames.get(type) || 0) + 1;
+  c.frames.set(type, n);
   return n;
 }
 
-export function frameCount(type) {
-  return frames.get(type) || 0;
+export function frameCount(type, chart) {
+  return channel(chart).frames.get(type) || 0;
 }
 
 /* ---------------- 交易标记与回测成交 ---------------- */
 
-export function setTradeMarks(t) {
-  tradeMarks = t || null;
+export function setTradeMarks(t, chart) {
+  channel(chart).tradeMarks = t || null;
 }
 
-export function tradeMarksOf() {
-  return tradeMarks;
+export function tradeMarksOf(chart) {
+  return channel(chart).tradeMarks;
 }
 
-export function setBtTrades(pack) {
-  btTrades = pack || null;
+export function setBtTrades(pack, chart) {
+  channel(chart).btTrades = pack || null;
 }
 
-export function btTradesOf() {
-  return btTrades;
+export function btTradesOf(chart) {
+  return channel(chart).btTrades;
 }
 
 /* ---------------- 诊断 ---------------- */
 
 /** 只留前 3 条：坐标首帧对齐问题的现场，攒多了没意义 */
-export function pushTrace(entry) {
-  if (paintTrace.length < 3) paintTrace.push(entry);
+export function pushTrace(entry, chart) {
+  const c = channel(chart);
+  if (c.traces.length < 3) c.traces.push(entry);
 }
 
-export function traces() {
-  return paintTrace.slice();
+export function traces(chart) {
+  return channel(chart).traces.slice();
 }
 
 /* ---------------- 宿主重算入口 ---------------- */
 
-export function setKick(fn) {
-  kickFn = typeof fn === 'function' ? fn : null;
+export function setKick(fn, chart) {
+  channel(chart).kickFn = typeof fn === 'function' ? fn : null;
 }
 
 /** 面板添加/移除指标、建完绘图之后踢一下：静态图没有数据帧，层不会自发重绘 */
-export function kick() {
-  try { kickFn?.(); } catch {}
+export function kick(chart) {
+  try { channel(chart).kickFn?.(); } catch {}
 }

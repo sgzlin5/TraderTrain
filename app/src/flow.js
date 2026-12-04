@@ -139,7 +139,8 @@ const VP = {
     const n = Math.max(60, Math.min(5000, Number(indicator.calcParams?.[0]) || 600));
     const from = Math.max(0, list.length - n);
     const hasVolume = list.slice(from).some(b => (b.volume || 0) > 0);
-    const span = Math.max(1e-9, (list[list.length - 1]?.high ?? 1) - Math.min(...list.slice(from).map(b => b.low)));
+    const window = list.slice(from);
+    const span = Math.max(1e-9, Math.max(...window.map(b => b.high)) - Math.min(...window.map(b => b.low)));
     const prof = profile(list, from, list.length - 1, niceStep(span, 70), hasVolume);
     const result = list.map(() => ({ v: null }));
     return stash(list, result, { name: VP.name, prof, hasVolume, n: list.length, from });

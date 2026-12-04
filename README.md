@@ -1,15 +1,15 @@
 # TraderTrain
 
-本地、离线、自用的 **K 线回放 / 模拟交易 / 复盘** 工具。原生 ESM 静态页 + `start.bat`，无构建链、不联网、数据只进本机 IndexedDB。
+本地运行的 **K 线回放 / 模拟交易 / 复盘** 工具。当前 `vela` 分支使用 Vela 图表内核和 Vela Pine 运行时；前端是原生 ESM，随仓库提供预构建的 Vela bundle。行情可通过页面联网下载，也可导入本地 CSV/ZIP；用户数据保存在本机。
 
 ![主界面](docs/ui-main.jpg)
 
 ## 快速开始
 
-前提：Windows + Chrome + Python 3（`tools/serve.py` 只用标准库）。
+前提：Windows + Chrome + Python 3（`tools/serve.py` 只用标准库）。源码启动不需要重新构建 bundle；若需重建 Vela bundle 或跑引用扫描，先 `npm ci`。
 
 ```bash
-git clone git@github.com:sgzlin5/TraderTrain.git
+git clone -b vela git@github.com:sgzlin5/TraderTrain.git
 cd TraderTrain
 start.bat            # 起服务（固定端口 8733）+ 用独立 profile 打开 Chrome --app 窗口
 ```
@@ -24,13 +24,13 @@ start.bat            # 起服务（固定端口 8733）+ 用独立 profile 打�
 |---|---|
 | 行情 | Dukascopy + Binance 下载（加密 7×24、外汇跳周末）、CSV / ZIP 导入（含 ZIP64）、二进制存储 28 B/根、增量追加不覆盖 |
 | 回放 | 逐根前进/回退、0.25×–16×、随机起点、多图分屏、每格独立品种与周期、十字光标跨图同步 |
-| 绘图 | 20+ 工具（趋势/射线/斐波那契/通道/涂鸦…）、每工具独立样式模板、绘图管理（多选删除/清空周期）、按 品种×周期 持久化 |
-| 指标 | 内置指标库（分类 / 收藏 / 组合模板 / 星级 / 关键位 / SMC / 订单流）+ 自建指标（ZLEMA 零延迟均线 / 关键位 / SMC / 订单流）+ Pine Script 运行时（PineTS）：参数面板（`options` 出下拉）、绘图对象、表格、`alert()` 提醒面板、`strategy` 回测统计 |
+| 绘图 | Vela 原生工具栏与绘图持久化；部分旧 klinecharts 扩展绘图工具已退场（见 `docs/VELA-REMAINING.md`） |
+| 指标 | Vela native 指标、SMC/订单流与 Vela Pine 运行时；支持指标配置、提醒和策略回测，具体兼容范围以实测为准 |
 | 交易 | 模拟下单（市价/限价）、止损止盈、持仓与成交、按盎司计 PnL |
 | 实时 | biquote（免费无 key）1 分钟线：20 s 轮询，**收盘自动入库**（独立 live 分片，读时与历史合并，同 ts 历史优先） |
 | 迁移 | 换机迁移：配置（json）与行情（`.ttdata`）导出/导入，4M 根 107 MB 往返 <1 s |
 | 复盘 | 场次统计、复盘档案、报告打印（另存 PDF）、备注 |
-| 界面 | 5 套主题（含色盲友好）、顶栏两行、悬浮/竖排工具栏、迷你布局示意图、TAB 多工作区、截屏到剪贴板 |
+| 界面 | 多主题、顶栏两行、Vela 原生绘图工具栏、迷你布局示意图、TAB 多工作区、截屏到剪贴板 |
 
 ## 交互速查
 
@@ -40,20 +40,23 @@ start.bat            # 起服务（固定端口 8733）+ 用独立 profile 打�
 - **布局**：下拉里是迷你示意图（分屏 1–4 格 + 副图数量），不是文字。
 - **快捷键**：`空格` 播放/暂停、`→/←` 单根、`R` 回起点、`Esc` 取消绘制。
 
-绘图样式表、数据格式、图标生成、面板行为等细节见 **[docs/MANUAL.md](docs/MANUAL.md)**。
+数据格式、面板行为等细节见 **[docs/MANUAL.md](docs/MANUAL.md)**；手册部分绘图/指标段落仍是旧内核口径，Vela 迁移现状以 **[docs/VELA-REMAINING.md](docs/VELA-REMAINING.md)** 为准。
 
 ## 自检
 
 ```
-app/index.html?selftest=1 … 37      # 36 项，浏览器里跑，结果写 window.__RESULT__
-bash tools/check_js.sh              # 72 个模块语法检查
-node tools/check_refs.mjs           # 未定义引用扫描
+app/index.html?selftest=1 … 49      # 浏览器自检；部分旧内核用例已退场
+bash tools/check_js.sh              # app/src 模块语法检查
+node tools/check_refs.mjs           # 全 app/src/*.js 的未定义引用扫描（需 npm ci）
+node --test tools/test_ui_security_engineering.mjs # UI/打包/扫描器回归（需 npm ci）
 ```
+
+Windows 单文件 exe 构建用 `bash packaging/build.sh`；安装包脚本在 `packaging/inno/TraderTrain.iss`。当前两者均指向 `packaging/trader_train.py` 的 `0.2.0-beta`，脚本会在 `VER` 与入口版本不一致时拒绝打包；正式构建需 Windows Python 3.12 与 PyInstaller，不能仅靠上述 Node 自检代替实际打包和安装验收。
 
 ## 目录
 
 ```
-app/          index.html · styles.css · src/*.js（原生 ESM）· vendor/（klinecharts、PineTS）
+app/          index.html · styles.css · src/*.js（原生 ESM）· vendor/vela（预构建 Vela bundle）
 tools/        serve.py（静态服务 + 下载/导入 API）· csv2bin.py · make_manifest.py · 体检脚本
 docs/         MANUAL.md（手册）· ACCEPTANCE.md（验收）· BACKLOG.md（计划）· 截图
 data/         manifest.json（行情清单一览；bin/ 不入库）
@@ -69,11 +72,12 @@ data/         manifest.json（行情清单一览；bin/ 不入库）
 | [docs/PINE-SUPPORT.md](docs/PINE-SUPPORT.md) | Pine 支持范围 |
 | [docs/VELA-FEASIBILITY.md](docs/VELA-FEASIBILITY.md) | 换 Vela 图表的可行性评估（实测包体/耗时） |
 | [docs/VELA-MIGRATION.md](docs/VELA-MIGRATION.md) | klinecharts → Vela 迁移方案（分支 `vela`） |
+| [docs/VELA-REMAINING.md](docs/VELA-REMAINING.md) | Vela 分支进度快照与未完成项（历史实测日期见文档） |
 | [docs/UI-AUDIT-2026-11-03.md](docs/UI-AUDIT-2026-11-03.md) | 界面审计项 |
 
 ## 已知限制（摘要）
 
-- Pine 只支持 `indicator()`；`request.security` 返回 null、`barstate.isconfirmed` 恒 false，计算范围是当前窗口 1200–1280 根。
+- Vela Pine 与旧 PineTS 兼容面不同；具体边界和历史测试记录见 `docs/VELA-REMAINING.md`，不要沿用旧内核的 `request.security` 等限制。
 - XAUUSD 源数据 `volume` 全 0，成交量面板无数值（顶栏挂「无成交量」标注）。
 - 单次导入上限 1 GB；总量受浏览器配额限制（本机实测 10,309 MB）。
 - 2023 年数据偏薄（308,752 根 vs 常规 353k），该区间不宜做精确统计。
@@ -82,4 +86,4 @@ data/         manifest.json（行情清单一览；bin/ 不入库）
 
 ## 许可
 
-本项目代码 Apache-2.0（见 `LICENSE`）。第三方：klinecharts（Apache-2.0）、PineTS（**AGPL-3.0**，见 `NOTICE.md`）。仓库不含行情数据。
+本项目代码 Apache-2.0（见 `LICENSE`）。第三方许可和分发约束以 `NOTICE.md` 与依赖自身许可为准；仓库不含行情数据。

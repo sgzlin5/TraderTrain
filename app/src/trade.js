@@ -56,6 +56,42 @@ export class TradeSim {
     };
   }
 
+  /** Persistable detached account state, unlike the UI snapshot's live references. */
+  accountSnapshot() {
+    return {
+      equity: this.equity, qtyMode: this.qtyMode, qty: this.qty, pct: this.pct,
+      pos: this.pos ? { ...this.pos } : null,
+      orders: this.orders.map(o => ({ ...o })),
+      trades: this.trades.map(t => ({ ...t })), realized: this.realized,
+      seq: this._seq, lastPrice: this._lastPrice ?? null
+    };
+  }
+
+  restoreAccount(saved) {
+    this.equity = saved.equity;
+    this.qtyMode = saved.qtyMode;
+    this.qty = saved.qty;
+    this.pct = saved.pct;
+    this.pos = saved.pos ? { ...saved.pos } : null;
+    this.orders = saved.orders.map(o => ({ ...o }));
+    this.trades = saved.trades.map(t => ({ ...t }));
+    this.realized = saved.realized;
+    this._seq = saved.seq ?? Math.max(0, ...this.orders.map(o => o.id));
+    this._lastPrice = saved.lastPrice ?? null;
+    this.emit();
+  }
+
+  /** Refresh mark-to-market at a seek target without replaying trades or matching orders. */
+  markPrice(price) {
+    if (Number.isFinite(price)) { this._lastPrice = price; this.emit(); }
+  }
+
+  resetAccount() {
+    this.pos = null; this.orders = []; this.trades = []; this.realized = 0;
+    this._lastPrice = null;
+    this.emit();
+  }
+
   _pnl(price, pos = this.pos) {
     if (!pos) return 0;
     return (pos.side === 'long' ? price - pos.entry : pos.entry - price) * pos.qty;
@@ -143,6 +179,7 @@ export class TradeSim {
     // 1) 限价撮合（成交时带上挂单里的 SL/TP）
     for (const o of this.orders) {
       if (o.done) continue;
+      if (o.ts != null && bar.timestamp != null && bar.timestamp <= o.ts) continue;
       const hit = o.side === 'long' ? bar.low <= o.price : bar.high >= o.price;
       if (!hit) continue;
       if (this.pos) continue;            // 已有持仓：挂单继续挂着（标 done 会让这笔单凭空消失）
@@ -156,10 +193,10 @@ export class TradeSim {
     if (this.pos) {
       const p = this.pos;
       if (p.side === 'long') {
-        if (p.sl != null && bar.low <= p.sl) return this.closePos(p.sl, bar, 'SL');
+        if (p.sl != null && bar.low <= p.sl) return this.closePos(Math.min(p.sl, bar.open ?? p.sl), bar, 'SL');
         if (p.tp != null && bar.high >= p.tp) return this.closePos(p.tp, bar, 'TP');
       } else {
-        if (p.sl != null && bar.high >= p.sl) return this.closePos(p.sl, bar, 'SL');
+        if (p.sl != null && bar.high >= p.sl) return this.closePos(Math.max(p.sl, bar.open ?? p.sl), bar, 'SL');
         if (p.tp != null && bar.low <= p.tp) return this.closePos(p.tp, bar, 'TP');
       }
     }

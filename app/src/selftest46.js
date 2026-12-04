@@ -53,12 +53,13 @@ export async function run(state) {
       curveMax: Math.max(...sum.curve), curveLast: sum.curve[sum.curve.length - 1]
     });
 
-    // 5) 取消：起了就取消，必须回 cancelled 且不再持有挂起任务
-    const p = pine.compileBacktest({ src: SRC, bars: f.bars.concat(f.bars), symbol: prof.symbol });
-    await wait(40);
-    pine.cancelBacktest();
+    // 5) Worker 回报 compute 时仍在 pending 表内，取消不会与快速计算竞速。
+    let cancelCount = 0, computeSeen = false;
+    const p = pine.compileBacktest({ src: SRC, bars: f.bars, symbol: prof.symbol,
+      onPhase: phase => { if (phase === 'compute') { computeSeen = true; cancelCount = pine.cancelBacktest(); } }
+    });
     const rc = await p;
-    log('cancel', { cancelled: !!rc.cancelled, ok: !!rc.ok, busy: pine.backtestBusy() });
+    log('cancel', { cancelled: !!rc.cancelled, ok: !!rc.ok, busy: pine.backtestBusy(), computeSeen, cancelCount });
     // 取消后 worker 必须能重建
     const r3 = await pine.compileBacktest({ src: SRC, bars: f.bars.slice(-5000), symbol: prof.symbol });
     log('afterCancel', { ok: r3.ok, trades: r3.strategy?.closed?.length });
@@ -135,7 +136,8 @@ export async function run(state) {
     });
 
     const rangeParts = {
-      enough: f.bars.length > 1000,
+      // A sparse fixture can contain fewer than 1000 bars across 60 days.
+      enough: f.bars.length >= 100,
       mono: mono === true,
       noDup: noDup === true,
       fromOk: typeof f.from === 'number' && f.from >= start,
@@ -149,7 +151,7 @@ export async function run(state) {
       lightPayload: !!r1.strategy && r1.series === undefined && r1.plots === undefined,
       metricsOk: sum.bars === f.bars.length && sum.curve.length >= 2 && sum.maxDDPct >= 0
         && sum.exposure >= 0 && sum.exposure <= 1 && sum.monthly.length >= 1,
-      cancelOk: rc.cancelled === true && pine.backtestBusy() === false && r3.ok === true,
+      cancelOk: computeSeen && cancelCount === 1 && rc.cancelled === true && pine.backtestBusy() === false && r3.ok === true,
       uiOk: !!ui && !panel.hidden && stats.querySelectorAll('.it').length === 12 && /根/.test(meta.textContent || ''),
       archiveOk: runs.length === 1 && Array.isArray(runs[0]?.curve) && runs[0].curve.length > 1,
       archiveClearedOk: R.checks.archiveCleared?.n === 0,

@@ -88,8 +88,8 @@ export class ChartCompat {
           const t = String(nt || '');
           if (!t.startsWith('TT_')) return undefined;
           const per = indRows(lname);
-          const lay = layer(t);
-          const pay = lay?.__smc || flow(t) || null;
+          const lay = layer(t, this.chart);
+          const pay = lay?.__smc || flow(t, this.chart) || null;
           const arr = Array.isArray(per) ? per.slice() : (pay ? [] : null);
           if (!arr) return undefined;
           if (pay) arr.__smc = pay;
@@ -121,15 +121,15 @@ export class ChartCompat {
       hit.remove();
       // 自绘层（SMC/Flow）摘指标后画布不会自己擦：清载荷 + 直接擦 canvas，避免残影
       if (nt && String(nt).startsWith('TT_')) {
-        try { dropLayer(nt); } catch {}
+        try { dropLayer(nt, this.chart); } catch {}
         try {
-          const cv = canvasOf(nt);
+          const cv = canvasOf(nt, this.chart);
           if (cv?.width) cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
         } catch {}
       }
       removed++;
     }
-    try { kick(); } catch {}
+    try { kick(this.chart); } catch {}
     return removed > 0;
   }
 
@@ -167,7 +167,7 @@ export class ChartCompat {
     } catch {}
     try {
       this.chart?.addNativeIndicator?.(type, cfg.inputs ? { inputs: cfg.inputs } : undefined);
-      try { kick(); } catch {}     // SMC/Flow 自绘层：载荷由 host 侧算，加完要踢一下
+      try { kick(this.chart); } catch {}     // SMC/Flow 自绘层：载荷由 host 侧算，加完要踢一下
       return { id: type, name, paneId: cfg.paneId || 'candle_pane' };
     } catch (e) { console.warn('[vela:createIndicator]', type, e?.message || e); return null; }
   }

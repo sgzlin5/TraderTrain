@@ -14,18 +14,25 @@ const PAGE = 20_000;
 const MIN = 60_000;
 
 /**
- * 取 [startTs, endTs] 区间的 bars。
+ * 取 [startTs, endTs] 区间的 bars。1m 时间戳是分钟开头，endTs 含该时间戳的整根 1m。
+ * 多分钟桶只取末个 1m 时间戳 <= endTs 的完整桶；不从年块聚合缓存读取尾部半桶，
+ * 因为缓存中的 high/low/close 可能包含 endTs 之后的 1m 数据。
  * @returns {{bars:Array, truncated:boolean, spanMs:number, from:number|null, to:number|null, ms:number, total:number}}
  */
 export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBars = BT_MAX_BARS, onProgress } = {}) {
   if (!profile) throw new Error('没有行情档案');
-  const end = Number.isFinite(Number(endTs)) ? Number(endTs) : (profile.live?.last || profile.last || Date.now());
+  const end = endTs != null && Number.isFinite(Number(endTs)) ? Number(endTs) : (profile.live?.last || profile.last || Date.now());
   const span = Math.max(MIN, Math.round(Number(spanMs) || MIN));
+  // A bucket [bucket, bucket+span) is safe only once its last 1m bar is included.
+  // For 5m, end 00:02 excludes 00:00; end 00:04 includes it (both UTC).
+  const safeEnd = span === MIN ? end : Math.floor((end - (span - MIN)) / span) * span;
   const src = profile.__btSource || new BarSource(profile);
   const t0 = performance.now();
   const pages = [];
   let got = 0;
-  let anchor = end;
+  // The live source builds its aggregation from 1m bars through anchor; fetch all
+  // minutes of the last safe bucket, while never allowing an incomplete next bucket.
+  let anchor = span === MIN ? safeEnd : safeEnd + span - MIN;
   let truncated = false;
   let guard = 0;
 
@@ -49,7 +56,7 @@ export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBar
   for (const p of pages) for (const b of p) bars.push(b);
   const lo = Number(startTs);
   if (Number.isFinite(lo)) bars = bars.filter((b) => b.timestamp >= lo);
-  bars = bars.filter((b) => b.timestamp <= end);
+  bars = bars.filter((b) => b.timestamp <= safeEnd);
   if (bars.length > maxBars) { bars = bars.slice(bars.length - maxBars); truncated = true; }
 
   return {
@@ -158,8 +165,9 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
   for (const t of [...(strategy?.closed || []), ...(strategy?.open || [])]) {
     const i0 = idxAtOrBefore(bars, t.entry_time);
     if (i0 < 0) continue;
-    const i1 = Number.isFinite(Number(t.exit_time)) ? idxAtOrBefore(bars, t.exit_time) : n - 1;
-    tr.push({ ...t, i0, i1: Math.max(i0, i1), closed: Number.isFinite(Number(t.exit_time)) });
+    const closed = t.exit_time != null && Number.isFinite(Number(t.exit_time));
+    const i1 = closed ? idxAtOrBefore(bars, t.exit_time) : n - 1;
+    tr.push({ ...t, i0, i1: Math.max(i0, i1), closed });
   }
   tr.sort((a, b) => a.i0 - b.i0);
 
@@ -173,7 +181,7 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     while (ptr < tr.length && tr[ptr].i0 <= i) { open.push(tr[ptr]); ptr++; }
     for (let k = open.length - 1; k >= 0; k--) {
       const p = open[k];
-      if (p.i1 <= i) { realized += Number(p.profit) || 0; open.splice(k, 1); }
+      if (p.closed && p.i1 <= i) { realized += Number(p.profit) || 0; open.splice(k, 1); }
     }
     let un = 0;
     for (const p of open) un += (bar.close - Number(p.entry_price)) * (Number(p.size) || 0);
@@ -236,7 +244,7 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
 
   const firstClose = bars[0].close, lastClose = bars[n - 1].close;
   const spanDays = (bars[n - 1].timestamp - bars[0].timestamp) / 86400000;
-  const endEq = Number.isFinite(Number(strategy?.equity)) ? Number(strategy.equity) : equity[n - 1];
+  const endEq = strategy?.equity != null && Number.isFinite(Number(strategy.equity)) ? Number(strategy.equity) : equity[n - 1];
 
   // 曲线抽稀到 ~1200 点（画布 400px 级足够，存档也小）
   const MAXP = 1200;
