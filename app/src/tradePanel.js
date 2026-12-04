@@ -9,6 +9,8 @@ import { setTradeMarks } from './layerBus.js';
 import { fmtPrice } from './instruments.js';
 import { fmtTs } from './fmt.js';
 import { captureChart } from './session.js';
+import { setReplayAccountNavigator } from './replayV.js';
+import { branchSession } from './sessionUi.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -21,6 +23,9 @@ let renderShotList = async () => {};
 
 export function initTradePanel(deps) {
   state = deps.state;
+  setReplayAccountNavigator((from, to, replay) => {
+    if (!state.replay?.primary || state.replay.primary === replay) return branchSession(from, to);
+  });
   if (deps.$) $ = deps.$;
   if (deps.updateStatus) updateStatus = deps.updateStatus;
   if (deps.logErr) logErr = deps.logErr;
@@ -36,6 +41,9 @@ export {
 };
 
 let _markSig = '';
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[ch]);
 function renderTradeMarks(s) {
   if (!state.app) return;
   const chart = state.app.chart;
@@ -44,7 +52,7 @@ function renderTradeMarks(s) {
   if (chart.isVela || !chart.createOverlay) {
     setTradeMarks(pos ? {
       entry: pos.entry, sl: pos.sl, tp: pos.tp, side: pos.side, qty: pos.qty
-    } : null);
+    } : null, chart);
     _markSig = pos ? `${pos.side}@${pos.entry}/${pos.sl}/${pos.tp}` : '-';
     try { chart.resize(); } catch {}   // 静态图无自发帧——标记变更后主动触发重绘
     return;
@@ -112,8 +120,8 @@ function renderTrade(snap) {
   if (pos) {
     const fl = s.floating;
     box.className = 'box ' + (pos.side === 'long' ? 'long' : 'short');
-    box.innerHTML = `${pos.side === 'long' ? '多' : '空'} ${pos.qty} oz @ ${fmtPrice(pos.entry, state.profile?.symbol)}
-      <br>SL ${pos.sl ?? '-'} · TP ${pos.tp ?? '-'}
+    box.innerHTML = `${pos.side === 'long' ? '多' : '空'} ${escapeHtml(pos.qty)} oz @ ${fmtPrice(pos.entry, state.profile?.symbol)}
+      <br>SL ${escapeHtml(pos.sl ?? '-')} · TP ${escapeHtml(pos.tp ?? '-')}
       <br>浮动 <b class="${(fl ?? 0) >= 0 ? 'pos' : 'neg'}">${fl == null ? '-' : fl.toFixed(2)}</b>`;
   } else {
     box.className = 'box';
@@ -129,8 +137,8 @@ function renderTrade(snap) {
       <b>还没有成交</b><p>点上面的「市价买/卖」或「限价挂单」下单，成交后会出现在这里。</p></div>`;
   } else
   $('tradeList').innerHTML = s.trades.slice().reverse().slice(0, 30).map(t => `
-    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${t.qty} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
-      <span class="muted">${t.why}</span></span>
+    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
+      <span class="muted">${escapeHtml(t.why)}</span></span>
       <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
   $('stTrade').textContent = `持仓 ${pos ? `${pos.side} ${pos.qty}oz @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : '无'} · 已实现 ${s.realized.toFixed(2)}`;
   renderTradeMarks(s);
@@ -178,13 +186,32 @@ function onTradeChange(snap) {
   renderTrade(snap);
   try { state.tradeUI?.sync?.(snap); } catch {}
   const ses = state.session;
-  if (ses) {
-    const fresh = snap.trades.slice(ses.trades.length);
-    if (fresh.length) {
-      ses.trades.push(...fresh);
-      store.save(ses).then(() => renderSession());
-      captureShot(ses, 'close', fresh[fresh.length - 1]);
+  if (ses && !state._restoringTrade) {
+    const seen = state._tradeSeen ?? ses.trades.length;
+    const fresh = snap.trades.slice(seen);
+    state._tradeSeen = snap.trades.length;
+    state._tradeSessionId = ses.id;
+    if (fresh.length) ses.trades.push(...fresh.map(t => ({ ...t })));
+    if (state.trade?.accountSnapshot) {
+      ses.account = state.trade.accountSnapshot();
+      if (state.replayMode && state.replay?.cursor != null) {
+        const timeline = (ses.accountTimeline ||= {});
+        timeline[state.replay.cursor] = ses.account;
+        // Persist only event-time checkpoints; quiet bars need no clone. Older rewinds
+        // beyond this bounded history fork rather than incorrectly restoring future state.
+        const keys = Object.keys(timeline).map(Number).sort((a, b) => a - b);
+        while (keys.length > 512) {
+          const oldest = keys.shift();
+          delete timeline[oldest];
+          ses.accountTimelineFloor = Math.max(ses.accountTimelineFloor ?? -Infinity, oldest);
+        }
+      }
+      // Serialize writes so an older session cannot overwrite the active session after a switch.
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses))
+        .then(() => { if (state.session === ses) return renderSession(); })
+        .catch(e => logErr('trade:save', e));
     }
+    if (fresh.length) captureShot(ses, 'close', fresh[fresh.length - 1]);
     if (!state.prevPos && snap.pos) captureShot(ses, 'open', snap.pos);
     state.prevPos = snap.pos;
   }
@@ -194,8 +221,9 @@ async function captureShot(session, phase, info) {
   try {
     // 等两帧再截：面板开合会改 #chart 宽度 → canvas 重置后要等重绘（用 setTimeout，后台标签页 rAF 会被节流）
     await new Promise(r => setTimeout(r, 200));
+    if (state.session !== session) return;
     const blob = await captureChart($('chart'));
-    if (!blob || blob.size < 3000) return;
+    if (!blob || blob.size < 3000 || state.session !== session) return;
     await store.addShot(session, blob, { phase, ts: state.replay?.cursor ?? null, side: info?.side ?? null });
     await store.save(session);
     await renderShotList();

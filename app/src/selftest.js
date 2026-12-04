@@ -32,6 +32,8 @@ export async function run(state) {
 
     // 2) 持久化：重读 profiles + 直接取一片
     const profiles = await getProfiles();
+    // 替换导入会删旧分片；保存的多图布局按 state.profiles 恢复，不能复用旧 chunk key。
+    state.profiles = profiles;
     const chunkBytes = await (await getChunk(imported.chunks[0].key))?.byteLength;
     log('persistence', { profiles: profiles.length, chunkBytes, chunkOk: chunkBytes === prof.chunks[0].bytes });
 
@@ -92,8 +94,18 @@ export async function run(state) {
       && near(found.low, KNOWN.low, 1e-3) && near(found.close, KNOWN.close, 1e-3);
     log('reconcile', { ok: !!match, want: KNOWN, got: found });
 
+    // 导入只落库，不会切换已打开的其他档案；渲染必须检验刚导入的完整档案。
+    for (let i = 0; i < 40 && !window.__UI_READY__; i++) await wait(100);
+    if (!window.__TT_LOAD_PROFILE__) throw new Error('导入成功，但图表加载入口尚未就绪');
+    await window.__TT_LOAD_PROFILE__(imported);
+    if (window.__APP_READY__) await window.__APP_READY__;
+    // 已保存的多图格子可能保留另一个品种，明确让被检验的活动格使用完整档案。
+    if (state.app?.profile?.id !== imported.id)
+      await state.workspace.setCellSymbol(state.workspace.activeIndex, imported);
     // 6) 渲染：canvas 数量 + 数据根数 + 无 VOL
-    const app = state.app || window.__APP__?.app;
+    const app = state.app;
+    if (state.profile?.id !== imported.id || app?.profile?.id !== imported.id)
+      throw new Error('渲染未选中刚导入的完整档案');
     let render = null;
     if (app) {
       const inds = app.chart.getIndicators().map(i => i.name);
@@ -151,7 +163,7 @@ export async function run(state) {
         && v.m1_cold.ms < 400 && v.m5_cold.ms < 600 && v.d1_cold.ms < 900;
       if (k === 'aggregate') return v.aligned && v.bucket_ohlc_ok;
       if (k === 'reconcile') return v.ok;
-      if (k === 'render') return v.canvas > 0 && v.dataList > 0 && !v.hasVolumePanel;
+      if (k === 'render') return v != null && v.canvas > 0 && v.dataList > 0 && !v.hasVolumePanel;
       if (k === 'switch_5m') return v.alignedTo5m && v.strictlyRising && v.bars > 0;
       if (k === 'ordering') return v.m1 && v.d1 && v.m5;
       if (k === 'budget_gate') return v.rejected === true;

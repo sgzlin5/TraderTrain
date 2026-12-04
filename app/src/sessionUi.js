@@ -25,21 +25,79 @@ export function initSessionUi(deps) {
 /* ---- 对外接口：main.js 留同名薄壳 ---- */
 export {
   ensureSession, renderStats, renderSession, renderShotList, renderSessionList,
-  wireSession, watchPointer, nudgeDrawingPreview, wireModifierNudge,
+  wireSession, watchPointer, nudgeDrawingPreview, wireModifierNudge, branchSession, activateAccount,
 };
 /* ---------------- 场次 ---------------- */
+
+async function activateAccount(ses, { price = null } = {}) {
+  await state._tradeSave;
+  const trade = state.trade;
+  if (!trade) return;
+  state._restoringTrade = true;
+  try {
+    if (ses.account) trade.restoreAccount(ses.account);
+    else {
+      trade.resetAccount();
+      trade.trades = (ses.trades || []).map(t => ({ ...t }));
+      trade.realized = trade.trades.reduce((sum, t) => sum + t.pnl, 0);
+      trade.emit();
+    }
+    if (price != null) trade.markPrice(price);
+    state._tradeSeen = trade.trades.length;
+    state._tradeSessionId = ses.id;
+    state.prevPos = trade.pos;
+  } finally { state._restoringTrade = false; }
+}
+
+/** Restore the latest event-time account at or before the target; quiet bars do not change orders. */
+async function branchSession(from, to) {
+  if (!(to < from) || !state?.session || !state.trade) return;
+  await state._tradeSave;
+  const ses = state.session;
+  const timeline = ses.accountTimeline || {};
+  const at = Object.keys(timeline).map(Number).filter(ts => Number.isFinite(ts) && ts <= to)
+    .sort((a, b) => b - a)[0];
+  // A trimmed history cannot safely reconstruct an account before its eviction watermark.
+  const saved = (ses.accountTimelineFloor == null || to > ses.accountTimelineFloor) && at != null
+    ? timeline[at] : null;
+  if (saved) {
+    ses.account = saved;
+    ses.trades = saved.trades.map(t => ({ ...t }));
+    ses.accountTimeline = Object.fromEntries(Object.entries(timeline).filter(([ts]) => Number(ts) <= to));
+    // The event checkpoint contains account state; the target bar supplies exact floating P/L.
+    // prevBar is strictly before its argument, so +1 includes an exact target minute.
+    let targetBar = null;
+    try { targetBar = await state.app?.source?.prevBar(to + 1); } catch { /* keep checkpoint price */ }
+    await activateAccount(ses, { price: targetBar?.close });
+    ses.account = state.trade.accountSnapshot();
+    await store.save(ses);
+  } else {
+    state.session = await store.create({
+      symbol: state.profile.symbol, period: state.app?.periodKey || null, startTs: to
+    });
+    await activateAccount(state.session);
+  }
+  $('sessName').value = state.session.name;
+  $('sessNote').value = state.session.note || '';
+  await renderSession();
+}
 
 async function ensureSession(symbol) {
   const id = await store.activeId();
   let ses = id ? await store.get(id) : null;
   if (!ses || ses.symbol !== symbol) ses = await store.create({ symbol });
   state.session = ses;
+  await activateAccount(ses);
   state.sessions = await store.list();
   $('sessName').value = ses.name;
   $('sessNote').value = ses.note || '';
   await renderSession();
   return ses;
 }
+
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[ch]);
 
 function renderStats(session) {
   const st = computeStats(session.trades);
@@ -65,8 +123,8 @@ async function renderSession() {
   $('sessInfo').textContent = `${ses.name} · ${ses.symbol} · 创建 ${fmtTs(ses.createdAt)}${ses.endedAt ? ` · 结束 ${fmtTs(ses.endedAt)}` : ' · 进行中'} · 收官权益 ${st.finalEquity.toFixed(2)}`;
   $('sessTrades').innerHTML = ses.trades.length
     ? ses.trades.slice().reverse().map((t, i) => `
-      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? '多' : '空'} ${t.qty} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
-        <span class="muted">${t.why} · ${fmtTs(t.closeTs)}</span></span>
+      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
+        <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
         <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('')
     : '<div class="muted">还没有已平仓交易</div>';
   await renderShotList();
@@ -103,15 +161,17 @@ async function renderSessionList() {
   }
   for (const s of list.slice().reverse().slice(0, 20)) {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${s.name}<div class="meta">${s.symbol} · ${s.count} 笔 · ${fmtDay(s.createdAt)}</div></span>`;
+    li.innerHTML = `<span>${escapeHtml(s.name)}<div class="meta">${escapeHtml(s.symbol)} · ${s.count} 笔 · ${fmtDay(s.createdAt)}</div></span>`;
     const box = document.createElement('span');
     const open = document.createElement('button');
     open.textContent = state.session?.id === s.id ? '当前' : '查看';
     open.onclick = async () => {
       const full = await store.get(s.id);
       if (!full) return;
+      await state._tradeSave;
       state.session = full;
       await store.setActive(full.id);
+      await activateAccount(full);
       $('sessName').value = full.name;
       $('sessNote').value = full.note || '';
       await renderSession();
@@ -155,10 +215,10 @@ function wireSession() {
 
   $('sessNew').onclick = async () => {
     if (!state.profile) return;
+    await state._tradeSave;
     const name = ($('sessName').value || '').trim() || `场次 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`;
     state.session = await store.create({ symbol: state.profile.symbol, name, period: state.app?.periodKey || null, startTs: state.replay?.cursor || null });
-    state.prevPos = null;
-    if (state.trade) { state.trade.trades = []; state.trade.realized = 0; state.trade.pos = null; state.trade.orders = []; state.trade.emit(); }
+    await activateAccount(state.session);
     $('sessName').value = state.session.name;
     $('sessNote').value = '';
     await renderSession();

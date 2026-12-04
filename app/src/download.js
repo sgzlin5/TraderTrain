@@ -228,27 +228,36 @@ function dlPoll(total) {
       const j = await pollJob(DL.jobId);
       const pct = j.total ? (j.done / j.total) * 100 : 0;
       dlSetProgress(pct * 0.85, `下载 ${j.done}/${j.total} ${DL.unit || '天'} · ${j.bars.toLocaleString()} 根`);
-      if (j.state === 'done') { clearInterval(DL.timer); DL.timer = null; await dlFinish(j); }
+      // 旧服务可能把部分日期失败标为 done；防御性地拒绝导入任何不完整任务。
+      if (j.state === 'done' && (j.failedDays > 0 || j.done < j.total)) {
+        DL.failed = `下载不完整：${j.failedDays || j.total - j.done} ${DL.unit || '天'}失败，请重试`;
+        DL.jobId = null;
+        DL.appendMode = false;
+        document.getElementById('dlProgWrap').hidden = true;
+        dlStop();
+        dlMsg(DL.failed, true);
+        dlSyncAppendBtn();
+      } else if (j.state === 'done') { clearInterval(DL.timer); DL.timer = null; await dlFinish(j); }
       else if (j.state === 'error' || j.state === 'cancelled') {
         // 失败/取消必须把 jobId 释放掉，否则 dlStart/dlAppend 会被永久挡住，补洞流程也会死等
         const failed = j.state === 'error';
-        DL.failed = failed ? (j.error || '下载失败') : null;
+        DL.failed = failed ? (j.error || `下载失败${j.failedDays ? `（${j.failedDays} ${DL.unit || '天'}失败）` : ''}`) : null;
         DL.jobId = null;
         DL.appendMode = false;
-        DL.notify = null;
         document.getElementById('dlProgWrap').hidden = true;
         dlStop();
-        dlMsg(failed ? `下载失败：${j.error}` : '已取消', failed);
+        dlMsg(failed ? `下载失败：${DL.failed}` : '已取消', failed);
+        DL.notify = null;
         dlSyncAppendBtn();
       }
     } catch (err) {
       DL.failed = `进度获取失败：${err.message}`;
       DL.jobId = null;
       DL.appendMode = false;
-      DL.notify = null;
       document.getElementById('dlProgWrap').hidden = true;
       dlStop();
       dlMsg(DL.failed, true);
+      DL.notify = null;
       dlSyncAppendBtn();
     }
   }, 1200);
@@ -278,7 +287,8 @@ async function dlFinish(job) {
     }
     await window.__TT_AFTER_IMPORT__?.(saved);
   } catch (err) {
-    dlMsg(`导入失败：${err.message}`, true);
+    DL.failed = `导入失败：${err.message}`;
+    dlMsg(DL.failed, true);
   } finally {
     await cancelJob(DL.jobId);
     DL.jobId = null;

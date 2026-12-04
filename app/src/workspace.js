@@ -2,7 +2,8 @@
 // [vela P1] 图表层换 Vela：VelaChartApp / ReplayV 原生回放；Draw/Pine 走占位层（P3/P4 接回）
 import { VelaChartApp, ReplayV } from './vela.js';
 import { DrawLayerV } from './vela-draw.js';
-import { PineManagerV } from './vela-ind.js';
+import { PineManagerV, registerChartRoot, wireSmcLayerTriggers } from './vela-ind.js';
+import { kick } from './layerBus.js';
 
 /** 分屏布局表：cells = 格子数，css = 容器 grid 模板，areas = 每格 grid-area */
 export const LAYOUTS = [
@@ -74,7 +75,9 @@ export class Workspace {
     const el = this._mkEl(i);
     const app = new VelaChartApp(el, prof);
     el.__ttApp = app;   // [vela P5] 主题切换经 DOM 找到每格图表
+    registerChartRoot(app); // renderer may mount synchronously inside new Vela()
     await app.mount();
+    wireSmcLayerTriggers(app);
     if (period) await app.switchPeriod(period);
     await app.waitLoaded();
     const draw = new DrawLayerV(app.chart, {
@@ -123,6 +126,7 @@ export class Workspace {
   setActive(i) {
     this.activeIndex = Math.max(0, Math.min(i, this.cells.length - 1));
     this.cells.forEach((c, k) => c.el.classList.toggle('active', k === this.activeIndex));
+    kick(this.active?.app?.chart);
     this.opts.onActive?.(this.active, this.activeIndex);
     return this.active;
   }

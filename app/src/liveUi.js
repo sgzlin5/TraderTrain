@@ -18,9 +18,11 @@ let confirmDialog = async () => false;
 let resetForTest = async () => {};
 let updateAsOf = () => {};
 let refreshTradeFloating = () => {};
+let LiveFeedClass = null;
 
 export function initLiveUi(deps) {
   state = deps.state;
+  LiveFeedClass = deps.LiveFeedClass || null;
   if (deps.$) $ = deps.$;
   if (deps.updateStatus) updateStatus = deps.updateStatus;
   if (deps.logErr) logErr = deps.logErr;
@@ -81,7 +83,7 @@ async function startLiveFeed({ jump = false } = {}) {
     return;
   }
   if (state.live) await state.live.stop();
-  const { LiveFeed } = await import('./live.js');
+  const LiveFeed = LiveFeedClass || (await import('./live.js')).LiveFeed;
   state.live = new LiveFeed({
     profile: p,
     onForming: (bar) => {
@@ -111,9 +113,12 @@ async function startLiveFeed({ jump = false } = {}) {
       const tail = ch.lastTs?.();
       try { updateAsOf(); } catch {}
       if (!had || !last || state.replayMode) return;
-      // 实时看盘下的模拟撮合：已收盘的 1m 根喂撮合器（限价/ SL / TP 才会响）
-      try { if (state.trade) { for (const b of bars) state.trade.onBar(b); } } catch (e) { console.warn('[trade:live]', e?.message); }
       const behind = tail ? last.timestamp - tail : Infinity;
+      // The collector may be writing recent bars while the user studies an old chart.
+      // Keep the account at the displayed time; never settle it on unseen future bars.
+      if (behind >= 0 && behind <= NEAR_LIVE_MS) {
+        try { if (state.trade) { for (const b of bars) state.trade.onBar(b); } } catch (e) { console.warn('[trade:live]', e?.message); }
+      }
       if (behind <= 2 * 60_000) {
         if (last.timestamp > (tail || 0)) {
           const at = pushLiveBar(ch, last);

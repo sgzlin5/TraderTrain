@@ -1613,3 +1613,18 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 反证（变异测试） | 去掉 `_polling` 门 → `pollNoOverlap.reqs=3`；去掉 `_inflight` 门 → 5 次请求 / 写 1000 根 | 两次 `pass=false` |
 
 改动：`live.js`（`FETCH_TIMEOUT_MS` 超时、`_poll` 在飞行锁、`_ingest` 单飞 + `_again` 补跑、`start()` 先开 SSE 再回补）、`main.js`（点「实时」时窗口落后 >10 分钟自动贴到实时尾巴）、`serve.py`（`_biquote_ohlc` 重试 2 次 × 6 s，另加 `TT_LOG_REQ=1` 访问日志便于事后判读）。
+
+## 数据/回测/交易与 Vela 修订回归（2026-12-04，隔离环境）
+
+本轮修订覆盖导入分片原子替换及旧分片回收（CSV/bin/.ttdata 写入通过同一 Web Lock 跨标签页串行）、BID/ASK 与增量下载缓存、部分下载提示、CSV 日期列、回测因果性与未平仓权益、场次账户回退、跳空止损、实时撮合、Vela 指标时间轴/分屏隔离、持久化文本转义及静态资源白名单。新增的单元测试覆盖其中的关键边界。
+
+| 判据 | 实测结果 |
+|---|---|
+| 浏览器 `?selftest=1..49` | 隔离 Chrome profile 与独立本地服务端口：43 项通过、0 项失败、6 项因 Vela 迁移退场；总计 49 项 |
+| 实测覆盖限制 | #41 因本地行情截止 2026-06-27，离 2026-12-03 的前置条件太远，**仅验证开关、跳过在线自动补缺口管线**；其余通过项无 skip 标记 |
+| JS 单元与定向回归 | `node --test tools/test_*.mjs app/src/*.test.mjs`：71 通过、0 失败；`npm run test:unit` 的 3 组原有测试全绿 |
+| Python 服务回归 | `python -m unittest discover -s tools -p 'test_*.py'`：6 项，5 通过、1 项环境原因跳过 |
+| 静态检查 | `tools/check_js.sh` 114 文件通过；`tools/check_refs.mjs` 114 文件通过；ESLint 0 错误、36 条原有未用变量警告；`git diff --check` 通过 |
+| 单文件 exe 构建 | PyInstaller 6.22.3 / Python 3.12 在隔离输出目录构建 `TraderTrain-0.2.0-beta.exe` 成功；未运行安装包或 WebView2 GUI |
+
+浏览器用例会写 IndexedDB，因此整个测试使用独立 Chrome profile，不把结果混同于日常数据；包构建没有调用会清除仓库 `packaging/dist` 的脚本，而是把构建输出定向到临时目录。剩余门槛：#41 需要近期行情与空闲下载队列后实跑在线管线；安装包需有 Inno Setup 的环境另行编译并验收。

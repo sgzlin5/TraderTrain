@@ -56,9 +56,8 @@ export async function run(state) {
         px = c; t += 60000;
       }
       await importCsvSources([{ name: 'C1DEMO_2025.csv', getText: async () => rows.join('\n') }], {});
-      const db = await import('./db.js');
       // 刷新 profiles 列表
-      state.profiles = await (await import('./loader.js')).listProfiles?.() || state.profiles;
+      state.profiles = await (await import('./db.js')).getProfiles();
       profiles = state.profiles || [];
     }
     const other = profiles.find(p => p.id !== state.profile?.id) || profiles[1];
@@ -142,7 +141,7 @@ export async function run(state) {
       && s.c3.csvs === 2 && s.c3.sizes.every(x => x > 0) && /datetime/.test(s.c3.firstLine || '')
       && s.d2.alerts >= 1 && s.d2.badgeHidden === false && s.d2.rows === s.d2.alerts
       && (s.d3.rows === 0 ? s.d3.emptyCard === true : s.d3.rows > 0)
-      && s.d1.cells === 8 && s.d1.rows === s.d1.trades && s.d1.printed === 1
+      && s.d1.cells === 8 && s.d1.rows === Math.max(1, s.d1.trades) && s.d1.printed === 1
     );
   } catch (err) {
     window.__T37__ = 'ERR@' + window.__T37__;

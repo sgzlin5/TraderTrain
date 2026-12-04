@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerNativeVelaIndicators, registerSmcVelaIndicators, registerSmcLayers, registerTradeMarksLayer, registerBtTradesLayer, wireSmcLayerTriggers, updateSmcLayers, repaintBtTrades } from '../app/src/vela-ind.js';
+import { flow, setTradeMarks, setBtTrades, setFlow } from '../app/src/layerBus.js';
+
+const registered = new Map();
+globalThis.window = { VelaSDK: { registerNativeIndicator: (definition) => registered.set(definition.type, definition) } };
+registerNativeVelaIndicators();
+registerSmcVelaIndicators();
+const bars = [
+  { time: 1000, open: 10, high: 11, low: 9, close: 10, volume: 8 },
+  { time: 2000, open: 10, high: 12, low: 9, close: 9, volume: 12 },
+  { time: 3000, open: 9, high: 12, low: 8, close: 11, volume: 7 },
+];
+function run(type, data = bars) {
+  const emitted = [];
+  registered.get(type).create().start({ bars: () => data, emit: value => emitted.push(value) }, {});
+  return emitted.at(-1);
+}
+test('native figure series retains chart time', () => {
+  const s = run('TT_EMA').series[0];
+  assert.deepEqual(s.points.map(p => p.time), bars.map(b => b.time));
+});
+test('FLOW_VOL is histogram with chart timestamps and zero base', () => {
+  const series = run('TT_FLOW_VOL').series;
+  assert.equal(series.length, 2);
+  for (const s of series) {
+    assert.equal(s.kind, 'histogram');
+    assert.equal(s.style.base, 0);
+    assert.deepEqual(s.points.map(p => p.time), bars.map(b => b.time));
+  }
+});
+test('SMC anchor and FVG primitives use actual chart timestamps', () => {
+  const data = Array.from({ length: 6 }, (_, i) => ({ time: (i + 1) * 1000, open: 10 + i * 3, high: 11 + i * 3, low: 9 + i * 3, close: 10 + i * 3, volume: 1 }));
+  const out = run('TT_SMC_FVG', data);
+  assert.deepEqual(out.series[0].points.map(p => p.time), [data[0].time, data.at(-1).time]);
+  assert.ok(out.boxes?.length, 'FVG native boxes emitted');
+  assert.ok(out.boxes.every(b => data.some(c => c.time === b.left) && data.some(c => c.time === b.right)));
+});
+test('bullish FVG renders bull fill and border, bearish renders bear', () => {
+  const up = Array.from({ length: 6 }, (_, i) => ({ time: (i + 1) * 1000, open: 10 + i * 3, high: 11 + i * 3, low: 9 + i * 3, close: 10 + i * 3, volume: 1 }));
+  const down = up.map((b, i) => ({ ...b, open: 30 - i * 3, high: 31 - i * 3, low: 29 - i * 3, close: 30 - i * 3 }));
+  const bull = run('TT_SMC_FVG', up).boxes;
+  const bear = run('TT_SMC_FVG', down).boxes;
+  assert.ok(bull.length && bear.length);
+  assert.match(JSON.stringify(bull), /5fe3c0/);
+  assert.doesNotMatch(JSON.stringify(bull), /ff6f85/);
+  assert.match(JSON.stringify(bear), /ff6f85/);
+});
+test('host FLOW payload stops at replay cursor rather than future runway', () => {
+  const chart = { indicators: () => [{ nativeType: 'TT_FLOW_DEPTH' }], resize() {} };
+  const data = Array.from({ length: 80 }, (_, i) => ({ ...bars[0], timestamp: (i + 1) * 1000, close: i < 50 ? 10 : 10000, high: i < 50 ? 12 : 10001, low: i < 50 ? 9 : 9999 }));
+  const app = { chart, periodKey: '1m', bars: { allBars: () => data }, _cursorCap: () => 50000 };
+  updateSmcLayers(app);
+  assert.equal(flow('TT_FLOW_DEPTH', chart)?.n, 50);
+  assert.equal(flow('TT_FLOW_DEPTH', chart)?.last, 10);
+  app._cursorCap = () => 0;
+  updateSmcLayers(app);
+  assert.equal(flow('TT_FLOW_DEPTH', chart), null);
+});
+test('renderer instances paint only payload from their own chart', () => {
+  const layers = new Map();
+  window.VelaSDK.registerRendererLayer = def => layers.set(def.id, def);
+  registerSmcLayers(); registerTradeMarksLayer(); registerBtTradesLayer();
+  const chartA = { on() {} }, chartB = { on() {} };
+  const rootA = {}, rootB = {};
+  wireSmcLayerTriggers({ chart: chartA, container: rootA });
+  wireSmcLayerTriggers({ chart: chartB, container: rootB });
+  function canvas(root) {
+    const calls = [];
+    const ctx = new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 8 }) : key === 'getTransform' ? () => ({ a: 1 }) : (...args) => calls.push([key, ...args]), set: () => true });
+    return { parentNode: root, width: 200, height: 100, clientWidth: 200, clientHeight: 100, calls, getContext: () => ctx };
+  }
+  const a = canvas(rootA), b = canvas(rootB);
+  const args = { scale: { min: 0, max: 20 }, bounds: { top: 0, height: 100 }, coords: { timeToX: t => t / 1000 } };
+  setTradeMarks({ entry: 10, side: 'long' }, chartA);
+  const markA = layers.get('TT_TRADE_MARKS').create(), markB = layers.get('TT_TRADE_MARKS').create();
+  markA.mount(a); markB.mount(b); markA.render(args); markB.render(args);
+  assert.ok(a.calls.some(c => c[0] === 'stroke'));
+  assert.ok(!b.calls.some(c => c[0] === 'stroke'));
+  setFlow('TT_FLOW_VP', { prof: { rows: [{ price: 10, vol: 1 }], poc: 10, vah: 10, val: 10, max: 1 }, hasVolume: true }, chartA);
+  const vpA = layers.get('TT_FLOW_VP').create(), vpB = layers.get('TT_FLOW_VP').create();
+  vpA.mount(a); vpB.mount(b); a.calls.length = b.calls.length = 0; vpA.render(args); vpB.render(args);
+  assert.ok(a.calls.some(c => c[0] === 'fillRect'));
+  assert.ok(!b.calls.some(c => c[0] === 'fillRect'));
+  setBtTrades({ trades: [{ t0: 1000, p0: 10, side: 'long', open: true }] }, chartA);
+  const btA = layers.get('TT_BT_TRADES').create(), btB = layers.get('TT_BT_TRADES').create();
+  btA.mount(a); btB.mount(b); a.calls.length = b.calls.length = 0; btA.render(args); btB.render(args);
+  assert.ok(a.calls.some(c => c[0] === 'fill'));
+  assert.ok(!b.calls.some(c => c[0] === 'fill'));
+  assert.equal(repaintBtTrades(chartA), true);
+  assert.equal(repaintBtTrades(chartB), true);
+});

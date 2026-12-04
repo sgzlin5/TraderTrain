@@ -94,13 +94,17 @@ export async function run(state) {
     const afterDel = await db.listChunkKeys(TEST_ID);
     const imp = await T.importData(packFile, () => {});
     const keys = await db.listChunkKeys(TEST_ID);
-    const r1 = new Uint8Array(await db.getChunk(c1));
-    const r2 = new Uint8Array(await db.getChunk(c2));
-    const same = (a, b) => a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
+    // importData stages into new keys before publishing; legacy c1/c2 are not restored.
     const prof = (await db.getProfiles()).find(p => p.id === TEST_ID);
+    const importedKey = (year) => prof?.chunks.find(c => c.year === year)?.key;
+    const k1 = importedKey(2025), k2 = importedKey(2026);
+    const r1 = k1 ? new Uint8Array(await db.getChunk(k1)) : null;
+    const r2 = k2 ? new Uint8Array(await db.getChunk(k2)) : null;
+    const same = (a, b) => a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
     log('dataImport', {
       deletedKeys: afterDel.length, imported: imp.chunks, profiles: imp.profiles,
-      keys: keys.length, bytesEqual: same(r1, new Uint8Array(b1)) && same(r2, new Uint8Array(b2)),
+      keys: keys.length, stagedKeys: !!k1 && !!k2 && k1 !== c1 && k2 !== c2 && keys.includes(k1) && keys.includes(k2),
+      bytesEqual: !!r1 && !!r2 && same(r1, new Uint8Array(b1)) && same(r2, new Uint8Array(b2)),
       profileBack: !!prof, barsInProfile: prof?.bars ?? null, symbols: imp.symbols
     });
 
@@ -125,7 +129,7 @@ export async function run(state) {
       && R.checks.dataExport.progressTicks >= 2 && R.checks.dataExport.progressLast === 100
       && R.checks.peek.payloadMatches === true && R.checks.peek.symbols.includes('ZZTEST')
       && R.checks.dataImport.deletedKeys === 0 && R.checks.dataImport.imported === 2
-      && R.checks.dataImport.keys === 2 && R.checks.dataImport.bytesEqual === true
+      && R.checks.dataImport.keys === 2 && R.checks.dataImport.stagedKeys === true && R.checks.dataImport.bytesEqual === true
       && R.checks.dataImport.profileBack === true && R.checks.dataImport.barsInProfile === 5
       && /行情包|ttdata/.test(R.checks.badPack || '')
     );

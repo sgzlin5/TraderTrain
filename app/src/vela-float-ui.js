@@ -511,7 +511,7 @@ export function wireDrawingFloatingUI(app) {
   wirePrefsPersistence(chart);
   wireDpopTemplates(chart, chartEl);
   wireToolbarClear(chart);
-  chart.on('drawing:created', () => kick());
+  chart.on('drawing:created', () => kick(chart));
   if (!favBox) return;
 
   const iconOf = (type) => {

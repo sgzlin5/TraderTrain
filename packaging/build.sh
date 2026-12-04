@@ -3,13 +3,20 @@
 #   用法：
 #     bash packaging/build.sh                  # 默认：不带历史数据（清单为空），给外部测试
 #     WITH_DATA=1 bash packaging/build.sh      # 把 data/bin 一起打进包（+108 MB，本机演示用）
-#     VER=0.2.1 bash packaging/build.sh        # 换版本号（记得同步 trader_train.py 的 VERSION）
+#     VER=0.2.0-beta bash packaging/build.sh   # 显式版本须与入口 VERSION 相同
 set -e
+set -o pipefail
 cd "$(dirname "$0")"
 
 VER="${VER:-0.2.0-beta}"
 WITH_DATA="${WITH_DATA:-0}"
 PY="py -3.12"
+# 入口 VERSION 写在冻结的 Python 代码里，不能只改文件名/BUILD 戳。
+SOURCE_VERSION="$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' trader_train.py)"
+if [ -z "$SOURCE_VERSION" ] || [ "$VER" != "$SOURCE_VERSION" ]; then
+  echo "版本不一致：VER=$VER, trader_train.py VERSION=$SOURCE_VERSION" >&2
+  exit 1
+fi
 
 echo "== 1) 生成 BUILD 戳 =="
 STAMP="$VER+$(date +%Y%m%d-%H%M)"

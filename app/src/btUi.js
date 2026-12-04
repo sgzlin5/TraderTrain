@@ -284,10 +284,10 @@ function btTogglePlot(force) {
   const on = typeof force === 'boolean' ? force : !_bt.plotOn;
   if (on && !_bt.result) { updateStatus('先跑一次回测', true); return false; }
   _bt.plotOn = on;
-  if (!on) { setBtTrades(null); btRepaint(); }
+  if (!on) { setBtTrades(null, state.app?.chart); btRepaint(); }
   else {
     const pack = btTradePack(_bt.result);
-    setBtTrades(pack);
+    setBtTrades(pack, state.app?.chart);
     btRepaint();
     const n = pack ? pack.trades.length : 0;
     updateStatus(n ? `已把 ${n} 笔成交画到图上（切周期/换品种后需重画）` : '这次回测没有成交可画', !n);
@@ -299,7 +299,7 @@ function btTogglePlot(force) {
 
 /** 触发图表重画：手动重画图层 + 让内核再排一帧（缩放/平移后会自然重画） */
 function btRepaint() {
-  try { window.__TT_BT_REPAINT__?.(); } catch (e) { logErr('bt:repaint-layer', e); }
+  try { window.__TT_BT_REPAINT__?.(state.app?.chart); } catch (e) { logErr('bt:repaint-layer', e); }
   const ch = state.app?.chart;
   try {
     const r = ch?.getVisibleRange?.();
@@ -818,7 +818,7 @@ function wireContextMenu() {
     });
   });
 
-  $('closeLayout').onclick = () => { $('layoutPanel').hidden = true; };
+  $('closeLayoutPanel').onclick = () => { $('layoutPanel').hidden = true; };
   $('lyDone').onclick = () => { $('layoutPanel').hidden = true; };
   $('closeCopyDraw').onclick = () => { $('copyDrawPanel').hidden = true; };
 
@@ -904,7 +904,7 @@ function wireBacktest() {
     setCompare: (ids) => { _bt.compare = (ids || []).slice(0, 2); return renderBtRuns(); },
     plot: (on) => btTogglePlot(on),
     plotOn: () => !!_bt.plotOn,
-    tradePack: () => btTradesOf()
+    tradePack: () => btTradesOf(state.app?.chart)
   };
 }
 

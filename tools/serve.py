@@ -16,7 +16,7 @@ API:
     DELETE /api/duka/job/<id>                  → 取消 / 清理
 
 数据源: https://datafeed.dukascopy.com 的 *_candles_min_1.bi5（LZMA 压缩，24B/根，UTC）
-缓存:   <root>/.cache/duka/<SYMBOL>/<Y>/<M>/<D>.csv —— 断点续传，重跑不重复下载
+缓存:   <root>/.cache/duka/<SYMBOL>/<BID|ASK>/<Y>/<M>/<D>.csv —— 分价格断点续传
 """
 import argparse
 import csv
@@ -41,6 +41,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 REC = struct.Struct("!IIIIIf")          # time_offset, open, close, low, high, volume
 BASE = "https://datafeed.dukascopy.com/datafeed"
@@ -208,8 +209,8 @@ def point_of(symbol):
 
 
 # ---------------------------------------------------------------- 下载核心
-def _cache_path(root, symbol, d):
-    return os.path.join(root, ".cache", "duka", symbol, f"{d.year}", f"{d.month:02d}", f"{d.day:02d}.csv")
+def _cache_path(root, symbol, d, price="BID"):
+    return os.path.join(root, ".cache", "duka", symbol, price, f"{d.year}", f"{d.month:02d}", f"{d.day:02d}.csv")
 
 
 def _fetch_day(symbol, d, price="BID", attempts=8, timeout=40):
@@ -286,7 +287,7 @@ def _new_job(symbol, tf, d0, d1, price, root, source="dukascopy"):
         "id": jid, "symbol": symbol, "tf": tf, "price": price, "source": source,
         "from": d0.isoformat(), "to": d1.isoformat(),
         "state": "running", "total": len(units), "done": 0,
-        "bars": 0, "skipped": 0, "error": None, "cancel": False,
+        "bars": 0, "skipped": 0, "failedDays": 0, "error": None, "cancel": False,
         "csvPath": os.path.join(root, ".cache", "jobs", f"{symbol}_{tf}_{d0}_{d1}_{price}_{source}.csv"),
         "root": root,
     }
@@ -325,11 +326,16 @@ def _run_job(job, days):
                     fails.append(f"{d}: {e}")
                 job["done"] += 1
 
+        job["failedDays"] = len(fails)
+        if fails:
+            raise RuntimeError(f"下载不完整：{len(fails)} 天失败（{fails[0]}）")
+        if job["cancel"]:
+            raise RuntimeError("已取消")
         # 2) 按日期顺序拼起来（缓存里已排好序）
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write("datetime,open,high,low,close,volume\n")
             for d in days:
-                p = _cache_path(root, symbol, d)
+                p = _cache_path(root, symbol, d, job["price"])
                 if not os.path.exists(p):
                     continue
                 with open(p, encoding="utf-8") as g:
@@ -338,9 +344,6 @@ def _run_job(job, days):
                         if line.strip():
                             f.write(line)
         os.replace(tmp, job["csvPath"])
-        if fails and job["bars"] == 0:
-            raise RuntimeError(f"全部失败：{fails[0]}")
-        job["failedDays"] = len(fails)
         job["state"] = "done"
     except Exception as e:
         job["state"] = "error"
@@ -353,7 +356,7 @@ def _run_job(job, days):
 
 
 def _fetch_day_cached(root, symbol, d, price):
-    p = _cache_path(root, symbol, d)
+    p = _cache_path(root, symbol, d, price)
     if os.path.exists(p) and os.path.getsize(p) > 60:      # 只有表头 = 上次抓空，忽略
         rows = []
         with open(p, newline="", encoding="utf-8") as f:
@@ -416,7 +419,8 @@ def _fetch_binance_month(root, symbol, ym):
     """一个月：优先月包；月包还没有就逐日抓（当月）"""
     y, m = ym
     p = _binance_cache_path(root, symbol, ym)
-    if os.path.exists(p) and os.path.getsize(p) > 60:      # 只有表头 = 上次抓空，忽略
+    # 当月逐日归档会增长；旧缓存只是快照，不能当作整月完成。
+    if (y, m) != (date.today().year, date.today().month) and os.path.exists(p) and os.path.getsize(p) > 60:
         rows = []
         with open(p, newline="", encoding="utf-8") as f:
             for r in csv.reader(f):
@@ -526,18 +530,59 @@ class Handler(SimpleHTTPRequestHandler):
             sys.stderr.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), (fmt % args)))
             sys.stderr.flush()
 
+    def _static_file(self):
+        """Explicit public files only, rooted at server.root (never cwd or directory listings)."""
+        raw = urllib.parse.urlsplit(self.path).path
+        path = urllib.parse.unquote(raw)
+        parts = path.split("/")
+        if (not path.startswith("/") or len(parts) < 3 or
+                any(not p or p in (".", "..") or "\\" in p or "\x00" in p or ":" in p
+                    for p in parts[1:])):
+            return None
+        rel = parts[1:]
+        top = rel[0]
+        if top == "app":
+            allowed = (
+                rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"])
+                or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
+                or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
+                or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))
+                or (len(rel) == 3 and rel[1] == "fixtures" and rel[-1].endswith(".pine"))
+            )
+        elif top == "data":
+            allowed = rel == ["data", "manifest.json"] or (len(rel) >= 3 and rel[1] == "bin" and rel[-1].endswith(".bin"))
+        else:
+            allowed = top == "tools" and len(rel) == 3 and rel[1] == "fixtures" and rel[-1].endswith(".zip")
+        if not allowed:
+            return None
+
+        public_root = Path(getattr(self.server, "root"))
+        bases = [public_root]
+        if rel[:2] == ["data", "bin"] and getattr(self.server, "bin_dir", None):
+            bases.insert(0, Path(getattr(self.server, "bin_dir")))
+        for base in bases:
+            sub = rel[2:] if base != public_root else rel
+            target = base.joinpath(*sub)
+            # No symlink at any level, even if its resolved target is inside root.
+            if any(base.joinpath(*sub[:i]).is_symlink() for i in range(1, len(sub) + 1)):
+                continue
+            if target.is_file() and target.resolve().is_relative_to(base.resolve()):
+                return target
+        return None
+
+    def send_head(self):
+        # Used by GET's SimpleHTTPRequestHandler path and inherited HEAD.
+        target = self._static_file()
+        if target is None:
+            self.send_error(404, "Not found")
+            return None
+        # Reuse the standard MIME, length and Last-Modified handling, but only
+        # after validation; never let its path translator choose a directory.
+        return super().send_head()
+
     def translate_path(self, path):
-        # /data/bin/* 允许指向包外的真实目录：exe 扫到盘上已有行情时，清单写用户目录、
-        # 二进制留在原处（不复制、不多占空间）；其余路径照旧走 server.root
-        root = getattr(self.server, "bin_dir", None)
-        if root:
-            p = urllib.parse.unquote(path.split("?", 1)[0].split("#", 1)[0])
-            if p.startswith("/data/bin/"):
-                base = os.path.normpath(root)
-                target = os.path.normpath(os.path.join(base, p[len("/data/bin/"):]))
-                if target.startswith(base) and os.path.isfile(target):
-                    return target
-        return super().translate_path(path)
+        target = self._static_file()
+        return str(target) if target is not None else str(Path(getattr(self.server, "root")) / "__not_public__")
 
     def end_headers(self):
         # 静态资源也禁缓存：改了 JS/CSS 之后 Ctrl+R 必须拿到新文件，
@@ -641,7 +686,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "任务不存在"}, 404)
             if m.group(2):
                 return self._send_csv(job)
-            return self._json({k: job[k] for k in ("id", "state", "total", "done", "bars", "skipped", "error", "symbol", "tf", "source")})
+            return self._json({k: job.get(k, 0) if k == "failedDays" else job[k]
+                               for k in ("id", "state", "total", "done", "bars", "skipped", "failedDays", "error", "symbol", "tf", "source")})
 
         return super().do_GET()
 
@@ -675,6 +721,8 @@ class Handler(SimpleHTTPRequestHandler):
             if (d1 - d0).days > 366 * 8:
                 raise ValueError("单次最多 8 年")
             price = (q.get("price") or "BID").upper()
+            if price not in ("BID", "ASK"):
+                raise ValueError("价格类型只支持 BID/ASK")
             with JOB_LOCK:
                 for j in JOBS.values():
                     if j["state"] == "running":
@@ -685,7 +733,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._json({"error": str(e)}, 400)
 
     def _send_csv(self, job):
-        if job["state"] != "done" or not os.path.exists(job["csvPath"]):
+        if job["state"] != "done" or job.get("failedDays", 0) or not os.path.exists(job["csvPath"]):
             return self._json({"error": f"任务状态 {job['state']}"}, 409)
         data = open(job["csvPath"], "rb").read()
         self.send_response(200)

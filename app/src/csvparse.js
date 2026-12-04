@@ -11,7 +11,7 @@ export function decodeText(bytes) {
 }
 
 const ALIAS = {
-  datetime: ['datetime', 'date time', 'timestamp', 'time', 'date_time', '日期时间', '时间'],
+  datetime: ['datetime', 'date time', 'timestamp', 'date_time', '日期时间'],
   date: ['date', '日期'],
   time: ['time', '时间'],
   open: ['open', 'o', '开盘', '开盘价'],

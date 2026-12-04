@@ -1,6 +1,7 @@
 # TraderTrain 使用手册
 
 > 这里是全部细节；[README](../README.md) 只保留上手最短路径。
+> **Vela 分支提示：**本手册的部分 klinecharts 绘图工具、旧 PineTS 指标接口和旧版截图是历史说明，尚未逐节按新内核复核。当前可用范围与退场用例参见 [VELA-REMAINING.md](VELA-REMAINING.md)；不要把旧手册中的数量/性能口径当成 Vela 分支验收结果。
 
 ## 目录
 

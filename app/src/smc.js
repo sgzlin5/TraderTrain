@@ -55,9 +55,9 @@ function atr(list, n = 14) {
 }
 
 /** FVG：第 i 根与第 i-2 根之间的缺口；返回原始区间（未处理填补） */
-function findFvgs(list) {
+function findFvgs(list, minTo = 2) {
   const zones = [];
-  for (let i = 2; i < list.length; i++) {
+  for (let i = Math.max(2, minTo); i < list.length; i++) {
     const a = list[i - 2], c = list[i];
     if (c.low > a.high) zones.push({ dir: 1, top: c.low, bottom: a.high, from: i - 2, to: i });
     else if (c.high < a.low) zones.push({ dir: -1, top: a.low, bottom: c.high, from: i - 2, to: i });
@@ -197,9 +197,8 @@ const FVG = {
   figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: 'rgba(0,0,0,0)' }) }],
   calc: (list, indicator) => {
     const maxN = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 8));
-    const zones = resolveFvgs(findFvgs(list), list)
-      .filter(z => z.to >= list.length - 600)
-      .slice(-maxN);
+    const zones = resolveFvgs(findFvgs(list, list.length - 600).slice(-maxN), list)
+      .filter(z => z.to >= list.length - 600);
     const result = list.map(() => ({ v: null }));
     return stash(list, result, { name: FVG.name, zones, n: list.length });
   },
@@ -280,7 +279,7 @@ const ICT = {
       }
       day = d;
     }
-    const fvgs = resolveFvgs(findFvgs(list), list).filter(z => z.to >= n - 300 && !z.closed).slice(-4);
+    const fvgs = resolveFvgs(findFvgs(list, n - 300), list).filter(z => z.to >= n - 300 && !z.closed).slice(-4);
     const result = list.map(() => ({ v: null }));
     return stash(list, result, { name: ICT.name, zones: zones.slice(-12), fvgs, n });
   },

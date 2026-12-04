@@ -8,6 +8,10 @@
 import { fmtTs, fmtDay, fmtLocalInput } from './fmt.js';
 import { fmtPrice } from './instruments.js';
 import { download, sessionToJson } from './session.js';
+import { activateAccount } from './sessionUi.js';
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[c]);
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -61,7 +65,7 @@ async function renderArchive() {
   const sig = syms.join('|');
   if (sel.dataset.sig !== sig) {
     sel.dataset.sig = sig;
-    sel.innerHTML = `<option value="all">全部品种</option>` + syms.map(s => `<option value="${s}">${s}</option>`).join('');
+    sel.innerHTML = `<option value="all">全部品种</option>` + syms.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
     sel.value = q.symbol;
   }
 
@@ -87,11 +91,11 @@ async function renderArchive() {
   }
 
   box.innerHTML = rows.map(a => `
-    <div class="ar-row" data-id="${a.id}">
+    <div class="ar-row" data-id="${escapeHtml(a.id)}">
       <div class="ar-line">
-        <span class="ar-name">${a.name}${(a.tags || []).length ? `<em>${a.tags.map(t => `#${t}`).join(' ')}</em>` : ''}</span>
-        <span class="ar-meta">${a.symbol || '-'} · ${a.period || '-'} · ${fmtDay(a.createdAt)}${a.endedAt ? '' : ' · 进行中'}</span>
-        <span class="ar-count">${a.count || 0} 笔</span>
+        <span class="ar-name">${escapeHtml(a.name)}${(a.tags || []).length ? `<em>${a.tags.map(t => `#${escapeHtml(t)}`).join(' ')}</em>` : ''}</span>
+        <span class="ar-meta">${escapeHtml(a.symbol || '-')} · ${escapeHtml(a.period || '-')} · ${fmtDay(a.createdAt)}${a.endedAt ? '' : ' · 进行中'}</span>
+        <span class="ar-count">${escapeHtml(a.count || 0)} 笔</span>
         <span class="ar-pnl ${pnlCls(a.netProfit)}">${a.netProfit > 0 ? '+' : ''}${(a.netProfit || 0).toFixed(2)}</span>
         <span class="ar-rate" title="评分">${stars(a.rating)}</span>
         <span class="ar-act">
@@ -150,8 +154,8 @@ async function renderArchive() {
 async function detailHtml(full) {
   const st = renderStats(full);
   const rows = (full.trades || []).slice(-6).reverse().map((t, i) => `
-    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${t.qty} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
-      <span class="muted">${t.why} · ${fmtTs(t.closeTs)}</span></span>
+    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
+      <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
       <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
   return `
     <div class="ar-stats">
@@ -165,10 +169,10 @@ async function detailHtml(full) {
     ${rows ? `<div class="ar-trades">${rows}</div>` : '<div class="muted">没有已平仓交易</div>'}
     <div class="ar-edit">
       <div class="row">
-        <input id="arTags" class="grow" value="${(full.tags || []).join(', ')}" placeholder="标签，逗号分隔（如：假突破, 追单）">
+        <input id="arTags" class="grow" value="${escapeHtml((full.tags || []).join(', '))}" placeholder="标签，逗号分隔（如：假突破, 追单）">
         <span class="ar-stars" id="arStars">${[1, 2, 3, 4, 5].map(n => `<button data-star="${n}" class="${(full.rating || 0) >= n ? 'on' : ''}">★</button>`).join('')}</span>
       </div>
-      <textarea id="arConclusion" rows="2" placeholder="结论：这轮做对了什么 / 下次改什么">${full.conclusion || ''}</textarea>
+      <textarea id="arConclusion" rows="2" placeholder="结论：这轮做对了什么 / 下次改什么">${escapeHtml(full.conclusion || '')}</textarea>
       <div class="row"><span class="spacer"></span><button class="btn" id="arSaveMeta">保存到档案</button></div>
     </div>`;
 }
@@ -207,15 +211,12 @@ async function openArchive(brief) {
   $('sessName').value = full.name;
   $('sessNote').value = full.note || '';
   if (state.trade) {
-    state.trade.trades = [...(full.trades || [])];
-    state.trade.realized = state.trade.trades.reduce((s, t) => s + t.pnl, 0);
-    state.trade.pos = null; state.trade.orders = [];
-    state.trade.emit?.();
+    await activateAccount(full);
     renderTrade(state.trade.snapshot());
   }
   if (full.startTs && state.replay) {
     $('startAt').value = fmtLocalInput(full.startTs);
-    await state.replay.setStart(full.startTs, { enter: !!state.replayMode });
+    await state.replay.setStart(full.startTs, { enter: !!state.replayMode, skipAccountNavigation: true });
     if (state.draw) await state.draw.load();
   }
   await renderSession();
