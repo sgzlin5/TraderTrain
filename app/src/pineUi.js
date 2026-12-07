@@ -95,14 +95,16 @@ function renderPineApplied() {
   const box = $('pineApplied');
   const list = state.pine ? state.pine.list() : [];
   box.innerHTML = list.length
-    ? list.map(it => `<div class="t"><span>${it.name} <span class="muted">${it.names.join('/')} · ${it.overlay ? '主图' : '子图'}</span></span>
+    ? list.map(it => `<div class="t"><span>${it.name} <span class="muted">${it.names.join('/') || '绘图对象'} · ${it.overlay ? '主图' : '子图'}</span></span>
         <button class="ghost" data-rm="${it.id}">移除</button></div>`).join('')
     : '<div class="muted">还没有上图的指标</div>';
   box.querySelectorAll('button[data-rm]').forEach(b => {
-    b.onclick = () => {
-      state.pine.remove(b.dataset.rm); persistApplied().catch(() => {});
+    b.onclick = async () => {
+      await state.pine.remove(b.dataset.rm);
+      await persistApplied();
       renderPineApplied();
       updateIndBadge();
+      refreshLegend();
     };
   });
 }
@@ -200,12 +202,14 @@ async function checkPine() {
   state.pineEntry = { ...(state.pineEntry || {}), src, name: $('pineName').value.trim() || 'PINE 指标' };
   const inputs = state.pineEntry.inputs || null;
 
-  // 先做兼容性预检：v6 / 绘图原语 / 表格这些在 v5 运行时会被静默忽略
   const compat = scanCompat(src);
+  const isVela = !!state.app?.chart?.isVela;
   const notes = [];
-  if (compat.versionNote) notes.push(compat.versionNote);
-  for (const h of compat.hits) notes.push((h.level === 'bad' ? '✕ ' : '! ') + h.msg);
-  if (!compat.hasPlot) notes.push('✕ 脚本里没有 plot()：数值型输出才算指标，label/table/box 画的东西不会上图');
+  if (!isVela) {
+    if (compat.versionNote) notes.push(compat.versionNote);
+    for (const h of compat.hits) notes.push((h.level === 'bad' ? '✕ ' : '! ') + h.msg);
+  }
+  if (!compat.hasPlot && !compat.hasDrawings) notes.push('脚本没有数值曲线或绘图对象');
 
   // 与「应用」同一条路：内核 PineEngine 真跑一遍再摘掉。
   // 所以检查通过 = 应用能起，不再有 PineTS 说能跑、内核说不能的第二份口径。
@@ -216,9 +220,9 @@ async function checkPine() {
     pineMsg([`检查失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
     return null;
   }
-  const head = `检查通过：${r.names.length} 条输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
-  if (!r.names.length) notes.unshift('请注意：这次没有任何数值输出，图上不会出现线');
-  pineMsg([head, ...notes].join('\n'), compat.worst === 'bad' || !r.names.length);
+  const head = `检查通过：${r.names.length} 条数值输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
+  if (!r.names.length && compat.hasDrawings) notes.unshift('这是绘图型脚本：没有数值曲线，框/线/标签仍可上图');
+  pineMsg([head, ...notes].join('\n'), (!isVela && compat.worst === 'bad') || (!r.names.length && !compat.hasDrawings));
   renderInputs(parseInputs(src), state.pineEntry?.inputs || {});
   return r;
 }
@@ -237,9 +241,10 @@ async function applyPine() {
     savedAt: Date.now()
   };
   const compat = scanCompat(src);
+  const isVela = !!state.app?.chart?.isVela;
   const r = await state.pine.apply(entry, bars);
   if (!r.ok) {
-    const notes = [compat.versionNote, ...compat.hits.map(h => (h.level === 'bad' ? '✕ ' : '! ') + h.msg)].filter(Boolean);
+    const notes = isVela ? [] : [compat.versionNote, ...compat.hits.map(h => (h.level === 'bad' ? '✕ ' : '! ') + h.msg)].filter(Boolean);
     pineMsg([`编译/应用失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
     return;
   }
@@ -252,13 +257,14 @@ async function applyPine() {
   updateIndBadge();
   renderInputs(parseInputs(src), entry.inputs);
   renderAlerts(r.alerts || [], entry.name);
-  const warn = [compat.versionNote, ...compat.hits.filter(h => h.level === 'bad').map(h => '✕ ' + h.msg)].filter(Boolean);
+  const warn = isVela ? [] : [compat.versionNote, ...compat.hits.filter(h => h.level === 'bad').map(h => '✕ ' + h.msg)].filter(Boolean);
   const alertNote = (r.alerts || []).length ? ` / ${r.alerts.length} 条提醒` : '';
-  pineMsg([`已保存并上图：${r.names.join(', ') || '（无输出）'}${alertNote}`, ...warn].join('\n'), !r.names.length);
+  const visual = !!compat.hasDrawings;
+  pineMsg([`已保存并上图：${r.names.join(', ') || (visual ? '绘图对象' : '（无输出）')}${alertNote}`, ...warn].join('\n'), !r.names.length && !visual);
 }
 
 /* ---- 对外接口：main.js 只留同名薄壳 ---- */
 export {
-  restorePineIndicators, refreshPine, renderPineApplied, renderLib,
+  restorePineIndicators, refreshPine, renderPineApplied, renderLib, persistApplied,
   readEditorInputs, renderInputs, checkPine, applyPine,
 };

@@ -17,6 +17,19 @@ function run(type, data = bars) {
   registered.get(type).create().start({ bars: () => data, emit: value => emitted.push(value) }, {});
   return emitted.at(-1);
 }
+test('native indicator instances can be stopped before a market reset', () => {
+  for (const type of ['TT_SMC_MST', 'TT_EMA']) {
+    const output = [];
+    const instance = registered.get(type).create();
+    instance.start({ bars: () => bars, emit: x => output.push(x) }, {});
+    assert.equal(typeof instance.stop, 'function', `${type}: Vela must be able to stop the instance`);
+    instance.stop();
+    const count = output.length;
+    instance.onBars();
+    assert.equal(output.length, count, `${type}: stopped instance must not emit again`);
+  }
+});
+
 test('native figure series retains chart time', () => {
   const s = run('TT_EMA').series[0];
   assert.deepEqual(s.points.map(p => p.time), bars.map(b => b.time));

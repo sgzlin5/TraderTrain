@@ -1,4 +1,5 @@
 import { kvGet, kvSet } from './db.js';
+import { LUX_SMC_ID } from './smcPreset.js';
 import { CUSTOM_META } from './customIndicators.js';
 import { OSC_META } from './oscIndicators.js';
 import { supportedNames, forget, setCalcLen, setStyles, figureKeys, styles } from './indState.js';
@@ -99,10 +100,14 @@ export function builtinList() {
     rate: RATE[name] ?? 3.5
   }));
   for (const [name, m] of Object.entries(custom)) {
+    if (m.cat === 'SMC') continue; // 旧 SMC 类型保留兼容存档，但不再列为新建项
     const catMap = { SMC: 'smc', '订单流': 'flow', '关键位': 'key', '均线': 'ma', '通用': 'general' };
     list.push({ name, label: m.label, overlay: m.overlay !== false, cat: catMap[m.cat] || 'key',
       desc: m.desc, custom: true, rate: RATE[name] ?? 4 });
   }
+  list.push({ name: LUX_SMC_ID, label: 'Smart Money Concepts (LuxAlgo 原版)', overlay: true,
+    cat: 'smc', desc: 'LuxAlgo 官方公开的 Pine v6 脚本 · BOS / CHoCH / OB / FVG',
+    pine: true, rate: 4.5 });
   return list;
 }
 

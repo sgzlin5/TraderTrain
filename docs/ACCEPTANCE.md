@@ -1628,3 +1628,16 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 单文件 exe 构建 | PyInstaller 6.22.3 / Python 3.12 在隔离输出目录构建 `TraderTrain-0.2.0-beta.exe` 成功；未运行安装包或 WebView2 GUI |
 
 浏览器用例会写 IndexedDB，因此整个测试使用独立 Chrome profile，不把结果混同于日常数据；包构建没有调用会清除仓库 `packaging/dist` 的脚本，而是把构建输出定向到临时目录。剩余门槛：#41 需要近期行情与空闲下载队列后实跑在线管线；安装包需有 Inno Setup 的环境另行编译并验收。
+
+## LuxAlgo SMC 与悬浮面板修订回归（2026-12-07，隔离环境）
+
+| 判据 | 实测结果 |
+|---|---|
+| SMC 新建入口 | 仅 `LUX_SMC` 官方 Pine v6；#24 从指标库添加、图例显示、移除通过；旧四种 native 类型仍注册供历史存档读取 |
+| Pine 兼容预检 | #29 通过：绘图型脚本不再按“没有 plot 就无输出”误报；table/label/box/line 给样式兼容提示而非断言不可渲染 |
+| 收藏工具条/模拟账户面板 | WebView2 隔离实例使用真实 CDP 鼠标事件拖动、边界限制、重载后位置恢复均通过；收藏选择器移至右侧边缘时不被截断 |
+| 浏览器 `?selftest=1..49` | 独立 Chrome profile、独立本地服务：49 项中 43 通过、0 失败、6 项因 Vela 迁移退场；#24/#29 已按新功能更新断言 |
+| 非浏览器回归 | Node 77 通过；Python 6 项中 1 项跳过；`npm run check` 116 文件通过 |
+| 第三方署名 | 图表页实测 Vela 官方链接可见；`Vela-NOTICE.txt` 与上游 NOTICE 文本一致，构建时将三份许可资料嵌入 exe 并附带可读副本 |
+
+#41 通过的是开关和前置条件检查，本地历史仍止于 2026-06-27，**在线自动补缺口未实跑**。LuxAlgo 原版脚本保留署名及独立 CC BY-NC-SA 4.0 许可，不能将公开源码视为付费产品嵌入授权。

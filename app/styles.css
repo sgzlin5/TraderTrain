@@ -187,7 +187,7 @@ progress::-webkit-progress-value{background:var(--ice)}
 
 /* 贴左侧的竖排形态（收起后） */
 #main.has-rail #chart{margin-left:42px}
-#main.has-rail .chart-legend{left:52px}
+#main.has-rail .chart-legend{left:94px} /* 42px 旧侧栏 + 44px Vela 工具栏 + 8px 间距 */
 #tools.rail{
   left:0;top:0;transform:none;height:100%;width:42px;
   flex-direction:column;align-items:center;gap:3px;
@@ -570,8 +570,8 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 #chart:not(.split) .cell-tag{display:none}
 .pane-rows{display:flex;gap:6px;padding:2px 8px 4px}
 
-/* ---------- 图上图例（可折叠的指标列表） ---------- */
-.chart-legend{position:absolute;left:8px;top:34px;z-index:12;display:flex;flex-direction:column;gap:2px;
+/* ---------- 图上图例（让开 Vela 左工具栏与顶部收藏条） ---------- */
+.chart-legend{position:absolute;left:52px;top:52px;z-index:12;display:flex;flex-direction:column;gap:2px;
   align-items:flex-start;pointer-events:none;max-width:min(720px,calc(100% - 120px))}
 .chart-legend .lg-head{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;height:22px;
   padding:0 8px;border-radius:3px;border:1px solid var(--line-soft);background:var(--bar-bg);
@@ -1207,6 +1207,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
   box-sizing:border-box;padding:3px 4px;background:var(--vela-bg,#0d1117);color:var(--vela-fg-muted,#94a9bb);
   border:1px solid var(--vela-border,rgba(255,255,255,.14));border-radius:var(--vela-radius-md,6px);
   box-shadow:var(--vela-shadow,0 6px 22px rgba(0,0,0,.45));font:12px/1.4 var(--vela-font-family,inherit)}
+.tt-fav-grip{flex:none;width:12px;cursor:grab;touch-action:none;user-select:none;
+  color:var(--vela-fg-faint,#7a919f);font-size:13px;line-height:26px;letter-spacing:-4px;padding-right:3px}
+.tt-fav-grip:active{cursor:grabbing}
 .tt-fav-row{display:flex;align-items:center;gap:2px}
 .tt-fav-icon,.tt-fav-add{position:relative;width:26px;height:30px;flex:none;display:inline-flex;
   align-items:center;justify-content:center;background:transparent;border:none;padding:0;cursor:pointer;
@@ -1309,7 +1312,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
   font:12px/1.45 var(--vela-font-family,inherit);user-select:none}
 .tt-trade-panel[hidden]{display:none!important}
 .tt-tp-head{display:flex;align-items:center;justify-content:space-between;
-  font-size:11px;color:var(--vela-fg-muted,#93a4b4);margin-bottom:6px}
+  font-size:11px;color:var(--vela-fg-muted,#93a4b4);margin-bottom:6px;
+  cursor:grab;touch-action:none}
+.tt-tp-head:active{cursor:grabbing}
 .tt-tp-badge{font-size:10px;padding:0 5px;border-radius:3px;line-height:15px;
   color:#5fe3c0;background:rgba(95,227,192,.12);border:1px solid rgba(95,227,192,.35)}
 .tt-tp-row{display:flex;gap:6px;margin-bottom:5px}

@@ -37,3 +37,9 @@ TraderTrain v0.2.0-beta —— Windows 桌面版
      WITH_DATA=1 bash packaging/build.sh
    注意：清单由 exe 启动时按扫到的 data\bin 自动生成（写到 %LOCALAPPDATA%\TraderTrain\data\manifest.json），不用手工维护。
    改了 app/ 里的代码必须重新打包，exe 内嵌的是打包那一刻的副本。
+
+五、许可证与署名
+   发行目录的 LICENSE、NOTICE.md、Vela-NOTICE.txt 须与 exe 一同保留。
+   单文件 exe 内也附有这三份资料；首次启动后可在
+   %LOCALAPPDATA%\TraderTrain\licenses\ 查阅。
+   图表页面须保留 Vela 可见署名；LuxAlgo Pine 源码的独立授权见 NOTICE.md。

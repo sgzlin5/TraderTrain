@@ -1,4 +1,4 @@
-// M29 验收：Pine v6 支持 + 兼容性预检（table/label/box 等绘图原语给出明确提示）
+// M29 验收：Pine v6 支持 + 兼容性预检（绘图对象可运行，样式兼容性给出提示）
 export async function run(state) {
   const R = (window.__RESULT__ = { checks: {}, errors: [], t0: Date.now() });
   const log = (k, v) => { R.checks[k] = v; };
@@ -58,10 +58,10 @@ export async function run(state) {
       && featRes.pivot.names.length === 2
       && featRes.hline.names.includes('mid')
       && r3.ok && !r3.names.some(n => /^bgcolor/.test(n))
-      && R.checks.compatBad.worst === 'bad'
+      && R.checks.compatBad.worst === 'warn' && R.checks.compatBad.hasDrawings
       && R.checks.compatBad.hits.some(h => /table/.test(h.msg))
       && R.checks.compatOk.worst === 'ok'
-      && msg.includes('v6') && msg.includes('table') && msg.includes('没有 plot')
+      && msg.includes('绘图型脚本') && msg.includes('框/线/标签仍可上图')
     );
   } catch (err) {
     R.errors.push(String((err && err.stack) || err));

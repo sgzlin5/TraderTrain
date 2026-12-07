@@ -16,6 +16,7 @@ import {
   loadCombos, saveComboFromChart, applyCombo, removeCombo, OVERLAY_INDS,
 } from './indicators.js';
 import { libList, libSave, parseInputs, SAMPLE_PINE } from './pine.js';
+import { LUX_SMC_ID, loadLuxSmc } from './smcPreset.js';
 import { fmtDay } from './fmt.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
@@ -179,6 +180,7 @@ function renderLegend() {
   box.querySelectorAll('[data-rm]').forEach(b => {
     b.onclick = (e) => {
       e.stopPropagation();
+      if (b.dataset.rm === `PINE_${LUX_SMC_ID}`) { toggleLuxSmc(b); return; }
       try { chart.removeIndicator({ name: b.dataset.rm }); } catch {}
       refreshLegend(); updateIndBadge();
       if (!$('indicatorPanel').hidden) renderIndicatorPanel();
@@ -261,10 +263,13 @@ async function openIndSettings(name) {
 
 /** Pine 指标设置：脚本 input.* 全量参数 + 每条 plot 的线条样式 */
 async function openPineSettings(rec, ind) {
-  const entry = rec.id ? ((await libList()).find(e => e.id === rec.id) || null) : null;
+  const stored = rec.id ? (await libList()).find(e => e.id === rec.id) : null;
+  const entry = stored || (rec.src ? { id: rec.id, name: rec.name, src: rec.src, inputs: rec.inputs || {} } : null);
   const src = entry?.src || '';
   const declared = parseInputs(src);
   const cur = entry?.inputs || {};
+  const colorConstants = Object.fromEntries([...src.matchAll(/^\s*([A-Za-z_]\w*)\s*=\s*(#[0-9a-fA-F]{6})\b/gm)]
+    .map(([, key, hex]) => [key, hex]));
   $('indSetPineSrc').textContent = entry ? `(${entry.name})` : '';
 
   const SOURCES = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'];
@@ -299,7 +304,7 @@ async function openPineSettings(rec, ind) {
       } else if (d.type === 'timeframe') {
         ctl = `<input type="text" data-piname="${d.name}" data-pitype="timeframe" id="${id}" value="${String(v ?? '').replace(/"/g, '&quot;')}" placeholder="如 5 / 15 / 60 / 240 / D（留空=当前周期）">`;
       } else if (d.type === 'color') {
-        ctl = `<input type="color" data-piname="${d.name}" data-pitype="color" id="${id}" value="${toHex(String(v || '#aceaff'))}">`;
+        ctl = `<input type="color" data-piname="${d.name}" data-pitype="color" id="${id}" value="${toHex(colorConstants[String(v)] || String(v || '#aceaff'))}">`;
       } else {
         ctl = `<input type="text" data-piname="${d.name}" data-pitype="string" id="${id}" value="${String(v ?? '').replace(/"/g, '&quot;')}" placeholder="${d.def ?? ''}">`;
       }
@@ -348,17 +353,21 @@ async function applyPineSettings() {
   const name = _indSetName;
   if (!chart) return false;
   const entryId = _indSetPineId || state.pine?.findByIndName?.(name)?.id;
-  const entry = entryId ? (await libList()).find(e => e.id === entryId) : null;
+  const current = state.pine?.findByIndName?.(name);
+  const stored = entryId ? (await libList()).find(e => e.id === entryId) : null;
+  const entry = stored || (entryId === LUX_SMC_ID && current?.src
+    ? { id: entryId, name: current.name, src: current.src, overlay: true } : null);
   if (!entry) { updateStatus('找不到这个 Pine 脚本（可能已被删除）', true); return false; }
 
   const inputs = readPineInputs();
   entry.inputs = inputs;
   entry.lineStyles = readLines();
-  await libSave(entry);
+  if (entryId !== LUX_SMC_ID) await libSave(entry);
 
   const bars = state.app?.bars?.allBars?.() || [];
   const r = await state.pine.apply({ ...entry }, bars);
   if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return false; }
+  if (entryId === LUX_SMC_ID) await (await import('./pineUi.js')).persistApplied();
   updateIndBadge();
   refreshLegend();
   renderIndicatorPanel();
@@ -498,6 +507,38 @@ function indLabel(name) {
   return name;
 }
 
+async function toggleLuxSmc(button) {
+  if (!state.app || !state.pine) { updateStatus('先加载行情数据'); return; }
+  button.disabled = true;
+  try {
+    const { persistApplied } = await import('./pineUi.js');
+    const mounted = state.pine.list().some(item => item.id === LUX_SMC_ID);
+    if (mounted) {
+      await state.pine.remove(LUX_SMC_ID);
+      await persistApplied();
+      updateStatus('已移除 LuxAlgo Smart Money Concepts');
+    } else {
+      button.textContent = '加载中…';
+      updateStatus('正在加载 LuxAlgo Smart Money Concepts（首次可能较慢）');
+      // Paint the busy state before the Pine engine starts heavy synchronous work.
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const entry = await loadLuxSmc();
+      const result = await state.pine.apply(entry);
+      if (!result.ok) throw new Error(result.error || '脚本执行失败');
+      await persistApplied();
+      updateStatus('已添加 LuxAlgo Smart Money Concepts');
+    }
+    renderPineApplied();
+    updateIndBadge();
+    refreshLegend();
+  } catch (err) {
+    updateStatus(`LuxAlgo SMC 失败：${err?.message || err}`, true);
+  } finally {
+    button.disabled = false;
+    renderIndicatorPanel();
+  }
+}
+
 function updateIndBadge() {
   const n = state.app ? (state.app.chart.getIndicators?.() || []).length : 0;   // [vela] P4 接 chart.indicators()
   const b = $('indBadge');
@@ -518,6 +559,7 @@ async function renderIndicatorPanel() {
     : '<div class="muted">还没有指标</div>';
   $('indActive').querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = () => {
+      if (b.dataset.rm === `PINE_${LUX_SMC_ID}`) { toggleLuxSmc(b); return; }
       // [vela P4] 统一走兼容面：它按 name/nativeType/paneId 匹配（内核原生 h.remove 认不出旧名）
       try { chart.removeIndicator({ name: b.dataset.rm }); } catch {}
       updateIndBadge();
@@ -662,7 +704,9 @@ async function renderIndicatorPanel() {
   }
 
   for (const it of items) {
-    const on = active.includes(it.name);
+    const on = it.pine
+      ? !!state.pine?.list().some(item => item.id === LUX_SMC_ID)
+      : active.includes(it.name);
     const fav = (state.indFavs || []).includes(it.name);
     const full = Math.floor(it.rate ?? 3.5);
     const row = document.createElement('div');
@@ -682,6 +726,7 @@ async function renderIndicatorPanel() {
       renderIndicatorPanel();
     };
     row.querySelector('[data-add]').onclick = () => {
+      if (it.pine) { toggleLuxSmc(row.querySelector('[data-add]')); return; }
       toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
       updateIndBadge();
       renderIndicatorPanel();
