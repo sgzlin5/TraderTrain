@@ -117,6 +117,7 @@ export function registerNativeVelaIndicators() {
         create() {
           return {
             start(ctx, inputs) { this._ctx = ctx; this._inputs = inputs; this._run(); },
+            stop() { this._ctx = null; this._inputs = null; },
             onBars() { if (this._ctx) this._run(); },
             _run() {
               const ctx = this._ctx;
@@ -663,6 +664,7 @@ export function registerSmcVelaIndicators() {
         create() {
           return {
             start(ctx, inputs) { this._ctx = ctx; this._inputs = inputs; this._run(); },
+            stop() { this._ctx = null; this._inputs = null; },
             onBars() { if (this._ctx) this._run(); },
             _run() {
               const ctx = this._ctx;

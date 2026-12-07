@@ -114,9 +114,9 @@ export function scanCompat(src) {
   const ver = (src.match(/^\s*\/\/\s*@version\s*=\s*(\d+)/m) || [])[1] || null;
   const rules = [
     { re: /\bstrategy\s*\(/, msg: 'strategy() 回测声明 —— 初版只支持 indicator()', level: 'bad' },
-    { re: /\btable\s*\./, msg: 'table.* 表格绘制不会被渲染（面板类脚本常见）', level: 'bad' },
-    { re: /\blabel\s*\./, msg: 'label.* 文字标注不会被渲染', level: 'bad' },
-    { re: /\b(line|box|polyline)\s*\./, msg: 'line/box/polyline 绘图不会被渲染', level: 'bad' },
+    { re: /\btable\s*\./, msg: 'table.* 表格绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
+    { re: /\blabel\s*\./, msg: 'label.* 标签可上图，样式兼容性请以实际渲染为准', level: 'warn' },
+    { re: /\b(line|box|polyline)\s*\./, msg: 'line/box/polyline 绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
     { re: /\brequest\.security\s*\(\s*[^,)]*,\s*["'][^"']+["']/, msg: 'request.security 换周期/换品种：换周期可跑，跨品种拿不到数据（返回 null）', level: 'warn' },
     { re: /\binput\.enum\b|\benum\s+[A-Z]\w*\s*$/m, msg: 'enum / input.enum 解析不稳，建议改用 input.string', level: 'warn' },
     { re: /\bmethod\s+\w+\s*\(/, msg: 'method 扩展方法支持不完整', level: 'warn' },
@@ -129,13 +129,15 @@ export function scanCompat(src) {
   const hits = [];
   for (const r of rules) if (r.re.test(src)) hits.push({ msg: r.msg, level: r.level });
   const hasPlot = /\bplot\s*\(/.test(src);
+  const hasDrawings = /\b(?:plotcandle|plotshape|plotchar|plotarrow|barcolor|bgcolor)\s*\(|\b(?:label|box|line|table|polyline)\s*\.\s*new\s*\(/.test(src);
   return {
     version: ver,
     versionNote: ver === '6'
-      ? '脚本声明 v6：语法已按 v6 解析（switch / array / pivothigh / valuewhen / hline 都验过）；不支持的是绘图对象（table / label / box / line）与 strategy。'
+      ? '脚本声明 v6：常用语法已验证；绘图对象可上图，但具体样式与 strategy 指令仍需逐项验收。'
       : ver && ver !== '5' ? `脚本声明 v${ver}：按 v5/v6 语法解析，个别新特性可能被忽略` : null,
     hits,
     hasPlot,
+    hasDrawings,
     worst: hits.some(h => h.level === 'bad') ? 'bad' : hits.length ? 'warn' : 'ok'
   };
 }

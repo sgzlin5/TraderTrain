@@ -7,6 +7,7 @@
 set -e
 set -o pipefail
 cd "$(dirname "$0")"
+ROOT="$(cygpath -m "$(pwd)/..")"
 
 VER="${VER:-0.2.0-beta}"
 WITH_DATA="${WITH_DATA:-0}"
@@ -19,7 +20,7 @@ if [ -z "$SOURCE_VERSION" ] || [ "$VER" != "$SOURCE_VERSION" ]; then
 fi
 
 echo "== 1) 生成 BUILD 戳 =="
-STAMP="$VER+$(date +%Y%m%d-%H%M)"
+STAMP="$VER+$(date +%Y%m%d-%H%M%S)"
 printf '%s\n' "$STAMP" > ../app/BUILD
 echo "   app/BUILD = $STAMP"
 
@@ -28,7 +29,7 @@ EXTRA=()
 if [ "$WITH_DATA" = "1" ]; then
   [ -d ../data/bin ] || { echo "   data/bin 不存在，无法 WITH_DATA=1"; exit 1; }
   echo "   WITH_DATA=1 → 内置 data/bin（$(du -sh ../data/bin | cut -f1)）"
-  EXTRA+=(--add-data "../data/bin;data/bin" --add-data "../data/manifest.json;data")
+  EXTRA+=(--add-data "$ROOT/data/bin;data/bin" --add-data "$ROOT/data/manifest.json;data")
 else
   echo "   不内置历史：启动时扫描盘上的 data/bin（exe 同级 / TT_DATA / 仓库 / 用户目录），扫到啥就能导入啥"
 fi
@@ -41,15 +42,17 @@ fi
 ./.venv/Scripts/python.exe -m pip install -q pywebview 'pyinstaller==6.22.3' cffi
 
 echo "== 4) PyInstaller =="
-rm -rf build dist 2>/dev/null || true    # Windows 上 dist 常被资源管理器/杀软占着句柄，删不掉就让 PyInstaller 覆盖
 ./.venv/Scripts/python.exe -m PyInstaller \
   --onefile --noconsole --clean --noconfirm \
   --name "TraderTrain-$VER" \
-  --icon ../app/assets/icon.ico \
-  --add-data "../app;app" \
-  --add-data "../tools/serve.py;tools" \
-  --add-data "../tools/make_manifest.py;tools" \
-  --add-data "../tools/fixtures;tools/fixtures" \
+  --icon "$ROOT/app/assets/icon.ico" \
+  --add-data "$ROOT/app;app" \
+  --add-data "$ROOT/tools/serve.py;tools" \
+  --add-data "$ROOT/tools/make_manifest.py;tools" \
+  --add-data "$ROOT/tools/fixtures;tools/fixtures" \
+  --add-data "$ROOT/LICENSE;." \
+  --add-data "$ROOT/NOTICE.md;." \
+  --add-data "$ROOT/Vela-NOTICE.txt;." \
   "${EXTRA[@]}" \
   --collect-all pythonnet \
   --collect-all clr_loader \
@@ -62,5 +65,8 @@ rm -rf build dist 2>/dev/null || true    # Windows 上 dist 常被资源管理�
 
 echo "== 4) 附带说明 =="
 cp README-EXE.txt "dist/README-EXE.txt"
+cp "$ROOT/LICENSE" "dist/LICENSE"
+cp "$ROOT/NOTICE.md" "dist/NOTICE.md"
+cp "$ROOT/Vela-NOTICE.txt" "dist/Vela-NOTICE.txt"
 ls -la dist
 echo "== done: packaging/dist/TraderTrain-$VER.exe =="

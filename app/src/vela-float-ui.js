@@ -1,5 +1,6 @@
 import { labelZh } from './vela-locale-zh.js';
 import { kick } from './layerBus.js';
+import { makeFloatingPanelDraggable } from './floatingDrag.js';
 // 收藏工具条（官方 drawings API 驱动，原生风格）
 // - Vela 0.9.3 原生只有「收藏数据面」（工具 flyout 里的星标 + drawing:favorites 事件 + setFavorites），
 //   没有收藏工具条 UI，所以这条自绘；几何/配色直接借用原生 .vela-dtb 的 chrome（adoptNativeChrome）
@@ -40,7 +41,7 @@ function adoptNativeChrome(el, chartEl) {
   copyVelaVars(el, tb);
   const box = tb.getBoundingClientRect();
   const host = chartEl.getBoundingClientRect();
-  if (box.width) el.style.left = Math.round(box.right - host.left + 6) + 'px';   // 贴原生工具栏右侧（宽度随折叠变）
+  if (box.width && !el.dataset.dragPosition) el.style.left = Math.round(box.right - host.left + 6) + 'px';
 }
 
 /** 「清空所有画图」共享动作：原生没有这个入口，用 removeMany（一步删除，可撤销）。
@@ -116,7 +117,8 @@ function buildFavoritesFloat() {
   el = document.createElement('div');
   el.id = 'ttFavFloat';
   el.className = 'tt-favbar';
-  el.innerHTML = `<div class="tt-fav-row" id="ttFavRow"></div>
+  el.innerHTML = `<div class="tt-fav-grip" title="拖动收藏工具条" aria-label="拖动收藏工具条">⋮⋮</div>
+    <div class="tt-fav-row" id="ttFavRow"></div>
     <button class="tt-fav-add" id="ttFavAdd" title="添加收藏工具">＋</button>
     <span class="tt-fav-sep"></span>
     <button class="tt-fav-icon tt-fav-clear" id="ttFavClear" title="清空所有画图">${CLEAR_ICON}</button>
@@ -508,6 +510,8 @@ export function wireDrawingFloatingUI(app) {
 
   let favBox = null;
   try { favBox = buildFavoritesFloat(); } catch (e) { console.warn('[tt-fav:build]', e?.message); }
+  if (favBox) makeFloatingPanelDraggable({ panel: favBox, handle: favBox.querySelector('.tt-fav-grip'),
+    host: chartEl, key: 'ui:float:favorites' });
   wirePrefsPersistence(chart);
   wireDpopTemplates(chart, chartEl);
   wireToolbarClear(chart);
@@ -555,6 +559,7 @@ export function wireDrawingFloatingUI(app) {
 
     const pick = favBox.querySelector('#ttFavPick');
     const addBtn = favBox.querySelector('#ttFavAdd');
+    favBox.querySelector('.tt-fav-grip').addEventListener('pointerdown', () => { pick.hidden = true; });
     addBtn.onclick = () => {
       if (!pick.hidden) { pick.hidden = true; return; }
       let types = [];
@@ -570,6 +575,13 @@ export function wireDrawingFloatingUI(app) {
           + (iconOf(t) || labelOf(t)) + '<span class="tt-pick-star">' + (on ? '★' : '☆') + '</span></button>';
       }).join('');
       pick.hidden = false;
+      // 工具条可被拖到边缘；选择器仍须留在图表可视区域内。
+      pick.style.maxHeight = `${Math.min(300, Math.max(40, chartEl.clientHeight - 12))}px`;
+      pick.style.left = `${Math.round(Math.max(-favBox.offsetLeft + 6,
+        Math.min(0, chartEl.clientWidth - favBox.offsetLeft - pick.offsetWidth - 6)))}px`;
+      pick.style.top = favBox.offsetTop + favBox.offsetHeight + pick.offsetHeight + 6 <= chartEl.clientHeight
+        ? 'calc(100% + 6px)'
+        : `${Math.round(Math.max(-favBox.offsetTop + 6, -pick.offsetHeight - 6))}px`;
     };
     // 选择器用事件委托：按钮是动态 innerHTML 生成的（类名 .tt-pick-icon）
     pick.onclick = (e) => {

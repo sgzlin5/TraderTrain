@@ -90,11 +90,22 @@ def ensure_app(bundle, home):
         log("铺 app/ →", dst, "(build", want, ")")
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(src, dst)
+        # 自检夹具通过 /tools/fixtures/* 获取，须放在静态根下。
+        fixtures = os.path.join(bundle, "tools", "fixtures")
+        if os.path.isdir(fixtures):
+            shutil.copytree(fixtures, os.path.join(home, "tools", "fixtures"), dirs_exist_ok=True)
     # 行情清单（服务侧 /api 与前端都读它）；每次覆盖，很小
     mf = os.path.join(bundle, "data", "manifest.json")
     if os.path.exists(mf):
         os.makedirs(os.path.join(home, "data"), exist_ok=True)
         shutil.copyfile(mf, os.path.join(home, "data", "manifest.json"))
+    # onefile 解包目录会清理；把随包许可证留在用户可读目录中。
+    for filename in ("LICENSE", "NOTICE.md", "Vela-NOTICE.txt"):
+        legal_src = os.path.join(bundle, filename)
+        if os.path.isfile(legal_src):
+            legal_dst = os.path.join(home, "licenses")
+            os.makedirs(legal_dst, exist_ok=True)
+            shutil.copyfile(legal_src, os.path.join(legal_dst, filename))
     return dst
 
 

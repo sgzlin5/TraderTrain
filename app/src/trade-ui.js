@@ -3,6 +3,8 @@
 //   2) 回放时左上角常驻「模拟账户」面板：权益可改、按 %权益/盎司/美元下单、市价买卖、浮动/已实现
 //   3) 入场后或挂单后，SL/TP 以图上虚线呈现，直接拖动线即改价；删除线 = 清除该保护
 // 全部走 Vela 的公开面：registerWidgetAction（原生右键菜单）+ chart.drawings（原生可拖拽横线）。
+import { makeFloatingPanelDraggable } from './floatingDrag.js';
+
 const TAG_SL = 'tt-sl';
 const TAG_TP = 'tt-tp';
 const COLOR_SL = '#ff6f85';
@@ -12,6 +14,7 @@ const KV_QTY = 'ui:trade.qty';
 
 let ctxRef = null;        // { app, sim, toast }
 let panel = null;
+let panelDrag = null;
 let visible = false;
 
 const ourIds = new Map();   // tag → drawing id（删除事件只认得自己画的线）
@@ -494,7 +497,7 @@ export function setTradeUIVisible(on) {
   visible = !!on;
   if (!panel) return;
   panel.hidden = !visible;
-  if (visible) { adoptNativeChrome(panel); dropOrphanLines(); syncTradeUI(); }
+  if (visible) { panelDrag?.clamp(); adoptNativeChrome(panel); dropOrphanLines(); syncTradeUI(); }
 }
 
 /* ---------------- 下单入口（右键菜单 / 面板共用） ---------------- */
@@ -586,6 +589,8 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   ctxRef = { app, sim, toast: toastFn };
   if (!app?.chart || !sim) return null;
   panel = buildPanel();
+  panelDrag = makeFloatingPanelDraggable({ panel, handle: panel.querySelector('.tt-tp-head'),
+    host: document.getElementById('chart'), key: 'ui:float:trade' });
   panelCtx = ctxRef;
 
   // 面板按钮
