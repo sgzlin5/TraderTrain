@@ -16,4 +16,5 @@ export { createDataTable } from '@luxalgo/vela-ui/data-table';
 export { createNumberInput } from '@luxalgo/vela-ui/number-input';
 export { createSelect } from '@luxalgo/vela-ui/select';
 export { createSwitch } from '@luxalgo/vela-ui/switch';
+export { createDialog } from '@luxalgo/vela-ui/dialog';
 export { createToaster, toast } from '@luxalgo/vela-ui/toast';

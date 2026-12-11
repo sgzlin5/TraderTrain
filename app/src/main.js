@@ -43,6 +43,7 @@ import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
 import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
 import { kitifyTradeForm, watchTradeForm, kitifySwitches } from './tradeFormKit.js';
+import { confirmWithKit } from './confirmKit.js';
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
@@ -66,6 +67,10 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
 /** 通用二次确认：返回 Promise<boolean>。
  *  用自绘弹层而不是 window.confirm —— 原生 confirm 会阻塞渲染进程（且 CDP 自动化会卡死）。 */
 function confirmDialog({ title = '确认', desc = '', ok = '确定', cancel = '取消' } = {}) {
+  if (uiEnabled) {
+    const p = confirmWithKit({ title, desc, ok, cancel });
+    if (p) return p;
+  }
   const box = $('ttModal');
   if (!box) return Promise.resolve(true);        // 没有弹层节点就不拦（降级）
   $('ttModalTitle').textContent = title;
