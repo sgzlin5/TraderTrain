@@ -72,6 +72,11 @@ export class TTFeed {
       storeTo = last;
     }
     const bars = await this._slice(storeTo - (depth - 1) * span, storeTo, depth, span);
+    const carry = this.app.replayCarryBar;
+    if (span === 60_000 && carry && (!bars.length || carry.timestamp < bars[0].timestamp)) {
+      bars.unshift(carry);
+      if (bars.length > depth) bars.pop();
+    }
     const out = bars.map(toVela);
     this._resetMirror(out);
     this.lastReadMs = this.source.lastReadMs;

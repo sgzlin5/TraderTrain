@@ -115,12 +115,21 @@ function refreshTradeFloating() {
 function renderTrade(snap) {
   const s = snap || (state.trade ? state.trade.snapshot() : null);
   if (!s) return;
+  const label = $('tradeQtyLabel'), qty = $('qty');
+  if (label) label.textContent = s.exam ? '数量 (手)' : '数量 (oz)';
+  if (qty) {
+    qty.min = s.exam ? '1' : '0.01';
+    if (s.exam) {
+      qty.max = s.micro ? '40' : '4';
+      if (document.activeElement !== qty) qty.value = String(s.qty);
+    } else qty.removeAttribute?.('max');
+  }
   const pos = s.pos;
   const box = $('posBox');
   if (pos) {
     const fl = s.floating;
     box.className = 'box ' + (pos.side === 'long' ? 'long' : 'short');
-    box.innerHTML = `${pos.side === 'long' ? '多' : '空'} ${escapeHtml(pos.qty)} oz @ ${fmtPrice(pos.entry, state.profile?.symbol)}
+    box.innerHTML = `${pos.side === 'long' ? '多' : '空'} ${escapeHtml(pos.qty)} ${s.exam ? '手' : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}
       <br>SL ${escapeHtml(pos.sl ?? '-')} · TP ${escapeHtml(pos.tp ?? '-')}
       <br>浮动 <b class="${(fl ?? 0) >= 0 ? 'pos' : 'neg'}">${fl == null ? '-' : fl.toFixed(2)}</b>`;
   } else {
@@ -140,7 +149,7 @@ function renderTrade(snap) {
     <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
       <span class="muted">${escapeHtml(t.why)}</span></span>
       <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
-  $('stTrade').textContent = `持仓 ${pos ? `${pos.side} ${pos.qty}oz @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : '无'} · 已实现 ${s.realized.toFixed(2)}`;
+  $('stTrade').textContent = `持仓 ${pos ? `${pos.side} ${pos.qty}${s.exam ? '手' : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : '无'} · 已实现 ${s.realized.toFixed(2)}`;
   renderTradeMarks(s);
 }
 
@@ -236,7 +245,10 @@ function wireTrade() {
     $('btnTrade').classList.toggle('active', !$('tradePanel').hidden);
   };
   $('closeTrade').onclick = () => { $('tradePanel').hidden = true; $('btnTrade').classList.remove('active'); };
-  $('qty').onchange = (e) => state.trade?.setQty(e.target.value);
+  $('qty').onchange = (e) => {
+    const result = state.trade?.setQty(e.target.value);
+    if (result?.ok === false) { updateStatus(result.reason); e.target.value = String(state.trade.qty); }
+  };
   const num = (id) => { const el = $(id); const v = Number(el.value); return el.value !== '' && Number.isFinite(v) ? v : null; };
 
   $('buy').onclick = () => {
@@ -259,13 +271,13 @@ function wireTrade() {
   };
   $('limitBuy').onclick = () => {
     const p = num('limitPrice'); if (p == null || !state.trade) return;
-    state.trade.placeLimit('long', p, state.app.lastBar());
-    updateStatus(`挂多 @ ${p}`);
+    const result = state.trade.placeLimit('long', p, state.app.lastBar());
+    updateStatus(result?.ok === false ? result.reason : `挂多 @ ${p}`);
   };
   $('limitSell').onclick = () => {
     const p = num('limitPrice'); if (p == null || !state.trade) return;
-    state.trade.placeLimit('short', p, state.app.lastBar());
-    updateStatus(`挂空 @ ${p}`);
+    const result = state.trade.placeLimit('short', p, state.app.lastBar());
+    updateStatus(result?.ok === false ? result.reason : `挂空 @ ${p}`);
   };
   $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus('已撤未成交挂单'); };
 }

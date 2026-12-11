@@ -8,6 +8,8 @@
 import { computeStats, download, sessionToJson, tradesToCsv } from './session.js';
 import { fmtTs, fmtDay } from './fmt.js';
 import { fmtPrice } from './instruments.js';
+import { TradeSim } from './trade.js';
+import { PropFirmTrade } from './propFirmTrade.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -31,10 +33,20 @@ export {
 
 async function activateAccount(ses, { price = null } = {}) {
   await state._tradeSave;
-  const trade = state.trade;
+  let trade = state.trade;
   if (!trade) return;
   state._restoringTrade = true;
   try {
+    const exam = ses.account?.exam;
+    if (exam && !(trade instanceof PropFirmTrade)) {
+      trade = new PropFirmTrade({ startTs: exam.startTs, micro: !!ses.account.micro, onChange: trade.onChange });
+      state.trade = trade;
+      state.onTradeInstanceChanged?.(trade);
+    } else if (!exam && trade instanceof PropFirmTrade) {
+      trade = new TradeSim({ onChange: trade.onChange });
+      state.trade = trade;
+      state.onTradeInstanceChanged?.(trade);
+    }
     if (ses.account) trade.restoreAccount(ses.account);
     else {
       trade.resetAccount();

@@ -88,6 +88,8 @@ export class Workspace {
     });
     const pine = new PineManagerV(app.chart);
     const replay = new ReplayV(app, {
+      canAdvance: () => this.opts.canAdvance?.() !== false,
+      beforeAdvance: i === 0 ? cursor => this.opts.beforeAdvance?.(cursor) : null,
       onTick: (bar) => { if (i === 0) this.opts.onTick?.(bar); },
       onState: () => { if (i === 0) this.opts.onState?.(this.multi.state()); }
     });
@@ -116,7 +118,7 @@ export class Workspace {
     }
     // 多出来的格子先留着（切回时复用），只隐藏并暂停
     this.applyGrid(layout);
-    this.multi = new MultiReplay(this.cells.map(c => c.replay));
+    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance });
     if (this.activeIndex >= layout.cells) this.activeIndex = 0;
     this.setActive(this.activeIndex);
     return layout;
@@ -143,7 +145,7 @@ export class Workspace {
     const fresh = await this._createCell(i, period, profile);
     this.cells[i] = fresh;
     this.applyGrid(layoutByKey(layout));
-    this.multi = new MultiReplay(this.cells.map(c => c.replay));
+    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance });
     // 新格的数据区间可能不覆盖当前游标：落到它自己的最后一根，避免“空图”
     const cur = this.multi.cursor;
     if (cur && profile.last && cur > profile.last) {
@@ -171,12 +173,15 @@ export class Workspace {
 
 /** 共享游标的回放控制：所有格子同步（每格按自己的周期聚合） */
 export class MultiReplay {
-  constructor(replays) {
+  constructor(replays, { canSeek, canAdvance } = {}) {
     this.list = replays.filter(Boolean);
     this.playing = false;
     this.speed = 1;
     this.timer = null;
     this._emit = null;
+    this.canSeek = canSeek || (() => true);
+    this.canAdvance = canAdvance || (() => true);
+    this._stepBusy = false;
   }
 
   get primary() { return this.list[0]; }
@@ -197,25 +202,31 @@ export class MultiReplay {
 
   async setStart(ts, opts = {}) {
     this.pause();
+    if (!this.canSeek(ts, opts)) return false;
     // [vela P1] 交给每格的 ReplayV：回放中 = 原生 seek；未在回放 = 重灌窗口
     // opts 必须透传：{enter:false} 是"退出回放/追实时"的语义，丢了它每格会重新进回放态
     // （症状：点回放开关退出后，图表仍停在旧游标，实时数据永远追不上）
     await Promise.all(this.list.map(r => r.setStart(ts, opts).catch(() => {})));
     this.emit();
+    return true;
   }
 
   async step(n = 1) {
-    let advanced = 0;
-    for (const r of this.list) {
-      const a = await r.step(n);
-      advanced = Math.max(advanced, a);
-    }
-    // 共享时钟：主格（cells[0]）的 1m 游标就是全工作区的时钟（旧模型各格 cursor 同值）。
-    // 各格原生回放的内部游标（桶级/tick 级）允许有半步差，但对 UI/撮合暴露的 cursor 必须一致。
-    const c = this.primary?.cursor;
-    if (advanced && c != null) this.list.forEach(r => { r.cursor = c; });
-    if (advanced) this.emit();
-    return advanced;
+    if (this._stepBusy || !this.canAdvance()) return 0;
+    this._stepBusy = true;
+    try {
+      let advanced = 0;
+      for (const r of this.list) {
+        const a = await r.step(n);
+        advanced = Math.max(advanced, a);
+      }
+      // 共享时钟：主格（cells[0]）的 1m 游标就是全工作区的时钟（旧模型各格 cursor 同值）。
+      // 各格原生回放的内部游标（桶级/tick 级）允许有半步差，但对 UI/撮合暴露的 cursor 必须一致。
+      const c = this.primary?.cursor;
+      if (advanced && c != null) this.list.forEach(r => { r.cursor = c; });
+      if (advanced) this.emit();
+      return advanced;
+    } finally { this._stepBusy = false; }
   }
 
   async back(n = 1) {
@@ -228,13 +239,13 @@ export class MultiReplay {
       if (!prev) break;
       ts = prev.timestamp;
     }
-    await this.setStart(ts);
+    return this.setStart(ts);
   }
 
   msPerBar() { return Math.max(16, 260 / Math.max(0.25, this.speed)); }
 
   play() {
-    if (this.playing) return;
+    if (this.playing || !this.canAdvance()) return;
     this.playing = true;
     this.emit();
     const tick = async () => {

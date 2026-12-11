@@ -1,0 +1,271 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PropFirmTrade } from '../app/src/propFirmTrade.js';
+import { TradeSim } from '../app/src/trade.js';
+import { initSessionUi, activateAccount } from '../app/src/sessionUi.js';
+import { MultiReplay } from '../app/src/workspace.js';
+import { ReplayV } from '../app/src/replayV.js';
+
+const ts = s => Date.parse(s);
+const bar = (s, open = 2000, high = open, low = open, close = open) =>
+  ({ timestamp: ts(s), open, high, low, close });
+
+test('exam contracts and both sides of GC fees are applied to settled P&L', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  assert.equal(sim.setQtyMode('contracts', 5).ok, false);
+  assert.equal(sim.setEquity(100000).ok, false);
+  assert.equal(sim.openMarket('long', 2000, start).ok, true);
+  assert.equal(sim.realized, -2.3);
+  const next = bar('2026-01-05T15:01:00Z', 2010);
+  sim.onBar(next);
+  const trade = sim.closePos(2010, next);
+  assert.equal(trade.pnl, 995.4);
+  assert.equal(sim.realized, 995.4);
+});
+
+test('invalid order and stop prices cannot corrupt an exam account', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  assert.equal(sim.openMarket('long', NaN, start).ok, false);
+  assert.equal(sim.openMarket('other', 2000, start).ok, false);
+  assert.equal(sim.placeLimit('long', -1, start).ok, false);
+  assert.equal(sim.openMarket('long', 2000, start, { sl: Infinity }).ok, false);
+  assert.equal(sim.realized, 0);
+  assert.equal(sim.openMarket('long', 2000, start).ok, true);
+  assert.equal(sim.setStop(NaN).ok, false);
+  assert.equal(sim.setTarget(-5).ok, false);
+  assert.equal(sim.pos.sl, null);
+  assert.equal(sim.closePos(Infinity, start), null);
+  assert.ok(Number.isFinite(sim.balance));
+});
+
+test('limit fills and closes in the same bar charge both sides once', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
+  sim.placeLimit('long', 1999, start, { tp: 2001 });
+  sim.onBar(bar('2026-01-05T15:01:00Z', 2000, 2002, 1998, 2001));
+  assert.equal(sim.trades.length, 1);
+  assert.equal(sim.trades[0].pnl, 18.08);
+  assert.equal(sim.realized, 18.08);
+});
+
+test('daily cutoff force closes once and updates the floor after fees', () => {
+  const start = bar('2026-01-05T21:44:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  sim.openMarket('long', 2000, start);
+  sim.onBar(bar('2026-01-05T21:45:00Z', 2010));
+  assert.equal(sim.pos, null);
+  assert.equal(sim.trades[0].why, '强平');
+  assert.equal(sim.exam.floor, 48995.4);
+  sim.onBar(bar('2026-01-05T21:46:00Z', 2010));
+  assert.equal(sim.exam.daily['2026-01-05'], 995.4);
+  assert.equal(sim.openMarket('long', 2010, bar('2026-01-05T21:46:00Z')).ok, false);
+});
+
+test('missing cutoff uses last observed close and attributes P&L to the prior trading day', () => {
+  const start = bar('2026-01-05T21:44:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  sim.openMarket('long', 2000, start);
+  sim.onBar(bar('2026-01-05T23:01:00Z', 2050));
+  assert.equal(sim.trades[0].exit, 2000);
+  assert.equal(sim.exam.daily['2026-01-05'], -4.6);
+  assert.equal(sim.exam.day, '2026-01-06');
+});
+
+test('one large profitable day raises the required target and does not pass at 3000', () => {
+  const start = bar('2026-07-06T14:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  sim.setQtyMode('contracts', 4);
+  sim.openMarket('long', 2000, start);
+  const end = bar('2026-07-06T14:01:00Z', 2008);
+  sim.onBar(end);
+  sim.closePos(2008, end);
+  assert.equal(sim.exam.status, 'active');
+  assert.equal(sim.result().target, 7954);
+});
+
+test('three balanced profitable days pass after closing the final trade', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  for (let day = 5; day <= 7; day++) {
+    const date = `2026-01-0${day}`;
+    const open = bar(`${date}T15:00:00Z`);
+    if (day !== 5) sim.onBar(open);
+    assert.equal(sim.openMarket('long', 2000, open).ok, true);
+    const close = bar(`${date}T15:01:00Z`, 2010.046);
+    sim.onBar(close);
+    sim.closePos(close.close, close);
+    if (day < 7) {
+      assert.equal(sim.exam.status, 'active');
+      sim.onBar(bar(`${date}T21:45:00Z`, close.close));
+    }
+  }
+  assert.equal(sim.realized, 3000);
+  assert.equal(sim.result().target, 3000);
+  assert.equal(sim.exam.status, 'passed');
+  assert.equal(sim.exam.reason, 'target');
+  assert.equal(sim.openMarket('long', 2000, bar('2026-01-07T15:01:00Z')).ok, false);
+});
+
+test('interval expiry closes at the last known price and does not fill a later bar', () => {
+  const start = bar('2026-07-06T14:00:00Z');
+  const endTs = ts('2026-07-06T14:02:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, mode: 'range', endTs });
+  sim.openMarket('long', 2000, start);
+  sim.placeLimit('short', 2200, start);
+  sim.onBar(bar('2026-07-06T14:01:00Z', 2002, 2003, 2001, 2002));
+  sim.onBar(bar('2026-07-06T14:05:00Z', 2200, 2250, 1900, 2100));
+  assert.equal(sim.exam.status, 'failed');
+  assert.equal(sim.exam.reason, 'range_expired');
+  assert.equal(sim.exam.finishedAt, endTs);
+  assert.equal(sim.exam.cursor, ts('2026-07-06T14:01:00Z'));
+  assert.equal(sim.trades[0].exit, 2002);
+  assert.equal(sim.orders.filter(o => !o.done).length, 0);
+});
+
+test('an adverse minute extreme triggers failure and stays failed on subsequent bars', () => {
+  const start = bar('2026-07-06T14:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  sim.openMarket('long', 2000, start);
+  sim.onBar(bar('2026-07-06T14:01:00Z', 2000, 2001, 1979, 2000));
+  assert.equal(sim.exam.status, 'failed');
+  assert.equal(sim.pos, null);
+  assert.equal(sim.trades[0].why, '回撤强平');
+  assert.equal(sim.openMarket('short', 2000, bar('2026-07-06T14:01:00Z')).ok, false);
+});
+
+test('exam account snapshot restores mode, orders and cursor', () => {
+  const start = bar('2026-07-06T14:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
+  sim.setQtyMode('contracts', 7);
+  sim.placeLimit('long', 1999, start);
+  const saved = sim.accountSnapshot();
+  const restored = new PropFirmTrade({ startTs: start.timestamp });
+  restored.restoreAccount(saved);
+  assert.equal(restored.micro, true);
+  assert.equal(restored.qty, 7);
+  assert.equal(restored.orders[0].qty, 7);
+  assert.equal(restored.exam.cursor, start.timestamp);
+});
+
+test('session activation swaps simulator and restores the exam without affecting an ordinary account', async () => {
+  const start = bar('2026-07-06T14:00:00Z');
+  const exam = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
+  exam.setQtyMode('contracts', 7);
+  exam.openMarket('long', 2000, start);
+  const saved = exam.accountSnapshot();
+  const ordinary = new TradeSim();
+  ordinary.setEquity(120000);
+  const switched = [];
+  const state = { trade: ordinary, onTradeInstanceChanged: sim => switched.push(sim) };
+  initSessionUi({ state, store: {} });
+  await activateAccount({ id: 'exam', account: saved });
+  assert.ok(state.trade instanceof PropFirmTrade);
+  assert.equal(state.trade.qty, 7);
+  assert.equal(state.trade.realized, -6.72);
+  assert.equal(state.trade.pos.entry, 2000);
+  await activateAccount({ id: 'ordinary', account: ordinary.accountSnapshot() });
+  assert.equal(state.trade instanceof PropFirmTrade, false);
+  assert.equal(state.trade.equity, 120000);
+  assert.equal(switched.length, 2);
+});
+
+test('shared replay rejects a seek before any chart changes', async () => {
+  const seeks = [];
+  const replay = () => ({ cursor: 120000, pause() {},
+    source: { async prevBar() { return { timestamp: 60000 }; } },
+    async setStart(time) { seeks.push(time); } });
+  const multi = new MultiReplay([replay(), replay()], { canSeek: time => time === 120000 });
+  assert.equal(await multi.setStart(180000), false);
+  assert.equal(await multi.back(1), false);
+  assert.deepEqual(seeks, []);
+  assert.equal(await multi.setStart(120000), true);
+  assert.deepEqual(seeks, [120000, 120000]);
+});
+
+test('replay checks exam state between bars when advancing multiple steps', async () => {
+  let allowed = true, revealed = 0;
+  const handlers = {};
+  const engine = { state: { active: true }, step() {
+    revealed++;
+    handlers.bar({ time: revealed * 60000, open: 1, high: 1, low: 1, close: 1 });
+    return true;
+  } };
+  const app = { profile: { last: 600000 }, periodKey: '1m', source: {}, chart: {
+    replay: engine, on(name, fn) { handlers[name] = fn; }
+  } };
+  const replay = new ReplayV(app, { canAdvance: () => allowed, onTick: () => { allowed = false; } });
+  assert.equal(await replay.step(5), 1);
+  assert.equal(revealed, 1);
+  assert.equal(await replay.step(1), 0);
+});
+
+test('async boundary guard runs before any subsequent bar is revealed', async () => {
+  let revealed = 0, checks = 0;
+  const handlers = {};
+  const engine = { state: { active: true }, step() {
+    revealed++;
+    handlers.bar({ time: revealed * 60000, open: 1, high: 1, low: 1, close: 1 });
+    return true;
+  } };
+  const app = { profile: { last: 600000 }, periodKey: '1m', source: {}, chart: {
+    replay: engine, on(name, fn) { handlers[name] = fn; }
+  } };
+  const replay = new ReplayV(app, { beforeAdvance: async () => ++checks < 2 });
+  assert.equal(await replay.step(5), 1);
+  assert.equal(revealed, 1);
+  assert.equal(checks, 2);
+});
+
+test('shared replay cannot play or step after exam is suspended', async () => {
+  let steps = 0;
+  const replay = { pause() {}, async step() { steps++; return 1; } };
+  const multi = new MultiReplay([replay], { canAdvance: () => false });
+  multi.play();
+  assert.equal(multi.playing, false);
+  assert.equal(await multi.step(3), 0);
+  assert.equal(steps, 0);
+});
+
+test('simultaneous step requests cannot overtake an asynchronous boundary check', async () => {
+  let release, called = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const replay = { pause() {}, async step() { called++; await gate; return 1; } };
+  const multi = new MultiReplay([replay]);
+  const first = multi.step(1);
+  const second = multi.step(1);
+  assert.equal(await second, 0);
+  release();
+  assert.equal(await first, 1);
+  assert.equal(called, 1);
+});
+
+test('replay loads a sparse next bar while keeping it beyond the visible anchor', async () => {
+  const old = Date.parse('2026-01-07T15:03:00Z');
+  const next = Date.parse('2027-01-05T15:00:00Z');
+  const anchors = [], starts = [];
+  const engine = { state: { active: false, remaining: 0 }, stop() { this.state.active = false; },
+    async start(options) { starts.push(options.from); this.state.active = true; } };
+  const app = { profile: { last: next }, periodKey: '1m', source: { async nextBars(ts) {
+    assert.equal(ts, old); return [{ timestamp: next }];
+  }, async prevBar(ts) { assert.equal(ts, old + 1); return { timestamp: old, close: 100 }; }
+  }, chart: { replay: engine, on() {} }, async seek(ts) { assert.equal(this.replayCarryBar.timestamp, old); anchors.push(ts); } };
+  const replay = new ReplayV(app);
+  replay.cursor = old;
+  assert.equal(await replay._extendIfNeeded(), true);
+  assert.deepEqual(anchors, [next - 60000]);
+  assert.deepEqual(starts, [old]);
+  assert.equal(app.replayCarryBar, null);
+});
+
+test('parked replay does not extend into future data', async () => {
+  let reads = 0;
+  const app = { replayParked: true, profile: { last: 999999 }, periodKey: '1m',
+    source: { async nextBars() { reads++; return []; } },
+    chart: { replay: { state: { active: false, remaining: 0 } }, on() {} } };
+  const replay = new ReplayV(app);
+  replay.cursor = 60000;
+  assert.equal(await replay._extendIfNeeded(), false);
+  assert.equal(reads, 0);
+});

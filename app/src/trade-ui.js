@@ -58,6 +58,7 @@ function buildPanel() {
           <option value="pct">%权益</option>
           <option value="oz">盎司</option>
           <option value="usd">美元</option>
+          <option value="contracts">手</option>
         </select>
       </label>
     </div>
@@ -454,7 +455,7 @@ function syncLines() {
 /* ---------------- 面板渲染 ---------------- */
 
 export function syncTradeUI(snap) {
-  if (!snap && ctxRef?.sim) {
+  if (!snap && ctxRef?.sim && !ctxRef.sim.exam) {
     const p = lastPrice();
     if (p != null) ctxRef.sim._lastPrice = p;    // 浮动盈亏统一按图上最新价算
   }
@@ -462,9 +463,15 @@ export function syncTradeUI(snap) {
   if (!s) return;
   if (panel && !panel.hidden) {
     const eq = $id('ttEq');
+    if (eq) eq.disabled = !!s.exam;
     if (eq && document.activeElement !== eq) eq.value = String(Math.round(s.equity));
     const q = $id('ttQty');
     const modeEl = $id('ttQtyMode');
+    if (modeEl) {
+      modeEl.disabled = !!s.exam;
+      const contracts = modeEl.querySelector('option[value="contracts"]');
+      if (contracts) contracts.hidden = !s.exam;
+    }
     if (modeEl && modeEl.value !== s.qtyMode) modeEl.value = s.qtyMode;
     if (q && document.activeElement !== q) q.value = String(s.qtyMode === 'pct' ? s.pct : s.qty);
     const fl = $id('ttFloat');
@@ -498,6 +505,13 @@ export function setTradeUIVisible(on) {
   if (!panel) return;
   panel.hidden = !visible;
   if (visible) { panelDrag?.clamp(); adoptNativeChrome(panel); dropOrphanLines(); syncTradeUI(); }
+}
+
+/** Keep the chart panel bound to the account selected by the session. */
+export function setTradeUISim(sim) {
+  if (!ctxRef) return;
+  ctxRef.sim = sim;
+  syncTradeUI();
 }
 
 /* ---------------- 下单入口（右键菜单 / 面板共用） ---------------- */
@@ -564,6 +578,7 @@ export function flatAtMarket() {
   const px = lastPrice();
   if (!sim?.pos) { toast('当前没有持仓', 'error'); return; }
   const rec = sim.closePos(px, barNow(), 'manual');
+  if (!rec) { toast('平仓失败，请检查考试状态和当前行情', 'error'); return; }
   syncTradeUI();
   toast(`平仓 @ ${money(px)} · ${rec && rec.pnl >= 0 ? '+' : ''}${money(rec && rec.pnl)}`,
     rec && rec.pnl >= 0 ? 'success' : 'error');
@@ -595,17 +610,24 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
 
   // 面板按钮
   $id('ttEq').onchange = (e) => {
-    sim.setEquity(e.target.value);
-    import('./db.js').then(({ kvSet }) => kvSet(KV_EQ, sim.equity)).catch(() => {});
+    const current = ctxRef?.sim;
+    if (!current || current.exam) { syncTradeUI(); return; }
+    current.setEquity(e.target.value);
+    import('./db.js').then(({ kvSet }) => kvSet(KV_EQ, current.equity)).catch(() => {});
     syncTradeUI();
   };
   $id('ttQty').onchange = (e) => {
-    sim.setQtyMode(sim.qtyMode, e.target.value);
-    import('./db.js').then(({ kvSet }) => kvSet(KV_QTY, { mode: sim.qtyMode, value: sim.qtyMode === 'pct' ? sim.pct : sim.qty })).catch(() => {});
+    const current = ctxRef?.sim;
+    if (!current) return;
+    const result = current.setQtyMode(current.qtyMode, e.target.value);
+    if (result?.ok === false) { toast(result.reason, 'error'); syncTradeUI(); return; }
+    if (!current.exam) import('./db.js').then(({ kvSet }) => kvSet(KV_QTY, { mode: current.qtyMode, value: current.qtyMode === 'pct' ? current.pct : current.qty })).catch(() => {});
   };
   $id('ttQtyMode').onchange = (e) => {
-    sim.setQtyMode(e.target.value, e.target.value === 'pct' ? sim.pct : sim.qty);
-    import('./db.js').then(({ kvSet }) => kvSet(KV_QTY, { mode: sim.qtyMode, value: sim.qtyMode === 'pct' ? sim.pct : sim.qty })).catch(() => {});
+    const current = ctxRef?.sim;
+    if (!current) return;
+    current.setQtyMode(e.target.value, e.target.value === 'pct' ? current.pct : current.qty);
+    if (!current.exam) import('./db.js').then(({ kvSet }) => kvSet(KV_QTY, { mode: current.qtyMode, value: current.qtyMode === 'pct' ? current.pct : current.qty })).catch(() => {});
     syncTradeUI();
   };
   $id('ttBuy').onclick = () => market('long');
@@ -614,9 +636,9 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   // 恢复上次的权益 / 数量口径
   import('./db.js').then(async ({ kvGet }) => {
     const eq = await kvGet(KV_EQ);
-    if (Number.isFinite(Number(eq)) && Number(eq) > 0) sim.setEquity(eq);
+    if (ctxRef?.sim === sim && !sim.exam && Number.isFinite(Number(eq)) && Number(eq) > 0) sim.setEquity(eq);
     const q = await kvGet(KV_QTY);
-    if (q && q.mode) sim.setQtyMode(q.mode, q.value);
+    if (ctxRef?.sim === sim && !sim.exam && q && q.mode) sim.setQtyMode(q.mode, q.value);
     syncTradeUI();
   }).catch(() => {});
 
@@ -632,15 +654,15 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
     if (tag !== TAG_SL && tag !== TAG_TP) return;
     const price = d?.anchors?.[0]?.price;
     if (!Number.isFinite(price)) return;
-    if (tag === TAG_SL) sim.setStop(price); else sim.setTarget(price);
+    if (tag === TAG_SL) ctxRef?.sim?.setStop(price); else ctxRef?.sim?.setTarget(price);
     syncTradeUI();
   });
   chart.on('drawing:removed', ({ id }) => {
     for (const [tag, lid] of [...ourIds]) {
       if (lid !== id) continue;
       ourIds.delete(tag);
-      if (tag === TAG_SL) sim.setStop(null);
-      else if (tag === TAG_TP) sim.setTarget(null);
+      if (tag === TAG_SL) ctxRef?.sim?.setStop(null);
+      else if (tag === TAG_TP) ctxRef?.sim?.setTarget(null);
       syncTradeUI();
       return;
     }
