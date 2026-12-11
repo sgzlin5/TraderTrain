@@ -58,9 +58,49 @@
     <button id="btnSession" class="btn"><i>01</i>场次</button>
     <button id="btnArchive" class="btn"><i>02</i>复盘档案</button>
     <button id="btnTrade" class="btn"><i>03</i>交易</button>
+    <button id="btnPfPreview" class="btn">PF 考试</button>
     <button id="btnData" class="btn"><i>04</i>数据</button>
   </nav>
 </header>
+
+<aside id="pfPreview" class="panel drawer" hidden>
+  <header class="panel-head">
+    <div><span class="no">PF / LOCAL</span><strong>XAUUSD 考核</strong></div>
+    <button id="closePfPreview" class="icon" aria-label="关闭">✕</button>
+  </header>
+  <section>
+    <p>使用 XAUUSD 现货价格练习，不代表 GC 期货实际行情。</p>
+    <p>参考规则：初始资金 $50,000，盈利目标 $3,000，日终移动回撤 $2,000，盈利一致性 40%。</p>
+    <p>标准 GC：$100/点，最多 4 手；微型 MGC：$10/点，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
+    <label>考核方式
+      <select id="pfMode"><option value="random">随机交易日</option><option value="range">指定区间</option><option value="current">当前位置练习</option></select>
+    </label>
+    <div id="pfRange" hidden>
+      <label>开始日期（纽约时间） <input type="date" id="pfStartDate"></label>
+      <label>结束日期（纽约时间） <input type="date" id="pfEndDate"></label>
+      <p>区间至少一年，结束日期的 00:00 为截止时刻。领取时扫描超过 2 小时的间断；结果包含正常休市，需要自行核查。</p>
+    </div>
+    <label><input type="checkbox" id="pfMicro"> Micro 微型合约</label>
+    <label>策略标签 <input type="text" id="pfTag" maxlength="80" placeholder="选填"></label>
+    <p id="pfPreviewStatus" role="status"></p>
+    <div class="row">
+      <button id="pfPreviewCreate" class="btn">领取考试</button>
+      <button id="pfResume" class="btn">继续考试</button>
+      <button id="pfLeave" class="btn" hidden>退出考试画面</button>
+    </div>
+    <p>请先选择 XAUUSD，使用单图 1 分钟周期打开回放并设置起点。数据缺少 16:45 行情时按最后已知收盘价强平；分钟线内按不利方向优先判断风险。</p>
+    <h3>本地考试成绩</h3>
+    <div class="row pf-filters">
+      <label>状态 <select id="pfFilterStatus"><option value="all">全部</option><option value="active">进行中</option><option value="passed">通过</option><option value="failed">失败</option></select></label>
+      <label>合约 <select id="pfFilterContract"><option value="all">全部</option><option value="standard">标准</option><option value="micro">Micro</option></select></label>
+      <label>策略 <input id="pfFilterTag" type="search" placeholder="筛选标签"></label>
+    </div>
+    <p id="pfStats"></p>
+    <p class="muted">汇总仅计已结束考试的已记账盈亏，不包含进行中考试的浮动盈亏。</p>
+    <div id="pfHistory" class="pf-history"></div>
+    <div id="pfDetails" class="pf-details" hidden></div>
+  </section>
+</aside>
 
 <aside id="archivePanel" class="panel drawer wide" hidden>
   <header class="panel-head">
@@ -155,7 +195,7 @@
       <button aria-label="关闭" id="closeTrade" class="icon" title="关闭">✕</button>
     </div>
     <section>
-      <div class="row"><label class="fld"><span>数量 (oz)</span><input id="qty" type="number" value="10" min="0.01" step="1"></label></div>
+      <div class="row"><label class="fld"><span id="tradeQtyLabel">数量 (oz)</span><input id="qty" type="number" value="10" min="0.01" step="1"></label></div>
       <div class="row">
         <label class="fld"><span>止损</span><input id="sl" type="number" step="0.01" placeholder="价格"></label>
         <label class="fld"><span>止盈</span><input id="tp" type="number" step="0.01" placeholder="价格"></label>

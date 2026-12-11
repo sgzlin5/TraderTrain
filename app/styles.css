@@ -1377,3 +1377,16 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .tt-line-hit[hidden]{display:none!important}
 .tt-line-hit:hover{background:rgba(147,164,180,.10)}
 body.tt-dragging,body.tt-dragging *{cursor:ns-resize!important;user-select:none!important}
+
+/* PF 考试本地成绩 */
+#pfPreview{z-index:35}
+#pfPreview section>label,#pfRange label{display:flex;align-items:center;gap:8px;margin:9px 0;flex-wrap:wrap}
+#pfPreview section>label input[type="text"]{flex:1;min-width:150px}
+#pfRange{padding:2px 0 4px 12px;border-left:2px solid var(--line-strong)}
+.pf-filters{flex-wrap:wrap;gap:8px}
+.pf-filters label{display:flex;align-items:center;gap:4px}
+.pf-history{display:grid;gap:6px;max-height:220px;overflow:auto}
+.pf-history-item{width:100%;text-align:left;cursor:pointer;padding:8px;color:inherit;background:var(--panel,#11151a);border:1px solid var(--line,rgba(255,255,255,.15));border-radius:6px}
+.pf-history-item:hover,.pf-history-item:focus-visible{border-color:#f6ac20}
+.pf-details{margin-top:12px;padding:10px;border:1px solid var(--line,rgba(255,255,255,.15));border-radius:6px;max-height:250px;overflow:auto}
+.pf-trade-row{padding:5px 0;border-top:1px solid var(--line,rgba(255,255,255,.1));overflow-wrap:anywhere}

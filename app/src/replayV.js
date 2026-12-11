@@ -19,7 +19,7 @@ const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.lo
  * - onTick(bar1m) 每 1m 步触发一次（交易撮合/状态栏依赖它，bar 为 klinecharts 形状）。
  */
 export class ReplayV {
-  constructor(app, { onTick, onState } = {}) {
+  constructor(app, { onTick, onState, canAdvance, beforeAdvance } = {}) {
     this.app = app;
     this.source = app.source;
     this.cursor = app.profile.last;
@@ -28,6 +28,8 @@ export class ReplayV {
     this.bucket = null;                 // 旧接口兼容（Vela 无桶，恒 null）
     this.onTick = onTick || (() => {});
     this.onState = onState || (() => {});
+    this.canAdvance = canAdvance || (() => true);
+    this.beforeAdvance = beforeAdvance || null;
     this._tickMap = new Map();          // bar.time → 该桶的 1m 组成（tick 源会被预取，必须按桶键控）
     this._startTs = null;               // 回放起点（起点桶的 ≤ 起点部分要折成预置 tick）
     this._rendered = null;              // 渲染态的最后一根（forming 桶 ≠ store 里的完整桶）
@@ -232,10 +234,13 @@ export class ReplayV {
   /** 前进 n 个 1m 步；返回实际步数（>1m 走 stepUpdate，1m 走 step；跑道耗尽自动续窗） */
   async step(n = 1) {
     const r = this.app.chart?.replay;
-    if (!r) return 0;
+    if (!r || !this.canAdvance()) return 0;
     await this._ensureReplay();
     let advanced = 0;
     for (let i = 0; i < n; i++) {
+      if (!this.canAdvance()) break;
+      if (this.beforeAdvance && await this.beforeAdvance(this.cursor) === false) break;
+      if (!this.canAdvance()) break;
       // 统一用「揭示下一根 bar」：>1m 时 stepUpdate 只推进一个 1m tick（一根 1D 要 1440 次），
       // 看起来就是按了没反应。step() 会把正在成形的桶直接收完，语义 = 旧版「前进一根」。
       let ok = r.step();
@@ -255,12 +260,31 @@ export class ReplayV {
   async _extendIfNeeded() {
     const r = this.app.chart.replay;
     const s = r.state;
-    if (!s.active) return false;
-    if (s.remaining > 0) return true;
+    // Vela may set active=false as soon as the current window runs out even
+    // though later data exists. Only a deliberately parked replay is closed.
+    if (!s.active && this.app.replayParked) return false;
+    if (s.active && s.remaining > 0) return true;
     const last = this.app.profile.last || 0;
     if (!last || this.cursor + this.spanMs > last) return false;   // 真到头
+    let anchor = this.cursor;
+    let carry = null;
+    if (this.spanMs === 60_000) {
+      // A time-based runway may contain no candles after a long data gap.
+      // Position the viewport just before the next actual candle, so it is
+      // loaded but still hidden until replay reveals it.
+      const next = (await this.source.nextBars(this.cursor, 1))?.[0];
+      if (!next || !this.canAdvance()) return false;
+      anchor = Math.max(this.cursor, next.timestamp - this.spanMs);
+      if (anchor > this.cursor) {
+        carry = await this.source.prevBar(this.cursor + 1);
+        if (!carry || carry.timestamp !== this.cursor || !this.canAdvance()) return false;
+      }
+    }
     try { r.stop(); } catch {}                                      // 同 setStart：先退出再重建
-    await this.app.seek(this.cursor).catch(() => {});
+    this.app.replayCarryBar = carry;
+    try { await this.app.seek(anchor); }
+    catch { return false; }
+    finally { this.app.replayCarryBar = null; }
     this.app.replayParked = false;
     await r.start({ from: this._fromFor(this.cursor) });
     this._rendered = null;

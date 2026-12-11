@@ -188,6 +188,7 @@ export class TradeSim {
       const fill = o.side === 'long' ? Math.min(o.price, open) : Math.max(o.price, open);
       o.done = true;
       this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, openTs: bar.timestamp };
+      if (this.onLimitFill?.(o, bar) === false) return null;
     }
     // 2) SL / TP（先 SL，保守）
     if (this.pos) {

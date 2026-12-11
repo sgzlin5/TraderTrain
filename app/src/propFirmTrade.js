@@ -1,0 +1,215 @@
+// Independent exam simulator. XAUUSD prices are used as a proxy for GC/MGC.
+// The normal TradeSim remains unchanged, including its ordinary account units.
+import { TradeSim } from './trade.js';
+import { pfXauProxyContract, pfClosingFloor, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
+
+const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const validPrice = n => Number.isFinite(n) && n > 0;
+const validOptionalPrice = n => n == null || validPrice(n);
+
+export class PropFirmTrade extends TradeSim {
+  constructor({ micro = false, startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
+    super();
+    if (!Number.isFinite(startTs)) throw new RangeError('An exam start time is required');
+    if (!['random', 'range'].includes(mode) || (mode === 'range' && (!Number.isFinite(endTs) || endTs <= startTs))) throw new RangeError('Invalid exam interval');
+    this.onChange = onChange || (() => {});
+    this.micro = !!micro;
+    this.contract = pfXauProxyContract(this.micro);
+    this.equity = 50000;
+    this.qtyMode = 'contracts';
+    this.qty = 1;
+    this.exam = {
+      version: 1, status: 'active', startTs, cursor: startTs, mode, endTs: mode === 'range' ? endTs : null, floor: 48000,
+      day: pfTradingDay(startTs), dayStartBalance: 50000, daily: {}, settled: false,
+      lastBar: Number.isFinite(startPrice) ? { timestamp: startTs, close: startPrice } : null,
+      reason: null, finishedAt: null
+    };
+    this._batch = 0;
+  }
+
+  emit() { if (!this._batch) super.emit(); }
+  setEquity() { return { ok: false, reason: '考试资金不可修改' }; }
+  setQty(q) { return this.setQtyMode('contracts', q); }
+  setQtyMode(mode, value) {
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
+    if (mode !== 'contracts') return { ok: false, reason: '考试数量单位为手' };
+    const q = Number(value);
+    if (!Number.isInteger(q) || q < 1 || q > (this.micro ? 40 : 4)) return { ok: false, reason: '手数超出考试限制' };
+    this.qty = q; this.emit(); return { ok: true };
+  }
+  sizeFor() { return this.qty; }
+  setStop(price) {
+    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: '考试已结束或暂停' };
+    return validOptionalPrice(price) ? super.setStop(price) : { ok: false, reason: '止损价格无效' };
+  }
+  setTarget(price) {
+    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: '考试已结束或暂停' };
+    return validOptionalPrice(price) ? super.setTarget(price) : { ok: false, reason: '止盈价格无效' };
+  }
+  cancelOrder(id) { if (this.exam.status === 'active' && !this.suspended) super.cancelOrder(id); }
+  cancelOrders() { if (this.exam.status === 'active' && !this.suspended) super.cancelOrders(); }
+  _pnl(price, pos = this.pos) { return super._pnl(price, pos) * this.contract.pointValue; }
+
+  snapshot() {
+    return { ...super.snapshot(), exam: structuredClone(this.exam), micro: this.micro,
+      target: this.result().target };
+  }
+  accountSnapshot() {
+    return { ...super.accountSnapshot(), exam: structuredClone(this.exam), micro: this.micro };
+  }
+  restoreAccount(saved) {
+    if (!saved?.exam || saved.exam.version !== 1) throw new Error('Invalid exam account');
+    this._batch++;
+    try {
+      this.micro = !!saved.micro;
+      this.contract = pfXauProxyContract(this.micro);
+      this.exam = structuredClone(saved.exam);
+      super.restoreAccount(saved);
+    } finally { this._batch--; }
+    this.emit();
+  }
+  result() {
+    const daily = { ...this.exam.daily };
+    daily[this.exam.day] = money((daily[this.exam.day] || 0) + this.equity + this.realized - this.exam.dayStartBalance);
+    return pfResult({ balance: this.equity + this.realized, floor: this.exam.floor, dailyProfits: Object.values(daily) });
+  }
+  _canTrade(bar) {
+    if (this.suspended) return '考试已暂停，请重新载入';
+    if (this.exam.status !== 'active') return '考试已结束';
+    if (!bar || !Number.isFinite(bar.timestamp) || bar.timestamp !== this.exam.cursor) return '考试游标与行情不一致';
+    if (!pfTradingAllowed(bar.timestamp)) return '当前为考试休市时间';
+    return null;
+  }
+  openMarket(side, price, bar, options) {
+    const reason = this._canTrade(bar);
+    if (reason) return { ok: false, reason };
+    if (!['long', 'short'].includes(side) || !validPrice(price) ||
+        !validOptionalPrice(options?.sl) || !validOptionalPrice(options?.tp)) return { ok: false, reason: '方向或价格无效' };
+    this._batch++;
+    let result;
+    try {
+      result = super.openMarket(side, price, bar, options);
+      if (result.ok) this.realized = money(this.realized - this.qty * this.contract.fee);
+      this._evaluate(bar.timestamp);
+    } finally { this._batch--; }
+    this.emit(); return result;
+  }
+  placeLimit(side, price, bar, options = {}) {
+    const reason = this._canTrade(bar);
+    if (reason) return { ok: false, reason };
+    if (!['long', 'short'].includes(side) || !validPrice(price) ||
+        !validOptionalPrice(options.sl) || !validOptionalPrice(options.tp)) return { ok: false, reason: '方向或价格无效' };
+    const qty = options.qty == null ? this.qty : Number(options.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > (this.micro ? 40 : 4)) return { ok: false, reason: '手数超出考试限制' };
+    return super.placeLimit(side, price, bar, { ...options, qty });
+  }
+  onLimitFill(order, bar) {
+    this.realized = money(this.realized - order.qty * this.contract.fee);
+    // OHLC does not reveal whether the adverse extreme was before the fill;
+    // use it conservatively for this simulation rather than inventing a path.
+    this._evaluate(bar.timestamp, order.side === 'long' ? bar.low : bar.high);
+    return this.exam.status === 'active';
+  }
+  closePos(price, bar, why = 'manual') {
+    if (!this.pos || this.exam.status !== 'active' || !validPrice(price)) return null;
+    if (why === 'manual' && this._canTrade(bar)) return null;
+    const fee = this.pos.qty * this.contract.fee;
+    this._batch++;
+    let record;
+    try {
+      record = super.closePos(price, bar, why);
+      if (record) {
+        this.realized = money(this.realized - fee);
+        // Include both fees in the trade's net P&L; entry was already charged.
+        record.pnl = money(record.pnl - 2 * fee);
+        record.fees = money(2 * fee);
+      }
+      this._evaluate(bar?.timestamp ?? this.exam.cursor);
+    } finally { this._batch--; }
+    this.emit(); return record;
+  }
+  _evaluate(timestamp, mark = this._lastPrice) {
+    if (this.exam.status !== 'active') return;
+    const floating = this.pos && Number.isFinite(mark) ? this._pnl(mark) : 0;
+    if (money(this.equity + this.realized + floating) <= this.exam.floor) {
+      if (this.pos && Number.isFinite(mark)) {
+        const fee = this.pos.qty * this.contract.fee;
+        const record = super.closePos(mark, { timestamp }, '回撤强平');
+        this.realized = money(this.realized - fee);
+        record.pnl = money(record.pnl - 2 * fee);
+        record.fees = money(2 * fee);
+      }
+      this.exam.status = 'failed'; this.exam.reason = 'drawdown'; this.exam.finishedAt = timestamp;
+      this.orders = this.orders.filter(o => o.done);
+      return;
+    }
+    // Profit is assessed on settled balance, not an unrealized intrabar high.
+    if (!this.pos && this.result().status === 'passed') {
+      this.exam.status = 'passed'; this.exam.reason = 'target'; this.exam.finishedAt = timestamp;
+      this.orders = this.orders.filter(o => o.done);
+    }
+  }
+  _settle(timestamp, price) {
+    if (this.pos) this.closePos(price, { timestamp }, '强平');
+    this.orders = this.orders.filter(o => o.done);
+    const balance = money(this.equity + this.realized);
+    this.exam.daily[this.exam.day] = money(balance - this.exam.dayStartBalance);
+    this.exam.dayStartBalance = balance;
+    this.exam.settled = true;
+    if (this.exam.status === 'active') this.exam.floor = pfClosingFloor(this.exam.floor, balance);
+  }
+  expireAtEnd() {
+    if (this.suspended || this.exam.status !== 'active' || this.exam.mode !== 'range') return false;
+    const price = this.exam.lastBar?.close ?? this._lastPrice;
+    if (this.pos && !validPrice(price)) {
+      this.suspended = true; this.suspendReason = '缺少区间结束前的有效价格';
+      return false;
+    }
+    this._batch++;
+    try {
+      if (this.pos) this.closePos(price, { timestamp: this.exam.endTs }, '区间结束');
+      this.orders = this.orders.filter(o => o.done);
+      if (this.exam.status === 'active') {
+        this.exam.status = 'failed'; this.exam.reason = 'range_expired'; this.exam.finishedAt = this.exam.endTs;
+      }
+    } finally { this._batch--; this.emit(); }
+    return true;
+  }
+  onBar(bar) {
+    if (this.suspended || this.exam.status !== 'active') return null;
+    if (!bar || !Number.isFinite(bar.timestamp) || bar.timestamp <= this.exam.cursor) return null;
+    const last = this.exam.lastBar;
+    const nextDay = pfTradingDay(bar.timestamp);
+    const et = pfEasternTime(bar.timestamp);
+    this._batch++;
+    try {
+      if (this.exam.mode === 'range' && bar.timestamp >= this.exam.endTs) {
+        // The boundary is exclusive: use only the last observed price and do
+        // not execute orders against the first bar beyond the selected range.
+        this.expireAtEnd();
+        return null;
+      }
+      // If the cutoff bar is absent, use the last observed close. Never use an
+      // unseen future price to close the previous trading day.
+      const cutoff = et.minutes >= 16 * 60 + 45 && et.minutes < 18 * 60;
+      if (!this.exam.settled && (cutoff || nextDay !== this.exam.day) && last) {
+        const price = cutoff && et.minutes === 16 * 60 + 45 ? bar.open : last.close;
+        this._settle(bar.timestamp, price);
+      }
+      if (nextDay !== this.exam.day) { this.exam.day = nextDay; this.exam.settled = false; }
+      this.exam.cursor = bar.timestamp;
+      this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
+      if (this.exam.status !== 'active') return null;
+      if (!pfTradingAllowed(bar.timestamp)) { this._lastPrice = bar.close; return null; }
+      // With only OHLC, an adverse extreme is conservatively considered before
+      // a stop/target on a pre-existing position.
+      if (this.pos) this._evaluate(bar.timestamp, this.pos.side === 'long' ? bar.low : bar.high);
+      if (this.exam.status !== 'active') return null;
+      const before = this.pos;
+      const result = super.onBar(bar);
+      if (!before && this.pos) this._evaluate(bar.timestamp, this.pos.side === 'long' ? bar.low : bar.high);
+      this._evaluate(bar.timestamp);
+      return result;
+    } finally { this._batch--; this.emit(); }
+  }
+}
