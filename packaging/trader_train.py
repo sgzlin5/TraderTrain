@@ -193,7 +193,7 @@ def port_busy(port):
 
 def http_ok(port, host="127.0.0.1"):
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/app/index.html", timeout=0.8) as r:
+        with urllib.request.urlopen(f"http://{host}:{port}/app/dashboard.html", timeout=0.8) as r:
             return r.status == 200
     except Exception:
         return False
@@ -261,7 +261,7 @@ def watch_window(seconds=9.0):
 
 def launch_chrome_mode():
     """用 Chrome --app 打开（跟 start.bat 同一条路），数据在 .chrome-profile 里。"""
-    url = f"http://127.0.0.1:{PORT}/app/index.html"
+    url = f"http://127.0.0.1:{PORT}/app/dashboard.html"
     profile = os.path.join(data_home(), "chrome-profile")
     cands = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -339,7 +339,7 @@ def main():
 
     import webview
 
-    url = f"http://127.0.0.1:{PORT}/app/index.html"
+    url = f"http://127.0.0.1:{PORT}/app/dashboard.html"
     webview.create_window(
         f"{APP_NAME} v{VERSION}", url,
         width=1520, height=940, min_size=(1100, 700),
