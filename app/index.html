@@ -168,6 +168,16 @@
     <button id="btnPfPreview" class="ws-chip" title="PF 模拟考试">PF</button>
     <button id="btnData" class="ws-chip" title="数据与导入"><i>04</i>数据</button>
   </nav>
+  <button id="wsJump" class="ws-chip" title="跳转时刻（纽约时间）">🕘 跳转</button>
+  <div id="jumpPop" class="jump-pop" hidden>
+    <div class="jp-h"><b>跳转时刻</b><span class="muted">纽约时间</span></div>
+    <div class="jp-row">
+      <input type="time" id="jpTime" step="60" value="09:30">
+      <button id="jpGo" class="btn">跳转</button>
+    </div>
+    <div id="jpRecent" class="jp-recent"></div>
+    <p class="muted">有持仓或挂单时不能跳。</p>
+  </div>
   <button id="btnTrade" class="ws-chip ws-primary" title="下单面板"><i>03</i>下单面板</button>
 </div>
 
@@ -232,6 +242,21 @@
     <button aria-label="在数据范围内随机取一个回放起点" id="randomStart" class="btn" title="在数据范围内随机取一个回放起点">🎲 随机时间</button>
   </div>
   <span class="vline"></span>
+  <span class="vline"></span>
+  <div class="group">
+    <span class="lbl">方式</span>
+    <select id="rpMode" class="sel" title="回放方式：连续 / 每天只练同一段 / 随机落一天">
+      <option value="continuous">连续</option>
+      <option value="session">固定时段</option>
+      <option value="random">随机日</option>
+    </select>
+    <span id="rpSession" hidden>
+      <input type="time" id="rpStartHM" value="09:30" step="60" title="每日开始（纽约时间）">
+      <input type="time" id="rpEndHM" value="16:00" step="60" title="每日结束（纽约时间）">
+    </span>
+    <button id="rpNextDay" class="btn ghost" title="跳到下一交易日的同一时刻">下一交易日</button>
+    <button id="rpReroll" class="btn ghost" hidden title="随机换一天">换一天</button>
+  </div>
   <div class="group">
     <button aria-label="回退一根（←）" id="back" class="icon" title="回退一根（←）">◀</button>
     <button aria-label="播放/暂停（空格）" id="play" class="btn primary" title="播放/暂停（空格）">播放</button>

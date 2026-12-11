@@ -1454,3 +1454,20 @@ body.desk #tradePanel .panel-head strong{font-size:12px}
 body.desk #tabBar[hidden]{display:none}
 body.desk #tabBar{height:26px;border-bottom:1px solid var(--line)}
 body.desk .replay-only{padding-top:2px;padding-bottom:2px}
+
+/* 跳转时刻弹层 + 回放方式 */
+.jump-pop{position:fixed;z-index:40;width:236px;padding:10px;border-radius:8px;border:1px solid var(--line-strong);
+  background:var(--surface);box-shadow:0 16px 40px var(--shadow)}
+.jump-pop .jp-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:11px}
+.jump-pop .jp-h b{font-weight:600}
+.jump-pop .jp-row{display:flex;gap:6px}
+.jump-pop .jp-row input{flex:1;background:var(--bg2,#0f1319);border:1px solid var(--line);border-radius:4px;
+  color:var(--text);padding:3px 6px;font-size:12px}
+.jump-pop .jp-recent{display:flex;gap:4px;margin:8px 0 0;flex-wrap:wrap}
+.jump-pop .jp-recent button{padding:2px 7px;border:1px solid var(--line);border-radius:4px;font-size:11px;color:var(--muted)}
+.jump-pop .jp-recent button:hover{color:var(--text);border-color:var(--accent-line)}
+.jump-pop p{margin:8px 0 0;font-size:10px}
+body.desk #rpSession{display:inline-flex;gap:4px;align-items:center}
+body.desk #rpSession[hidden]{display:none}
+body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px solid var(--line);border-radius:4px;
+  color:var(--text);font-size:11px;padding:2px 4px}
