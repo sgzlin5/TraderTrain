@@ -1499,3 +1499,10 @@ body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px sol
 .rep-figs [data-slot="figure"]{min-width:0}
 .rep-figs [data-slot="figure"] [data-slot="figure-value"],
 .rep-figs [data-slot="figure"] .vela-figure-value{font-size:13px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+
+/* 交易日历改用 vela-ui figure：七列，格子压缩到能放 7 行 */
+.rep-cal-kit{display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;font-size:10px}
+.rep-cal-kit [data-slot="figure"]{padding:4px 5px;gap:1px;border:1px solid var(--line);border-radius:5px;background:var(--surface-2,#171b21);min-width:0}
+.rep-cal-kit [data-slot="figure"] [data-slot="figure-label"]{font-size:9px;color:var(--muted)}
+.rep-cal-kit [data-slot="figure"] [data-slot="figure-value"]{font-size:11px;font-variant-numeric:tabular-nums}
+.rep-cal-kit [data-slot="figure"] [data-slot="figure-sub"]{font-size:9px;color:var(--dimmer)}
