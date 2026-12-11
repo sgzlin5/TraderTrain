@@ -254,7 +254,8 @@ export class TradeSim {
       if (Number.isFinite(fav)) q.mfe = Math.max(q.mfe ?? 0, fav);
       if (Number.isFinite(adv)) q.mae = Math.min(q.mae ?? 0, adv);
     }
-    // 3) SL / TP（先 SL，保守）
+    // 3) SL / TP（同一根内先判 SL —— 已定口径：保守处理，宁可按止损算）
+    //    无法知道这根内部先走哪边，取对交易者最不利的顺序；tools/test_trade_orders.mjs 有断言。
     if (this.pos) {
       const p = this.pos;
       if (p.side === 'long') {

@@ -70,3 +70,22 @@ test('limit orders keep the old behaviour (fill at the better of price and open)
   sim.onBar(bar('2026-06-01T15:01:00Z', 98, 98.5, 97.5, 98));         // 跳空低开 → 按 98 成交
   assert.equal(sim.pos.entry, 98);
 });
+
+test('same bar hits both SL and TP → SL wins (documented conservative rule)', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 100.5, 99.5, 100);
+  sim.openMarket('long', 100, t0, { sl: 98, tp: 104 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 100, 105, 97, 103));   // high 触及 104、low 触及 98
+  assert.equal(sim.pos, null);
+  assert.equal(sim.trades.at(-1).why, 'SL');
+  assert.equal(sim.trades.at(-1).exit, 98);
+});
+
+test('same bar rule also applies to shorts', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 100.5, 99.5, 100);
+  sim.openMarket('short', 100, t0, { sl: 102, tp: 96 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 100, 103, 95, 97));
+  assert.equal(sim.trades.at(-1).why, 'SL');
+  assert.equal(sim.trades.at(-1).exit, 102);
+});

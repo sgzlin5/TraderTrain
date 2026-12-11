@@ -1735,3 +1735,9 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 成绩历史 | kv `challenge:history` 按 day+mode 去重，保留 60 条，面板列表可读 |
 | 单元测试 | `tools/test_challenge.mjs` 6 例（种子稳定、同题一致、09:30–16:00、无止损/超权益拒绝、R 与上榜门槛） |
 | 回归 | Node 全绿；`check_js` / `check_refs` 129 文件通过 |
+
+## P1 撮合口径确认（2026-12-12）
+
+- **同一根 1 分钟同时触及止损与止盈 → 按止损成交**（保守口径，已与用户确认）。
+- 依据：1m OHLC 无法还原根内先后，取对交易者最不利的顺序；多空一致。
+- 断言：`tools/test_trade_orders.mjs` 两条用例（多 / 空 各一根双触）。
