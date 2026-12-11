@@ -88,7 +88,7 @@
 | **S0 接入** | ✅ | `@luxalgo/vela-ui@0.4.7`；`tools/vela-ui-entry.mjs` → `app/vendor/vela-ui/vela-ui.bundle.js`（223 KB minified ESM）；`app/src/uiKit.js` 提供 `createTheme`（accent `#b6efff` / radius `md` / surface token）、`ensureUIHost`、`?ui=legacy` 灰度；`tools/check_refs.mjs` 新增“禁止裸 `@luxalgo/*` import”断言（`journalAdapter.js` 作为打包源白名单），`REFS OK (136 files)` |
 | **S1 控制台** | ✅ | 两张卡由 `createCard` 渲染，CTA=`createButton`、状态=`createBadge`、空态=`createEmpty`、构建戳=`createKbd`；1400×900 实测 card 678×448、左右栏 281/330 不重叠；`?ui=legacy` 回到自建卡片（2 张 `.db-card` + `.db-cta`）两态均验证 |
 | **S2 顶栏** | 🟡 大部分 | 7 个入口 + **周期组**（`periodKit.js` → `toggle-group`，7 项，原按钮隐藏保留、`.active` 与选中态双向同步，实测点 5m 后 `periodKey`/`.active`/kit 选中三者一致）；回放按钮（`#btnReplay` 图标态）与下单面板 chip（`#btnTrade`）保持自建 —— kit 按钮的 icon 名与我们现有图标集不通用，硬换会丢图形 |
-| **S3 抽屉与表单** | 🟡 部分 | 抽屉框架维持自建（kit 0.4.7 drawer 内容层不参与绘制）；报告侧已全 kit 化（`figure` 9 格、`data-table` 逐笔、`empty` 空态）；下单表单 `number-input`/`select`、面板 6 个 checkbox → `switch`，均由「原元素隐藏保留 + 双向同步」接入；日历与子菜单待换 |
+| **S3 抽屉与表单** | 🟡 部分 | 抽屉框架维持自建（kit 0.4.7 drawer 内容层不参与绘制）；报告侧已全 kit 化（`figure` 9 格统计 + 交易日历 `figure`、逐笔 `data-table`、空态 `empty`）；下单表单 `number-input`/`select`、面板 6 个 checkbox → `switch`，均由「原元素隐藏保留 + 双向同步」接入；子菜单待评估 |
 | **S4 菜单与确认** | 🟡 部分 | 二次确认已换 kit `dialog`（`confirmKit.js`：Promise<boolean> 契约不变，Esc/背板/✕ 均 false，关闭 260ms 后 destroy，实测同时只有 1 个 positioner）；右键菜单 `ctxMenu.js`（一级 + 二级 `layoutPanel`/`copyDrawPanel`）仍是自建，kit `context-menu` 无二级子菜单能力，待评估 |
 | **S5 收尾** | 🟡 部分 | 已做：`tools/audit_css_legacy.mjs` 量化 —— 1502 行 / 838 条规则里，只服务 `?ui=legacy` 的仅 **14 条 / 18 行（1.2%）**，删了会破坏灰度且收益极小，**结论是不删**；`?theme=light` 已接通 kit 亮色基线，但应用自身色板（`--bg` 等）仍是深色，实测 `body` 仍 `rgb(3,7,13)`，出现深浅混搭 → **亮色主题需先把应用色板 token 化，另立任务，不纳入本次迁移**；bundle 364.9 KB |
 
