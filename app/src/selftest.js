@@ -19,7 +19,9 @@ export async function run(state) {
     log('manifest', { profiles: manifest.profiles.length, bytes: manifest.profiles[0]?.bytes });
 
     // 1) 导入（无条件重导一次，覆盖“导入 → 持久化”路径）
-    const prof = manifest.profiles[0];
+    // 固定导 XAUUSD：下面按 2024-04-13 的黄金价对账，清单里再多品种也不影响基线。
+    const prof = manifest.profiles.find(p => p.symbol === 'XAUUSD') || manifest.profiles[0];
+    log('import_target', { symbol: prof.symbol, bars: prof.bars });
     let t = performance.now();
     let imported;
     try {

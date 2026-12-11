@@ -269,3 +269,58 @@ test('parked replay does not extend into future data', async () => {
   assert.equal(await replay._extendIfNeeded(), false);
   assert.equal(reads, 0);
 });
+
+test('exam symbol decides the contract and survives a restore', () => {
+  const start = bar('2026-01-05T15:00:00Z', 5000);
+  const es = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES' });
+  assert.equal(es.contract.pointValue, 50);
+  assert.equal(es.setQtyMode('contracts', 5).ok, false);
+  assert.equal(es.openMarket('long', 5000, start).ok, true);
+  const next = bar('2026-01-05T15:01:00Z', 5002);
+  es.onBar(next);
+  assert.equal(es.closePos(5002, next).pnl, 96.5);   // 2 点 × $50 − 双边 2×$1.75
+
+  const mes = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES', micro: true });
+  assert.equal(mes.contract.pointValue, 5);
+  assert.equal(mes.setQtyMode('contracts', 40).ok, true);
+  assert.equal(mes.setQtyMode('contracts', 41).ok, false);
+
+  const nq = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'NQ' });
+  assert.equal(nq.contract.pointValue, 20);
+  assert.equal(nq.snapshot().symbol, 'NQ');
+
+  const saved = es.accountSnapshot();
+  saved.exam.symbol = 'GC';
+  const restored = new PropFirmTrade({ startTs: start.timestamp, symbol: 'GC' });
+  restored.restoreAccount(saved);
+  assert.equal(restored.symbol, 'GC');
+  assert.equal(restored.contract.pointValue, 100);
+  assert.equal(restored.accountSnapshot().exam.symbol, 'GC');
+
+  assert.throws(() => new PropFirmTrade({ startTs: start.timestamp, symbol: 'BTCUSDT' }), RangeError);
+});
+
+test('symbol switching needs a flat book and keeps the ledger', () => {
+  const start = bar('2026-01-05T15:00:00Z', 5000);
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES' });
+  sim.openMarket('long', 5000, start);
+  assert.equal(sim.setSymbol('GC').ok, false);                 // 有持仓
+  const next = bar('2026-01-05T15:01:00Z', 5010);
+  sim.onBar(next);
+  sim.closePos(5010, next);
+  const realized = sim.realized;
+  sim.placeLimit('long', 4000, next);
+  assert.equal(sim.setSymbol('GC').ok, false);                 // 有挂单
+  sim.cancelOrder(sim.orders[0].id);
+
+  const r = sim.setSymbol('GC');
+  assert.equal(r.ok, true);
+  assert.equal(sim.symbol, 'GC');
+  assert.equal(sim.contract.pointValue, 100);
+  assert.equal(sim.realized, realized, '换品种不该动账本');
+  assert.deepEqual(sim.exam.switches.map(x => [x.ts, x.from, x.to]), [[next.timestamp, 'ES', 'GC']]);
+  assert.equal(sim.accountSnapshot().exam.symbol, 'GC');
+  assert.equal(sim.snapshot().symbol, 'GC');
+  assert.equal(sim.setSymbol('GC').unchanged, true);
+  assert.equal(sim.setSymbol('BTCUSDT').ok, false);
+});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pfTradePnl, pfClosingFloor, pfTarget, pfResult, pfTradingAllowed } from '../app/src/propFirm.js';
+import { pfTradePnl, pfClosingFloor, pfTarget, pfResult, pfTradingAllowed,
+  pfContractFor, pfContractLabel, pfMaxQty, pfSymbolSupported, PF_TRADABLE } from '../app/src/propFirm.js';
 
 test('futures P&L includes both sides of commissions', () => {
   assert.equal(pfTradePnl({ symbol: 'ES', side: 'long', qty: 2, entry: 5000, exit: 5010 }), 993);
@@ -27,4 +28,24 @@ test('ET trading cutoff follows daylight saving time', () => {
     assert.equal(pfTradingAllowed(Date.parse(cutoff)), false);
     assert.equal(pfTradingAllowed(Date.parse(reopen)), true);
   }
+});
+
+test('exam symbols map to contracts, lot caps and labels', () => {
+  assert.deepEqual([...PF_TRADABLE], ['ES', 'NQ', 'GC']);
+  assert.equal(pfContractFor('ES').pointValue, 50);
+  assert.equal(pfContractFor('es').fee, 1.75);
+  assert.equal(pfContractFor('ES', true).pointValue, 5);
+  assert.equal(pfContractFor('NQ').pointValue, 20);
+  assert.equal(pfContractFor('NQ', true).pointValue, 2);
+  assert.equal(pfContractFor('GC').pointValue, 100);
+  assert.equal(pfContractFor('GC', true).pointValue, 10);
+  // XAUUSD 现货只能套 GC/MGC 规格
+  assert.equal(pfContractFor('XAUUSD').pointValue, 100);
+  assert.equal(pfContractFor('XAUUSD', true).pointValue, 10);
+  assert.equal(pfContractLabel('XAUUSD', true), 'MGC');
+  assert.equal(pfMaxQty(false), 4);
+  assert.equal(pfMaxQty(true), 40);
+  assert.ok(pfSymbolSupported('GC') && pfSymbolSupported('xauusd'));
+  assert.equal(pfSymbolSupported('BTCUSDT'), false);
+  assert.throws(() => pfContractFor('BTCUSDT'), RangeError);
 });

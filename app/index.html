@@ -69,9 +69,9 @@
     <button id="closePfPreview" class="icon" aria-label="关闭">✕</button>
   </header>
   <section>
-    <p>使用 XAUUSD 现货价格练习，不代表 GC 期货实际行情。</p>
+    <p>用本地 ES / NQ / GC 行情练习；XAUUSD 现货只能当 GC 的价格代理，与期货会背离。</p>
     <p>参考规则：初始资金 $50,000，盈利目标 $3,000，日终移动回撤 $2,000，盈利一致性 40%。</p>
-    <p>标准 GC：$100/点，最多 4 手；微型 MGC：$10/点，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
+    <p>标准：ES $50/点、NQ $20/点、GC $100/点，最多 4 手；Micro：MES $5、MNQ $2、MGC $10，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
     <label>考核方式
       <select id="pfMode"><option value="random">随机交易日</option><option value="range">指定区间</option><option value="current">当前位置练习</option></select>
     </label>
@@ -81,6 +81,10 @@
       <p>区间至少一年，结束日期的 00:00 为截止时刻。领取时扫描超过 2 小时的间断；结果包含正常休市，需要自行核查。</p>
     </div>
     <label><input type="checkbox" id="pfMicro"> Micro 微型合约</label>
+    <label>换品种（空仓时可用）
+      <select id="pfSwitchSymbol" disabled><option value="">未在考试中</option></select>
+    </label>
+    <p>同一个考试号可以在 ES / NQ / GC 之间换标的继续做：余额、已实现盈亏与日终账本延续，只有点数价值和手续费换成新品种的。有持仓或挂单时不能换。</p>
     <label>策略标签 <input type="text" id="pfTag" maxlength="80" placeholder="选填"></label>
     <p id="pfPreviewStatus" role="status"></p>
     <div class="row">
@@ -88,7 +92,7 @@
       <button id="pfResume" class="btn">继续考试</button>
       <button id="pfLeave" class="btn" hidden>退出考试画面</button>
     </div>
-    <p>请先选择 XAUUSD，使用单图 1 分钟周期打开回放并设置起点。数据缺少 16:45 行情时按最后已知收盘价强平；分钟线内按不利方向优先判断风险。</p>
+    <p>请先选择考试品种（ES / NQ / GC），使用单图 1 分钟周期打开回放并设置起点。数据缺少 16:45 行情时按最后已知收盘价强平；分钟线内按不利方向优先判断风险。</p>
     <h3>本地考试成绩</h3>
     <div class="row pf-filters">
       <label>状态 <select id="pfFilterStatus"><option value="all">全部</option><option value="active">进行中</option><option value="passed">通过</option><option value="failed">失败</option></select></label>

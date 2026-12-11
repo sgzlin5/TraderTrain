@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
 
 
-async def run(ws_url, app_test=False, screenshot=None, passing=False):
+async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False):
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
         # Target discovery can precede the initial navigation's execution context.
         for request_id in range(10, 110):
@@ -43,7 +43,9 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False):
             print(await evaluate(1, "import('/tools/test_prop_firm_store_browser.mjs').then(m => m.run())"))
             return
         module = '/tools/test_prop_firm_pass_browser.mjs' if passing else '/tools/test_prop_firm_app_browser.mjs'
-        await evaluate(2, f"import('{module}').then(m => m.setup())")
+        setup_name = 'setupGc' if gc else 'setup'
+        run_name = 'runGc' if gc else 'run'
+        await evaluate(2, f"import('{module}').then(m => m.{setup_name}())")
         await ws.send(json.dumps({'id': 3, 'method': 'Page.navigate', 'params': {'url':
             await evaluate(4, "location.origin + '/app/index.html'")}}))
         while True:
@@ -57,8 +59,8 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False):
         else:
             diagnostic = await evaluate(601, "({stage:window.__BOOT_STAGE__,error:window.__BOOT_ERR__,url:location.href,ready:document.readyState})")
             raise RuntimeError(f'Application boot timed out: {diagnostic}')
-        print(await evaluate(5, f"import('{module}').then(m => m.run())"))
-        if passing: return
+        print(await evaluate(5, f"import('{module}').then(m => m.{run_name}())"))
+        if passing or gc: return
         if screenshot:
             await ws.send(json.dumps({'id': 9, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
             while True:
@@ -85,6 +87,7 @@ def main():
     parser.add_argument('--app', action='store_true')
     parser.add_argument('--screenshot', action='store_true')
     parser.add_argument('--passing', action='store_true')
+    parser.add_argument('--gc', action='store_true')
     args = parser.parse_args()
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
@@ -116,7 +119,7 @@ def main():
                 time.sleep(0.1)
             if page is None: raise RuntimeError('Chrome did not load the test origin')
             screenshot = cache / 'pf-browser-preview.png' if args.screenshot else None
-            asyncio.run(run(page['webSocketDebuggerUrl'], args.app, screenshot, args.passing))
+            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc, screenshot, args.passing, args.gc))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

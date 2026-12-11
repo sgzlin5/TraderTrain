@@ -13,6 +13,7 @@ export class ExamStoreError extends Error {
 function validateRecord(record) {
   const exam = record?.account?.exam;
   if (!record || typeof record.id !== 'string' || !record.id || !exam || exam.version !== 1 ||
+      typeof exam.symbol !== 'string' || !exam.symbol ||
       !['active', 'passed', 'failed'].includes(exam.status) ||
       !Number.isFinite(exam.startTs) || !Number.isFinite(exam.cursor) || exam.cursor < exam.startTs ||
       !Array.isArray(record.account.trades) || !Array.isArray(record.account.orders)) {
@@ -24,9 +25,25 @@ export function validateExamUpdate(previous, next, expectedRevision) {
   validateRecord(previous); validateRecord(next);
   if (previous.revision !== expectedRevision) throw new ExamStoreError('CONFLICT', '考试已在其他窗口更新，请重新加载');
   const a = previous.account.exam, b = next.account.exam;
-  if (next.id !== previous.id || a.startTs !== b.startTs || a.mode !== b.mode || a.endTs !== b.endTs || previous.account.micro !== next.account.micro ||
-      b.cursor < a.cursor || a.status !== 'active') {
+  if (next.id !== previous.id || a.startTs !== b.startTs || a.mode !== b.mode || a.endTs !== b.endTs ||
+      previous.account.micro !== next.account.micro || b.cursor < a.cursor || a.status !== 'active') {
     throw new ExamStoreError('INVALID_TRANSITION', '考试状态不能回退或修改');
+  }
+  // 换考核品种是允许的，但必须留下切换记录：历史不可改写，且只能追加一条、
+  // 从旧品种切到新品种。
+  const before = Array.isArray(a.switches) ? a.switches : [];
+  const after = Array.isArray(b.switches) ? b.switches : [];
+  const same = after.length === before.length && before.every((x, i) =>
+    after[i].ts === x.ts && after[i].from === x.from && after[i].to === x.to);
+  if (b.symbol !== a.symbol) {
+    const last = after[after.length - 1];
+    const ok = after.length === before.length + 1 && before.every((x, i) =>
+      after[i].ts === x.ts && after[i].from === x.from && after[i].to === x.to) &&
+      last && last.from === a.symbol && last.to === b.symbol &&
+      Number.isFinite(last.ts) && last.ts <= b.cursor;
+    if (!ok) throw new ExamStoreError('INVALID_TRANSITION', '换品种必须记录切换点');
+  } else if (!same) {
+    throw new ExamStoreError('INVALID_TRANSITION', '换品种记录不能改写');
   }
 }
 

@@ -1641,3 +1641,30 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 第三方署名 | 图表页实测 Vela 官方链接可见；`Vela-NOTICE.txt` 与上游 NOTICE 文本一致，构建时将三份许可资料嵌入 exe 并附带可读副本 |
 
 #41 通过的是开关和前置条件检查，本地历史仍止于 2026-06-27，**在线自动补缺口未实跑**。LuxAlgo 原版脚本保留署名及独立 CC BY-NC-SA 4.0 许可，不能将公开源码视为付费产品嵌入授权。
+
+## PF 品种解绑、Pine worker 超时修复与三品种行情接入（2026-12-11，隔离环境）
+
+| 判据 | 实测结果 |
+|---|---|
+| 考试品种解绑 | 移除 `XAUUSD` 硬判，改为 `PF_SPECS` 映射（ES→ES/MES、NQ→NQ/MNQ、GC→GC/MGC、XAUUSD→GC/MGC）；`exam.symbol` 写入记录并受 `validateExamUpdate` 保护，中途不可变 |
+| GC 真数据端到端 | 导入 GC 6,546,722 根 / 183.3 MB 后开考：`exam.symbol=GC`、`pointValue=100`、`fee=2.30`；5 手被拒、2 手通过；市价成交后 `realized=-4.60`；状态行显示“GC 标准（GC $100/点 · 最多 4 手）”；退出后交易面板回到普通账户 |
+| Pine worker 超时修复 | `askWorker` 改单飞队列，超时（60 s）**不再回主线程重算**并重建 worker；#36 由 `viaWorker:false / heavyMs 37304`（主线程重跑）变为 `viaWorker:true / 6989 ms` 通过 |
+| 浏览器 `?selftest=1..49` | 隔离 Chrome profile + 独立服务：42 通过、1 未通过（#4）、6 项因 Vela 迁移退场。#4 为**冷启动竞态**：单跑、热库、1→4 序列均通过，只在冷库整轮里复现；失败时 `badge=1` 而 `getIndicators()` 为空，事后探测应用状态正常（1 格、档案已装载、手动添加 `FLOW_VOL` 成功）；该用例在本次改动前的 1–35 轮同样失败，非本轮引入 |
+| 非浏览器回归 | Node 121 通过（新增符号映射 5 例、store 规则 4 例）；`check_js` / `check_refs` 124 文件通过 |
+| PF 浏览器入口 | `store` / `--passing` / `--app` / `--gc` 四种全部 PASS，`--gc` 为本次新增的品种回归入口 |
+| 行情转换 | ES 6,926,401 根 / 185.0 MB、NQ 6,487,338 / 173.4 MB、GC 6,546,722 / 175.0 MB，各 20 个年份分片，末根 2026-12-04 22:00 UTC；`data/bin` 合计 642 MB（目录不入库，`data/manifest.json` 已刷新为 4 个品种） |
+
+自检脚本另加固两处：换页等不到 `__UI_READY__` 时 reload 一次并带 boot 阶段报错；除 #1 外的用例在 boot 后补等数据档案入位（0 格工作区不再连带下一个用例）。仍未完成：原型里的「空仓换品种」（需跨品种游标与合并账本口径）；#4 冷启动竞态的彻底修复（需先定图表重建时机）。
+
+## 空仓换品种（同一考试号 ES/NQ/GC 互切，2026-12-11）
+
+| 判据 | 实测结果 |
+|---|---|
+| 有持仓/挂单不能换 | 持仓中改「换品种」下拉 → 考试仍是 ES，状态栏提示「有持仓时不能换品种」；挂单同理（`setSymbol` 返回 `ok:false`） |
+| 空仓可以换 | 平仓后换到 GC：`exam.symbol=GC`、`contract.pointValue=100`、`fee=2.30`；`exam.switches=[{from:'ES',to:'GC'}]`；已实现盈亏与权益逐分不变 |
+| 账本延续 | ES 那笔 `realized=-3.00`（0.01×50−2×1.75）换品种后原样保留；GC 再下 1 手平掉得 `-3.60`（0.01×100−2×2.30），两点都对 |
+| 游标与图表 | 换品种后图表定位到新品种「同一时刻或其后第一根」，游标不倒退；退出考试画面时图表切回进入时的档案（实测回到 `ES-1m`） |
+| 记录写入 | store 校验只接受「追加一条切换点」，且 `from` 必须是旧品种、`ts` 不大于游标；改写历史或空口改 `symbol` 都被拒（`tools/test_prop_firm_store_rules.mjs` 8 例） |
+| 回归 | Node 125 通过；`check_js`/`check_refs` 124 文件通过；`test_prop_firm_switch_browser.py` PASS；`test_prop_firm_store_browser.py` 默认 / `--passing` / `--gc` / `--app` 全 PASS（`--app` 的重载阶段偶发一次 boot 超时，重跑两次均 PASS） |
+
+实现要点：`PropFirmTrade.setSymbol()` 只管合约与切换点；换图表走 `workspace.setCellSymbol(0, profile)`（临时用 `state._pfSwitching` 放行 `canSeek`），交易面板用新增的 `setTradeUIApp()` 跟新图表实例；`exam.symbol` 由 store 校验保护，`controller.noteProfile()` 让记录里的 `profileId` 跟着换，保证「继续考试」找得到档案。

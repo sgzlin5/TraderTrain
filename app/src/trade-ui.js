@@ -514,6 +514,13 @@ export function setTradeUISim(sim) {
   syncTradeUI();
 }
 
+/** 换图表实例（考试里换品种会重建 cell）：交易面板的下单/平仓都读 ctxRef.app */
+export function setTradeUIApp(app) {
+  if (!ctxRef || !app) return;
+  ctxRef.app = app;
+  syncTradeUI();
+}
+
 /* ---------------- 下单入口（右键菜单 / 面板共用） ---------------- */
 
 function barNow() { try { return ctxRef?.app?.lastBar?.() ?? null; } catch { return null; } }

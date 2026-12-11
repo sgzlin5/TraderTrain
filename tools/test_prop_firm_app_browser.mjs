@@ -158,3 +158,42 @@ export async function afterReload() {
   await waitFor(() => !app.pfController, 'leave random exam');
   return 'PASS: reload recovery, range validation and expiry, random creation';
 }
+
+/* ---- GC 品种：确认考试不再硬判 XAUUSD ---- */
+export async function setupGc() {
+  const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
+    open: 4000 + i / 100, high: 4001 + i / 100, low: 3999 + i / 100, close: 4000 + i / 100, volume: 0 }));
+  const buffer = encode(bars);
+  const chunk = { year: 2026, key: 'fixture/gc-2026', bars: bars.length, first: bars[0].timestamp, last: bars.at(-1).timestamp };
+  await putChunk(chunk.key, buffer);
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' },
+    recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length, bytes: buffer.byteLength,
+    first: chunk.first, last: chunk.last, chunks: [chunk] });
+  await kvSet('ui:live', false); await kvSet('ui:autogap', false); await kvSet('ui:replay', true);
+  return 'GC fixture ready';
+}
+
+export async function runGc() {
+  await waitFor(() => window.__UI_READY__, 'application boot');
+  const app = window.__APP__;
+  assert(app.profile?.symbol === 'GC', 'GC fixture profile not loaded');
+  const cursor = start + 100 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'initial cursor');
+  document.getElementById('btnPfPreview').click();
+  await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
+  document.getElementById('pfMode').value = 'current';
+  document.getElementById('pfPreviewCreate').click();
+  await waitFor(() => app.pfController?.sim, 'create GC exam');
+  assert(app.trade.exam.symbol === 'GC', 'exam did not record the chart symbol');
+  assert(app.trade.contract.pointValue === 100, 'GC must be $100 per point');
+  assert(app.trade.setQtyMode('contracts', 5).ok === false, 'standard GC cap must be 4 lots');
+  assert(app.trade.setQtyMode('contracts', 2).ok === true, 'two GC lots were rejected');
+  const bar = app.app.lastBar();
+  assert(app.trade.openMarket('long', bar.close, bar).ok === true, 'GC order rejected');
+  assert(Math.abs(app.trade.realized + 4.6) < 1e-9, 'GC entry commission is wrong');
+  assert(document.getElementById('pfPreviewStatus').textContent.includes('GC 标准'), 'status line omits the contract');
+  document.getElementById('pfLeave').click();
+  await waitFor(() => !app.pfController, 'leave GC exam');
+  return 'PASS: GC profile opens an exam with the GC contract';
+}

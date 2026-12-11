@@ -35,10 +35,10 @@ export class PropFirmController {
     catch (error) { await this._release(); throw error; }
   }
 
-  async start({ id, startTs, startPrice, micro = false, tag = '', profileId, mode = 'random', endTs = null, coverage = null }) {
+  async start({ id, symbol = 'XAUUSD', startTs, startPrice, micro = false, tag = '', profileId, mode = 'random', endTs = null, coverage = null }) {
     return this._withLease(async () => {
       if (!Number.isFinite(startPrice) || startPrice <= 0 || !profileId) throw new Error('缺少有效行情或数据档案');
-      const sim = new PropFirmTrade({ startTs, startPrice, micro, mode, endTs });
+      const sim = new PropFirmTrade({ startTs, startPrice, micro, symbol, mode, endTs });
       const record = await this.store.createExam({ id, profileId, tag, coverage, createdAt: Date.now(), account: sim.accountSnapshot() });
       this._attach(record, sim);
       return sim;
@@ -49,7 +49,11 @@ export class PropFirmController {
     return this._withLease(async () => {
       const record = await this.store.getActiveExam();
       if (!record) throw new Error('没有进行中的考试');
-      const sim = new PropFirmTrade({ startTs: record.account.exam.startTs, micro: record.account.micro });
+      const sim = new PropFirmTrade({
+        startTs: record.account.exam.startTs,
+        micro: record.account.micro,
+        symbol: record.account.exam.symbol
+      });
       sim.restoreAccount(record.account);
       this._attach(record, sim);
       return { sim, record };
@@ -72,6 +76,12 @@ export class PropFirmController {
       task.then(() => { if (terminal) return this._release(); }).catch(() => {});
       this.onChange(snapshot);
     };
+  }
+
+  /** 换考核品种后更新记录上的档案（下一次写入生效），供“继续考试”找回同一个数据档案。 */
+  noteProfile(profileId) {
+    if (!this.writer || !profileId) return;
+    this.writer.record = { ...this.writer.record, profileId };
   }
 
   async _release() {

@@ -1,5 +1,6 @@
 // CR FLEX 50K rules, independent of the ordinary spot-style simulator.
 // Values are USD per point and per side, respectively.
+// GC/MGC 对应 100 oz 黄金：数据源里的 QGC#C 连续合约也是 100 oz，规格与 GC 相同（已与用户核实）。
 export const PF_CONTRACTS = Object.freeze({
   ES: Object.freeze({ pointValue: 50, fee: 1.75 }),
   NQ: Object.freeze({ pointValue: 20, fee: 1.75 }),
@@ -9,10 +10,32 @@ export const PF_CONTRACTS = Object.freeze({
   MGC: Object.freeze({ pointValue: 10, fee: 0.96 })
 });
 
-// XAUUSD is only a price proxy for GC; the two markets can diverge.
-// The exam applies GC contract specifications to this spot-price series.
-export function pfXauProxyContract(micro = false) {
-  return micro ? PF_CONTRACTS.MGC : PF_CONTRACTS.GC;
+// 哪些行情档案能开考试：三个期货品种，外加 XAUUSD 现货（只能当 GC 的价格代理）。
+const PF_SPECS = Object.freeze({
+  ES: { standard: 'ES', micro: 'MES' },
+  NQ: { standard: 'NQ', micro: 'MNQ' },
+  GC: { standard: 'GC', micro: 'MGC' },
+  XAUUSD: { standard: 'GC', micro: 'MGC' }
+});
+export const PF_SYMBOLS = Object.freeze(Object.keys(PF_SPECS));
+export const PF_TRADABLE = Object.freeze(['ES', 'NQ', 'GC']);
+
+export const pfSymbolSupported = symbol => !!PF_SPECS[String(symbol || '').toUpperCase()];
+
+// XAUUSD 是现货价，和 GC 期货会背离；用它开考试等于套 GC 的合约规格。
+export function pfContractFor(symbol, micro = false) {
+  const spec = PF_SPECS[String(symbol || '').toUpperCase()];
+  if (!spec) throw new RangeError(`不支持的考试品种：${symbol}`);
+  return PF_CONTRACTS[micro ? spec.micro : spec.standard];
+}
+
+/** 考试持仓上限：标准 4 手 / Micro 40 手 */
+export const pfMaxQty = micro => (micro ? 40 : 4);
+
+export function pfContractLabel(symbol, micro = false) {
+  const spec = PF_SPECS[String(symbol || '').toUpperCase()];
+  if (!spec) return String(symbol || '—');
+  return micro ? spec.micro : spec.standard;
 }
 
 const cents = n => Math.round((n + Number.EPSILON) * 100) / 100;
