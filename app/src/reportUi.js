@@ -3,9 +3,10 @@
  */
 import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile } from './report.js';
 import { pfContractFor } from './propFirm.js';
-import { uiEnabled, createFigure } from './uiKit.js';
+import { uiEnabled, createFigure, createDataTable } from './uiKit.js';
 
 let ctx = null;
+let reportTable = null;
 
 export function initReport(deps) {
   ctx = deps;
@@ -121,12 +122,40 @@ function paint() {
     : '<p class="muted">还没有成交。</p>';
 
   $('reportCount').textContent = trades.length ? `${trades.length} 笔` : '';
+  const when = t => (t.closeTs ? new Date(t.closeTs).toISOString().slice(5, 16).replace('T', ' ') : '—');
+  const rowsData = trades.slice().reverse();
+
+  if (uiEnabled) {
+    // 逐笔明细走 kit 的 data-table：可排序、带 tone
+    const columns = [
+      { id: 'when', header: '时间', cell: when, sort: t => t.closeTs ?? 0 },
+      { id: 'side', header: '方向', cell: t => (t.side === 'long' ? '多' : '空') },
+      { id: 'qty', header: '数量', align: 'end', cell: t => String(t.qty), sort: t => t.qty },
+      { id: 'entry', header: '入场', align: 'end', cell: t => String(t.entry), sort: t => t.entry },
+      { id: 'exit', header: '出场', align: 'end', cell: t => String(t.exit), sort: t => t.exit },
+      { id: 'pnl', header: '盈亏', align: 'end', cell: t => money(t.pnl), tone: t => ((t.pnl || 0) >= 0 ? 'profit' : 'loss'), sort: t => t.pnl },
+      { id: 'r', header: 'R', align: 'end', title: 'R 倍数（按入场初损）', cell: t => (t.rMultiple == null ? '—' : `${t.rMultiple}R`), sort: t => t.rMultiple ?? 0 },
+      { id: 'mae', header: 'MAE', align: 'end', title: '最大不利偏移', cell: t => (t.maeR == null ? '—' : `${t.maeR}R`) },
+      { id: 'mfe', header: 'MFE', align: 'end', title: '最大有利偏移', cell: t => (t.mfeR == null ? '—' : `${t.mfeR}R`) }
+    ];
+    if (!reportTable) {
+      reportTable = createDataTable({
+        columns,
+        rowKey: t => `${t.openTs ?? 0}-${t.closeTs ?? 0}-${t.side}-${t.entry}`,
+        sort: { column: 'when', dir: 'desc' },
+        empty: () => { const p = document.createElement('p'); p.className = 'muted'; p.textContent = '还没有成交。'; return p; }
+      });
+      $('reportTrades').replaceChildren(reportTable.el);
+    }
+    reportTable.setRows(rowsData);
+    return;
+  }
+
   const head = `<div class="row head"><span>时间</span><span>方向</span><span>数量</span><span>入场</span><span>出场</span><span>盈亏</span><span>R</span><span>MAE</span><span>MFE</span></div>`;
-  const rows = trades.slice().reverse().map(t => {
-    const when = t.closeTs ? new Date(t.closeTs).toISOString().slice(5, 16).replace('T', ' ') : '—';
+  const rows = rowsData.map(t => {
     const cls = (t.pnl || 0) >= 0 ? 'up' : 'down';
     return `<div class="row">
-      <span>${when}</span><span>${t.side === 'long' ? '多' : '空'}</span><span>${t.qty}</span>
+      <span>${when(t)}</span><span>${t.side === 'long' ? '多' : '空'}</span><span>${t.qty}</span>
       <span>${t.entry}</span><span>${t.exit}</span>
       <span class="${cls}">${money(t.pnl)}</span>
       <span>${t.rMultiple == null ? '—' : `${t.rMultiple}R`}</span>
