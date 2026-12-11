@@ -1494,5 +1494,8 @@ body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px sol
 .report .rep-trades .up{color:#26a69a}.report .rep-trades .down{color:#ef5350}
 
 /* 报告统计格改用 vela-ui figure：四列栅格，窄屏两列 */
-.rep-figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;margin-bottom:12px}
-@media (max-width:520px){.rep-figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rep-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px 14px;margin-bottom:12px}
+.rep-figs > *{min-width:0}
+.rep-figs [data-slot="figure"]{min-width:0}
+.rep-figs [data-slot="figure"] [data-slot="figure-value"],
+.rep-figs [data-slot="figure"] .vela-figure-value{font-size:13px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}

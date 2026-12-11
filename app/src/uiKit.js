@@ -3,7 +3,7 @@
 import {
   createTheme, ensureUIHost, applyTheme,
   createButton, createCard, createBadge, createKbd, createEmpty,
-  createTabs, createToggleGroup, createDropdownMenu, createTooltip, createDrawer, createFigure,
+  createTabs, createToggleGroup, createDropdownMenu, createTooltip, createDrawer, createFigure, createDataTable,
   createToaster, toast
 } from '../vendor/vela-ui/vela-ui.bundle.js';
 
@@ -72,6 +72,6 @@ export function setUiTheme(root = document.body) {
 export {
   createTheme, ensureUIHost, applyTheme,
   createButton, createCard, createBadge, createKbd, createEmpty,
-  createTabs, createToggleGroup, createDropdownMenu, createTooltip, createDrawer, createFigure,
+  createTabs, createToggleGroup, createDropdownMenu, createTooltip, createDrawer, createFigure, createDataTable,
   createToaster, toast
 };

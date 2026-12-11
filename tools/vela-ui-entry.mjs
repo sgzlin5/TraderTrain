@@ -12,4 +12,5 @@ export { createDropdownMenu } from '@luxalgo/vela-ui/dropdown-menu';
 export { createTooltip } from '@luxalgo/vela-ui/tooltip';
 export { createDrawer } from '@luxalgo/vela-ui/drawer';
 export { createFigure } from '@luxalgo/vela-ui/figure';
+export { createDataTable } from '@luxalgo/vela-ui/data-table';
 export { createToaster, toast } from '@luxalgo/vela-ui/toast';
