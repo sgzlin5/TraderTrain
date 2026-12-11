@@ -89,7 +89,7 @@
 | **S1 控制台** | ✅ | 两张卡由 `createCard` 渲染，CTA=`createButton`、状态=`createBadge`、空态=`createEmpty`、构建戳=`createKbd`；1400×900 实测 card 678×448、左右栏 281/330 不重叠；`?ui=legacy` 回到自建卡片（2 张 `.db-card` + `.db-cta`）两态均验证 |
 | **S2 顶栏** | 🟡 起步 | 7 个入口（场次/复盘/数据/统计/挑战/跳转/帮助）已 kit 化（`kitifyButton` 转发原按钮，原监听器不动），按钮高 30 px，点「统计」能打开报告抽屉；周期组、回放按钮、下单面板入口尚未迁移 |
 | **S3 抽屉与表单** | 🟡 部分 | 抽屉框架维持自建（kit 0.4.7 drawer 内容层不参与绘制）；报告侧已全 kit 化（`figure` 9 格、`data-table` 逐笔、`empty` 空态）；下单表单 `number-input`/`select`、面板 6 个 checkbox → `switch`，均由「原元素隐藏保留 + 双向同步」接入；日历与子菜单待换 |
-| **S4 菜单与确认** | ⬜ 未开始 | `ctxMenu.js`、`confirm()/alert()` 5 处待换 `context-menu`/`dialog` |
+| **S4 菜单与确认** | 🟡 部分 | 二次确认已换 kit `dialog`（`confirmKit.js`：Promise<boolean> 契约不变，Esc/背板/✕ 均 false，关闭 260ms 后 destroy，实测同时只有 1 个 positioner）；右键菜单 `ctxMenu.js`（一级 + 二级 `layoutPanel`/`copyDrawPanel`）仍是自建，kit `context-menu` 无二级子菜单能力，待评估 |
 | **S5 收尾** | ⬜ 未开始 | `styles.css` 尚未瘦身；亮色主题未试运行 |
 
 **下一刀的顺序**（每步单独提交、单独回归）：S3a 报告抽屉 → S3b 挑战 → S3c 下单面板 → S3d 数据/导入 → S3e 指标与 Pine → S3f 偏好/会话/迁移 → S4 菜单与确认 → S5 清理。
