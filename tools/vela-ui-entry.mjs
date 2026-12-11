@@ -13,4 +13,6 @@ export { createTooltip } from '@luxalgo/vela-ui/tooltip';
 export { createDrawer } from '@luxalgo/vela-ui/drawer';
 export { createFigure } from '@luxalgo/vela-ui/figure';
 export { createDataTable } from '@luxalgo/vela-ui/data-table';
+export { createNumberInput } from '@luxalgo/vela-ui/number-input';
+export { createSelect } from '@luxalgo/vela-ui/select';
 export { createToaster, toast } from '@luxalgo/vela-ui/toast';
