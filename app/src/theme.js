@@ -118,8 +118,16 @@ export async function saveLayout(layout) {
 
 /** 把版面设置写进 CSS 变量与图表样式（chart 可为空，只改背景） */
 /** 存的颜色若等于「任一主题的默认值」，就视为跟随主题，取当前主题的默认色 */
+/** kit 皮肤（body[data-ui-kit=on]）下的默认涨跌色 = Vela 官方 #089981 / #f23645 */
+const VELA_COLORS = { up: '#089981', down: '#f23645' };
+const isKitSkin = () => { try { return document.body?.dataset?.uiKit === 'on'; } catch { return false; } };
+function themeDefaults(mode) {
+  if (mode === 'dark' && isKitSkin()) return { ...(THEME_DEFAULT_COLORS[mode] || THEME_DEFAULT_COLORS.dark), ...VELA_COLORS };
+  return THEME_DEFAULT_COLORS[mode] || THEME_DEFAULT_COLORS.dark;
+}
+
 function resolveThemeColor(value, key, mode) {
-  const cur = THEME_DEFAULT_COLORS[mode] || THEME_DEFAULT_COLORS.dark;
+  const cur = themeDefaults(mode);
   const isDefault = value === THEME_DEFAULT_COLORS.dark[key] || value === THEME_DEFAULT_COLORS.light[key];
   return (!value || isDefault) ? cur[key] : value;
 }
@@ -136,7 +144,8 @@ export function applyLayout(chart, layout) {
   else document.documentElement.style.removeProperty('--chart-bg');
   if (!chart) return l;
 
-  const gridLine = { color: l.gridColor || DEFAULT_LAYOUT.gridColor, size: 1, style: 'dashed', dashedValue: [2, 5] };
+  const gridDefault = (mode === 'dark' && isKitSkin()) ? '#1f2024' : DEFAULT_LAYOUT.gridColor;
+  const gridLine = { color: l.gridColor || gridDefault, size: 1, style: 'solid', dashedValue: [2, 5] };
   try {
     chart.setStyles({
       grid: {
