@@ -14,8 +14,8 @@
     "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js"
   },
   "devDependencies": {
-    "@luxalgo/vela": "^0.9.3",
-    "@luxalgo/vela-pinets": "^0.3.2",
+    "@luxalgo/vela": "^0.11.2",
+    "@luxalgo/vela-pinets": "^0.3.6",
     "esbuild": "^0.28.2",
     "eslint": "^9.13.0",
     "pinets": "^0.13.1"
