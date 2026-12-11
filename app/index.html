@@ -218,13 +218,26 @@
       </div>
     </section>
     <section>
-      <h3>限价挂单</h3>
+      <h3>挂单</h3>
       <div class="row">
-        <label class="fld"><span>价格</span><input id="limitPrice" type="number" step="0.01" placeholder="价格"></label>
+        <label class="fld"><span>类型</span>
+          <select id="ordKind" title="限价：回踩成交；止损：突破触发；止损限价：先触发再等回踩">
+            <option value="limit">限价</option>
+            <option value="stop">止损（突破）</option>
+            <option value="stopLimit">止损限价</option>
+          </select>
+        </label>
+        <label class="fld"><span id="ordPriceLabel">价格</span><input id="limitPrice" type="number" step="0.01" placeholder="价格"></label>
+      </div>
+      <div class="row" id="ordLimitRow" hidden>
+        <label class="fld"><span>限价</span><input id="ordLimit" type="number" step="0.01" placeholder="触发后的限价"></label>
+      </div>
+      <div class="row">
         <button id="limitBuy" class="btn">挂多</button>
         <button id="limitSell" class="btn">挂空</button>
         <button id="cancelOrders" class="btn ghost">撤单</button>
       </div>
+      <p class="muted" id="ordHint">带止损/止盈的挂单就是括号单（成交后自动挂上）。</p>
     </section>
     <div id="posBox" class="box">无持仓</div>
     <section>

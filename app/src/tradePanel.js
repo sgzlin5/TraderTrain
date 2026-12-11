@@ -269,15 +269,25 @@ function wireTrade() {
     const rec = state.trade.closePos(p, state.app.lastBar(), 'manual');
     if (rec) updateStatus(`平仓 ${rec.side} pnl ${rec.pnl}`);
   };
-  $('limitBuy').onclick = () => {
+  const ordPlace = (side) => {
     const p = num('limitPrice'); if (p == null || !state.trade) return;
-    const result = state.trade.placeLimit('long', p, state.app.lastBar());
-    updateStatus(result?.ok === false ? result.reason : `挂多 @ ${p}`);
+    const kind = $('ordKind')?.value || 'limit';
+    const limit = kind === 'stopLimit' ? num('ordLimit') : null;
+    if (kind === 'stopLimit' && limit == null) { updateStatus('止损限价单要填限价'); return; }
+    const result = state.trade.placeOrder(side, kind, state.app.lastBar(), {
+      price: p, limit, sl: num('sl'), tp: num('tp')
+    });
+    const zh = side === 'long' ? '挂多' : '挂空';
+    if (result?.ok === false) { updateStatus(result.reason); return; }
+    const label = kind === 'stop' ? '止损' : kind === 'stopLimit' ? '止损限价' : '限价';
+    updateStatus(`${zh} ${label} @ ${p}${limit != null ? ` → ${limit}` : ''}`);
   };
-  $('limitSell').onclick = () => {
-    const p = num('limitPrice'); if (p == null || !state.trade) return;
-    const result = state.trade.placeLimit('short', p, state.app.lastBar());
-    updateStatus(result?.ok === false ? result.reason : `挂空 @ ${p}`);
-  };
+  $('limitBuy').onclick = () => ordPlace('long');
+  $('limitSell').onclick = () => ordPlace('short');
+  $('ordKind')?.addEventListener('change', () => {
+    const k = $('ordKind').value;
+    $('ordLimitRow').hidden = k !== 'stopLimit';
+    $('ordPriceLabel').textContent = k === 'stop' || k === 'stopLimit' ? '触发价' : '价格';
+  });
   $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus('已撤未成交挂单'); };
 }

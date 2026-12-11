@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TradeSim } from '../app/src/trade.js';
+
+const bar = (t, o, h, l, c) => ({ timestamp: Date.parse(t), open: o, high: h, low: l, close: c, volume: 1 });
+
+test('stop order triggers on a break and fills at the trigger price', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  const o = sim.placeOrder('long', 'stop', t0, { price: 102, qty: 1 });
+  assert.equal(o.kind, 'stop');
+  sim.onBar(bar('2026-06-01T15:01:00Z', 100.5, 101.5, 100, 101));   // 未触发
+  assert.equal(sim.orders[0].done, false);
+  sim.onBar(bar('2026-06-01T15:02:00Z', 101, 102.5, 100.8, 102.2));  // 触发
+  assert.equal(sim.orders[0].done, true);
+  assert.equal(sim.pos.entry, 102);
+});
+
+test('stop order with a gap fills at the worse open, not the trigger', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeOrder('short', 'stop', t0, { price: 98, qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 95, 96, 94, 95));            // 开盘已跳空到 95
+  assert.equal(sim.pos.entry, 95);
+});
+
+test('stop-limit triggers first, then only fills when price comes back', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeOrder('long', 'stopLimit', t0, { price: 102, limit: 101.5, qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 101, 102.4, 100.9, 102.2));  // 触发
+  assert.equal(sim.orders[0].triggered, true);
+  assert.equal(sim.orders[0].done, false, '触发当根不能成交');
+  assert.equal(sim.pos, null);
+  sim.onBar(bar('2026-06-01T15:02:00Z', 102, 102.1, 101.6, 101.8));  // 回踩到 101.6 ≤ 101.5? 否
+  assert.equal(sim.orders[0].done, false);
+  sim.onBar(bar('2026-06-01T15:03:00Z', 101.8, 101.9, 101.2, 101.4)); // 回踩成交
+  assert.equal(sim.orders[0].done, true);
+  assert.equal(sim.pos.entry, 101.5);
+});
+
+test('bracket order carries SL and TP onto the position', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeBracket('long', 'limit', t0, { price: 99.5, sl: 98, tp: 102, qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 100, 100.2, 99.2, 99.6));
+  assert.equal(sim.pos.entry, 99.5);
+  assert.equal(sim.pos.sl, 98);
+  assert.equal(sim.pos.tp, 102);
+  sim.onBar(bar('2026-06-01T15:02:00Z', 99.6, 102.5, 99.4, 102.2));   // 先到 TP
+  assert.equal(sim.pos, null);
+  assert.equal(sim.trades.at(-1).why, 'TP');
+});
+
+test('bad bracket geometry is rejected', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  assert.equal(sim.placeOrder('long', 'limit', t0, { price: 100, sl: 101 }).ok, false);   // SL 在入场之上
+  assert.equal(sim.placeOrder('long', 'limit', t0, { price: 100, tp: 99 }).ok, false);    // TP 在入场之下
+  assert.equal(sim.placeOrder('short', 'limit', t0, { price: 100, sl: 99 }).ok, false);
+  assert.equal(sim.placeOrder('long', 'stopLimit', t0, { price: 102 }).ok, false);        // 缺限价
+  assert.equal(sim.placeOrder('long', 'limit', t0, { price: 0 }).ok, false);
+  assert.equal(sim.orders.length, 0);
+});
+
+test('limit orders keep the old behaviour (fill at the better of price and open)', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeLimit('long', 99, t0, { qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 98, 98.5, 97.5, 98));         // 跳空低开 → 按 98 成交
+  assert.equal(sim.pos.entry, 98);
+});
