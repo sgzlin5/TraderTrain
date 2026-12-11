@@ -151,9 +151,6 @@
       </svg>
       <span class="lt-txt">最新</span>
     </button>
-    <button aria-label="实时采集（biquote，1 分钟）" id="btnLive" class="icon-btn live-btn" title="实时采集（biquote）：每 3 s 拉一次，收盘那根自动入库" aria-pressed="false">
-      <span class="live-dot" aria-hidden="true"></span><span class="live-txt">实时</span>
-    </button>
     <button aria-label="保存配置到本地（Ctrl+S）" id="btnSave" class="icon-btn save-btn" title="保存配置到本地（Ctrl+S）">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2">
         <path d="M2.6 2.6h8.2l2.6 2.6v8.2H2.6z"/><path d="M5.2 2.6h5v3.6h-5z"/><path d="M4.6 9.4h6.8v3.9H4.6z"/>
@@ -187,7 +184,7 @@
     <div id="chartEmpty" hidden>
       <div class="ce-card">
         <b>还没有行情数据</b>
-        <p>这个窗口的数据空间是空的。去「04 数据」下载一段（外汇/黄金走 Dukascopy，加密走 Binance），或导入本地 CSV / ZIP。</p>
+        <p>这个窗口的数据空间是空的。去「04 数据」导入本地 CSV / ZIP，或把 datain 放到程序旁边（会自动出现在「可导入」列表）。</p>
         <button id="ceGoData" class="btn-primary">打开数据面板</button>
       </div>
     </div>
@@ -438,8 +435,9 @@
     <p id="importMsg" class="msg"></p>
   </section>
 
-  <section>
-    <h3>历史数据下载 <small>Dukascopy + Binance · UTC</small></h3>
+  <section id="dlSection" hidden>
+    <h3>历史数据下载 <small>已停用</small></h3>
+    <p class="muted">在线下载已停用：目前没有稳定可用的数据源。行情请用上面的「导入本地 CSV / ZIP」，或把 <code>data\bin</code> 放到 exe 同级（会自动出现在「可导入」列表）。</p>
     <div class="dl-search">
       <input id="dlSearch" placeholder="搜索标的：XAUUSD / 黄金 / 外汇" autocomplete="off">
       <div id="dlResults" class="dl-results" hidden></div>

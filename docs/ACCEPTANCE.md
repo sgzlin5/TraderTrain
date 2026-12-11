@@ -1678,3 +1678,18 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 修复：候选目录改为「exe 同级 data + 逐级上溯最多 4 层」，其余顺序不变。实测（不带 TT_DATA、隔离 LOCALAPPDATA）：服务端 `/data/manifest.json` 返回 `['ES-1m','GC-1m','NQ-1m','XAUUSD-1m']`；`/data/bin/{ES,NQ,GC}-1m/*-2007.bin` 均 200（8,674,540 / 6,486,480 / 105,700 字节）；许可三件仍复制到 `licenses/`；端口释放正常。
 
 排查提示：面板空不一定是 manifest 内容错——先看 `%LOCALAPPDATA%\TraderTrain\data\manifest.json` 是不是 `profiles: []`，再看 `server.log` 里有没有「没扫到 data/bin」。
+
+## 在线功能下线 + 界面原型复刻（2026-12-12）
+
+在线功能（无稳定数据源）已下线，只保留本地 `data/bin` 与本地导入：
+
+| 判据 | 实测 |
+|---|---|
+| 实时采集入口 | 顶栏 `#btnLive` 已移除，实测 `document.getElementById('btnLive') === null`；`window.__APP__.live === null`、`__TT_LIVE__.status() = {state:'idle'}` |
+| 采集不再自启 | `main.js` 启动不再按 `ui:live` 拉起 feed；`liveUi.startLiveFeed()` 被 `LIVE_DISABLED` 直接挡回；看门狗仅在未停用时才注册 |
+| 启动不联网 | 冷启动加载 `app/index.html` 后 `performance.getEntriesByType('resource')` 里**没有任何外站请求**（只剩 127.0.0.1:8795） |
+| 在线下载 | `04 数据` 的「历史数据下载」整块 `hidden`，标题标「已停用」，文案改为用 `data\bin` 或本地 CSV/ZIP |
+| 自动补缺口 | 启动时的 Dukascopy 补缺口调用已删除 |
+| 回归 | Node 123 通过（删除 `tools/test_live_settlement.mjs`，实时结算用例随功能下线）；`check_js`/`check_refs` 124 文件通过 |
+
+界面原型：`prototype/dashboard.html` 复刻截图版交易台（Vela 顶栏 + 左绘图栏 + 主图 EMA/RMA/成交量 + 右侧下单面板 + 底部区间条），1280×800 下逐块对齐。

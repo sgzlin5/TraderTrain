@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>XAUUSD 15m · 交易台（原型复刻）</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14171c; --panel2:#1a1e24; --line:#242a32; --line2:#2e353f;
+    --txt:#d7dce3; --dim:#7c848f; --dim2:#5b626c;
+    --up:#26a69a; --down:#ef5350; --gold:#f0b429; --blue:#4a90d9;
+    --buy:#2f7d3f; --sell:#8d3a3a;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:12px/1.35 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .app{display:grid;grid-template-rows:40px 40px 1fr 30px;height:100vh}
+
+  /* ---------- 顶栏 ---------- */
+  .top{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:7px;padding-right:10px;margin-right:4px;border-right:1px solid var(--line)}
+  .brand svg{width:18px;height:18px}
+  .brand b{font-size:13px;letter-spacing:.3px;font-weight:600}
+  .tab{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:5px;background:var(--panel2);border:1px solid var(--line)}
+  .tab .sym{color:var(--gold);font-weight:600}
+  .tab .tf{color:var(--dim)}
+  .tab .x{color:var(--dim2);margin-left:4px}
+  .add{width:24px;height:24px;border-radius:5px;color:var(--dim);font-size:15px;line-height:1}
+  .add:hover{background:var(--panel2);color:var(--txt)}
+  .top .sp{flex:1}
+  .ghost{display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:5px;color:var(--dim)}
+  .ghost:hover{background:var(--panel2);color:var(--txt)}
+  .avatar{width:22px;height:22px;border-radius:50%;background:linear-gradient(140deg,#3b82f6,#8b5cf6);
+    display:grid;place-items:center;font-size:10px;color:#fff}
+
+  /* ---------- 工具条 ---------- */
+  .bar{display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .search{display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--line);border-radius:5px;color:var(--dim)}
+  .search b{color:var(--txt);font-weight:500}
+  .tfset{display:flex;align-items:center;gap:2px;padding:2px;border-radius:6px;background:var(--panel2);border:1px solid var(--line)}
+  .tfset button{padding:3px 9px;border-radius:4px;color:var(--dim)}
+  .tfset button.on{background:#2a313b;color:#fff}
+  .tfset button:hover{color:var(--txt)}
+  .icobtn{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;color:var(--dim)}
+  .icobtn:hover{background:var(--panel2);color:var(--txt)}
+  .icobtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5}
+  .chip{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:5px;color:var(--dim)}
+  .chip:hover{background:var(--panel2);color:var(--txt)}
+  .trade-btn{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:5px;
+    background:#1f6feb22;border:1px solid #1f6feb55;color:#7db3ff}
+
+  /* ---------- 主体 ---------- */
+  .main{display:grid;grid-template-columns:44px 1fr 300px;min-height:0}
+
+  /* 左侧绘图栏 */
+  .rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;
+    align-items:center;gap:2px;padding:6px 0;overflow:hidden}
+  .rail button{width:32px;height:32px;border-radius:5px;display:grid;place-items:center;color:var(--dim)}
+  .rail button.on{background:#2a313b;color:#fff}
+  .rail button:hover{color:var(--txt);background:var(--panel2)}
+  .rail svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+  .rail .sep{width:20px;height:1px;background:var(--line);margin:4px 0}
+
+  /* 图表 */
+  .chart{position:relative;display:grid;grid-template-rows:auto 1fr;min-width:0;background:var(--bg)}
+  .plot{position:relative;min-height:0}
+  .plot canvas{position:absolute;inset:0}
+  .ovl{position:absolute;left:58px;top:6px;display:flex;flex-direction:column;gap:9px;pointer-events:none;z-index:2}
+  .ovl > *{pointer-events:auto}
+  .chead{display:flex;align-items:center;gap:10px;padding:7px 10px 4px;font-size:12px;white-space:nowrap}
+  .coin{width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd76a,#c8920f);border:1px solid #e0b13a}
+  .chead .sym{color:#fff;font-weight:600}
+  .chead .cls{color:var(--dim2);font-size:10px;letter-spacing:.4px}
+  .chead .kv{color:var(--dim)}
+  .chead .kv b{color:#cfd6de;font-weight:500}
+  .chead .up{color:var(--up)}
+  .legend{display:flex;flex-direction:column;gap:3px;font-size:11px;pointer-events:none}
+  .legend .row{display:flex;align-items:center;gap:6px}
+  .legend .dot{width:7px;height:7px;border-radius:50%}
+  .legend .name{color:#b9c0c9}
+  .legend .val{color:var(--dim)}
+  .simtag{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--dim)}
+  .simtag .p{width:6px;height:6px;border-radius:50%;background:#26a69a}
+
+  .qorder{width:132px;border:1px solid var(--line2);border-radius:4px;overflow:hidden;background:#11141a}
+  .qorder .h{display:flex;align-items:center;justify-content:space-between;padding:3px 6px;border-bottom:1px solid var(--line);color:var(--dim);font-size:10px}
+  .qorder .b{display:grid;grid-template-columns:1fr 1fr}
+  .qorder .b>button{padding:7px 0;font-size:11px;line-height:1.25}
+  .qorder .sell{background:var(--sell);color:#ffd9d9}
+  .qorder .buy{background:var(--buy);color:#d9ffe2}
+  .qorder .b span{display:block;font-size:9px;opacity:.8}
+
+  canvas{display:block;width:100%;height:100%}
+  @media (max-width:1120px){
+    .main{grid-template-columns:40px 1fr 264px}
+    .cell .v{font-size:11px}
+    .price .p{font-size:17px}
+    .bar .trade-btn, .bar .chip:first-of-type{display:none}
+  }
+
+  /* 右栏 */
+  .side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .side .hd{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--line);color:#cfd6de}
+  .side .hd .x{color:var(--dim2)}
+  .scroll{overflow:auto;padding:8px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px 10px;margin-bottom:8px}
+  .card .ct{display:flex;align-items:center;justify-content:space-between;color:#cfd6de;margin-bottom:8px}
+  .card .ct .m{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:10px}
+  .card .ct .m i{width:6px;height:6px;border-radius:50%;background:#26a69a}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+  .cell .k{color:var(--dim);font-size:10px}
+  .cell .v{color:#eef2f7;font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
+  .hint{color:var(--dim2);font-size:10px;margin-top:6px}
+  .price{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px}
+  .price .p{font-size:20px;font-variant-numeric:tabular-nums;color:#fff}
+  .price .chg{font-size:11px;color:var(--up)}
+  .preset{display:flex;align-items:center;justify-content:space-between;color:var(--dim);font-size:11px;margin-bottom:10px}
+  .preset select{background:#11141a;color:var(--txt);border:1px solid var(--line2);border-radius:4px;padding:3px 6px}
+  .bs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  .bs .sell{background:#7f2f2f;border-radius:5px;padding:10px 0;color:#ffd9d9;font-size:13px}
+  .bs .buy{background:#1f6b34;border-radius:5px;padding:10px 0;color:#d9ffe2;font-size:13px}
+  .segs{display:flex;gap:2px;padding:2px;background:#11141a;border:1px solid var(--line);border-radius:5px;margin-bottom:10px}
+  .segs button{flex:1;padding:4px 0;border-radius:4px;color:var(--dim);font-size:11px}
+  .segs button.on{background:#2a313b;color:#fff}
+  .qty{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;color:var(--dim);font-size:11px}
+  .qtyrow{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:6px}
+  .qtybox{display:flex;align-items:center;border:1px solid var(--line2);border-radius:5px;background:#11141a;padding:0 8px}
+  .qtybox input{width:100%;background:none;border:0;color:#fff;font-size:16px;padding:6px 0;outline:none}
+  .unit{color:var(--dim);font-size:10px;white-space:nowrap}
+  .pct{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 0 8px}
+  .pct button{padding:4px 0;border:1px solid var(--line);border-radius:4px;color:var(--dim);font-size:11px}
+  .pct button.on{background:#2a313b;color:#fff;border-color:var(--line2)}
+  .kvline{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:3px}
+  .kvline b{color:#cfd6de;font-weight:500}
+  .badge{display:inline-block;padding:1px 5px;border-radius:3px;background:#2a313b;color:#9aa3ae;font-size:10px}
+  .switchrow{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);margin-top:8px;color:#cfd6de}
+  .sw{width:34px;height:18px;border-radius:9px;background:#1f6feb;position:relative}
+  .sw::after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+  .sw.off{background:#3a424d}.sw.off::after{left:2px;right:auto}
+  .foot{color:var(--dim2);font-size:10px;line-height:1.5;margin-top:8px}
+
+  /* 底部 */
+  .bottom{display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--panel);border-top:1px solid var(--line);font-size:11px;color:var(--dim)}
+  .ranges{display:flex;gap:2px}
+  .ranges button{padding:3px 8px;border-radius:4px;color:var(--dim)}
+  .ranges button.on{background:#2a313b;color:#fff}
+  .bottom .sp{flex:1}
+  .clock{color:#cfd6de;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 顶栏 -->
+  <div class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32"><path d="M4 26 L16 6 L28 26" fill="none" stroke="#e6e9ee" stroke-width="2.4" stroke-linejoin="round"/><path d="M11 26 L16 17 L21 26" fill="none" stroke="#e6e9ee" stroke-width="1.6" stroke-linejoin="round" opacity=".55"/></svg>
+      <b>Vela</b>
+    </div>
+    <div class="tab"><span class="sym">XAUUSD</span><span class="tf">15m</span><span class="x">✕</span></div>
+    <button class="add" title="新建图表">＋</button>
+    <div class="sp"></div>
+    <div class="ghost">◱ 反馈 ▾</div>
+    <div class="avatar">L</div>
+  </div>
+
+  <!-- 工具条 -->
+  <div class="bar">
+    <div class="search">🔍 <b>XAUUSD</b> ⊕</div>
+    <div class="tfset">
+      <button>1m</button><button>5m</button><button class="on">15m</button><button>30m</button><button>4h</button><button>˅</button>
+    </div>
+    <button class="icobtn" title="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5"/></svg></button>
+    <button class="icobtn" title="分屏"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+    <button class="icobtn" title="截图"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.2"/></svg></button>
+    <button class="icobtn" title="撤销"><svg viewBox="0 0 24 24"><path d="M9 7H5v-4M5 7c3-3 8-3 11 0"/></svg></button>
+    <button class="icobtn" title="重做"><svg viewBox="0 0 24 24"><path d="M15 7h4v-4M19 7c-3-3-8-3-11 0"/></svg></button>
+    <div class="chip">⤢ 专注 ▾</div>
+    <div class="trade-btn">▦ 交易 ▾</div>
+    <div class="sp"></div>
+    <div class="chip">▤ 下单面板</div>
+    <button class="icobtn">✕</button>
+    <button class="icobtn">◫</button>
+  </div>
+
+  <!-- 主体 -->
+  <div class="main">
+
+    <!-- 左栏 -->
+    <div class="rail">
+      <button class="on" title="选择">↖</button>
+      <button title="十字"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></button>
+      <button title="趋势线"><svg viewBox="0 0 24 24"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="1.6"/><circle cx="20" cy="5" r="1.6"/></svg></button>
+      <button title="水平线"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg></button>
+      <button title="通道"><svg viewBox="0 0 24 24"><path d="M4 17L20 7M4 21L20 11"/></svg></button>
+      <button title="矩形"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></svg></button>
+      <button title="斐波那契"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 11h18M3 16h18M3 20h18"/></svg></button>
+      <button title="文本">T</button>
+      <div class="sep"></div>
+      <button title="射线"><svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><circle cx="4" cy="18" r="1.5"/></svg></button>
+      <button title="箭头"><svg viewBox="0 0 24 24"><path d="M4 16L20 8M20 8l-4 0M20 8l0 4"/></svg></button>
+      <button title="星标">☆</button>
+      <button title="圆"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+      <button title="三角"><svg viewBox="0 0 24 24"><path d="M12 5l7 13H5z"/></svg></button>
+      <div class="sep"></div>
+      <button title="测量"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="1"/><path d="M7 9v3M11 9v3M15 9v3M19 9v3"/></svg></button>
+      <button title="磁吸"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4"/></svg></button>
+      <button title="删除"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg></button>
+    </div>
+
+    <!-- 图表 -->
+    <div class="chart">
+      <div class="chead">
+        <span class="coin"></span>
+        <span class="sym">XAUUSD</span>
+        <span class="cls">· COMMODITIES ·</span><span class="cls">15m</span>
+        <span class="kv">开 <b>3,652.000</b></span>
+        <span class="kv">高 <b>3,657.435</b></span>
+        <span class="kv">低 <b>3,651.855</b></span>
+        <span class="kv">收 <b>3,653.920</b></span>
+        <span class="up">+1.920 (+0.05%)</span>
+      </div>
+
+      <div class="plot">
+      <div class="ovl">
+      <div class="simtag"><span class="p"></span>模拟交易 <span style="color:#3a424d">·</span> 模拟</div>
+
+      <div class="qorder">
+        <div class="h"><span>▪ 模拟交易</span><span>% 权益 ▾</span></div>
+        <div class="b">
+          <button class="sell">卖出<span>25</span></button>
+          <button class="buy">买入<span>市价单</span></button>
+        </div>
+      </div>
+
+      <div class="legend">
+        <div class="row"><span class="dot" style="background:#f0b429"></span><span class="name">EMA</span><span class="val">3657.761</span></div>
+        <div class="row"><span class="dot" style="background:#4a90d9"></span><span class="name">RMA</span><span class="val">3674.963</span></div>
+        <div class="row"><span class="dot" style="background:#8b95a3"></span><span class="name">成交量</span><span class="val">1.00万</span></div>
+        <div class="row"><span class="name" style="color:#9aa3ae">Structure &amp; Trend Dashboard</span></div>
+      </div>
+      </div>
+      <canvas id="cv"></canvas>
+      </div>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="side">
+      <div class="hd"><span>下单面板</span><span class="x">✕</span></div>
+      <div class="scroll">
+
+        <div class="card">
+          <div class="ct"><span>模拟交易 ▾</span><span class="m"><i></i>模拟</span></div>
+          <div class="grid2">
+            <div class="cell"><div class="k">余额</div><div class="v">US$1,00,000.00</div></div>
+            <div class="cell"><div class="k">权益</div><div class="v">US$1,00,000.00</div></div>
+            <div class="cell"><div class="k">浮动盈亏</div><div class="v">US$0.00</div></div>
+            <div class="cell"><div class="k">今日 (UTC)</div><div class="v">US$0.00</div></div>
+          </div>
+          <div class="hint">Margin used US$0.00 of US$100,000.00</div>
+        </div>
+
+        <div class="card">
+          <div class="price"><span class="p">XAUUSD</span><span style="font-size:18px">3,690.51</span></div>
+          <div class="preset">预设 <select><option>无</option></select></div>
+          <div class="bs"><button class="sell">卖出</button><button class="buy">买入</button></div>
+          <div class="segs"><button class="on">市价单</button><button>限价单</button><button>止损单</button></div>
+          <div class="qty"><span>数量</span><span>% 权益</span></div>
+          <div class="qtyrow">
+            <div class="qtybox"><input value="25"><span class="unit">盎司</span></div>
+            <div class="segs" style="margin:0"><button class="on">美元</button><button>% 权益</button></div>
+          </div>
+          <div class="pct"><button>5%</button><button>10%</button><button class="on">25%</button><button>50%</button></div>
+          <div class="hint">Margin covers up to 540 盎司</div>
+          <div class="kvline"><span>订单价值</span><b>≈US$498,218.18</b></div>
+          <div class="kvline"><span>保证金</span><b>≈US$24,910.91</b></div>
+          <div class="kvline"><span>占权益</span><b>25% · 135 盎司</b></div>
+          <div class="segs" style="margin:8px 0 0"><button class="on">价格</button><button>%</button><button>Tick</button><button>ATR</button><button>S 风险</button></div>
+        </div>
+
+        <div class="card">
+          <div class="kvline" style="margin:0"><span>i-1轴</span><span class="badge">i-1轴</span></div>
+          <div class="switchrow"><span>下单前确认</span><span class="sw"></span></div>
+          <div class="switchrow"><span>紧急停止</span><span class="sw off"></span></div>
+          <div class="foot">模拟账户的限额已为你设好：可交易任何以美元计价的品种，每个持仓的价格 × 数量不超过你的权益。</div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部 -->
+  <div class="bottom">
+    <div class="ranges">
+      <button class="on">1D</button><button>7D</button><button>1M</button><button>3M</button><button>6M</button><button>YTD</button><button>1Y</button><button>5Y</button><button>全部</button>
+    </div>
+    <div class="sp"></div>
+    <span class="clock" id="clock">15:46:52</span>
+    <span>UTC+8</span>
+    <span>RTH ⌄</span>
+  </div>
+</div>
+
+<script>
+/* 复刻原型用的合成 15m 数据：先涨到 3830 附近，再一路跌到 3660，尾段 V 形拉起。 */
+const N = 240;
+function makeBars() {
+  const bars = [];
+  let price = 3650, t = Date.parse('2026-12-10T20:00:00Z');
+  for (let i = 0; i < N; i++) {
+    let drift;
+    if (i < 34) drift = 5.2;                                  // 上行
+    else if (i < 44) drift = -6.5;                            // 见顶回落
+    else if (i < 168) drift = -1.55 + Math.sin(i / 7) * 0.9;  // 主跌
+    else if (i < 186) drift = -6.2;                           // 探底
+    else drift = 3.4;                                         // V 反
+    const open = price;
+    const close = open + drift + (Math.random() - 0.5) * 2.4;
+    const wick = 2.2 + Math.random() * 3.4;
+    const high = Math.max(open, close) + wick;
+    const low = Math.min(open, close) - wick;
+    const vol = 40 + Math.abs(close - open) * 9 + Math.random() * 60;
+    bars.push({ t, o: open, h: high, l: low, c: close, v: vol });
+    t += 15 * 60000;
+    price = close;
+  }
+  return bars;
+}
+const bars = makeBars();
+// 让最后一根收在 3690.5 附近，和原型右侧现价标签一致
+{ const d = 3690.5 - bars[bars.length - 1].c;
+  for (const b of bars) { b.o += d; b.h += d; b.l += d; b.c += d; } }
+
+function ema(vals, n) {
+  const k = 2 / (n + 1), out = [];
+  let prev = vals[0];
+  for (const v of vals) { prev = v * k + prev * (1 - k); out.push(prev); }
+  return out;
+}
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+function draw() {
+  const rect = cv.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(200, rect.width), H = Math.max(160, rect.height);
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const padR = 58, padB = 22, padL = 8;
+  const plotW = W - padR - padL, plotH = H - padB - 10;
+  const vis = bars.slice(-150);
+  let hi = -1e9, lo = 1e9;
+  for (const b of vis) { hi = Math.max(hi, b.h); lo = Math.min(lo, b.l); }
+  const pad = (hi - lo) * 0.12; hi += pad; lo -= pad;
+
+  const xOf = i => padL + (i + 0.5) * (plotW / vis.length);
+  const yOf = p => 10 + (hi - p) / (hi - lo) * plotH;
+  const bw = Math.max(2, (plotW / vis.length) * 0.62);
+
+  // 网格 + 右侧价格轴
+  ctx.font = '10px "Segoe UI",sans-serif';
+  ctx.textBaseline = 'middle';
+  const step = 20;
+  for (let p = Math.ceil(lo / step) * step; p <= hi; p += step) {
+    const y = yOf(p);
+    ctx.strokeStyle = '#1b2027'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillStyle = '#6b7480'; ctx.textAlign = 'left';
+    ctx.fillText(p.toFixed(1), W - padR + 6, y);
+  }
+
+  // 成交量（底部 18%）
+  const volH = plotH * 0.16, volTop = H - padB - volH;
+  const maxV = Math.max(...vis.map(b => b.v));
+  vis.forEach((b, i) => {
+    const x = xOf(i), h = (b.v / maxV) * volH * 0.9;
+    ctx.fillStyle = b.c >= b.o ? 'rgba(38,166,154,.5)' : 'rgba(239,83,80,.5)';
+    ctx.fillRect(x - bw / 2, H - padB - h, bw, h);
+  });
+
+  // K 线
+  vis.forEach((b, i) => {
+    const x = xOf(i), up = b.c >= b.o;
+    ctx.strokeStyle = ctx.fillStyle = up ? '#26a69a' : '#ef5350';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
+    const y1 = yOf(Math.max(b.o, b.c)), y2 = yOf(Math.min(b.o, b.c));
+    ctx.fillRect(x - bw / 2, y1, bw, Math.max(1, y2 - y1));
+  });
+
+  // EMA / RMA
+  const closes = vis.map(b => b.c);
+  const xs = (arr, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+    arr.forEach((v, i) => { const x = xOf(i), y = yOf(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  };
+  xs(ema(closes, 21), 'rgba(240,180,41,.95)');
+  xs(ema(closes, 55), 'rgba(74,144,217,.9)');
+
+  // 现价线
+  const last = vis[vis.length - 1];
+  const yl = yOf(last.c);
+  ctx.strokeStyle = 'rgba(120,200,170,.55)'; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(padL, yl); ctx.lineTo(W - padR, yl); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 右侧价格标签：现价 + 两条挂单价（原型里的 3690.505 / 3671.645 / 3665.488）
+  const tagW = 62;
+  const putTag = (y, txt, bg, extra) => {
+    ctx.fillStyle = bg;
+    ctx.fillRect(W - padR + 2, y - 7, tagW, 14);
+    ctx.fillStyle = '#eaf2ee'; ctx.textAlign = 'right';
+    ctx.fillText(txt, W - padR + tagW - 3, y);
+    if (extra) { ctx.fillStyle = '#9fb3a9'; ctx.textAlign = 'left'; ctx.fillText(extra, W - padR + tagW + 6, y); }
+  };
+  putTag(yl, last.c.toFixed(3), '#1f6f4a', '');
+  ctx.fillStyle = '#0e1216'; ctx.fillRect(W - padR + 4, yl + 8, 26, 12);
+  ctx.fillStyle = '#8fe3c4'; ctx.textAlign = 'right';
+  ctx.fillText('13:08', W - padR + 28, yl + 15);
+  putTag(yl + 24, (last.c - 18.86).toFixed(3), '#2a7f57', '');
+  putTag(yl + 42, (last.c - 25.02).toFixed(3), '#2a7f57', '');
+
+  // 时间轴
+  ctx.textAlign = 'center'; ctx.fillStyle = '#6b7480';
+  const marks = [[6, '16:00'], [34, '20:00'], [62, '12月11日'], [96, '04:00'], [124, '08:00'], [146, '13:00']];
+  marks.forEach(([i, label]) => ctx.fillText(label, xOf(i), H - 8));
+  // 日期标签
+  ctx.fillStyle = '#2a313b';
+  ctx.fillRect(xOf(140) - 62, H - 17, 124, 14);
+  ctx.fillStyle = '#c9d1da';
+  ctx.fillText('26年12月11日周五 13:00', xOf(140), H - 10);
+}
+
+addEventListener('resize', draw);
+draw();
+
+const clock = document.getElementById('clock');
+let sec = 0;
+setInterval(() => {
+  const d = new Date(Date.parse('2026-12-11T07:46:52Z') + (sec++) * 1000);
+  clock.textContent = d.toISOString().slice(11, 19);
+}, 1000);
+</script>
+</body>
+</html>
