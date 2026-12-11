@@ -1471,3 +1471,22 @@ body.desk #rpSession{display:inline-flex;gap:4px;align-items:center}
 body.desk #rpSession[hidden]{display:none}
 body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px solid var(--line);border-radius:4px;
   color:var(--text);font-size:11px;padding:2px 4px}
+
+/* 会话报告 */
+.report .rep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.report .rep-stats .cell{background:var(--surface-2,#171b21);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+.report .rep-stats .k{font-size:10px;color:var(--muted)}
+.report .rep-stats .v{font-size:13px;font-variant-numeric:tabular-nums;color:var(--text)}
+.report .rep-stats .v.up{color:#26a69a}.report .rep-stats .v.down{color:#ef5350}
+.report .rep-eq{width:100%;height:180px;display:block;border:1px solid var(--line);border-radius:6px;background:var(--surface-2,#14181e)}
+.report .rep-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;font-size:10px}
+.report .rep-cal .d{padding:4px;border-radius:4px;background:var(--surface-2,#171b21);border:1px solid var(--line);
+  display:flex;flex-direction:column;gap:2px;min-height:34px}
+.report .rep-cal .d .day{color:var(--muted)}
+.report .rep-cal .d .pnl{font-variant-numeric:tabular-nums}
+.report .rep-cal .d.win .pnl{color:#26a69a}.report .rep-cal .d.loss .pnl{color:#ef5350}
+.report .rep-trades{display:flex;flex-direction:column;gap:3px;font-size:11px}
+.report .rep-trades .row{display:grid;grid-template-columns:1.1fr .6fr .5fr .7fr .7fr .8fr .6fr 1fr 1fr;gap:6px;
+  padding:4px 6px;border-radius:4px;background:var(--surface-2,#171b21)}
+.report .rep-trades .row.head{background:transparent;color:var(--muted);font-size:10px}
+.report .rep-trades .up{color:#26a69a}.report .rep-trades .down{color:#ef5350}
