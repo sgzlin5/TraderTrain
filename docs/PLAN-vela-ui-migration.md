@@ -88,7 +88,7 @@
 | **S0 接入** | ✅ | `@luxalgo/vela-ui@0.4.7`；`tools/vela-ui-entry.mjs` → `app/vendor/vela-ui/vela-ui.bundle.js`（223 KB minified ESM）；`app/src/uiKit.js` 提供 `createTheme`（accent `#b6efff` / radius `md` / surface token）、`ensureUIHost`、`?ui=legacy` 灰度；`tools/check_refs.mjs` 新增“禁止裸 `@luxalgo/*` import”断言（`journalAdapter.js` 作为打包源白名单），`REFS OK (136 files)` |
 | **S1 控制台** | ✅ | 两张卡由 `createCard` 渲染，CTA=`createButton`、状态=`createBadge`、空态=`createEmpty`、构建戳=`createKbd`；1400×900 实测 card 678×448、左右栏 281/330 不重叠；`?ui=legacy` 回到自建卡片（2 张 `.db-card` + `.db-cta`）两态均验证 |
 | **S2 顶栏** | 🟡 起步 | 7 个入口（场次/复盘/数据/统计/挑战/跳转/帮助）已 kit 化（`kitifyButton` 转发原按钮，原监听器不动），按钮高 30 px，点「统计」能打开报告抽屉；周期组、回放按钮、下单面板入口尚未迁移 |
-| **S3 抽屉与表单** | ⬜ 未开始 | 12 个 `.panel.drawer` 待逐个替换；每面板需补一条浏览器用例 |
+| **S3 抽屉与表单** | 🟡 试做两次后回滚 | 报告抽屉两次用 `createDrawer` 都因内容层不参与绘制回滚（详见下方 S3a）；计划改为「抽屉自建 + 内部换 `figure`/`data-table`/`empty`」 |
 | **S4 菜单与确认** | ⬜ 未开始 | `ctxMenu.js`、`confirm()/alert()` 5 处待换 `context-menu`/`dialog` |
 | **S5 收尾** | ⬜ 未开始 | `styles.css` 尚未瘦身；亮色主题未试运行 |
 
