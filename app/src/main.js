@@ -40,6 +40,7 @@ import * as archiveUi from './archiveUi.js';  // [7e] 复盘档案面板
 import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
+import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import * as prefsUi from './prefsUi.js';  // [7i] 配置存档 + 主题
 import * as drawStyleUi from './drawStyleUi.js';  // [7k] 绘图样式面板
@@ -92,7 +93,7 @@ const MB = (n) => +(n / 1048576).toFixed(1);
 const store = new SessionStore();
 
 const state = {
-  manifest: null, profiles: [], profile: null, importing: null,
+  manifest: null, profiles: [], profile: null, importing: null, replayCfg: normalizeReplayCfg({}),
   trade: null, marks: [],
   session: null, sessions: [], pineEntry: null, prevPos: null,
   layout: normalize(null), theme: 'dark', indCat: 'key', indQuery: '', layoutPanes: 1,
@@ -180,7 +181,14 @@ function wsOptions(tabId = null) {
     },
     beforeAdvance: async () => {
       const sim = state.pfController?.sim;
-      if (!sim || sim.exam.mode !== 'range') return true;
+      if (!sim || sim.exam.mode !== 'range') {
+        // 固定时段模式：游标在窗口外 → 直接落到下一段窗口起点（同一根内不撮合）
+        if (state.replayCfg?.kind === 'session' && state.replay) {
+          const target = await sessionSkip(state.replay.cursor, state.replayCfg, state.replay.source);
+          if (target) { await state.replay.setStart(target, { enter: true }); return false; }
+        }
+        return true;
+      }
       try {
         const [next] = await state.replay.source.nextBars(sim.exam.cursor, 1);
         if (sim !== state.pfController?.sim || sim.suspended) return false;
@@ -221,6 +229,10 @@ function wsOptions(tabId = null) {
 /** 分屏时点某格的品种标签 → 选这一格要看的品种 */
 function openCellSymbolPicker(i) {
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
+  if ((state.workspace?.cells?.length || 0) > 1 && i === 0) {
+    updateStatus('第 1 格是主图（时间与回放跟着它走），请点右侧对照图的品种名来换');
+    return;
+  }
   const menu = $('cellSymMenu') || (() => {
     const el = document.createElement('div');
     el.id = 'cellSymMenu';
@@ -530,6 +542,10 @@ function applyThemePaneLayout() {
 function bindActiveCell() {
   const ws = state.workspace;
   if (!ws) return;
+  // [P0] 分屏时回放时钟跟随第 1 格；交易也只对第 1 格，对照图只看不交易
+  if ((ws.cells?.length || 0) > 1) {
+    try { setTradeUIApp(ws.cells[0].app); } catch {}
+  }
   hideOvBar();
   renderPeriods();
   renderTools();
@@ -2176,6 +2192,128 @@ async function loadProfile(profile) {
   state._appReady?.(true);
 }
 
+/* ---------------- 回放方式（连续 / 固定时段 / 随机日） ---------------- */
+function wireReplayModes() {
+  const mode = $('rpMode'), sess = $('rpSession'), reroll = $('rpReroll');
+  if (!mode) return;
+  const sync = () => {
+    const cfg = state.replayCfg = normalizeReplayCfg(state.replayCfg || {});
+    mode.value = cfg.kind;
+    sess.hidden = cfg.kind !== 'session';
+    reroll.hidden = cfg.kind !== 'random';
+    $('rpStartHM').value = cfg.start;
+    $('rpEndHM').value = cfg.end;
+  };
+  const save = () => { try { kvSet('ui:replayMode', state.replayCfg); } catch {} };
+  mode.onchange = () => {
+    state.replayCfg = normalizeReplayCfg({ ...state.replayCfg, kind: mode.value });
+    sync(); save();
+    updateStatus(`回放方式：${mode.selectedOptions[0].textContent}`);
+  };
+  for (const id of ['rpStartHM', 'rpEndHM']) {
+    $(id).onchange = () => {
+      state.replayCfg = normalizeReplayCfg({ ...state.replayCfg, start: $('rpStartHM').value, end: $('rpEndHM').value });
+      sync(); save();
+    };
+  }
+  $('rpNextDay').onclick = async () => {
+    if (state.pfController) { updateStatus('考试进行中不能跳日'); return; }
+    const ts = await nextDayStart(state.replay?.cursor, state.replayCfg, state.replay?.source);
+    if (!ts) { updateStatus('没有更晚的行情'); return; }
+    await state.replay.setStart(ts, { enter: true });
+    updateStatus('已跳到下一交易日');
+  };
+  reroll.onclick = async () => {
+    if (state.pfController) { updateStatus('考试进行中不能换天'); return; }
+    const ts = await randomDayStart(state.profile, state.replayCfg, state.replay?.source);
+    if (!ts) { updateStatus('取不到随机交易日'); return; }
+    await state.replay.setStart(ts, { enter: true });
+    updateStatus('已换一天');
+  };
+  sync();
+  (async () => {
+    try {
+      const saved = await kvGet('ui:replayMode');
+      if (saved && typeof saved === 'object') {
+        state.replayCfg = normalizeReplayCfg({ ...state.replayCfg, ...saved });
+        sync();
+      }
+    } catch {}
+  })();
+}
+
+/* ---------------- 跳转时刻（纽约时间，最近 3 个） ---------------- */
+const JUMP_RECENT_KEY = 'ui:jumpRecent';
+
+function jumpBlockedReason() {
+  const sim = state.trade;
+  if (state.pfController) return '考试进行中不能跳转';
+  if (sim?.pos) return '有持仓时不能跳转';
+  if ((sim?.orders || []).some(o => !o.done)) return '有挂单时不能跳转';
+  return null;
+}
+
+async function jumpToClock(hhmm) {
+  const minutes = parseHM(hhmm);
+  if (minutes == null) { updateStatus('时间格式不对'); return false; }
+  const blocked = jumpBlockedReason();
+  if (blocked) { updateStatus(blocked); return false; }
+  const first = state.profile?.first, last = state.profile?.last;
+  const cursor = state.replay?.cursor ?? last;
+  if (!Number.isFinite(cursor) || !Number.isFinite(last)) { updateStatus('还没有行情'); return false; }
+  let day = pfEasternTime(cursor).day;
+  let ts = etAt(day, minutes);
+  if (!Number.isFinite(ts) || ts > last) { day = addDays(day, -1); ts = etAt(day, minutes); }
+  if (!Number.isFinite(ts) || ts < first) { updateStatus('这个时刻没有行情'); return false; }
+  const hit = await snapForward(state.replay.source, ts);
+  if (!hit) { updateStatus('这个时刻没有行情'); return false; }
+  await state.replay.setStart(hit, { enter: true });
+  updateStatus(`已跳到 ${hhmm}（纽约时间）`);
+  const list = [hhmm, ...((state._jumpRecent || []).filter(t => t !== hhmm))].slice(0, 3);
+  state._jumpRecent = list;
+  try { await kvSet(JUMP_RECENT_KEY, list); } catch {}
+  renderJumpRecent();
+  return true;
+}
+
+function renderJumpRecent() {
+  const box = $('jpRecent');
+  if (!box) return;
+  const list = state._jumpRecent || [];
+  box.innerHTML = list.length ? '' : '<span class="muted" style="font-size:10px">最近用过的时刻会出现在这里</span>';
+  for (const t of list) {
+    const b = document.createElement('button');
+    b.textContent = t;
+    b.onclick = () => jumpToClock(t);
+    box.appendChild(b);
+  }
+}
+
+function wireJumpPop() {
+  const pop = $('jumpPop'), btn = $('wsJump');
+  if (!pop || !btn) return;
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    pop.style.left = `${Math.round(Math.min(r.left, window.innerWidth - 250))}px`;
+    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+  };
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) { place(); renderJumpRecent(); }
+  };
+  document.addEventListener('mousedown', (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) pop.hidden = true;
+  });
+  $('jpGo').onclick = async () => {
+    if (await jumpToClock($('jpTime').value)) pop.hidden = true;
+  };
+  (async () => {
+    try { const saved = await kvGet(JUMP_RECENT_KEY); if (Array.isArray(saved)) state._jumpRecent = saved.slice(0, 3); } catch {}
+    renderJumpRecent();
+  })();
+}
+
 /** 外壳（品种 tab / 搜索框）用的切品种入口：单图走 loadProfile，多图只换第 1 格 */
 window.__TT_PICK_PROFILE__ = async (profileId) => {
   const prof = (state.profiles || []).find(p => p.id === profileId);
@@ -2326,6 +2464,8 @@ async function boot() {
   window.__TT_RENDER_IND__ = () => renderIndicatorPanel();   // 调试/自检用
   startBuildWatch();
   try { initDesk({ state, $, logErr }); } catch (e) { logErr('desk:init', e); }
+  try { wireReplayModes(); } catch (e) { logErr('replayModes:init', e); }
+  try { wireJumpPop(); } catch (e) { logErr('jump:init', e); }
   window.__UI_READY__ = true;          // 全部事件已绑好（自检要等这个，不是 __APP_READY__）
   $('btnData').onclick = () => {
     $('drawer').hidden = !$('drawer').hidden;

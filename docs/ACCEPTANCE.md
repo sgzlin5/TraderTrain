@@ -1709,3 +1709,15 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 入口回归 | 数据抽屉、场次、复盘档案、PF 面板、下单面板逐一点开均正常；`__UI_READY__` 为 true、无 `BOOT_ERR` |
 | 单图不占行 | TAB 只有一张时 `#tabBar` 计算样式 `display:none`，多图时自动出现（MutationObserver） |
 | 静态检查 | `check_js` / `check_refs` 各 125 文件通过；Node 123 通过 |
+
+## P0：回放方式三选 + 跳转时刻 + 左主右辅（2026-12-12）
+
+| 判据 | 实测 |
+|---|---|
+| 回放方式 | 回放条新增「方式」：连续 / 固定时段（每日 HH:MM–HH:MM，纽约时间）/ 随机日；配置写 `ui:replayMode` 并在启动时恢复 |
+| 固定时段跳窗 | 窗口设 10:00–10:05，游标 10:04→step 到 10:05（窗口外），再 step 被 `beforeAdvance` 推到**次日 10:00**（`stepN=0`，游标已移动） |
+| 下一交易日 / 换一天 | 按钮分别走 `nextDayStart` / `randomDayStart`，落点都按窗口起点对齐；无数据时报「没有更晚的行情 / 取不到随机交易日」 |
+| 跳转时刻 | 顶栏「🕘 跳转」弹层：输入 11:00 → 游标落到 `15:00Z`（=11:00 EDT），状态行「已跳到 11:00（纽约时间）」，最近 3 个记 `ui:jumpRecent`；有持仓/挂单/考试时拒绝 |
+| 左主右辅 | 多图时交易面板固定绑第 1 格（对照图只看不交易）；点第 1 格品种名提示「第 1 格是主图…请点右侧对照图的品种名」 |
+| 单元测试 | 新增 `tools/test_replay_modes.mjs` 9 例（ET/DST 往返、窗口内外、跨周末、随机日、空源）全通过；Node 合计 132 |
+| 回归 | `check_js` / `check_refs` 126 文件通过；自检 #1 #3 #10 PASS |
