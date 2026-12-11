@@ -93,3 +93,9 @@
 | **S5 收尾** | ⬜ 未开始 | `styles.css` 尚未瘦身；亮色主题未试运行 |
 
 **下一刀的顺序**（每步单独提交、单独回归）：S3a 报告抽屉 → S3b 挑战 → S3c 下单面板 → S3d 数据/导入 → S3e 指标与 Pine → S3f 偏好/会话/迁移 → S4 菜单与确认 → S5 清理。
+
+### S3a 第二次尝试（同样回滚）
+
+结构都对了——面板落位 `x=840 / 560×900`，`.rep-body{flex:1;min-height:0;overflow:auto}`，DOM 里 9 个统计格、权益 canvas 499×180、逐笔 3 行都存在且 `visibility:visible`，`elementFromPoint` 也命中 `div.cell`；**但整块内容不参与绘制**，截图只剩标题行。祖先链 `opacity / transform / visibility / clipPath` 全正常，判断是 kit 0.4.7 抽屉的进入动画层与 `vela-ui-layer` 叠加时把内容画进了不可见层。
+
+下一步选项：① `npx @luxalgo/vela-ui add drawer --source` 拷源码进项目自改；② 等上游修；③ 抽屉继续自建，只把里面的「统计格/表格」换成 kit 的 `figure`、`data-table`（收益相同、风险更低，推荐）。
