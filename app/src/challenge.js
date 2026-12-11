@@ -52,13 +52,47 @@ export async function makeChallenge({ profile, source, day = dayKeyNow(), symbol
     const openTs = etAt(cursorDay, openMin);
     if (Number.isFinite(openTs) && openTs >= first && openTs <= last) {
       const hit = await snapForward(source, openTs);
-      if (hit && hit <= last) {
+      if (hit && hit <= last && pfEasternTime(hit).day === cursorDay && pfEasternTime(hit).minutes < closeMin) {
         const closeTs = etAt(pfEasternTime(hit).day, closeMin) ?? hit + 6 * 3600000;
-        return { day: pfEasternTime(hit).day, symbol: symbol || profile?.symbol || '', startTs: hit, endTs: closeTs, openMin, closeMin };
+        const afterClose = await snapForward(source, closeTs);
+        if (afterClose && afterClose <= last) {
+          return { day: pfEasternTime(hit).day, symbol: symbol || profile?.symbol || '', startTs: hit, endTs: closeTs, openMin, closeMin };
+        }
       }
     }
     cursorDay = addDays(cursorDay, 1);
   }
+  return null;
+}
+
+/** Check the next undisclosed minute before advancing the chart or matching. */
+export async function challengeBoundary(source, cursor, endTs) {
+  if (!source?.nextBars || !Number.isFinite(cursor) || !Number.isFinite(endTs)) throw new Error('挑战回放状态无效');
+  const [next] = await source.nextBars(cursor, 1);
+  if (!next || !Number.isFinite(next.timestamp) || next.timestamp <= cursor) throw new Error('挑战截止前的后续行情不可用');
+  return next.timestamp >= endTs;
+}
+
+/** Enforce challenge risk at every entry, at fill time, and on stop changes. */
+export function challengeTradeGuard({ action, sim, side, price, qty, sl, target } = {}) {
+  if (!sim) return '挑战账户不可用';
+  if (action === 'stop') {
+    if (!Number.isFinite(price) || price <= 0) return '挑战期间不能移除止损';
+    side = target?.side;
+    qty = target?.qty;
+    const entry = target?.entry ?? (target?.kind === 'stopLimit' ? target.limit : target?.price);
+    const market = target === sim?.pos ? sim?._lastPrice : entry;
+    if (!Number.isFinite(market) || (side === 'long' ? price >= market : price <= market)) return '止损价方向不对';
+    const risk = Math.max(0, side === 'long' ? entry - price : price - entry) * qty;
+    if (!Number.isFinite(risk) || risk > sim.balance) return '止损风险超过当前权益';
+    return null;
+  }
+  if (action !== 'entry') return null;
+  if (!['long', 'short'].includes(side) || !Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0) return '无法确定下单方向、价格或数量';
+  if (!Number.isFinite(sl) || sl <= 0) return '挑战要求每笔都带止损';
+  if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
+  const risk = Math.abs(price - sl) * qty;
+  if (risk > sim.balance) return `这笔风险 ${risk.toFixed(2)} 超过权益 ${sim.balance.toFixed(2)}`;
   return null;
 }
 
@@ -80,7 +114,7 @@ export function scoreChallenge(trades, { initial = 100000, minRisk = 100 } = {})
   const net = list.reduce((s, t) => s + (t.pnl || 0), 0);
   const riskSum = list.reduce((s, t) => s + (Number.isFinite(t.risk) ? t.risk : 0), 0);
   const valid = validateChallengeTrades(list, { initial });
-  const rankable = riskSum >= minRisk && list.length > 0;
+  const rankable = valid.ok && riskSum >= minRisk && list.length > 0;
   return {
     count: list.length,
     net: +net.toFixed(2),

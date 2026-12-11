@@ -252,21 +252,21 @@ function wireTrade() {
   const num = (id) => { const el = $(id); const v = Number(el.value); return el.value !== '' && Number.isFinite(v) ? v : null; };
 
   // 挑战期间每笔都要带止损（main.js 注册的守卫）
-  const chkChallenge = () => {
+  const chkChallenge = (side, price) => {
     const g = window.__TT_CHALLENGE_GUARD__;
-    return typeof g === 'function' ? g({ sim: state.trade }) : null;
+    return typeof g === 'function' ? g({ sim: state.trade, side, price }) : null;
   };
   $('buy').onclick = () => {
     if (!state.trade || !state.app) return;
-    const blockedB = chkChallenge(); if (blockedB) { updateStatus(blockedB); return; }
     const p = lastPrice(); if (p == null) return;
+    const blockedB = chkChallenge('long', p); if (blockedB) { updateStatus(blockedB); return; }
     const r = state.trade.openMarket('long', p, state.app.lastBar(), { sl: num('sl'), tp: num('tp') });
     if (!r.ok) updateStatus(r.reason);
   };
   $('sell').onclick = () => {
     if (!state.trade || !state.app) return;
-    const blockedS = chkChallenge(); if (blockedS) { updateStatus(blockedS); return; }
     const p = lastPrice(); if (p == null) return;
+    const blockedS = chkChallenge('short', p); if (blockedS) { updateStatus(blockedS); return; }
     const r = state.trade.openMarket('short', p, state.app.lastBar(), { sl: num('sl'), tp: num('tp') });
     if (!r.ok) updateStatus(r.reason);
   };
@@ -278,10 +278,10 @@ function wireTrade() {
   };
   const ordPlace = (side) => {
     const p = num('limitPrice'); if (p == null || !state.trade) return;
-    const blockedO = chkChallenge(); if (blockedO) { updateStatus(blockedO); return; }
     const kind = $('ordKind')?.value || 'limit';
     const limit = kind === 'stopLimit' ? num('ordLimit') : null;
     if (kind === 'stopLimit' && limit == null) { updateStatus('止损限价单要填限价'); return; }
+    const blockedO = chkChallenge(side, limit ?? p); if (blockedO) { updateStatus(blockedO); return; }
     const result = state.trade.placeOrder(side, kind, state.app.lastBar(), {
       price: p, limit, sl: num('sl'), tp: num('tp')
     });

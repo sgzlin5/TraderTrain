@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { equityPoints, calendarByDay, reportSummary } from '../app/src/report.js';
+import { equityPoints, calendarByDay, reportSummary, reportInitialCapital } from '../app/src/report.js';
 
 const T = (iso) => Date.parse(iso);
 const trade = (over) => ({ side: 'long', qty: 1, entry: 100, exit: 101, pnl: 0, openTs: T('2026-06-01T13:30:00Z'),
   closeTs: T('2026-06-01T14:00:00Z'), why: 'TP', sl: 99, tp: 101, risk: 1, mae: -0.5, mfe: 1, maeR: -0.5, mfeR: 1,
   rMultiple: 0, ...over });
+
+test('report starts at the simulator capital rather than a fixed default', () => {
+  assert.equal(reportInitialCapital({ equity: 50000, realized: 500 }), 50000);
+  assert.equal(reportSummary([trade({ pnl: 500 })], reportInitialCapital({ equity: 50000 })).finalEquity, 50500);
+  assert.equal(reportInitialCapital({ equity: 25000 }), 25000);
+});
 
 test('equity curve starts at the initial capital and adds each trade', () => {
   const pts = equityPoints([trade({ pnl: 100 }), trade({ pnl: -40, closeTs: T('2026-06-01T15:00:00Z') })], 100000);

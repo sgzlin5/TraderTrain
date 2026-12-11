@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pfEasternTime } from '../app/src/propFirm.js';
-import { seedFrom, rngFrom, makeChallenge, validateChallengeTrades, scoreChallenge } from '../app/src/challenge.js';
+import { seedFrom, rngFrom, makeChallenge, validateChallengeTrades, scoreChallenge, challengeBoundary, challengeTradeGuard } from '../app/src/challenge.js';
+import { TradeSim } from '../app/src/trade.js';
 
 const first = Date.parse('2026-01-02T00:00:00Z');
 const last = Date.parse('2026-03-31T23:59:00Z');
@@ -35,6 +36,52 @@ test('a challenge needs a profile with data', async () => {
   assert.equal(await makeChallenge({ profile: { first: 10, last: 5 }, source }), null);
 });
 
+test('sparse data after the close cannot become a challenge start', async () => {
+  const p = { id: 'sparse', symbol: 'GC', first: Date.parse('2026-01-01T00:00:00Z'), last: Date.parse('2026-02-01T00:00:00Z') };
+  const late = Date.parse('2026-01-31T22:00:00Z'); // 17:00 New York
+  assert.equal(await makeChallenge({ profile: p, source: { nextBars: async () => [{ timestamp: late }] }, day: '2026-01-10' }), null);
+});
+
+test('a challenge cannot start if the source cannot establish the cutoff', async () => {
+  const p = { id: 'truncated', symbol: 'GC', first: Date.parse('2026-01-01T00:00:00Z'), last: Date.parse('2026-02-01T00:00:00Z') };
+  const src = { nextBars: async after => {
+    const next = Math.floor(after / 60000) * 60000 + 60000;
+    return pfEasternTime(next).minutes === 16 * 60 ? [] : [{ timestamp: next }];
+  } };
+  assert.equal(await makeChallenge({ profile: p, source: src, day: '2026-01-10' }), null);
+});
+
+test('challenge ends before the first bar at or after the cutoff', async () => {
+  const cutoff = Date.parse('2026-01-05T21:00:00Z');
+  const source = { nextBars: async () => [{ timestamp: cutoff }] };
+  assert.equal(await challengeBoundary(source, cutoff - 60000, cutoff), true);
+  assert.equal(await challengeBoundary({ nextBars: async () => [{ timestamp: cutoff - 60000 }] }, cutoff - 120000, cutoff), false);
+  await assert.rejects(challengeBoundary({ nextBars: async () => [] }, cutoff - 60000, cutoff), /不可用/);
+});
+
+test('challenge guard protects entries and prevents removing or expanding a stop', () => {
+  const sim = new TradeSim(); sim.setEquity(500); sim.setQty(10); sim.tradeGuard = challengeTradeGuard;
+  const bar = { timestamp: 1, open: 100, high: 100, low: 100, close: 100 };
+  assert.equal(sim.openMarket('long', 100, bar).ok, false);
+  assert.equal(sim.openMarket('long', 100, bar, { sl: 90 }).ok, true);
+  assert.equal(sim.setStop(null).ok, false);
+  assert.equal(sim.setStop(1).ok, false);
+  assert.equal(sim.setStop(89).ok, true);
+  assert.equal(sim.setStop(100).ok, false);
+  assert.equal(sim.pos.sl, 89);
+});
+
+test('a gap cannot fill a challenge order whose actual entry would exceed account risk', () => {
+  const sim = new TradeSim(); sim.setEquity(1000); sim.setQty(20); sim.tradeGuard = challengeTradeGuard;
+  const start = { timestamp: 1, open: 100, high: 100, low: 100, close: 100 };
+  const order = sim.placeOrder('long', 'stop', start, { price: 100, sl: 80 });
+  assert.ok(order.id);
+  sim.onBar({ timestamp: 2, open: 200, high: 201, low: 199, close: 200 });
+  assert.equal(sim.pos, null);
+  assert.equal(order.cancelled, true);
+  assert.match(order.cancelReason, /超过权益/);
+});
+
 test('validation rejects trades without a stop or over the equity', () => {
   const ok = validateChallengeTrades([
     { pnl: 50, risk: 100 }, { pnl: -100, risk: 100 }
@@ -61,5 +108,6 @@ test('R is net P&L over the sum of risks, and needs $100 of risk to rank', () =>
 
   const small = scoreChallenge([{ pnl: 20, risk: 50 }], { initial: 50000 });
   assert.equal(small.rankable, false, '风险合计不足 $100 不该上榜');
+  assert.equal(scoreChallenge([{ pnl: 10, risk: null }, { pnl: 100, risk: 100 }]).rankable, false, '违规交易不该上榜');
   assert.equal(scoreChallenge([], { initial: 50000 }).r, null);
 });

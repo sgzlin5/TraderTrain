@@ -40,6 +40,103 @@ test('invalid order and stop prices cannot corrupt an exam account', () => {
   assert.ok(Number.isFinite(sim.balance));
 });
 
+test('all exam order types enforce the same account, session and quantity limits', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  for (const type of ['limit', 'stop', 'stopLimit']) {
+    const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+    const opts = { price: 2000, limit: 2000 };
+    assert.equal(sim.placeOrder('long', type, start, { ...opts, qty: 5 }).ok, false);
+    assert.equal(sim.placeOrder('long', type, start, { ...opts, qty: 1.5 }).ok, false);
+    assert.equal(sim.placeOrder('long', type, bar('2026-01-05T15:01:00Z'), opts).ok, false);
+    sim.suspended = true;
+    assert.equal(sim.placeOrder('long', type, start, opts).ok, false);
+    sim.suspended = false;
+    sim.exam.status = 'failed';
+    assert.equal(sim.placeOrder('long', type, start, opts).ok, false);
+    assert.equal(sim.orders.length, 0);
+    const closed = bar('2026-01-05T21:45:00Z');
+    const afterHours = new PropFirmTrade({ startTs: closed.timestamp, startPrice: closed.close });
+    assert.equal(afterHours.placeOrder('long', type, closed, opts).ok, false);
+    assert.equal(afterHours.orders.length, 0);
+    const allowed = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+    assert.equal(allowed.placeOrder('long', type, start, opts).kind, type);
+  }
+});
+
+test('initial risk remains fixed after moving a stop and includes contract value and fees', () => {
+  const start = bar('2026-01-05T15:00:00Z', 2000);
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  assert.equal(sim.openMarket('long', 2000, start, { sl: 1990 }).ok, true);
+  assert.equal(sim.setStop(1999).ok, true);
+  const next = bar('2026-01-05T15:01:00Z', 2010);
+  sim.onBar(next);
+  const trade = sim.closePos(2010, next);
+  assert.equal(trade.risk, 1000);
+  assert.equal(trade.pnl, 995.4);
+  assert.equal(trade.rMultiple, 1);
+});
+
+test('a protective stop before the floor is settled before a later adverse extreme', () => {
+  const start = bar('2026-01-05T15:00:00Z', 100);
+  for (const [side, stop, high, low] of [['long', 99, 101, 94], ['short', 101, 106, 99]]) {
+    const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 100 });
+    sim.setQty(4);
+    assert.equal(sim.openMarket(side, 100, start, { sl: stop }).ok, true);
+    sim.onBar(bar('2026-01-05T15:01:00Z', 100, high, low, 100));
+    assert.equal(sim.exam.status, 'active');
+    assert.equal(sim.trades[0].why, 'SL');
+    assert.equal(sim.trades[0].exit, stop);
+  }
+});
+
+test('an opening gap through the floor fails before a stop can fill at its trigger', () => {
+  const start = bar('2026-01-05T15:00:00Z', 100);
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 100 });
+  sim.setQty(4);
+  sim.openMarket('long', 100, start, { sl: 99 });
+  sim.onBar(bar('2026-01-05T15:01:00Z', 94, 95, 93, 94));
+  assert.equal(sim.exam.status, 'failed');
+  assert.equal(sim.trades[0].exit, 94);
+});
+
+test('an intrabar stop entry is not charged for the price before the position existed', () => {
+  const start = bar('2026-01-05T15:00:00Z', 100);
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 100 });
+  sim.setQty(4);
+  assert.ok(sim.placeOrder('long', 'stop', start, { price: 110, sl: 109 }).id);
+  sim.onBar(bar('2026-01-05T15:01:00Z', 100, 112, 99, 110));
+  assert.equal(sim.exam.status, 'active');
+  assert.equal(sim.trades.length, 1);
+  assert.equal(sim.trades[0].entry, 110);
+  assert.equal(sim.trades[0].exit, 109);
+  assert.equal(sim.trades[0].why, 'SL');
+});
+
+test('an older restored exam keeps its original adverse-extreme-first rule', () => {
+  const start = bar('2026-01-05T15:00:00Z', 100);
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 100 });
+  sim.setQty(4);
+  sim.openMarket('long', 100, start, { sl: 99 });
+  const old = sim.accountSnapshot();
+  delete old.exam.riskPolicy;
+  const restored = new PropFirmTrade({ startTs: start.timestamp });
+  restored.restoreAccount(old);
+  restored.onBar(bar('2026-01-05T15:01:00Z', 100, 101, 94, 100));
+  assert.equal(restored.exam.status, 'failed');
+  assert.equal(restored.trades[0].why, '回撤强平');
+});
+
+test('a legacy position without initial risk does not invent risk from its current stop', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new TradeSim();
+  sim.setQty(1);
+  sim.openMarket('long', 2000, start);
+  sim.setStop(1990);
+  const trade = sim.closePos(2010, start);
+  assert.equal(trade.risk, null);
+  assert.equal(trade.rMultiple, null);
+});
+
 test('limit fills and closes in the same bar charge both sides once', () => {
   const start = bar('2026-01-05T15:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });

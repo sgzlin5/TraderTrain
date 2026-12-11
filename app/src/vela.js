@@ -58,8 +58,42 @@ export class VelaChartApp extends ChartCompat {
     this.replayParked = false;   // true = 宿主不在回放态（内部 replay 若被 Vela 续上也不据其游标封顶）
   }
 
-  /** 查询面：state.app.bars.lastBar() / barAt(ts) / barsInRange(a,b) / allBars() / length */
-  get bars() { return this.feed; }
+  /** Business queries must not expose the feed's undisclosed replay runway. */
+  get bars() {
+    const feed = this.feed, app = this;
+    if (!feed) return null;
+    const count = () => {
+      if (app._controlledRebuild) return 0;
+      const cap = app._cursorCap(), bars = feed.mirror;
+      if (cap == null) return bars.length;
+      let lo = 0, hi = bars.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].time <= cap) lo = mid + 1; else hi = mid; }
+      // A higher-timeframe forming bar must not use the full future bucket.
+      if (lo && app.spanIsForming() && app.replayRef?._rendered?.timestamp !== bars[lo - 1].time) return lo - 1;
+      return lo;
+    };
+    const allBars = () => {
+      const n = count(), bars = feed.mirror.slice(0, n).map(b => ({ timestamp: b.time, open: b.open,
+        high: b.high, low: b.low, close: b.close, volume: b.volume }));
+      const forming = app.replayRef?._rendered;
+      if (forming && bars.length && forming.timestamp === app._cursorCap() &&
+          forming.timestamp === bars[bars.length - 1].timestamp) bars[bars.length - 1] = { ...forming };
+      return bars;
+    };
+    return {
+      get length() { return count(); }, allBars,
+      lastBar: () => app.lastBar(),
+      barAt: ts => allBars().find(b => b.timestamp === ts) || null,
+      barAtOrBefore: ts => allBars().findLast(b => b.timestamp <= ts) || null,
+      barAtOrAfter: ts => allBars().find(b => b.timestamp >= ts) || null,
+      barsInRange: (from, to) => allBars().filter(b => b.timestamp >= from && b.timestamp <= to)
+    };
+  }
+
+  spanIsForming() {
+    return this.periodKey !== '1m' && !this.replayParked &&
+      (!!this.chart?.replay?.state?.active || this.replayRef?._startTs != null);
+  }
 
   /** 绘图列表（klinecharts overlay 形状，main.js 的样式面板/管理面板/右键菜单零改动） */
   overlayList() {
@@ -95,6 +129,12 @@ export class VelaChartApp extends ChartCompat {
       // 否则实时永远追不上（症状：退不出回放 / 图表冻在旧游标 / 每轮重复"补齐 N 根"空转）。
       if (s?.active && s.cursorTime && !this.replayParked) return s.cursorTime;
     } catch {}
+    // At the end of a loaded window Vela may temporarily deactivate replay.
+    // Keep business queries capped at the replay cursor during that transition.
+    if (!this.replayParked && this.replayRef?._startTs != null && Number.isFinite(this.replayRef.cursor)) {
+      const span = periodSpanMs(this.periodKey);
+      return Math.floor(this.replayRef.cursor / span) * span;
+    }
     return this.anchor || null;
   }
 
@@ -215,7 +255,7 @@ export class VelaChartApp extends ChartCompat {
 
   async _checkOlder() {
     const m = this.feed?.mirror, c = this.chart;
-    if (!m?.length || !c || this._suppressOlder || this._olderBusy) return;
+    if (!m?.length || !c || this._suppressOlder || this._olderBusy || this.canLoadOlder?.() === false) return;
     if (performance.now() - (this._olderAt || 0) < 900) return;
     let vr = null;
     try { vr = c.getVisibleRange(); } catch { return; }
@@ -287,12 +327,14 @@ export class VelaChartApp extends ChartCompat {
 
   /** 当前最后一根的时间戳（没有就 null）；回放中封顶在游标 */
   lastTs() {
+    if (this._controlledRebuild) return null;
     const cap = this._cursorCap();
     const b = cap ? this.feed?.barAtOrBefore(cap) : this.feed?.lastBar();
     return b ? b.timestamp : null;
   }
 
   lastBar() {
+    if (this._controlledRebuild) return null;
     const cap = this._cursorCap();
     if (cap == null) return this.feed?.lastBar() || null;
     // 回放中：>1m 的 forming 桶是逐 tick 的渲染态，store 里只有完整桶 —— 优先取渲染态
@@ -348,6 +390,7 @@ export class VelaChartApp extends ChartCompat {
   }
 
   dispose() {
+    this.stopOlderWatch();
     try { this._ro?.disconnect(); } catch {}
     try { this.chart?.destroy(); } catch {}
     this.chart = null;

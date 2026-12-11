@@ -525,17 +525,29 @@ export function setTradeUIApp(app) {
 
 function barNow() { try { return ctxRef?.app?.lastBar?.() ?? null; } catch { return null; } }
 
-function challengeBlock() {
+function challengeBlock(side, price) {
   const g = window.__TT_CHALLENGE_GUARD__;
-  return typeof g === 'function' ? g({ sim: ctxRef?.sim }) : null;
+  return typeof g === 'function' ? g({ sim: ctxRef?.sim, side, price }) : null;
+}
+
+// The challenge guard reads the order panel's stop; pass those exact levels to
+// chart-originated orders as well, so passing the guard actually protects them.
+function challengeOrderOptions() {
+  if (!window.__TT_CHALLENGE__?.()?.active) return {};
+  const read = id => {
+    const input = document.getElementById(id);
+    const value = Number(input?.value);
+    return input?.value !== '' && Number.isFinite(value) ? value : null;
+  };
+  return { sl: read('sl'), tp: read('tp') };
 }
 
 function placeLimit(side, price, from = '右键') {
   const sim = ctxRef?.sim;
   if (!sim) return;
-  const blocked = challengeBlock();
+  const blocked = challengeBlock(side, price);
   if (blocked) { toast(blocked, 'error'); return; }
-  const r = sim.placeLimit(side, price, barNow());
+  const r = sim.placeLimit(side, price, barNow(), challengeOrderOptions());
   if (r && r.ok === false) { toast(`挂单失败：${r.reason}`, 'error'); return; }
   syncTradeUI();
   toast(`${from}：${side === 'long' ? '限价买入' : '限价卖出'} ${r.qty} @ ${money(price)}`, 'success');
@@ -545,9 +557,9 @@ function market(side) {
   const sim = ctxRef?.sim;
   const p = lastPrice();
   if (!sim || p == null) { toast('还没有行情，无法下单', 'error'); return; }
-  const blockedMarket = challengeBlock();
+  const blockedMarket = challengeBlock(side, p);
   if (blockedMarket) { toast(blockedMarket, 'error'); return; }
-  const r = sim.openMarket(side, p, barNow());
+  const r = sim.openMarket(side, p, barNow(), challengeOrderOptions());
   if (r && r.ok === false) { toast(`下单失败：${r.reason}`, 'error'); return; }
   syncTradeUI();
   toast(`市价${side === 'long' ? '买入' : '卖出'} ${r.pos.qty} @ ${money(p)}`, 'success');

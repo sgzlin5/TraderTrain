@@ -26,6 +26,7 @@ export class PropFirmController {
     this.store = store; this.acquire = acquire;
     this.onChange = onChange; this.onError = onError;
     this.sim = null; this.writer = null; this.releaseLease = null;
+    this._preparing = null; this._advancing = null; this._pendingReveal = null; this._applyingCommitted = false; this._closing = false;
   }
 
   async _withLease(work) {
@@ -69,6 +70,7 @@ export class PropFirmController {
     } });
     let terminalQueued = false;
     sim.onChange = snapshot => {
+      if (this._applyingCommitted) { this.onChange(snapshot); return; }
       if (terminalQueued || sim.suspended) return;
       const terminal = snapshot.exam.status !== 'active';
       if (terminal) terminalQueued = true;
@@ -78,9 +80,60 @@ export class PropFirmController {
     };
   }
 
+  /**
+   * Compute and persist one undisclosed minute without touching the visible chart.
+   * The account stays suspended after a successful commit until the caller
+   * confirms that exactly this committed minute has been revealed.
+   */
+  async prepareBar(bar) {
+    if (!this.sim || !this.writer || this._closing || this.sim.suspended || this._preparing || this._pendingReveal) throw new Error('考试当前不能推进');
+    const next = bar && { timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low,
+      close: bar.close, volume: bar.volume ?? 0 };
+    if (!next || !Number.isSafeInteger(next.timestamp) || next.timestamp <= this.sim.exam.cursor ||
+        !['open', 'high', 'low', 'close'].every(k => Number.isFinite(next[k]) && next[k] > 0) ||
+        !Number.isFinite(next.volume) || next.volume < 0 || next.high < Math.max(next.open, next.close) ||
+        next.low > Math.min(next.open, next.close) || next.low > next.high || this.sim.exam.status !== 'active') throw new Error('下一根行情无效');
+    if (this.sim.exam.mode === 'range' && next.timestamp >= this.sim.exam.endTs) throw new Error('不能提交区间截止后的行情');
+    const sim = this.sim, writer = this.writer;
+    sim.suspended = true;
+    const task = (async () => {
+      await writer.flush();
+      const account = sim.accountSnapshot();
+      const preview = new PropFirmTrade({ startTs: account.exam.startTs, micro: account.micro, symbol: account.exam.symbol });
+      preview.restoreAccount(account);
+      preview.onBar(next);
+      if (preview.exam.cursor !== next.timestamp) throw new Error('考试游标未正确推进');
+      const committed = await writer.enqueue(preview.accountSnapshot());
+      if (this.sim !== sim || this.writer !== writer) throw new Error('考试控制器已变化');
+      this._pendingReveal = { bar: next, terminal: committed.account.exam.status !== 'active' };
+      this._applyingCommitted = true;
+      try { sim.restoreAccount(committed.account); }
+      finally { this._applyingCommitted = false; }
+      return { timestamp: next.timestamp, status: committed.account.exam.status, revision: committed.revision };
+    })();
+    this._preparing = task;
+    try { return await task; }
+    catch (error) {
+      sim.suspended = true;
+      sim.suspendReason ||= `考试推进失败：${error.message}`;
+      throw error;
+    } finally { this._preparing = null; }
+  }
+
+  /** A mismatched or failed reveal must leave the account frozen. */
+  async acknowledgeBar(bar) {
+    const pending = this._pendingReveal;
+    if (!pending || !bar || !this.sim || ['timestamp', 'open', 'high', 'low', 'close'].some(k => pending.bar[k] !== bar[k]) ||
+        pending.bar.volume !== (bar.volume ?? 0)) throw new Error('已披露行情与已保存行情不一致');
+    this._pendingReveal = null;
+    if (pending.terminal) await this._release();
+    else this.sim.suspended = false;
+  }
+
   /** 换考核品种后更新记录上的档案（下一次写入生效），供“继续考试”找回同一个数据档案。 */
   noteProfile(profileId) {
     if (!this.writer || !profileId) return;
+    if (this._preparing || this._pendingReveal || this.sim?.suspended) throw new Error('考试推进或暂停期间不能切换档案');
     this.writer.record = { ...this.writer.record, profileId };
   }
 
@@ -91,8 +144,14 @@ export class PropFirmController {
   }
 
   async close() {
+    this._closing = true;
     if (this.sim) this.sim.suspended = true;
-    try { if (this.writer) await this.writer.flush(); }
-    finally { await this._release(); this.sim = null; this.writer = null; }
+    try {
+      // A post-commit chart rebuild must finish or abort before another chart
+      // can restore the ordinary account and its original replay position.
+      if (this._advancing) await this._advancing.catch(() => {});
+      if (this._preparing) await this._preparing;
+      if (this.writer) await this.writer.flush();
+    } finally { await this._release(); this.sim = null; this.writer = null; this._pendingReveal = null; this._closing = false; }
   }
 }

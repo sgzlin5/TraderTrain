@@ -74,6 +74,7 @@ export class Workspace {
     const prof = profile || this.profile;
     const el = this._mkEl(i);
     const app = new VelaChartApp(el, prof);
+    app.canLoadOlder = () => this.opts.canLoadOlder?.() !== false;
     el.__ttApp = app;   // [vela P5] 主题切换经 DOM 找到每格图表
     registerChartRoot(app); // renderer may mount synchronously inside new Vela()
     await app.mount();
@@ -90,6 +91,7 @@ export class Workspace {
     const replay = new ReplayV(app, {
       canAdvance: () => this.opts.canAdvance?.() !== false,
       beforeAdvance: i === 0 ? cursor => this.opts.beforeAdvance?.(cursor) : null,
+      controlledAdvance: i === 0 ? replay => this.opts.controlledAdvance?.(replay) : null,
       onTick: (bar) => { if (i === 0) this.opts.onTick?.(bar); },
       onState: () => { if (i === 0) this.opts.onState?.(this.multi.state()); }
     });

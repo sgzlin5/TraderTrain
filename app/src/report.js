@@ -6,6 +6,11 @@
  */
 import { pfEasternTime } from './propFirm.js';
 
+/** The simulator's equity is its starting capital; realized P&L is separate. */
+export function reportInitialCapital(sim) {
+  return Number.isFinite(sim?.equity) && sim.equity > 0 ? sim.equity : 100000;
+}
+
 /** 权益曲线采样：按平仓时间排序，每一步记一个点（首点是初始资金） */
 export function equityPoints(trades, initial = 100000) {
   const list = (trades || [])
