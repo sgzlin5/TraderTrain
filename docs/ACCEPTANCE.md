@@ -1741,3 +1741,9 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 - **同一根 1 分钟同时触及止损与止盈 → 按止损成交**（保守口径，已与用户确认）。
 - 依据：1m OHLC 无法还原根内先后，取对交易者最不利的顺序；多空一致。
 - 断言：`tools/test_trade_orders.mjs` 两条用例（多 / 空 各一根双触）。
+
+## 绘图工具面板：决定沿用 Vela 原生（2026-12-12）
+
+- **决定**：不做自建「搜索工具」面板，保持 Vela 0.11 原生 `.vela-dtb` 分组格（线条 / 斐波那契 / 形态 / 测量 / 形状 / 文本 / 图标 / 磁吸），点格弹出该组工具列表。
+- **依据**：官方应用那套「搜索框 + 快捷键 + 星标」在 SDK bundle 里不存在（无 Search tools / panel 组件；`getSupportedOverlays()` 返回 `[]`），属 Vela 自家产品外壳；且 SDK 分组弹层只响应真实指针事件，合成 `click()` / `PointerEvent` 均不展开，自建面板无法打通「点条目→激活工具」。
+- **保留修复**：通用 `button{}` 样式已排除 `.vela-dtb-*`（点击后高亮框与图标错位的成因）；左缘左拉自动取更早数据（`startOlderWatch`，窗口深度 20k）。
