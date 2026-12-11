@@ -1,0 +1,177 @@
+/* Vela 原版视觉皮肤 —— 只在 kit 路径（body[data-ui-kit="on"]）生效，?ui=legacy 保持原样。
+   色板/圆角/字号全部取自 @luxalgo/vela-ui 内置 dark 主题（dist/themes/dark.css）：
+   bg #151619 · surface-elev rgb(28,29,32) · border #2a2b30 · fg #d1d4dc · muted #868a96
+   accent #2962ff · accent-bright #38c0fd · up #089981 · down #f23645
+   radius sm4/md6/lg10 · font-size 11/12/14 */
+
+body[data-ui-kit="on"]{
+  --bg:#151619;
+  --bg-soft:#151619;
+  --panel-solid:#151619;
+  --line:#2a2b30;
+  --line-soft:#232429;
+  --line-strong:#34353b;
+  --text:#d1d4dc;
+  --muted:#868a96;
+  --faint:#6b6f79;
+  --dimmer:#565a64;
+  --blue:#38c0fd;
+  --cyan:#2962ff;
+  --ice:#38c0fd;
+  --ink:#ffffff;
+  --up:#089981;
+  --down:#f23645;
+  --warn:#e0b400;
+
+  --surface:#1c1d20;
+  --surface-2:#151619;
+  --menu-surface:#1c1d20;
+  --menu-surface-2:#151619;
+  --bar-bg:#151619;
+  --bar-bg-2:#151619;
+  --bar-bg-up:#151619;
+  --bar-bg-down:#151619;
+  --status-bg:#151619;
+  --rail-bg:#151619;
+  --tint:rgba(255,255,255,.04);
+  --tint-2:rgba(255,255,255,.1);
+  --field:#151619;
+  --field-border:#2a2b30;
+  --hover:rgba(255,255,255,.06);
+  --glow:transparent;
+  --glow-strong:transparent;
+  --accent-line:rgba(41,98,255,.55);
+  --accent-soft:rgba(41,98,255,.14);
+  --shadow:rgba(0,0,0,.5);
+  --tb-bg:#1c1d20;
+  --tb-border:#2a2b30;
+
+  --chart-bg:#151619;
+  --gold:#38c0fd;
+  --fs-2xs:10px;
+  --fs-xs:11px;
+  --fs-sm:12px;
+  --fs-md:12px;
+  --fs-lg:14px;
+  --fs-xl:16px;
+  --fs-2xl:20px;
+  --sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+
+/* 去掉原设计的径向光晕，Vela 是纯平深灰 */
+body[data-ui-kit="on"] body{background:var(--bg)}
+
+/* ---------- 面板 / 抽屉 / 浮层：平色 + 1px 边框 + 6px 圆角 ---------- */
+body[data-ui-kit="on"] .panel,
+body[data-ui-kit="on"] .drawer,
+body[data-ui-kit="on"] .ctx-menu,
+body[data-ui-kit="on"] .ctx-sub,
+body[data-ui-kit="on"] .pop,
+body[data-ui-kit="on"] .help-panel{
+  background:#1c1d20;border:1px solid #2a2b30;border-radius:6px;
+  box-shadow:0 8px 30px rgba(0,0,0,.5);color:var(--text);
+}
+body[data-ui-kit="on"] .panel-head,
+body[data-ui-kit="on"] .drawer-head{border-bottom:1px solid #2a2b30;font-size:12px;font-weight:600}
+
+/* ---------- 按钮：Vela 尺寸（28 高、6px 圆角、12px 字） ---------- */
+body[data-ui-kit="on"] button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell){
+  height:28px;padding:0 10px;border-radius:6px;border:1px solid #2a2b30;background:#1c1d20;
+  color:var(--text);font:500 12px/1 var(--sans);
+}
+body[data-ui-kit="on"] button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell):hover{
+  background:rgba(255,255,255,.06);border-color:#34353b;color:#f0f3fa;
+}
+body[data-ui-kit="on"] button.primary,
+body[data-ui-kit="on"] .ws-primary{background:#2962ff;border-color:#2962ff;color:#fff}
+body[data-ui-kit="on"] button.primary:hover,
+body[data-ui-kit="on"] .ws-primary:hover{background:#3b74ff;border-color:#3b74ff}
+
+/* ---------- 输入框 / 选择器 ---------- */
+body[data-ui-kit="on"] input:not([type=checkbox]):not([type=radio]),
+body[data-ui-kit="on"] select{
+  height:26px;border-radius:6px;border:1px solid #2a2b30;background:#151619;color:var(--text);
+  font:12px var(--sans);
+}
+body[data-ui-kit="on"] input:focus,
+body[data-ui-kit="on"] select:focus{outline:none;border-color:#2962ff;box-shadow:0 0 0 2px rgba(41,98,255,.25)}
+
+/* ---------- 顶栏 / 状态栏：贴平，不再半透明叠加 ---------- */
+body[data-ui-kit="on"] .topbar,
+body[data-ui-kit="on"] header,
+body[data-ui-kit="on"] .statusbar,
+body[data-ui-kit="on"] footer{
+  background:#151619;border-color:#2a2b30;backdrop-filter:none;
+}
+
+/* ---------- 标签页 ---------- */
+body[data-ui-kit="on"] .tab,
+body[data-ui-kit="on"] .ws-tab{border-radius:6px;color:var(--muted)}
+body[data-ui-kit="on"] .tab.active,
+body[data-ui-kit="on"] .ws-tab.active{background:rgba(255,255,255,.1);color:#f0f3fa}
+
+/* ---------- 表格行 / 列表 ---------- */
+body[data-ui-kit="on"] .row.head{color:var(--muted);border-bottom:1px solid #2a2b30}
+body[data-ui-kit="on"] .mi{border-radius:4px}
+body[data-ui-kit="on"] .mi:hover{background:rgba(255,255,255,.06);color:#f0f3fa}
+
+/* ---------- 滚动条 ---------- */
+body[data-ui-kit="on"] ::-webkit-scrollbar{width:9px;height:9px}
+body[data-ui-kit="on"] ::-webkit-scrollbar-thumb{background:#2a2b30;border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+body[data-ui-kit="on"] ::-webkit-scrollbar-thumb:hover{background:#34353b;background-clip:padding-box}
+
+/* ---------- 下单面板：按 Vela 交易面板的收敛外观 ---------- */
+body[data-ui-kit="on"] .tt-tp,
+body[data-ui-kit="on"] .tt-tp-fld span{color:var(--muted)}
+body[data-ui-kit="on"] .tt-tp{background:#1c1d20;border:1px solid #2a2b30;border-radius:6px}
+
+/* ---------- 顶栏 chip 组（场次/复盘/PF/数据/统计/挑战/跳转/下单） ---------- */
+body[data-ui-kit="on"] .ws-chip,
+body[data-ui-kit="on"] .tb2-acts > button{
+  height:26px;padding:0 9px;border-radius:6px;border:1px solid #2a2b30;background:#1c1d20;
+  color:var(--text);font:500 12px/1 var(--sans);
+}
+body[data-ui-kit="on"] .ws-chip:hover{background:rgba(255,255,255,.06);border-color:#34353b;color:#f0f3fa}
+body[data-ui-kit="on"] .ws-chip.active{background:rgba(41,98,255,.16);border-color:rgba(41,98,255,.45);color:#f0f3fa}
+body[data-ui-kit="on"] .ws-chip.ws-primary,
+body[data-ui-kit="on"] .ws-chip.ws-primary.active{background:#2962ff;border-color:#2962ff;color:#fff}
+body[data-ui-kit="on"] .ws-chip i{color:rgba(255,255,255,.55);font-size:9px}
+
+/* ---------- 标签页：选中态统一成中性亮块（不再偏暖） ---------- */
+body[data-ui-kit="on"] .tab{height:26px;border-radius:6px 6px 0 0;border:1px solid transparent;border-bottom:0;
+  background:transparent;color:var(--muted)}
+body[data-ui-kit="on"] .tab.active{background:#1c1d20;border-color:#2a2b30;color:#f0f3fa}
+body[data-ui-kit="on"] body.desk .ws-tab{border-radius:6px;border:1px solid transparent;color:var(--muted)}
+body[data-ui-kit="on"] body.desk .ws-tab.active{background:rgba(255,255,255,.1);border-color:#34353b;color:#f0f3fa}
+
+/* ---------- 底部区间/状态栏：同色系，靠分隔线分层 ---------- */
+body[data-ui-kit="on"] .topbar2{background:#151619;border-bottom:1px solid #2a2b30}
+body[data-ui-kit="on"] .status,
+body[data-ui-kit="on"] .statusbar,
+body[data-ui-kit="on"] #statusBar{
+  background:#151619;border-top:1px solid #2a2b30;color:var(--muted);font-size:11px;
+}
+body[data-ui-kit="on"] .ranges button,
+body[data-ui-kit="on"] .range-btn{color:var(--muted);border-radius:4px;height:24px;padding:0 8px;background:transparent;border:0}
+body[data-ui-kit="on"] .ranges button.active,
+body[data-ui-kit="on"] .ranges button[aria-pressed="true"],
+body[data-ui-kit="on"] .range-btn.active{background:rgba(41,98,255,.16);color:#f0f3fa}
+
+/* ---------- 空状态卡：改成实底卡片 + 蓝色主按钮 ---------- */
+body[data-ui-kit="on"] .empty-card{background:#1c1d20;border:1px solid #2a2b30;border-radius:6px;padding:18px 16px}
+body[data-ui-kit="on"] .empty-card p{color:var(--muted);font-size:12px;line-height:1.65}
+body[data-ui-kit="on"] .empty-card a,
+body[data-ui-kit="on"] .empty-card .link{color:#38c0fd}
+
+/* ---------- S5 收尾：状态栏对比度、区间组容器、空态链接做成按钮 ---------- */
+body[data-ui-kit="on"] #stMsg,
+body[data-ui-kit="on"] .status span,
+body[data-ui-kit="on"] .statusbar span{color:#a7abb5}
+body[data-ui-kit="on"] .ranges{
+  display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:6px;
+  background:#1c1d20;border:1px solid #2a2b30}
+body[data-ui-kit="on"] .empty-card a,
+body[data-ui-kit="on"] .empty-card .link{
+  display:inline-flex;align-items:center;height:26px;padding:0 10px;margin-top:8px;
+  border-radius:6px;background:#2962ff;color:#fff!important;text-decoration:none;font-size:12px}
+body[data-ui-kit="on"] .empty-card a:hover{background:#3b74ff}

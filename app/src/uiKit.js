@@ -64,6 +64,8 @@ export function initUiKit(root = document.body) {
   if (host && host !== root) return host;
   host = ensureUIHost(root, theme);
   root.dataset.uiKit = 'on';
+  // Vela 皮肤：图表底色也换成官方 dark 的 #151619（Vela 不读 CSS 变量，theme.js 会读这个值）
+  try { document.documentElement.style.setProperty('--chart-bg', '#151619'); } catch {}
   return host;
 }
 
