@@ -10,6 +10,7 @@ import { LocalVelaProvider } from '../app/src/localVelaProvider.js';
 import { encode, createDecoder } from '../app/src/record.js';
 import { putChunk, saveProfile } from '../app/src/db.js';
 import { analyzeExecutions } from '../app/src/journalAdapter.js';
+import { aggregate } from '../app/src/aggregate.js';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 
@@ -82,15 +83,39 @@ async function runReal() {
     assert(ws.replay.state.cursorTime === cursor, `${symbol} start cursor differs`);
     const seen = [];
     ws.chart.on('bar', payload => { const b = payload?.bar || payload; if (b?.time != null) seen.push(b); });
-    for (let i = 1; i <= 3; i++) {
+    const STEPS = 120;
+    for (let i = 1; i <= STEPS; i++) {
       assert(ws.replay.step(), `${symbol} step ${i} failed`);
-      assert(ws.replay.state.cursorTime === bars[500 + i].timestamp, `${symbol} cursor differs`);
+      assert(ws.replay.state.cursorTime === bars[500 + i].timestamp, `${symbol} cursor differs at step ${i}`);
     }
-    assert(seen.length === 3, `${symbol} event count differs`);
-    for (let i = 0; i < 3; i++) for (const field of ['open', 'high', 'low', 'close', 'volume']) {
-      assert(seen[i][field] === bars[501 + i][field], `${symbol} ${field} differs`);
+    assert(seen.length === STEPS, `${symbol} event count differs: ${seen.length}`);
+    for (let i = 0; i < STEPS; i++) {
+      const got = seen[i], want = bars[501 + i];
+      assert(got.time === want.timestamp, `${symbol} time differs at ${i}`);
+      for (const field of ['open', 'high', 'low', 'close', 'volume']) {
+        assert(got[field] === want[field], `${symbol} ${field} differs at step ${i}`);
+      }
     }
-    result.push({ symbol, year, sourceBars: decoder.total, calls: calls.length, revealed: seen.length });
+    // 契约：provider 收到的 timeframe / to / limit 必须是宿主传下来的原始参数
+    const lastCall = calls.at(-1);
+    assert(lastCall && (lastCall[1] === '1' || lastCall[1] === '1m'), `${symbol} provider timeframe differs: ${lastCall?.[1]}`);
+    const range = lastCall[2] || {};
+    assert(Number.isFinite(range.to) || Number.isInteger(range.limit),
+      `${symbol} provider range invalid: ${JSON.stringify(range)}`);
+
+    // 高周期对照：原生 workspace 的 5 分钟切片必须与本地 aggregate() 逐根一致
+    const five = await provider.getBars(profile.id, '5', { to: cursor, limit: 400 });
+    const expected5 = aggregate(bars.filter(b => b.timestamp <= cursor), 300000);
+    const tail = five.slice(-20), tailWant = expected5.slice(-20);
+    assert(tail.length === 20 && tailWant.length === 20, `${symbol} 5m slice short: ${tail.length}/${tailWant.length}`);
+    for (let i = 0; i < 20; i++) {
+      const got = tail[i], want = tailWant[i];
+      assert(got.time === want.timestamp, `${symbol} 5m time differs at ${i}`);
+      for (const field of ['open', 'high', 'low', 'close', 'volume']) {
+        assert(got[field] === want[field], `${symbol} 5m ${field} differs at ${i}`);
+      }
+    }
+    result.push({ symbol, year, sourceBars: decoder.total, calls: calls.length, revealed: seen.length, five: tail.length });
     ws.destroy();
   }
   return result;
