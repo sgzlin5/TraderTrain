@@ -1668,3 +1668,13 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 回归 | Node 125 通过；`check_js`/`check_refs` 124 文件通过；`test_prop_firm_switch_browser.py` PASS；`test_prop_firm_store_browser.py` 默认 / `--passing` / `--gc` / `--app` 全 PASS（`--app` 的重载阶段偶发一次 boot 超时，重跑两次均 PASS） |
 
 实现要点：`PropFirmTrade.setSymbol()` 只管合约与切换点；换图表走 `workspace.setCellSymbol(0, profile)`（临时用 `state._pfSwitching` 放行 `canSeek`），交易面板用新增的 `setTradeUIApp()` 跟新图表实例；`exam.symbol` 由 store 校验保护，`controller.noteProfile()` 让记录里的 `profileId` 跟着换，保证「继续考试」找得到档案。
+
+## exe 行情扫描修复（2026-12-12）
+
+现象：新 exe 放在 `packaging/dist/release-<戳>/` 里启动，「04 数据 → 可导入」看不到 ES/NQ/GC（实为清单为空）。
+
+根因：`_data_candidates()` 只写死 `exe_dir/data`、`exe_dir/../data`、`exe_dir/../../data`；exe 被放进 `dist/release-<戳>/` 后，仓库根 `data/` 在 3 层以上，扫不到 → `prepare_data()` 把 `%LOCALAPPDATA%\TraderTrain\data\manifest.json` 写成空清单（`profiles: []`），面板自然空白。
+
+修复：候选目录改为「exe 同级 data + 逐级上溯最多 4 层」，其余顺序不变。实测（不带 TT_DATA、隔离 LOCALAPPDATA）：服务端 `/data/manifest.json` 返回 `['ES-1m','GC-1m','NQ-1m','XAUUSD-1m']`；`/data/bin/{ES,NQ,GC}-1m/*-2007.bin` 均 200（8,674,540 / 6,486,480 / 105,700 字节）；许可三件仍复制到 `licenses/`；端口释放正常。
+
+排查提示：面板空不一定是 manifest 内容错——先看 `%LOCALAPPDATA%\TraderTrain\data\manifest.json` 是不是 `profiles: []`，再看 `server.log` 里有没有「没扫到 data/bin」。

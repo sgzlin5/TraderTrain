@@ -121,20 +121,20 @@ def _exe_dir():
 
 
 def _data_candidates(home):
-    """按优先级列出可能带 bin/ 的 data 目录：TT_DATA → exe 同级 → 上级/仓库 → 用户目录。"""
+    """按优先级列出可能带 bin/ 的 data 目录：内置 → TT_DATA → exe 同级 → 逐级上溯的 data → 用户目录。"""
     exe_dir = _exe_dir()
     out = []
     env = os.environ.get(DATA_ENV)
     if env:
         out.append(os.path.abspath(env))
-    out += [
-        os.path.join(exe_dir, "data"),                                          # 便携：data 就放 exe 旁边
-        os.path.abspath(os.path.join(exe_dir, os.pardir, "data")),              # packaging/dist → packaging/data
-        os.path.abspath(os.path.join(exe_dir, os.pardir, os.pardir, "data")),   # 仓库根/data（开发机）
-        os.path.join(home, "data"),                                             # %LOCALAPPDATA%\TraderTrain\data
-    ]
+    out.append(os.path.join(exe_dir, "data"))                                    # 便携：data 就放 exe 旁边
+    # exe 可能被放进 dist/release-<戳>/ 之类的子目录，逐级上溯找 <祖先>/data，
+    # 这样仓库根的 data/bin 在开发机上总能被扫到。
+    for n in range(1, 5):
+        out.append(os.path.abspath(os.path.join(exe_dir, *([os.pardir] * n), "data")))
+    out.append(os.path.join(home, "data"))                                       # %LOCALAPPDATA%\TraderTrain\data
     if getattr(sys, "_MEIPASS", None):
-        out.insert(0, os.path.join(sys._MEIPASS, "data"))                       # WITH_DATA=1 内置的那份
+        out.insert(0, os.path.join(sys._MEIPASS, "data"))                        # WITH_DATA=1 内置的那份
     return out
 
 
