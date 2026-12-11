@@ -10,9 +10,12 @@ import {
 /** ?ui=legacy 时整套 kit 不启用，界面维持旧实现 */
 export const uiEnabled = new URLSearchParams(location.search).get('ui') !== 'legacy';
 
+/** ?theme=light 时用 kit 的亮色基线（实验性：应用自身色板仍是深色，需配合看） */
+const THEME_BASE = new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark';
+
 /** 品牌主题：把交易台现有色板映射到 kit token */
 export const theme = createTheme({
-  base: 'dark',
+  base: THEME_BASE,
   accent: '#b6efff',
   radius: 'md',
   font: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
