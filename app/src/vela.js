@@ -48,7 +48,7 @@ export class VelaChartApp extends ChartCompat {
     // 有实时段时默认锚在实时边缘，否则锚在历史末尾（开盘即最新）——与旧版一致
     const liveEnd = profile.live?.last || 0;
     this.anchor = liveEnd > (profile.last || 0) ? liveEnd : profile.last;
-    this.depth = 8000;                  // 回放窗口深度（P0-c：8k–20k，堆 2–8 MB）
+    this.depth = 20000;                 // 回放窗口深度（0.11 起允许 20k：1m≈14 天，堆 ~1 MB）
     this.chart = null;
     this.feed = null;          // 自定义 MarketDataFeed（store 锚定可见窗口）
     this._seekSeq = 0;
@@ -119,6 +119,7 @@ export class VelaChartApp extends ChartCompat {
       this._ro = new ResizeObserver(() => { try { this.chart.resize(); } catch {} });
       this._ro.observe(this.container);
     }
+    this.startOlderWatch();          // 左拉顶到窗口最前面时自动取更早的一段
     return this.chart;
   }
 
@@ -126,6 +127,12 @@ export class VelaChartApp extends ChartCompat {
    *  所以已加载过时先用一个廉价中间周期切走身份，再切回来 —— feed.load(cfg) 携带
    *  visibleRange，store 由我们的返回值锚定在请求窗口（实测 15 ms 级 + 一次中间浅载）。 */
   async reloadWindow(anchorTs, { identity = false } = {}) {
+    this._suppressOlder = true;
+    try { return await this._reloadWindow(anchorTs, { identity }); }
+    finally { setTimeout(() => { this._suppressOlder = false; }, 250); }
+  }
+
+  async _reloadWindow(anchorTs, { identity = false } = {}) {
     const span = periodSpanMs(this.periodKey);
     const page = this.pageFor(this.periodKey);
     const t0 = performance.now();
@@ -165,6 +172,41 @@ export class VelaChartApp extends ChartCompat {
   /** 实时续传后把「窗口右端」跟到最新一根（只推 anchor，不重建 store）。
    *  不跟进的话 lastTs() 会永远停在退出回放时的锚点：实时追赶每轮都判定"落后 N 根"，
    *  重复推同样的根，图表看着就是不走（实测症状）。 */
+  /** 视口左缘顶到窗口最前面时自动换锚取更早的一段。
+   *  Vela 0.11 的 feed 只有 load（整窗）+ loadRange（尾部续传），左拉不会自己取历史
+   *  （实测：panBy 之后 feed.calls 为空、镜像首根不变）——只能按新锚重建窗口。 */
+  startOlderWatch() {
+    if (this._olderTimer || typeof setInterval !== 'function') return;
+    this._olderTimer = setInterval(() => { this._checkOlder(); }, 400);
+  }
+
+  stopOlderWatch() {
+    if (this._olderTimer) { clearInterval(this._olderTimer); this._olderTimer = null; }
+  }
+
+  async _checkOlder() {
+    const m = this.feed?.mirror, c = this.chart;
+    if (!m?.length || !c || this._suppressOlder || this._olderBusy) return;
+    if (performance.now() - (this._olderAt || 0) < 900) return;
+    let vr = null;
+    try { vr = c.getVisibleRange(); } catch { return; }
+    const from = vr?.from;
+    if (!Number.isFinite(from)) return;
+    const span = periodSpanMs(this.periodKey);
+    const first = m[0].time;
+    if (from > first + span * 2) return;                         // 还没顶到左缘
+    const oldest = this.profile?.first ?? first;
+    if (first <= oldest + span * 2) return;                      // 档案最老就在这儿了
+    this._olderBusy = true; this._olderAt = performance.now();
+    try {
+      await this.reloadWindow(from - span * Math.round(this.pageFor(this.periodKey) * 0.5));
+    } catch (e) {
+      console.warn('[vela:older]', e?.message || e);
+    } finally {
+      setTimeout(() => { this._olderBusy = false; }, 500);
+    }
+  }
+
   followLive(ts) {
     const t = Number(ts);
     if (!Number.isFinite(t) || t <= 0) return;
