@@ -168,6 +168,7 @@
     <button id="btnPfPreview" class="ws-chip" title="PF 模拟考试">PF</button>
     <button id="btnData" class="ws-chip" title="数据与导入"><i>04</i>数据</button>
   </nav>
+  <button id="wsReport" class="ws-chip" title="会话报告：权益曲线 / 日历 / MAE-MFE">📊 统计</button>
   <button id="wsJump" class="ws-chip" title="跳转时刻（纽约时间）">🕘 跳转</button>
   <div id="jumpPop" class="jump-pop" hidden>
     <div class="jp-h"><b>跳转时刻</b><span class="muted">纽约时间</span></div>
@@ -318,6 +319,26 @@
   <span class="ws-tz">UTC+8</span>
   <span class="ws-rth">RTH ⌄</span>
 </div>
+
+<aside id="reportPanel" class="panel drawer wide report" hidden>
+  <header class="panel-head">
+    <div><span class="no">REPORT / SESSION</span><strong>会话报告</strong></div>
+    <button id="closeReport" class="icon" aria-label="关闭">✕</button>
+  </header>
+  <section>
+    <div id="reportStats" class="rep-stats"></div>
+    <canvas id="reportEquity" class="rep-eq"></canvas>
+    <p class="muted" id="reportHint">曲线按平仓时间排序；基准线是初始资金。</p>
+  </section>
+  <section>
+    <h3>交易日历 <small>按纽约时区</small></h3>
+    <div id="reportCal" class="rep-cal"></div>
+  </section>
+  <section>
+    <h3>逐笔明细 <small id="reportCount"></small></h3>
+    <div id="reportTrades" class="rep-trades"></div>
+  </section>
+</aside>
 
 <footer id="status">
   <span id="stPeriod">-</span><i>·</i>

@@ -1,0 +1,76 @@
+/**
+ * 会话报告 UI：把 report.js 的纯计算画到抽屉里（权益曲线 / 日历 / 逐笔 MAE-MFE）。
+ */
+import { equityPoints, calendarByDay, reportSummary, drawEquity } from './report.js';
+
+let ctx = null;
+
+export function initReport(deps) {
+  ctx = deps;
+  const { $ } = deps;
+  $('wsReport')?.addEventListener('click', () => openReport());
+  $('closeReport')?.addEventListener('click', () => { $('reportPanel').hidden = true; });
+  window.addEventListener('resize', () => {
+    if (!$('reportPanel')?.hidden) paint();
+  });
+}
+
+export function openReport() {
+  const { $ } = ctx;
+  const panel = $('reportPanel');
+  if (!panel) return;
+  panel.hidden = false;
+  paint();
+}
+
+function money(v) {
+  const n = Number(v) || 0;
+  const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${n < 0 ? '-' : ''}$${s}`;
+}
+
+function paint() {
+  const { state, $ } = ctx;
+  const trades = state.trade?.trades || [];
+  const initial = state.trade?.initialCapital ?? 100000;
+  const s = reportSummary(trades, initial);
+  const pts = equityPoints(trades, initial);
+
+  const cell = (k, v, cls = '') => `<div class="cell"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+  $('reportStats').innerHTML = [
+    cell('净盈亏', money(s.net), s.net >= 0 ? 'up' : 'down'),
+    cell('最终权益', money(s.finalEquity)),
+    cell('胜率', `${s.winRate}%（${s.count} 笔）`),
+    cell('盈利因子', Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞'),
+    cell('期望', money(s.expectancy), s.expectancy >= 0 ? 'up' : 'down'),
+    cell('最大回撤', `${money(s.maxDrawdown)}（${s.maxDrawdownPct}%）`, 'down'),
+    cell('平均 R', s.avgR == null ? '—' : `${s.avgR}R（${s.rCount} 笔）`),
+    cell('MAE / MFE 均值', s.avgMaeR == null ? '—' : `${s.avgMaeR}R / ${s.avgMfeR}R`)
+  ].join('');
+
+  const canvas = $('reportEquity');
+  if (canvas) drawEquity(canvas, pts, { initial });
+
+  const days = calendarByDay(trades);
+  $('reportCal').innerHTML = days.length
+    ? days.map(d => `<div class="d ${d.pnl > 0 ? 'win' : d.pnl < 0 ? 'loss' : ''}">
+        <span class="day">${d.day.slice(5)}</span><span class="pnl">${d.pnl >= 0 ? '+' : ''}${d.pnl.toFixed(0)}</span>
+        <span class="day">${d.wins}/${d.count}</span></div>`).join('')
+    : '<p class="muted">还没有成交。</p>';
+
+  $('reportCount').textContent = trades.length ? `${trades.length} 笔` : '';
+  const head = `<div class="row head"><span>时间</span><span>方向</span><span>数量</span><span>入场</span><span>出场</span><span>盈亏</span><span>R</span><span>MAE</span><span>MFE</span></div>`;
+  const rows = trades.slice().reverse().map(t => {
+    const when = t.closeTs ? new Date(t.closeTs).toISOString().slice(5, 16).replace('T', ' ') : '—';
+    const cls = (t.pnl || 0) >= 0 ? 'up' : 'down';
+    return `<div class="row">
+      <span>${when}</span><span>${t.side === 'long' ? '多' : '空'}</span><span>${t.qty}</span>
+      <span>${t.entry}</span><span>${t.exit}</span>
+      <span class="${cls}">${money(t.pnl)}</span>
+      <span>${t.rMultiple == null ? '—' : `${t.rMultiple}R`}</span>
+      <span>${t.maeR == null ? '—' : `${t.maeR}R`}</span>
+      <span>${t.mfeR == null ? '—' : `${t.mfeR}R`}</span>
+    </div>`;
+  }).join('');
+  $('reportTrades').innerHTML = head + rows;
+}

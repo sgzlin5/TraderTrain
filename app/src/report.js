@@ -1,0 +1,139 @@
+/**
+ * 会话报告（复刻 Charts Replay 的成绩页）：权益曲线、交易日历、MAE/MFE、逐笔。
+ *
+ * 纯计算 + 一块 canvas 绘制，不碰 DOM 结构，方便单测和复用。
+ * 交易记录里由 TradeSim 写入：pnl / risk / mae / mfe / maeR / mfeR / rMultiple。
+ */
+import { pfEasternTime } from './propFirm.js';
+
+/** 权益曲线采样：按平仓时间排序，每一步记一个点（首点是初始资金） */
+export function equityPoints(trades, initial = 100000) {
+  const list = (trades || [])
+    .filter(t => Number.isFinite(t.pnl))
+    .map(t => ({ ...t, ts: t.closeTs ?? t.openTs ?? null }))
+    .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  let eq = initial;
+  const out = [{ ts: list.length ? list[0].ts : null, equity: +initial.toFixed(2), idx: 0 }];
+  list.forEach((t, i) => {
+    eq += t.pnl;
+    out.push({ ts: t.ts, equity: +eq.toFixed(2), idx: i + 1, pnl: t.pnl });
+  });
+  return out;
+}
+
+/** 按交易（ET）日聚合：{day, pnl, count, wins} */
+export function calendarByDay(trades) {
+  const map = new Map();
+  for (const t of trades || []) {
+    const ts = t.closeTs ?? t.openTs;
+    if (!Number.isFinite(ts)) continue;
+    const day = pfEasternTime(ts).day;
+    const cell = map.get(day) || { day, pnl: 0, count: 0, wins: 0 };
+    cell.pnl += t.pnl || 0;
+    cell.count += 1;
+    if ((t.pnl || 0) > 0) cell.wins += 1;
+    map.set(day, cell);
+  }
+  return [...map.values()]
+    .map(c => ({ ...c, pnl: +c.pnl.toFixed(2) }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** 汇总（报告页头部用）；R 相关只统计设了止损的单 */
+export function reportSummary(trades, initial = 100000) {
+  const list = trades || [];
+  const pts = equityPoints(list, initial);
+  let peak = initial, maxDD = 0, maxDDPct = 0;
+  for (const p of pts) {
+    if (p.equity > peak) peak = p.equity;
+    const dd = peak - p.equity;
+    if (dd > maxDD) { maxDD = dd; maxDDPct = peak ? (dd / peak) * 100 : 0; }
+  }
+  const withRisk = list.filter(t => Number.isFinite(t.rMultiple));
+  const rs = withRisk.map(t => t.rMultiple);
+  const pnls = list.map(t => t.pnl || 0);
+  const wins = pnls.filter(p => p > 0), losses = pnls.filter(p => p <= 0);
+  const grossProfit = wins.reduce((s, v) => s + v, 0);
+  const grossLoss = Math.abs(losses.reduce((s, v) => s + v, 0));
+  return {
+    count: list.length,
+    net: +(grossProfit - grossLoss).toFixed(2),
+    finalEquity: pts[pts.length - 1].equity,
+    winRate: list.length ? +((wins.length / list.length) * 100).toFixed(1) : 0,
+    profitFactor: grossLoss ? +(grossProfit / grossLoss).toFixed(2) : (grossProfit ? Infinity : 0),
+    expectancy: list.length ? +((grossProfit - grossLoss) / list.length).toFixed(2) : 0,
+    maxDrawdown: +maxDD.toFixed(2),
+    maxDrawdownPct: +maxDDPct.toFixed(2),
+    avgR: rs.length ? +(rs.reduce((s, v) => s + v, 0) / rs.length).toFixed(2) : null,
+    rCount: rs.length,
+    avgMaeR: withRisk.length ? +(withRisk.reduce((s, t) => s + (t.maeR ?? 0), 0) / withRisk.length).toFixed(2) : null,
+    avgMfeR: withRisk.length ? +(withRisk.reduce((s, t) => s + (t.mfeR ?? 0), 0) / withRisk.length).toFixed(2) : null
+  };
+}
+
+/** 在 canvas 上画权益曲线（含基准线、最大回撤标注）；返回绘制用的坐标范围 */
+export function drawEquity(canvas, points, opts = {}) {
+  const { initial = 100000, padLeft = 54, padRight = 10, padTop = 10, padBottom = 18 } = opts;
+  if (!canvas || !points?.length) return null;
+  const dpr = (typeof globalThis.devicePixelRatio === 'number' ? globalThis.devicePixelRatio : 1) || 1;
+  const rect = canvas.getBoundingClientRect();
+  const W = Math.max(120, rect.width || canvas.clientWidth || 320);
+  const H = Math.max(80, rect.height || canvas.clientHeight || 160);
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const vals = points.map(p => p.equity);
+  let lo = Math.min(initial, ...vals), hi = Math.max(initial, ...vals);
+  const pad = (hi - lo) * 0.12 || 1;
+  lo -= pad; hi += pad;
+  const plotW = W - padLeft - padRight, plotH = H - padTop - padBottom;
+  const xOf = i => padLeft + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const yOf = v => padTop + (hi - v) / (hi - lo) * plotH;
+
+  // 基准线（初始资金）
+  ctx.strokeStyle = 'rgba(140,150,165,.35)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padLeft, yOf(initial)); ctx.lineTo(W - padRight, yOf(initial)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 纵轴刻度
+  ctx.font = '10px "Segoe UI",sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  for (let i = 0; i <= 2; i++) {
+    const v = lo + (hi - lo) * (i / 2);
+    const y = yOf(v);
+    ctx.fillStyle = '#6b7480';
+    ctx.fillText(v.toFixed(0), 4, y);
+    ctx.strokeStyle = 'rgba(120,130,145,.12)';
+    ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(W - padRight, y); ctx.stroke();
+  }
+
+  // 面积 + 折线
+  const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+  grad.addColorStop(0, 'rgba(38,166,154,.28)');
+  grad.addColorStop(1, 'rgba(38,166,154,0)');
+  ctx.beginPath();
+  points.forEach((p, i) => { const x = xOf(i), y = yOf(p.equity); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.lineTo(xOf(points.length - 1), padTop + plotH);
+  ctx.lineTo(xOf(0), padTop + plotH);
+  ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+
+  ctx.beginPath();
+  points.forEach((p, i) => { const x = xOf(i), y = yOf(p.equity); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.strokeStyle = '#26a69a'; ctx.lineWidth = 1.6; ctx.stroke();
+
+  // 末点
+  const last = points[points.length - 1];
+  ctx.fillStyle = last.equity >= initial ? '#26a69a' : '#ef5350';
+  ctx.beginPath(); ctx.arc(xOf(points.length - 1), yOf(last.equity), 2.6, 0, Math.PI * 2); ctx.fill();
+
+  // 首末时间
+  ctx.fillStyle = '#6b7480'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  const fmt = ts => (Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 16).replace('T', ' ') : '');
+  ctx.fillText(fmt(points[0].ts), padLeft, H - 4);
+  if (points.length > 1) {
+    ctx.textAlign = 'right';
+    ctx.fillText(fmt(last.ts), W - padRight, H - 4);
+  }
+  return { lo, hi };
+}

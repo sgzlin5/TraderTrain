@@ -40,6 +40,7 @@ import * as archiveUi from './archiveUi.js';  // [7e] 复盘档案面板
 import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
+import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import * as prefsUi from './prefsUi.js';  // [7i] 配置存档 + 主题
@@ -2466,6 +2467,7 @@ async function boot() {
   try { initDesk({ state, $, logErr }); } catch (e) { logErr('desk:init', e); }
   try { wireReplayModes(); } catch (e) { logErr('replayModes:init', e); }
   try { wireJumpPop(); } catch (e) { logErr('jump:init', e); }
+  try { initReport({ state, $, logErr }); } catch (e) { logErr('report:init', e); }
   window.__UI_READY__ = true;          // 全部事件已绑好（自检要等这个，不是 __APP_READY__）
   $('btnData').onclick = () => {
     $('drawer').hidden = !$('drawer').hidden;
