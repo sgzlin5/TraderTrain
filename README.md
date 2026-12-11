@@ -16,6 +16,8 @@ start.bat            # 起服务（固定端口 8733）+ 用独立 profile 打�
 
 首次进来是空的：把 `data/bin` 放到程序旁边（启动自动扫描），或在 `04 数据` → 「导入」（CSV / ZIP）自行拉一份。行情数据不入库。
 
+原生图表预览：启动应用并导入行情后，可在同一服务地址打开 `app/native-workspace.html`。该独立预览仅支持图表和基础回放；下单、PF 考试和现有场次仍在原交易台使用。预览不修改既有账户或工作区设置。
+
 > 2026-12：**在线实时采集与在线下载都已停用**（没有能长期稳定用的数据源）。现在只读本地 `data/bin` 与本地导入。
 
 改过代码看不到效果？跑 `restart.bat`（只杀本 app 的 Chrome、清 4 个缓存目录，**不动 IndexedDB 行情**）。窗口本身也有版本看门狗，会提示「发现新版本」。
@@ -56,6 +58,7 @@ node --test tools/test_prop_firm*.mjs # PF 规则、品种合约、持久化控�
 python tools/atas_csv2bin.py <atas.csv> --symbol ES --out data/bin # ATAS 美东时间 CSV → UTC 分年 bin
 python tools/test_prop_firm_store_browser.py --app # 隔离 Chrome 考试流程（需 Python websockets）
 python tools/test_prop_firm_store_browser.py --passing # 三个交易日达标并存档
+python tools/test_native_workspace_browser.py --ui # 原生图表预览与本地数据（需 Python websockets）
 ```
 
 Windows 单文件 exe 构建用 `bash packaging/build.sh`；安装包脚本在 `packaging/inno/TraderTrain.iss`。当前两者均指向 `packaging/trader_train.py` 的 `0.2.0-beta`，脚本会在 `VER` 与入口版本不一致时拒绝打包；正式构建需 Windows Python 3.12 与 PyInstaller，不能仅靠上述 Node 自检代替实际打包和安装验收。
