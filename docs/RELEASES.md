@@ -14,6 +14,7 @@
 | `20261211-194619` | 18,927,413 | `0ecf79c80f57712d` | 报告统计格改用 vela-ui `figure`（9 格 + Journal 对账，四列栅格）；bundle 266 KB；抽屉维持自建 |
 | `20261211-195951` | 18,928,859 | `f5e948c40d5eb745` | 报告逐笔明细换 vela-ui `data-table`（9 列、可排序、tone 着色）；统计格栅格自适应，0 溢出；bundle 269.6 KB |
 | `20261211-201727` | 18,952,597 | `0d36db597018b899` | 下单面板表单 kit 化（ttQty/sl/tp/limitPrice → number-input，ordKind → select；原 input 隐藏保留并双向同步）；bundle 346 KB |
+| `20261211-202419` | 18,953,849 | `6226bf88ac0559a7` | 面板开关 kit 化（6 个 checkbox → vela-ui `switch`，双向同步）；bundle 356 KB |
 
 ## 校验方式
 
