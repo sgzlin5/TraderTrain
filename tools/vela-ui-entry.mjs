@@ -10,4 +10,5 @@ export { createTabs } from '@luxalgo/vela-ui/tabs';
 export { createToggleGroup } from '@luxalgo/vela-ui/toggle-group';
 export { createDropdownMenu } from '@luxalgo/vela-ui/dropdown-menu';
 export { createTooltip } from '@luxalgo/vela-ui/tooltip';
+export { createDrawer } from '@luxalgo/vela-ui/drawer';
 export { createToaster, toast } from '@luxalgo/vela-ui/toast';
