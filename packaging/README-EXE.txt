@@ -5,7 +5,7 @@ TraderTrain v0.2.0-beta —— Windows 桌面版
    双击 TraderTrain-0.2.0-beta.exe。
    默认发行包**不内置历史行情**（108 MB 不适合塞进 exe）：启动时会扫描盘上已有的 data\bin，
    扫到就出现在「04 数据 → 可导入」里，点「导入」直接用（读原目录，不复制、不额外占空间）。
-   查找顺序：%TT_DATA% → exe 同级的 data\（便携）→ 上一级 data\ → 仓库根 data\ → %LOCALAPPDATA%\TraderTrain\data\
+   查找顺序：%TT_DATA% → exe 同级的 data\（便携）→ 逐级上溯最多 4 层的 data\（仓库根也能扫到）→ %LOCALAPPDATA%\TraderTrain\data\
    都没扫到时清单为空，行情用「04 数据 → 在线下载」或「导入 CSV」。
    数据目录：%LOCALAPPDATA%\TraderTrain\
      app\      程序文件（升级时自动重铺）
