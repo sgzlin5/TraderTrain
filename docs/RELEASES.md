@@ -15,6 +15,7 @@
 | `20261211-195951` | 18,928,859 | `f5e948c40d5eb745` | 报告逐笔明细换 vela-ui `data-table`（9 列、可排序、tone 着色）；统计格栅格自适应，0 溢出；bundle 269.6 KB |
 | `20261211-201727` | 18,952,597 | `0d36db597018b899` | 下单面板表单 kit 化（ttQty/sl/tp/limitPrice → number-input，ordKind → select；原 input 隐藏保留并双向同步）；bundle 346 KB |
 | `20261211-202419` | 18,953,849 | `6226bf88ac0559a7` | 面板开关 kit 化（6 个 checkbox → vela-ui `switch`，双向同步）；bundle 356 KB |
+| `20261211-203312` | 18,958,363 | `836770a79c7b01e5` | 二次确认弹层换 vela-ui `dialog`（`confirmKit.js`，Promise<boolean> 契约不变）；bundle 364.9 KB |
 
 ## 校验方式
 
