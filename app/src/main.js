@@ -42,7 +42,7 @@ import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
 import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
-import { kitifyTradeForm, watchTradeForm } from './tradeFormKit.js';
+import { kitifyTradeForm, watchTradeForm, kitifySwitches } from './tradeFormKit.js';
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
@@ -2715,6 +2715,8 @@ async function boot() {
         }
         setTimeout(tryForm, 300);
       };
+      const missedSwitch = kitifySwitches(['pfMicro', 'dlAutoGap', 'cxSync', 'indSetVisible', 'lyGrid', 'lyBorderAuto']);
+      if (missedSwitch.length) console.warn('[ui:kitifySwitch]', missedSwitch);
       tryForm();
       watchTradeForm();
     }
