@@ -1,0 +1,46 @@
+// vela-ui 接入层：唯一的组件来源 + 主题宿主 + 灰度开关（?ui=legacy 回到旧界面）。
+// 页面里禁止直接 import 裸包名（@luxalgo/vela-ui/*）——一律从这里再导出。
+import {
+  createTheme, ensureUIHost, applyTheme,
+  createButton, createCard, createBadge, createKbd, createEmpty,
+  createTabs, createToggleGroup, createDropdownMenu, createTooltip,
+  createToaster, toast
+} from '../vendor/vela-ui/vela-ui.bundle.js';
+
+/** ?ui=legacy 时整套 kit 不启用，界面维持旧实现 */
+export const uiEnabled = new URLSearchParams(location.search).get('ui') !== 'legacy';
+
+/** 品牌主题：把交易台现有色板映射到 kit token */
+export const theme = createTheme({
+  base: 'dark',
+  accent: '#b6efff',
+  radius: 'md',
+  font: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  tokens: {
+    'surface-elev': '#0b1522',
+    'surface-sunken': '#04090f'
+  }
+});
+
+let host = null;
+
+/** 把一个元素变成 kit 宿主：主题、基础样式、浮层挂载点都跟着它 */
+export function initUiKit(root = document.body) {
+  if (!uiEnabled || !root) return null;
+  if (host && host !== root) return host;
+  host = ensureUIHost(root, theme);
+  root.dataset.uiKit = 'on';
+  return host;
+}
+
+export function setUiTheme(root = document.body) {
+  if (!uiEnabled || !root) return;
+  applyTheme(root, theme);
+}
+
+export {
+  createTheme, ensureUIHost, applyTheme,
+  createButton, createCard, createBadge, createKbd, createEmpty,
+  createTabs, createToggleGroup, createDropdownMenu, createTooltip,
+  createToaster, toast
+};

@@ -20,5 +20,19 @@ for (const f of files) {
     fail = 1;
   }
 }
+// 页面侧禁止裸包名：@luxalgo/* 必须经 tools/*-entry.mjs 预打包后从 app/vendor 引入，
+// 否则浏览器解析失败会带垮整页 boot。
+const BARE = /from\s+['"]@luxalgo\//;
+// 允许名单：这些是"打包源"，由 package.json 的 build:* 脚本产出 app/vendor 下的 bundle。
+const BUNDLED_SOURCES = new Set(['journalAdapter.js']);   // npm run build:journal
+for (const f of files) {
+  if (BUNDLED_SOURCES.has(f)) continue;
+  const text = fs.readFileSync(path.join(dir, f), 'utf8');
+  const hit = text.split(/\r?\n/).findIndex(line => BARE.test(line) && !line.trim().startsWith('//'));
+  if (hit >= 0) {
+    console.log(`WARN ${f}:${hit + 1} bare package import — bundle it via tools/*-entry.mjs`);
+    fail = 1;
+  }
+}
 if (!fail) console.log(`REFS OK (${files.length} files)`);
 process.exitCode = fail;
