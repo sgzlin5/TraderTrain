@@ -1506,3 +1506,13 @@ body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px sol
 .rep-cal-kit [data-slot="figure"] [data-slot="figure-label"]{font-size:9px;color:var(--muted)}
 .rep-cal-kit [data-slot="figure"] [data-slot="figure-value"]{font-size:11px;font-variant-numeric:tabular-nums}
 .rep-cal-kit [data-slot="figure"] [data-slot="figure-sub"]{font-size:9px;color:var(--dimmer)}
+
+/* 右键菜单对齐 vela-ui menu（只在 kit 路径生效；?ui=legacy 保持原样）
+   kit 规格：item padding 7px 10px / 面板 radius md(8px) / 菜单字 13px / 分隔线 1px / hint 用 dimmer */
+[data-ui-kit="on"] #ctxMenu, [data-ui-kit="on"] .ctx-sub{border-radius:8px}
+[data-ui-kit="on"] #ctxMenu .mi, [data-ui-kit="on"] .ctx-sub .mi{padding:7px 10px;border-radius:6px;font-size:13px}
+[data-ui-kit="on"] #ctxMenu .mi .tx, [data-ui-kit="on"] .ctx-sub .mi .tx{font-size:13px}
+[data-ui-kit="on"] #ctxMenu .mi .k, [data-ui-kit="on"] #ctxMenu .mi kbd,
+[data-ui-kit="on"] .ctx-sub .mi .k, [data-ui-kit="on"] .ctx-sub .mi kbd{color:var(--dimmer);font-size:11px;letter-spacing:.4px}
+[data-ui-kit="on"] #ctxMenu .mi-sep, [data-ui-kit="on"] .ctx-sub .mi-sep{height:1px;margin:4px 6px;background:var(--line)}
+[data-ui-kit="on"] #ctxMenu .mi[disabled], [data-ui-kit="on"] .ctx-sub .mi[disabled]{opacity:.4;cursor:default}
