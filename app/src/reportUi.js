@@ -72,6 +72,20 @@ function paint() {
   }
   if (journalCell) $('reportStats').innerHTML += journalCell;
 
+  // 成绩页口径标注：行情品种 / 合约规格 / 规则版本 / 数据范围（考试时才有意义）
+  const sim = state.pfController?.sim;
+  if (sim?.exam && $('reportHint')) {
+    const sym = sim.exam.symbol;
+    const c = pfContractFor(sym);
+    const p = state.profile;
+    const span = p && Number.isFinite(p.first) && Number.isFinite(p.last)
+      ? `${new Date(p.first).toISOString().slice(0, 10)} → ${new Date(p.last).toISOString().slice(0, 10)}` : '—';
+    $('reportHint').textContent = `考试账户 · ${sym} · 标准 $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
+      `规则 ${sim.exam.riskPolicy || 'v1'} · 数据 ${span}`;
+  } else if ($('reportHint')) {
+    $('reportHint').textContent = '曲线按平仓时间排序；基准线是初始资金。';
+  }
+
   const canvas = $('reportEquity');
   if (canvas) drawEquity(canvas, pts, { initial });
 
