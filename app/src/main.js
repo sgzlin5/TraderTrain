@@ -41,6 +41,7 @@ import * as archiveUi from './archiveUi.js';  // [7e] 复盘档案面板
 import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
+import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
@@ -2697,6 +2698,14 @@ async function boot() {
     updateStatus(`定位 ${v}（UTC）· ${Math.round(performance.now() - t0)} ms`);
     schedulePineRefresh();
   };
+  // vela-ui：把顶栏入口换成 kit 按钮（原按钮留在 DOM 里只做转发，行为不变）
+  try {
+    if (uiEnabled) {
+      initUiKit(document.body);
+      const missed = kitifyByIds(['wsReport', 'wsChallenge', 'wsJump', 'wsHelp', 'btnSession', 'btnArchive', 'btnData'], { variant: 'outline', size: 'sm' });
+      if (missed.length) console.warn('[ui:kitify]', missed);
+    }
+  } catch (e) { logErr('ui:kit', e); }
   window.__BOOT_STAGE__ = 'ready';
   // ?panel=challenge|pf|data|help：控制台直达对应面板（只点一下已有入口，不新开逻辑）
   const panel = new URLSearchParams(location.search).get('panel');

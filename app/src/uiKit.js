@@ -22,6 +22,37 @@ export const theme = createTheme({
   }
 });
 
+/**
+ * 把现有元素「换成 kit 按钮」而不动它的监听器：
+ * 原元素留在 DOM 里但视觉隐藏，点击新按钮等于点原元素（原元素上的所有行为原样生效）。
+ */
+export function kitifyButton(el, { variant = 'outline', size = 'sm', text = null } = {}) {
+  if (!uiEnabled || !el) return null;
+  const label = text ?? (el.textContent || '').trim();
+  const btn = createButton({
+    text: label, variant, size,
+    onClick: () => el.click()
+  });
+  btn.el.id = `${el.id}Kit`;
+  if (el.title) btn.el.title = el.title;
+  el.dataset.kitified = '1';
+  el.style.display = 'none';
+  el.setAttribute('aria-hidden', 'true');
+  el.after(btn.el);
+  return btn;
+}
+
+/** 批量套用；返回失败的 id 列表，便于排查 */
+export function kitifyByIds(ids, opts = {}) {
+  const missed = [];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (!el) { missed.push(id); continue; }
+    try { kitifyButton(el, opts); } catch { missed.push(id); }
+  }
+  return missed;
+}
+
 let host = null;
 
 /** 把一个元素变成 kit 宿主：主题、基础样式、浮层挂载点都跟着它 */
