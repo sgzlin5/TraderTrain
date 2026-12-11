@@ -521,14 +521,22 @@ export function wireDrawingFloatingUI(app) {
   const iconOf = (type) => {
     try { return V.getDrawingType?.(type)?.icon || ''; } catch { return ''; }
   };
+  let renderedKey = null;      // 上一次渲染的收藏清单（用于避免每次换工具都重建 DOM）
   const renderFavs = () => {
-    adoptNativeChrome(favBox, chartEl);
     const row = favBox.querySelector('#ttFavRow');
     if (!row) return;
     let favs = [];
     try { favs = chart.drawings.favorites() || []; } catch {}
     let cur = null;
     try { cur = chart.drawings.getTool?.(); } catch {}
+    const key = favs.join(',');
+    // 只是换了当前工具 → 只改高亮，别重建整条（重建会让浮动条重排、看起来在漂移）
+    if (key === renderedKey && favs.length) {
+      for (const b of row.querySelectorAll('.tt-fav-icon[data-t]')) b.classList.toggle('active', b.dataset.t === cur);
+      return;
+    }
+    adoptNativeChrome(favBox, chartEl);
+    renderedKey = key;
     row.innerHTML = '';
     if (!favs.length) {
       row.innerHTML = '<span class="tt-hint">点 ＋ 添加收藏工具</span>';
