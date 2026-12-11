@@ -16,6 +16,7 @@
 | `20261211-201727` | 18,952,597 | `0d36db597018b899` | 下单面板表单 kit 化（ttQty/sl/tp/limitPrice → number-input，ordKind → select；原 input 隐藏保留并双向同步）；bundle 346 KB |
 | `20261211-202419` | 18,953,849 | `6226bf88ac0559a7` | 面板开关 kit 化（6 个 checkbox → vela-ui `switch`，双向同步）；bundle 356 KB |
 | `20261211-203312` | 18,958,363 | `836770a79c7b01e5` | 二次确认弹层换 vela-ui `dialog`（`confirmKit.js`，Promise<boolean> 契约不变）；bundle 364.9 KB |
+| `20261211-204212` | 18,958,579 | `5314a5ffa773442b` | S5 基线：`?theme=light` 走 kit 亮色基线（实验）；新增 `tools/audit_css_legacy.mjs`，legacy 专属样式仅 18 行/1.2% |
 
 ## 校验方式
 
