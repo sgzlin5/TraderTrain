@@ -142,6 +142,15 @@ export class BarSource {
         if (out.length > page) out = out.slice(out.length - page);
       }
     }
+    // 末尾不完整桶必须按 anchorTs 截断：年块聚合是整个年块算的，直接切到 anchorTs
+    // 会把桶内 anchorTs 之后的 1m 根也算进去 —— 回放时就是前视泄漏。
+    const tail = out.at(-1);
+    if (tail && anchorTs < tail.timestamp + spanMs - MIN) {
+      const need = Math.ceil(spanMs / MIN);
+      const tail1m = await this.frame1m(anchorTs, need);
+      const clipped = aggregate(tail1m.filter(b => b.timestamp >= tail.timestamp && b.timestamp <= anchorTs), spanMs);
+      out = clipped.length ? out.slice(0, -1).concat(clipped) : out.slice(0, -1);
+    }
     this.lastReadMs = performance.now() - t0;
     return out;
   }
