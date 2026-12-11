@@ -33,6 +33,10 @@ export function initLiveUi(deps) {
 }
 
 /* ---------------- 实时采集（biquote → live store） ---------------- */
+// 2026-12：在线实时数据下线（没有能长期稳定用的源）。置 true 即彻底停用，
+// 保留模块是因为回放模式（applyReplayMode / jumpToLatest）仍在这里。
+const LIVE_DISABLED = true;
+const LIVE_DISABLED_MSG = '在线实时数据已停用（暂无稳定数据源）；行情请用 data\\bin 或导入本地 CSV';
 function liveBtn() { return $('btnLive'); }
 
 function paintLive(s = {}) {
@@ -75,6 +79,8 @@ function pushLiveBar(ch, bar) {
 }
 
 async function startLiveFeed({ jump = false } = {}) {
+  // 在线实时数据已下线：统一从这里挡住，UI/看门狗/脚本入口都进不来
+  if (LIVE_DISABLED) { updateStatus(LIVE_DISABLED_MSG); return { disabled: true }; }
   const p = state.profile;
   if (!p) { updateStatus('实时：还没有行情数据'); return; }
   // 单实例：同一品种已经在采就不要再起一个（两个 feed 会互相覆盖 live 分片）
@@ -329,8 +335,8 @@ function wireLive() {
     off: () => applyReplayMode(false),
     state: () => !!state.replayMode
   };
-  // 看门狗：设置是“开”但没在采集（feed 丢了 / 轮询卡住 / 睡醒后 timer 停了）→ 重启
-  setInterval(async () => {
+  // 看门狗：原本在“设置=开但 feed 停了”时自动重启；实时下线后只在未停用时才跑
+  if (!LIVE_DISABLED) setInterval(async () => {
     try {
       if (!state.profile) return;
       const pref = await kvGet('ui:live');

@@ -1283,7 +1283,7 @@ async function pfSwitchSymbol(profileId) {
 }
 
 function lockPfUi(locked) {
-  const ids = ['btnSession', 'btnArchive', 'btnData', 'btnLatest', 'btnLive', 'btnReplay', 'btnLayout',
+  const ids = ['btnSession', 'btnArchive', 'btnData', 'btnLatest', 'btnReplay', 'btnLayout',
     'periods', 'date', 'goto', 'tabBar', 'drawer', 'sessionPanel', 'archivePanel', 'layoutMenu',
     'startAt', 'setStart', 'randomStart', 'back'];
   if (locked) {
@@ -2143,30 +2143,10 @@ async function loadProfile(profile) {
   let replayPref = false;
   try { replayPref = (await kvGet('ui:replay')) === true; } catch {}
 
-  // 实时：用户没明确关过、且源能取到数据，就默认开着
-  try {
-    const pref = await kvGet('ui:live');          // null=没选过 / true / false
-    // 不预探活：冷启动第一次连上游可能要好几秒，探不通就直接放弃会把“实时”永久关掉。
-    // 交给 feed 自己每 3 s 重试，出错会体现在状态栏（延迟/错误）。
-    if (state.profile && pref !== false && !state.live) await startLiveFeed();
-  } catch (e) { logErr('live:恢复', e); }
+  // 实时采集与自动补缺口都已停用（没有稳定数据源）：启动不再联网，只读本地 data/bin。
+  // 代码里保留状态位，避免历史存档里带 live 标记时读不出来。
 
-  // 启动自动补缺口（默认开，用户取消勾选才关；一次页面生命周期只试一次，避免导入后 loadProfile 递归）
-  try {
-    if (state.profile && !state._gapTried && (await kvGet('ui:autogap')) !== false) {
-      state._gapTried = true;
-      const { autoGapFill } = await import('./download.js');
-      const sym = state.profile.symbol;
-      const r = await autoGapFill(sym, {
-        onStatus: (t, err) => {
-          if (err || /已续传|导入失败|下载失败|已取消/.test(t)) updateStatus(`自动补缺口：${t}`, !!err);
-        }
-      });
-      if (r.started) updateStatus(`自动补缺口：${r.from} → ${r.to} 开始下载（图表可先用，完成后自动刷新）`);
-      else if (r.reason === 'up-to-date') console.info('[gap] 无缺口');
-      else console.warn('[gap] 跳过：', r.reason);
-    }
-  } catch (e) { logErr('gap:自动补', e); }
+  // 启动自动补缺口会联网（Dukascopy），已随在线下载一起停用。
 
   // 图表/回放对象就绪后再落实回放开关状态（这时 seek 才有意义）
   try { await applyReplayMode(replayPref === true, { silent: true }); } catch (e) { logErr('replay:恢复', e); }
