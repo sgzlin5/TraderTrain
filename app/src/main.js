@@ -44,6 +44,7 @@ import { initDesk } from './desk.js';           // 交易台外壳（复刻原�
 import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
 import { kitifyTradeForm, watchTradeForm, kitifySwitches } from './tradeFormKit.js';
 import { confirmWithKit } from './confirmKit.js';
+import { mountPeriodToggle, syncPeriodToggle } from './periodKit.js';
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
@@ -658,6 +659,7 @@ function renderPeriods() {
     };
     nav.appendChild(b);
   }
+  if (uiEnabled) { mountPeriodToggle(); syncPeriodToggle(); }
 }
 
 function updateStatus(extra = '') {
