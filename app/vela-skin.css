@@ -175,3 +175,50 @@ body[data-ui-kit="on"] .empty-card .link{
   display:inline-flex;align-items:center;height:26px;padding:0 10px;margin-top:8px;
   border-radius:6px;background:#2962ff;color:#fff!important;text-decoration:none;font-size:12px}
 body[data-ui-kit="on"] .empty-card a:hover{background:#3b74ff}
+
+/* ---------- 日期输入 / 定位组 / 品种浮层：统一成 kit 字段外观 ---------- */
+body[data-ui-kit="on"] input[type=date]{height:26px;padding:0 6px;border-radius:6px;background:#151619;
+  border:1px solid #2a2b30;color:var(--text);font:12px var(--sans)}
+body[data-ui-kit="on"] input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.75);opacity:.7;cursor:pointer}
+body[data-ui-kit="on"] .ws-locate{display:inline-flex;align-items:center;gap:4px;padding:1px;
+  background:#1c1d20;border:1px solid #2a2b30;border-radius:6px}
+body[data-ui-kit="on"] .ws-locate input[type=date]{border:0;background:transparent}
+body[data-ui-kit="on"] .ws-mini{height:24px;padding:0 9px;border:0;border-radius:4px;background:#2962ff;color:#fff;font-size:12px}
+body[data-ui-kit="on"] .ws-mini:hover{background:#3b74ff}
+body[data-ui-kit="on"] .cell-sym{background:#1c1d20;border:1px solid #2a2b30;border-radius:6px;
+  box-shadow:0 8px 30px rgba(0,0,0,.5);padding:4px}
+body[data-ui-kit="on"] .cell-sym .mi{border-radius:4px}
+body[data-ui-kit="on"] .cell-sym .mi:hover{background:rgba(255,255,255,.06)}
+body[data-ui-kit="on"] .cell-sym .mi .sub{color:var(--muted)}
+
+/* ---------- 下单面板空态：降级为面板内低对比容器 ---------- */
+body[data-ui-kit="on"] .tt-tp .empty-card,
+body[data-ui-kit="on"] #posBox .empty-card,
+body[data-ui-kit="on"] #tradeList .empty-card,
+body[data-ui-kit="on"] .trades .empty-card{
+  background:transparent;border:1px dashed #2a2b30;border-radius:4px;padding:10px 12px;margin:6px 0}
+body[data-ui-kit="on"] .tt-tp .empty-card b,
+body[data-ui-kit="on"] #tradeList .empty-card b{font-size:12px;color:var(--muted);margin-bottom:4px}
+body[data-ui-kit="on"] .tt-tp .empty-card p,
+body[data-ui-kit="on"] #tradeList .empty-card p{font-size:11px;line-height:1.6;color:#6b6f79}
+
+/* ---------- 下单面板入口：主操作强调 ---------- */
+body[data-ui-kit="on"] .ws-chip.ws-primary{background:#2962ff;border-color:#2962ff;color:#fff;font-weight:600}
+body[data-ui-kit="on"] .ws-chip.ws-primary:hover{background:#3b74ff;border-color:#3b74ff}
+body[data-ui-kit="on"] .ws-chip.ws-primary i{color:rgba(255,255,255,.75)}
+
+/* 通用 button 规则的 :not(...) 选择器特异性极高（4 个 :not 类），会压过 .ws-chip 系列：
+   这里用 !important 把 chip 的底色/边框夺回来 */
+body[data-ui-kit="on"] .ws-chip{background:#1c1d20!important;border:1px solid #2a2b30!important;color:var(--text)!important}
+body[data-ui-kit="on"] .ws-chip:hover{background:rgba(255,255,255,.06)!important;border-color:#34353b!important;color:#f0f3fa!important}
+body[data-ui-kit="on"] .ws-chip.active{background:rgba(41,98,255,.16)!important;border-color:rgba(41,98,255,.45)!important;color:#f0f3fa!important}
+body[data-ui-kit="on"] .ws-chip.ws-primary,
+body[data-ui-kit="on"] .ws-chip.ws-primary.active{background:#2962ff!important;border-color:#2962ff!important;color:#fff!important;font-weight:600}
+body[data-ui-kit="on"] .ws-chip.ws-primary:hover{background:#3b74ff!important;border-color:#3b74ff!important}
+
+/* 下单面板内部状态块（无持仓 / 空成交）：降级成面板内低对比容器 */
+body[data-ui-kit="on"] .tt-tp .box,
+body[data-ui-kit="on"] .tt-tp .box.empty{
+  background:transparent!important;border:1px dashed #2a2b30!important;border-radius:6px!important;
+  color:var(--muted)!important;font-size:12px}
+body[data-ui-kit="on"] .tt-tp .box b{color:var(--muted);font-weight:600}
