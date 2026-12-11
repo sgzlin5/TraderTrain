@@ -11,7 +11,8 @@
     "test:policy": "node tools/test_replay_policy.mjs",
     "test:fold": "node tools/test_live_fold.mjs",
     "test:unit": "npm run --silent test:record && npm run --silent test:policy && npm run --silent test:fold",
-    "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js"
+    "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js",
+    "build:native-workspace": "esbuild tools/vela-workspace-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela-workspace.bundle.js"
   },
   "devDependencies": {
     "@luxalgo/vela": "^0.11.2",
@@ -19,5 +20,8 @@
     "esbuild": "^0.28.2",
     "eslint": "^9.13.0",
     "pinets": "^0.13.1"
+  },
+  "dependencies": {
+    "@luxalgo/journal-core": "0.1.0"
   }
 }
