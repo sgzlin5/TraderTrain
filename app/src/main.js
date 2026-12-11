@@ -41,6 +41,7 @@ import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
+import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import * as prefsUi from './prefsUi.js';  // [7i] 配置存档 + 主题
@@ -170,6 +171,10 @@ const TAB_PERIODS = ['1m', '5m', '15m', '1h'];
 function wsOptions(tabId = null) {
   return {
     canSeek: () => {
+      if (state.challenge?.active && !state._restoringExam && !state._challengeStarting) {
+        updateStatus('挑战进行中，不能跳转或倒退');
+        return false;
+      }
       const exam = state.trade?.exam;
       if (!exam || !state.pfController || state._restoringExam || state._pfSwitching) return true;
       updateStatus('考试进行中，不能跳转或倒退；请按顺序回放');
@@ -210,6 +215,7 @@ function wsOptions(tabId = null) {
     getStyles: () => resolveToolStyles(state.drawStyles, state.drawTemplates),
     onTick: (bar1m) => {
       state.trade?.onBar(bar1m);
+      if (state.challenge?.active && bar1m.timestamp >= state.challenge.endTs) finishChallenge(true);
       renderPfPreview();
       refreshTradeFloating();          // 持仓中：浮动盈亏跟着每根 1m 走（onBar 只在状态变化时 emit）
       scheduleTick();
@@ -2193,6 +2199,117 @@ async function loadProfile(profile) {
   state._appReady?.(true);
 }
 
+/* ---------------- 每日挑战 ---------------- */
+async function startChallenge(mode = 'daily') {
+  if (state.pfController) { updateStatus('先在考试里退出，再开挑战'); return; }
+  const ch = await makeChallenge({ profile: state.profile, source: state.replay?.source, day: dayKeyNow(), symbol: state.profile?.symbol });
+  if (!ch) { updateStatus('取不到题目：这个档案没有可用行情'); return; }
+  // 先落位再挂上挑战，否则 canSeek 会把自己这次 setStart 拦掉
+  state._challengeStarting = true;
+  try { await state.replay.setStart(ch.startTs, { enter: true }); }
+  finally { state._challengeStarting = false; }
+  state.challenge = { ...ch, mode, active: true, startIndex: (state.trade?.trades || []).length, startEquity: state.trade?.balance ?? 100000 };
+  updateStatus(`挑战开始：${ch.day} ${ch.symbol}，09:30–16:00（纽约时间）`);
+  renderChallenge();
+}
+
+async function finishChallenge(auto = false) {
+  const ch = state.challenge;
+  if (!ch?.active) return;
+  const sim = state.trade;
+  if (sim?.pos) {
+    const bar = state.app?.lastBar?.() || null;
+    sim.closePos(bar?.close ?? sim.pos.entry, bar, auto ? 'challenge-close' : 'manual');
+  }
+  const trades = (sim?.trades || []).slice(ch.startIndex);
+  const score = scoreChallenge(trades, { initial: ch.startEquity });
+  ch.active = false;
+  ch.score = score;
+  await saveChallengeResult(kvGet, kvSet, {
+    day: ch.day, symbol: ch.symbol, mode: ch.mode, net: score.net, r: score.r,
+    count: score.count, riskSum: score.riskSum, at: Date.now()
+  });
+  updateStatus(`挑战结束：${score.net >= 0 ? '+' : ''}${score.net.toFixed(2)} · R ${score.r ?? '—'}${score.rankable ? '' : '（风险合计不足 $100，不上榜）'}`);
+  renderChallenge();
+  await renderChallengeHistory();
+}
+
+function renderChallenge() {
+  const ch = state.challenge;
+  const btnStart = $('chStart'), btnFinish = $('chFinish'), status = $('chStatus'), scoreBox = $('chScore');
+  if (btnFinish) btnFinish.hidden = !ch?.active;
+  if (btnStart) btnStart.disabled = !!ch?.active;
+  if (!status) return;
+  if (ch?.active) {
+    const sim = state.trade;
+    const trades = (sim?.trades || []).slice(ch.startIndex);
+    const live = scoreChallenge(trades, { initial: ch.startEquity });
+    status.textContent = `进行中：${ch.day} · ${ch.symbol} · 09:30–16:00（纽约时间）`;
+    scoreBox.innerHTML = [
+      ['净盈亏', `${live.net >= 0 ? '+' : ''}${live.net.toFixed(2)}`],
+      ['R', live.r == null ? '—' : `${live.r}`],
+      ['Σ风险', live.riskSum.toFixed(2)],
+      ['笔数', String(live.count)],
+      ['合规', live.valid ? '是' : live.problems[0] || '否']
+    ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+    return;
+  }
+  if (ch?.score) {
+    const s = ch.score;
+    status.textContent = `已结束：${ch.day} · ${ch.symbol}`;
+    scoreBox.innerHTML = [
+      ['净盈亏', `${s.net >= 0 ? '+' : ''}${s.net.toFixed(2)}`],
+      ['R', s.r == null ? '—' : `${s.r}`],
+      ['Σ风险', s.riskSum.toFixed(2)],
+      ['笔数', String(s.count)],
+      ['上榜', s.rankable ? '是' : '否']
+    ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+    return;
+  }
+  status.textContent = '还没有开始。点「开始今日挑战」按今天出题。';
+  scoreBox.innerHTML = '';
+}
+
+async function renderChallengeHistory() {
+  const box = $('chHistory');
+  if (!box) return;
+  const list = await loadChallengeHistory(kvGet);
+  box.innerHTML = list.length
+    ? '<div class="row head"><span>日期</span><span>品种</span><span>净盈亏</span><span>R</span><span>笔数</span></div>'
+      + list.map(x => `<div class="row"><span>${x.day}</span><span>${x.symbol}</span>
+          <span class="${x.net >= 0 ? 'up' : 'down'}">${x.net >= 0 ? '+' : ''}${x.net.toFixed(2)}</span>
+          <span>${x.r == null ? '—' : x.r}</span><span>${x.count}</span></div>`).join('')
+    : '<p class="muted">还没有成绩。</p>';
+}
+
+function wireChallenge() {
+  const open = () => { $('challengePanel').hidden = false; renderChallenge(); renderChallengeHistory(); };
+  $('wsChallenge')?.addEventListener('click', open);
+  $('closeChallenge')?.addEventListener('click', () => { $('challengePanel').hidden = true; });
+  $('chStart')?.addEventListener('click', () => startChallenge('daily'));
+  $('chRandom')?.addEventListener('click', () => startChallenge('random'));
+  $('chFinish')?.addEventListener('click', () => finishChallenge(false));
+  // 挑战期间开仓必须有止损（trade-ui 的下单入口会查这里）
+  window.__TT_CHALLENGE_GUARD__ = ({ sim } = {}) => {
+    if (!state.challenge?.active) return null;
+    const slRaw = $('sl')?.value;
+    const sl = Number(slRaw);
+    const hasSl = Number.isFinite(sl) && sl > 0;
+    if (!hasSl) return '挑战要求每笔都带止损：先在面板里填止损价再下单';
+    const price = state.app?.lastBar?.()?.close;
+    const qty = sim?.sizeFor?.(price) ?? sim?.qty ?? 1;
+    const risk = Number.isFinite(price) ? Math.abs(price - sl) * qty : null;
+    const equity = sim?.balance ?? 0;
+    if (risk && equity && risk > equity) return `这笔风险 ${risk.toFixed(2)} 超过权益 ${equity.toFixed(2)}`;
+    return null;
+  };
+  // 便于自检/脚本触发（UI 之外没有别的入口）
+  window.__TT_FINISH_CHALLENGE__ = (auto = false) => finishChallenge(auto);
+  window.__TT_CHALLENGE__ = () => state.challenge || null;
+  renderChallenge();
+  renderChallengeHistory();
+}
+
 /* ---------------- 回放方式（连续 / 固定时段 / 随机日） ---------------- */
 function wireReplayModes() {
   const mode = $('rpMode'), sess = $('rpSession'), reroll = $('rpReroll');
@@ -2468,6 +2585,7 @@ async function boot() {
   try { wireReplayModes(); } catch (e) { logErr('replayModes:init', e); }
   try { wireJumpPop(); } catch (e) { logErr('jump:init', e); }
   try { initReport({ state, $, logErr }); } catch (e) { logErr('report:init', e); }
+  try { wireChallenge(); } catch (e) { logErr('challenge:init', e); }
   window.__UI_READY__ = true;          // 全部事件已绑好（自检要等这个，不是 __APP_READY__）
   $('btnData').onclick = () => {
     $('drawer').hidden = !$('drawer').hidden;
