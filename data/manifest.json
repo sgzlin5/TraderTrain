@@ -4,6 +4,603 @@
  "generatedAt": null,
  "profiles": [
   {
+   "id": "ES-1m",
+   "symbol": "ES",
+   "period": {
+    "span": 1,
+    "type": "minute"
+   },
+   "recordBytes": 28,
+   "priceScale": 1000,
+   "zeroVolume": false,
+   "bars": 6926401,
+   "bytes": 193939228,
+   "first": 1167735660000,
+   "last": 1796421600000,
+   "gaps": 80888,
+   "dir": "data/bin/ES-1m",
+   "chunks": [
+    {
+     "year": "2007",
+     "file": "ES-1m-2007.bin",
+     "bytes": 8674540,
+     "bars": 309805,
+     "first": 1167735660000,
+     "last": 1199135700000,
+     "sha256": "93006aab0f377d1c0ac22c1eb62accec608201c075c0b24d02abcffbadc1dd11"
+    },
+    {
+     "year": "2008",
+     "file": "ES-1m-2008.bin",
+     "bytes": 9567012,
+     "bars": 341679,
+     "first": 1199271660000,
+     "last": 1230758160000,
+     "sha256": "76881132ab55ea03af459f8bba5108729e1a7f0b1a6f630c1af070ba17a74cbc"
+    },
+    {
+     "year": "2009",
+     "file": "ES-1m-2009.bin",
+     "bytes": 9716364,
+     "bars": 347013,
+     "first": 1230894060000,
+     "last": 1262294100000,
+     "sha256": "a48685e2bd14f5dc1f9e7ced4cf8ff8eeb7b23d5c0a2c31c12d640c94a7d9007"
+    },
+    {
+     "year": "2010",
+     "file": "ES-1m-2010.bin",
+     "bytes": 9773316,
+     "bars": 349047,
+     "first": 1262559660000,
+     "last": 1293830100000,
+     "sha256": "1f31d8dd36c1ca097dfb6084402b2aa1ce7dca87246a9bfe88ba1e6d881f1eae"
+    },
+    {
+     "year": "2011",
+     "file": "ES-1m-2011.bin",
+     "bytes": 9816576,
+     "bars": 350592,
+     "first": 1294009260000,
+     "last": 1325279700000,
+     "sha256": "45a429dbe8c2fd70a16d4d8d5de32c2149a1bf19d451b8d290ca2d9ac226ef69"
+    },
+    {
+     "year": "2012",
+     "file": "ES-1m-2012.bin",
+     "bytes": 9750748,
+     "bars": 348241,
+     "first": 1325588460000,
+     "last": 1356992100000,
+     "sha256": "dbbbf4e2206a53825bf64a0f03588798c99b093763fff8698190683d7d28eb95"
+    },
+    {
+     "year": "2013",
+     "file": "ES-1m-2013.bin",
+     "bytes": 9700180,
+     "bars": 346435,
+     "first": 1357124460000,
+     "last": 1388528100000,
+     "sha256": "34de7f85ae26e69e334496c0a831c7bbaa6b8b775dbff52799e218c15e2ecea6"
+    },
+    {
+     "year": "2014",
+     "file": "ES-1m-2014.bin",
+     "bytes": 9664508,
+     "bars": 345161,
+     "first": 1388660460000,
+     "last": 1420064160000,
+     "sha256": "033a5eea3ae095f97949c39165607581a3db1f4c5957cf41fc91b1c89b0d01a7"
+    },
+    {
+     "year": "2015",
+     "file": "ES-1m-2015.bin",
+     "bytes": 9785636,
+     "bars": 349487,
+     "first": 1420153260000,
+     "last": 1451599200000,
+     "sha256": "772353138ab6d756d643aa2a17869453a560913f5453d212132b1a9eb48bb446"
+    },
+    {
+     "year": "2016",
+     "file": "ES-1m-2016.bin",
+     "bytes": 9755032,
+     "bars": 348394,
+     "first": 1451862060000,
+     "last": 1483135200000,
+     "sha256": "8e8799884cfb190fc76588617816c12220c922e6674d25eafc25f9cc2de73ea2"
+    },
+    {
+     "year": "2017",
+     "file": "ES-1m-2017.bin",
+     "bytes": 9636564,
+     "bars": 344163,
+     "first": 1483398060000,
+     "last": 1514584800000,
+     "sha256": "a58eca6ec910e8fdefee3c62793c32611090429ad2534eac3c53447c1ccb45e4"
+    },
+    {
+     "year": "2018",
+     "file": "ES-1m-2018.bin",
+     "bytes": 9761640,
+     "bars": 348630,
+     "first": 1514847660000,
+     "last": 1546293600000,
+     "sha256": "a5f2f6822210936f40cdbe8fdd6f1d683ab83160a8cd1c3ffbbb98e80f54f494"
+    },
+    {
+     "year": "2019",
+     "file": "ES-1m-2019.bin",
+     "bytes": 9781380,
+     "bars": 349335,
+     "first": 1546383660000,
+     "last": 1577829600000,
+     "sha256": "7a94be321020fc7db0a098c351267e57931f83b36de5ca17fdc5c5eb8a2f5e17"
+    },
+    {
+     "year": "2020",
+     "file": "ES-1m-2020.bin",
+     "bytes": 9807980,
+     "bars": 350285,
+     "first": 1577919660000,
+     "last": 1609452000000,
+     "sha256": "d052d8d1c782f6b64e68a34eb2bca0a1e612ded6292ebcdc393c787770a3bdb1"
+    },
+    {
+     "year": "2021",
+     "file": "ES-1m-2021.bin",
+     "bytes": 9891392,
+     "bars": 353264,
+     "first": 1609714860000,
+     "last": 1640988000000,
+     "sha256": "2bd92c428ea423921bbfb7d9efa0a23c13ba95ba1de20212998d8fb417a465df"
+    },
+    {
+     "year": "2022",
+     "file": "ES-1m-2022.bin",
+     "bytes": 9915472,
+     "bars": 354124,
+     "first": 1641164460000,
+     "last": 1672437600000,
+     "sha256": "5f2505b4ca482ce031f8ce5f48f1680005e901147c79bb2842a3b1cbec55253f"
+    },
+    {
+     "year": "2023",
+     "file": "ES-1m-2023.bin",
+     "bytes": 9889404,
+     "bars": 353193,
+     "first": 1672700460000,
+     "last": 1703887200000,
+     "sha256": "16eaf9089b527fa08e68abb18768ef34f98d47518d4d73f83ebb723c17622b0a"
+    },
+    {
+     "year": "2024",
+     "file": "ES-1m-2024.bin",
+     "bytes": 9934904,
+     "bars": 354818,
+     "first": 1704150060000,
+     "last": 1735682400000,
+     "sha256": "c1d78b4183d30193533c444b614191c7ee269f9b3cce93956584f3912c797af0"
+    },
+    {
+     "year": "2025",
+     "file": "ES-1m-2025.bin",
+     "bytes": 9870924,
+     "bars": 352533,
+     "first": 1735772460000,
+     "last": 1767218400000,
+     "sha256": "dd50054a713a40afa75b2d09f3ce193d3d318805d421166b3adde2ec7a4d790c"
+    },
+    {
+     "year": "2026",
+     "file": "ES-1m-2026.bin",
+     "bytes": 9245656,
+     "bars": 330202,
+     "first": 1767308460000,
+     "last": 1796421600000,
+     "sha256": "ef44e58fb11a0385398b25a9580fd5d90590847a85b3a4b790e87d245c8f7170"
+    }
+   ]
+  },
+  {
+   "id": "GC-1m",
+   "symbol": "GC",
+   "period": {
+    "span": 1,
+    "type": "minute"
+   },
+   "recordBytes": 28,
+   "priceScale": 1000,
+   "zeroVolume": false,
+   "bars": 6546722,
+   "bytes": 183308216,
+   "first": 1179732420000,
+   "last": 1796421600000,
+   "gaps": 99425,
+   "dir": "data/bin/GC-1m",
+   "chunks": [
+    {
+     "year": "2007",
+     "file": "GC-1m-2007.bin",
+     "bytes": 105700,
+     "bars": 3775,
+     "first": 1179732420000,
+     "last": 1196459760000,
+     "sha256": "17dc363469b20d5481dc46fad7680ababaa505fa85a1f5270d27b4b26704e149"
+    },
+    {
+     "year": "2008",
+     "file": "GC-1m-2008.bin",
+     "bytes": 8506512,
+     "bars": 303804,
+     "first": 1201820460000,
+     "last": 1230761700000,
+     "sha256": "d792a744292ff0221b3478a4bca9bfebe8d7818035d0ecf2ef75ba66e1e9ab28"
+    },
+    {
+     "year": "2009",
+     "file": "GC-1m-2009.bin",
+     "bytes": 9357768,
+     "bars": 334206,
+     "first": 1230850860000,
+     "last": 1262297700000,
+     "sha256": "afe8ba0db8b328236a482562cea9c571120763e9cc58efe92b0c2b0db120d814"
+    },
+    {
+     "year": "2010",
+     "file": "GC-1m-2010.bin",
+     "bytes": 9582888,
+     "bars": 342246,
+     "first": 1262559660000,
+     "last": 1293830100000,
+     "sha256": "dfd797977a01c7c75e13099a328e7e855cfb4fcb9417bdf64c0468df0c779e39"
+    },
+    {
+     "year": "2011",
+     "file": "GC-1m-2011.bin",
+     "bytes": 9689512,
+     "bars": 346054,
+     "first": 1294009260000,
+     "last": 1325283300000,
+     "sha256": "f2725879a693f37de0e9041e8af7e59a4b2d786a4cde464f08548800e4030562"
+    },
+    {
+     "year": "2012",
+     "file": "GC-1m-2012.bin",
+     "bytes": 9686236,
+     "bars": 345937,
+     "first": 1325545260000,
+     "last": 1356992100000,
+     "sha256": "a3927b9af236f588b5d9a9ceb430ae746e9dd93a554a9085a52dacb7dad5785a"
+    },
+    {
+     "year": "2013",
+     "file": "GC-1m-2013.bin",
+     "bytes": 9709476,
+     "bars": 346767,
+     "first": 1357081260000,
+     "last": 1388528100000,
+     "sha256": "80979a5f61f1f58e0f5f49c557272b5c824abdbb26b4efeeeaeb9d40eb131d7a"
+    },
+    {
+     "year": "2014",
+     "file": "GC-1m-2014.bin",
+     "bytes": 9603552,
+     "bars": 342984,
+     "first": 1388617260000,
+     "last": 1420064100000,
+     "sha256": "701858e97b381684fe9a54da6ec9bafe839bed60d29abcb1f7af0396a9d0696f"
+    },
+    {
+     "year": "2015",
+     "file": "GC-1m-2015.bin",
+     "bytes": 9570988,
+     "bars": 341821,
+     "first": 1420153260000,
+     "last": 1451599200000,
+     "sha256": "2727e8eb133fc40f5618f148d4edfc0576eb9662a13d5ecd1bb37283e3a41b64"
+    },
+    {
+     "year": "2016",
+     "file": "GC-1m-2016.bin",
+     "bytes": 9672544,
+     "bars": 345448,
+     "first": 1451862060000,
+     "last": 1483135200000,
+     "sha256": "de8d0a81e0c68bb645ad81683c8522b4ce3b91a6bd9986200de493868802172b"
+    },
+    {
+     "year": "2017",
+     "file": "GC-1m-2017.bin",
+     "bytes": 9686768,
+     "bars": 345956,
+     "first": 1483398060000,
+     "last": 1514584800000,
+     "sha256": "baf5de5d910b9ac1972765cabfa94e52a3af5c94838ad7b0649b0cee0e26d327"
+    },
+    {
+     "year": "2018",
+     "file": "GC-1m-2018.bin",
+     "bytes": 9698388,
+     "bars": 346371,
+     "first": 1514847660000,
+     "last": 1546293600000,
+     "sha256": "5a2494061c722fc988172f378b09c05e161bdbc4430cac86e2bb2ff2ae27728d"
+    },
+    {
+     "year": "2019",
+     "file": "GC-1m-2019.bin",
+     "bytes": 9741340,
+     "bars": 347905,
+     "first": 1546383660000,
+     "last": 1577829600000,
+     "sha256": "bc9dc77d26018dce222ce8db5e7df08c63575c800dc80b1e5407a42c1438c1ed"
+    },
+    {
+     "year": "2020",
+     "file": "GC-1m-2020.bin",
+     "bytes": 9950780,
+     "bars": 355385,
+     "first": 1577919660000,
+     "last": 1609452000000,
+     "sha256": "af9012be869cdd620b02786afb5ed96882e4e4f774158f8ff8363d38f13e857a"
+    },
+    {
+     "year": "2021",
+     "file": "GC-1m-2021.bin",
+     "bytes": 9905448,
+     "bars": 353766,
+     "first": 1609714860000,
+     "last": 1640988000000,
+     "sha256": "18ca87474db945d6c17d7c1bc1cb86acc672e1b210388a4e93c2c1deaa5e7356"
+    },
+    {
+     "year": "2022",
+     "file": "GC-1m-2022.bin",
+     "bytes": 9915248,
+     "bars": 354116,
+     "first": 1641164460000,
+     "last": 1672437600000,
+     "sha256": "a532dd31d468e1536a896dfa3cee3f2eb52e5f4322a0c68ec57d092cbd3e42c4"
+    },
+    {
+     "year": "2023",
+     "file": "GC-1m-2023.bin",
+     "bytes": 9864260,
+     "bars": 352295,
+     "first": 1672700460000,
+     "last": 1703887200000,
+     "sha256": "5c11b06b8796d3ff03e8e6e9b8ec17844460fd434035e966ef0fabc23af6c365"
+    },
+    {
+     "year": "2024",
+     "file": "GC-1m-2024.bin",
+     "bytes": 9943052,
+     "bars": 355109,
+     "first": 1704150060000,
+     "last": 1735682400000,
+     "sha256": "6850166acfb9f539ee864ce57e7b99445a7cad68dedfa4cb143329c232db5ffb"
+    },
+    {
+     "year": "2025",
+     "file": "GC-1m-2025.bin",
+     "bytes": 9902172,
+     "bars": 353649,
+     "first": 1735772460000,
+     "last": 1767218400000,
+     "sha256": "bf43534acc2be930b1c94e568b48f37645701cfaaac4c7249c4d39c5eb01bf90"
+    },
+    {
+     "year": "2026",
+     "file": "GC-1m-2026.bin",
+     "bytes": 9215584,
+     "bars": 329128,
+     "first": 1767308460000,
+     "last": 1796421600000,
+     "sha256": "31c0b67070c9c4f6a746205414ffe1ad874677028d9b082041395d4666a9f23a"
+    }
+   ]
+  },
+  {
+   "id": "NQ-1m",
+   "symbol": "NQ",
+   "period": {
+    "span": 1,
+    "type": "minute"
+   },
+   "recordBytes": 28,
+   "priceScale": 1000,
+   "zeroVolume": false,
+   "bars": 6487338,
+   "bytes": 181645464,
+   "first": 1167735660000,
+   "last": 1796421600000,
+   "gaps": 259618,
+   "dir": "data/bin/NQ-1m",
+   "chunks": [
+    {
+     "year": "2007",
+     "file": "NQ-1m-2007.bin",
+     "bytes": 6486480,
+     "bars": 231660,
+     "first": 1167735660000,
+     "last": 1199135700000,
+     "sha256": "4030982a4c378d35adba4e8cb2dd40dc134e1ba495ff41ee6866140b4f19d8b3"
+    },
+    {
+     "year": "2008",
+     "file": "NQ-1m-2008.bin",
+     "bytes": 7346640,
+     "bars": 262380,
+     "first": 1199271660000,
+     "last": 1230758100000,
+     "sha256": "3cb04d78da8db2a2a586c763ef508cd2e3cd00dcd27850e71216d1761f3b3e11"
+    },
+    {
+     "year": "2009",
+     "file": "NQ-1m-2009.bin",
+     "bytes": 7940800,
+     "bars": 283600,
+     "first": 1230894060000,
+     "last": 1262294100000,
+     "sha256": "435fdb862ee3e0668d3f4f7272582330e439738c80ccbfc052b666920cd44de9"
+    },
+    {
+     "year": "2010",
+     "file": "NQ-1m-2010.bin",
+     "bytes": 8427916,
+     "bars": 300997,
+     "first": 1262559660000,
+     "last": 1293830100000,
+     "sha256": "ec819b982d6d79f805d96d4b7b501db35a74efb33907d9d4d1a24ac835a94092"
+    },
+    {
+     "year": "2011",
+     "file": "NQ-1m-2011.bin",
+     "bytes": 8924356,
+     "bars": 318727,
+     "first": 1294009260000,
+     "last": 1325279700000,
+     "sha256": "6898995b9202830b319ff6532ed94ec949ee00c9182f92bd5de2299cf0fea9bc"
+    },
+    {
+     "year": "2012",
+     "file": "NQ-1m-2012.bin",
+     "bytes": 8921752,
+     "bars": 318634,
+     "first": 1325588460000,
+     "last": 1356992100000,
+     "sha256": "b40cb0630035f3a489ea37a9a48c4784e2365cbcf16426e889ff5b54deb7e7ff"
+    },
+    {
+     "year": "2013",
+     "file": "NQ-1m-2013.bin",
+     "bytes": 8641444,
+     "bars": 308623,
+     "first": 1357124460000,
+     "last": 1388528100000,
+     "sha256": "9023291441b62a6673d27af613339d2b5f5bb1a14ae992e84b017a8dd101c4bd"
+    },
+    {
+     "year": "2014",
+     "file": "NQ-1m-2014.bin",
+     "bytes": 8788332,
+     "bars": 313869,
+     "first": 1388660460000,
+     "last": 1420064100000,
+     "sha256": "0ea03fa0febab9a0d178a67275884adf65baf9157a498a47f96035b86ddf5678"
+    },
+    {
+     "year": "2015",
+     "file": "NQ-1m-2015.bin",
+     "bytes": 9196236,
+     "bars": 328437,
+     "first": 1420153260000,
+     "last": 1451599200000,
+     "sha256": "9a87e5d7d2ac72e7b80f422cad32f85ff4741364519dfd6620625f1724ef35ed"
+    },
+    {
+     "year": "2016",
+     "file": "NQ-1m-2016.bin",
+     "bytes": 9369248,
+     "bars": 334616,
+     "first": 1451862060000,
+     "last": 1483135200000,
+     "sha256": "246f47d89cf1da9bd034a1d2e34bc9a902f48e0034e98ce83bc6fb8d3fad9244"
+    },
+    {
+     "year": "2017",
+     "file": "NQ-1m-2017.bin",
+     "bytes": 9539404,
+     "bars": 340693,
+     "first": 1483398060000,
+     "last": 1514584800000,
+     "sha256": "b8a3cf762a1b809a57e05cac3792fae00d02ad68088bde22297a67f57be97eb7"
+    },
+    {
+     "year": "2018",
+     "file": "NQ-1m-2018.bin",
+     "bytes": 9754360,
+     "bars": 348370,
+     "first": 1514847660000,
+     "last": 1546293600000,
+     "sha256": "5b70e0f37570ea46df7357b74cbc93c3b315e1b7fb2b74e7c3904b72987f4cd3"
+    },
+    {
+     "year": "2019",
+     "file": "NQ-1m-2019.bin",
+     "bytes": 9780932,
+     "bars": 349319,
+     "first": 1546383660000,
+     "last": 1577829600000,
+     "sha256": "1edd0aa7ccc7abb65e189a6dfe4cfd3045853fcbf1e94908563253fed5ae55f5"
+    },
+    {
+     "year": "2020",
+     "file": "NQ-1m-2020.bin",
+     "bytes": 9783900,
+     "bars": 349425,
+     "first": 1577919660000,
+     "last": 1609452000000,
+     "sha256": "8a3aa1c5fccc0049c4e2ff0de8d3eb06f98a7bd63678af30625f1562e9b9d4b5"
+    },
+    {
+     "year": "2021",
+     "file": "NQ-1m-2021.bin",
+     "bytes": 9883748,
+     "bars": 352991,
+     "first": 1609714860000,
+     "last": 1640988000000,
+     "sha256": "d6171ff64e3f68144a6966f3adc56192d0ed88510f62ceb79ffea982e3639694"
+    },
+    {
+     "year": "2022",
+     "file": "NQ-1m-2022.bin",
+     "bytes": 9907660,
+     "bars": 353845,
+     "first": 1641164460000,
+     "last": 1672437600000,
+     "sha256": "9f38c3cb30391fbd8ce2174e9d15f6e58c5a9af2dd78c4e1b7a000ad797f16be"
+    },
+    {
+     "year": "2023",
+     "file": "NQ-1m-2023.bin",
+     "bytes": 9895144,
+     "bars": 353398,
+     "first": 1672700460000,
+     "last": 1703887200000,
+     "sha256": "f444f967654c48802bedeefe28ac62e552459b9a594d24661dfa5f40c9fd5c95"
+    },
+    {
+     "year": "2024",
+     "file": "NQ-1m-2024.bin",
+     "bytes": 9939860,
+     "bars": 354995,
+     "first": 1704150060000,
+     "last": 1735682400000,
+     "sha256": "88b5a93aa59abcb6f5d4d7e37618ce976f0092b85569cf09172459f6dbae29d5"
+    },
+    {
+     "year": "2025",
+     "file": "NQ-1m-2025.bin",
+     "bytes": 9871680,
+     "bars": 352560,
+     "first": 1735772460000,
+     "last": 1767218400000,
+     "sha256": "7472d375d2fab0a4adb901c1274d882405e2e7151d87b4e9883be06c4c10ddb8"
+    },
+    {
+     "year": "2026",
+     "file": "NQ-1m-2026.bin",
+     "bytes": 9245572,
+     "bars": 330199,
+     "first": 1767308460000,
+     "last": 1796421600000,
+     "sha256": "15b12bad1b344571e5f73a93c10fdcfcab25287c3479fc49f8e5ac90d1353092"
+    }
+   ]
+  },
+  {
    "id": "XAUUSD-1m",
    "symbol": "XAUUSD",
    "period": {

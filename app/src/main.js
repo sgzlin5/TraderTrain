@@ -4,7 +4,7 @@ import { CrosshairSyncV } from './vela-ws.js';   // [vela P2] 原生外置十字
 import { fmtPrice } from './instruments.js';
 import { loadManifest } from './loader.js';
 import { getProfiles, kvGet, kvSet } from './db.js';
-import { initTradeUI, setTradeUISim } from './trade-ui.js';
+import { initTradeUI, setTradeUISim, setTradeUIApp } from './trade-ui.js';
 import { TOOLS, TOOL_ACTIONS } from './draw.js';
 import {
   loadDrawStyles, themeLineColor,
@@ -18,7 +18,7 @@ import { TradeSim } from './trade.js';
 import { PropFirmController } from './propFirmController.js';
 import { getActiveExam, listExams } from './propFirmStore.js';
 import { pfChooseRandomStart, pfMidnight, pfRange } from './propFirmDates.js';
-import { pfEasternTime } from './propFirm.js';
+import { pfEasternTime, pfSymbolSupported, pfContractLabel, pfMaxQty, PF_TRADABLE } from './propFirm.js';
 import { filterExams, summarizeExams } from './propFirmStats.js';
 import { scanPfCoverage } from './propFirmCoverage.js';
 import {
@@ -168,7 +168,7 @@ function wsOptions(tabId = null) {
   return {
     canSeek: () => {
       const exam = state.trade?.exam;
-      if (!exam || !state.pfController || state._restoringExam) return true;
+      if (!exam || !state.pfController || state._restoringExam || state._pfSwitching) return true;
       updateStatus('考试进行中，不能跳转或倒退；请按顺序回放');
       return false;
     },
@@ -1187,7 +1187,99 @@ function renderPfPreview() {
   const result = sim.result();
   const label = { active: '进行中', passed: '通过', failed: '失败' }[sim.exam.status];
   const coverage = state.pfController.writer?.record?.coverage;
-  box.textContent = `${label}${sim.suspended ? ` · 已暂停：${sim.suspendReason || '请重新载入'}` : ''} · 权益 $${sim.balance.toFixed(2)} · 已实现 $${sim.realized.toFixed(2)} · 盈利目标 $${result.target.toFixed(2)} · 回撤底线 $${sim.exam.floor.toFixed(2)}${coverage ? ` · 行情长间断 ${coverage.count} 段（含休市）` : ''}`;
+  const contract = pfContractLabel(sim.exam.symbol, sim.micro);
+  box.textContent = `${label} · ${sim.exam.symbol} ${sim.micro ? 'Micro' : '标准'}（${contract} $${sim.contract.pointValue}/点 · 最多 ${pfMaxQty(sim.micro)} 手）`
+    + `${sim.suspended ? ` · 已暂停：${sim.suspendReason || '请重新载入'}` : ''} · 权益 $${sim.balance.toFixed(2)} · 已实现 $${sim.realized.toFixed(2)}`
+    + ` · 盈利目标 $${result.target.toFixed(2)} · 回撤底线 $${sim.exam.floor.toFixed(2)}${coverage ? ` · 行情长间断 ${coverage.count} 段（含休市）` : ''}`;
+  syncPfSwitchEnabled();
+}
+
+/** 换品种下拉：列已导入的考试品种，有持仓/挂单时禁用 */
+function renderPfSwitch() {
+  const sel = $('pfSwitchSymbol');
+  if (!sel) return;
+  const sim = state.pfController?.sim;
+  const list = (state.profiles || []).filter(p => pfSymbolSupported(p.symbol));
+  const cur = list.find(p => p.symbol === sim?.symbol);
+  sel.replaceChildren(...list.map(p => {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = `${p.symbol} · ${p.id}`;
+    if (p.id === cur?.id) o.selected = true;
+    return o;
+  }));
+  const pending = (sim?.orders || []).some(o => !o.done);
+  sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
+  sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
+    : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
+}
+
+/** 只改可用状态（每根 1m 都会跑，别重建选项） */
+function syncPfSwitchEnabled() {
+  const sel = $('pfSwitchSymbol');
+  if (!sel) return;
+  const sim = state.pfController?.sim;
+  const pending = (sim?.orders || []).some(o => !o.done);
+  sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
+  sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
+    : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
+}
+
+/**
+ * 换考核品种：同一个考试号，在 ES/NQ/GC 之间切换。
+ * 必须空仓无挂单；游标落到新品种“同一时刻或其后第一根”，账本原样延续。
+ */
+async function pfSwitchSymbol(profileId) {
+  const controller = state.pfController;
+  const sim = controller?.sim;
+  if (!sim) return;
+  const target = (state.profiles || []).find(p => p.id === profileId);
+  if (!target || target.symbol === sim.symbol) { renderPfSwitch(); return; }
+  const pending = (sim.orders || []).some(o => !o.done);
+  if (sim.pos || pending) {
+    $('pfPreviewStatus').textContent = sim.pos ? '有持仓时不能换品种，请先平仓' : '有挂单时不能换品种，请先撤单';
+    renderPfSwitch();
+    return;
+  }
+  const cursor = state.replay?.cursor;
+  if (!Number.isFinite(cursor)) { $('pfPreviewStatus').textContent = '当前没有回放位置，无法换品种'; return; }
+  state.replay.pause();
+  state._pfSwitching = true;
+  const previousProfile = state.profile;
+  try {
+    const { BarSource } = await import('./source.js');
+    const src = new BarSource(target);
+    let bar = (await src.nextBars(cursor - 1, 1))[0];
+    if (!bar || bar.timestamp < cursor) bar = await src.prevBar(cursor + 1);
+    if (!bar) throw new Error('新品种在当前位置没有可用行情');
+    const ok = await state.workspace.setCellSymbol(0, target);
+    if (ok === false) throw new Error('图表切换品种失败');
+    setTradeUIApp(state.workspace?.app);
+    state.profile = target;
+    try { await kvSet('ui:profile', target.id); } catch {}
+    if ($('symbol')) $('symbol').textContent = target.symbol;
+    const started = await state.replay.setStart(bar.timestamp, { enter: true, skipAccountNavigation: true });
+    if (started === false) throw new Error('无法定位到新品种的行情');
+    for (let i = 0; i < 40 && state.app.lastBar()?.timestamp !== bar.timestamp; i++) await new Promise(r => setTimeout(r, 50));
+    if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error('图表未定位到切换点');
+    controller.noteProfile(target.id);
+    const r = sim.setSymbol(target.symbol);
+    if (!r.ok) throw new Error(r.reason);
+    renderTrade(sim.snapshot());
+    updateStatus(`已换到 ${target.symbol} 继续考试`);
+  } catch (error) {
+    // 换失败就退回原档案，别让图表和考试记录对不上
+    if (state.profile?.id !== previousProfile.id) {
+      try { await state.workspace.setCellSymbol(0, previousProfile); } catch {}
+      state.profile = previousProfile;
+      setTradeUIApp(state.workspace?.app);
+      try { await kvSet('ui:profile', previousProfile.id); } catch {}
+    }
+    $('pfPreviewStatus').textContent = `换品种失败：${error.message}`;
+  } finally {
+    state._pfSwitching = false;
+    await refreshPfList().catch(() => {});
+  }
 }
 
 function lockPfUi(locked) {
@@ -1211,6 +1303,7 @@ async function refreshPfList() {
   $('pfResume').disabled = !active || !!state.pfController;
   $('pfPreviewCreate').disabled = !!active || !!state.pfController;
   $('pfLeave').hidden = !state.pfController;
+  renderPfSwitch();
   renderPfPreview();
 }
 
@@ -1228,7 +1321,7 @@ function renderPfHistory() {
     const label = { active: '进行中', passed: '通过', failed: '失败' }[e.status];
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'pf-history-item';
-    button.textContent = `${label} · ${r.account.micro ? 'Micro' : '标准'} · 已记账 ${fmt(r.account.realized)} · ${r.account.trades.length} 笔${r.tag ? ` · ${r.tag}` : ''}`;
+    button.textContent = `${label} · ${e.symbol || '—'} · ${r.account.micro ? 'Micro' : '标准'} · 已记账 ${fmt(r.account.realized)} · ${r.account.trades.length} 笔${r.tag ? ` · ${r.tag}` : ''}`;
     button.onclick = () => renderPfDetails(r);
     list.appendChild(button);
   }
@@ -1245,7 +1338,7 @@ function renderPfDetails(record) {
   title.textContent = `考试 ${record.id}`;
   const meta = document.createElement('p');
   const reason = { target: '盈利目标', drawdown: '触及回撤底线', range_expired: '区间到期' }[exam.reason] || '尚未结束';
-  meta.textContent = `原因：${reason} · 起点 ${fmtTs(exam.startTs)} · 当前／结束 ${fmtTs(exam.finishedAt ?? exam.cursor)} · 底线 $${exam.floor.toFixed(2)} · 已记账盈亏 $${account.realized.toFixed(2)}`;
+  meta.textContent = `品种：${exam.symbol || '—'}（${pfContractLabel(exam.symbol, account.micro)}） · 原因：${reason} · 起点 ${fmtTs(exam.startTs)} · 当前／结束 ${fmtTs(exam.finishedAt ?? exam.cursor)} · 底线 $${exam.floor.toFixed(2)} · 已记账盈亏 $${account.realized.toFixed(2)}`;
   const trades = document.createElement('div');
   if (!account.trades.length) trades.textContent = '暂无已平仓交易';
   for (const t of account.trades.slice().reverse()) {
@@ -1266,15 +1359,28 @@ function renderPfDetails(record) {
   details.replaceChildren(title, meta, coverage, trades);
 }
 
-function pfChartReady() {
-  return state.profile?.symbol === 'XAUUSD' && state.replayMode && state.replay?.cursor &&
-    state.workspace?.cells.length === 1 && state.workspace.activeIndex === 0 &&
-    state.workspace.cells[0].profile?.symbol === 'XAUUSD' && state.app?.periodKey === '1m';
+/** 考试可以开在哪些品种上：ES / NQ / GC（XAUUSD 现货当 GC 代理） */
+const PF_SYMBOL_HINT = `${PF_TRADABLE.join(' / ')}（XAUUSD 现货可作 GC 代理）`;
+
+/** 不满足开考条件时返回原因，满足时返回 null */
+function pfBlockedReason() {
+  const sym = state.profile?.symbol;
+  if (!pfSymbolSupported(sym)) return `当前品种 ${sym || '—'} 不能开考试，请选择 ${PF_SYMBOL_HINT}`;
+  if (state.workspace?.cells.length !== 1 || state.workspace.activeIndex !== 0) {
+    return '当前图表保留了其他分屏，请新建单图标签页再进入考试';
+  }
+  if (state.workspace.cells[0]?.profile?.symbol !== sym) return '多图分屏里的品种不一致，请用单图打开考试品种';
+  if (state.app?.periodKey !== '1m') return '请把周期切到 1 分钟';
+  if (!state.replayMode || !state.replay?.cursor) return '请先打开回放并设置起点';
+  return null;
 }
+
+function pfChartReady() { return pfBlockedReason() === null; }
 
 function wirePfPreview() {
   const panel = $('pfPreview');
   $('pfMode').onchange = () => { $('pfRange').hidden = $('pfMode').value !== 'range'; };
+  $('pfSwitchSymbol').onchange = e => { pfSwitchSymbol(e.target.value); };
   for (const id of ['pfFilterStatus', 'pfFilterContract', 'pfFilterTag']) $(id).addEventListener('input', renderPfHistory);
   $('btnPfPreview').onclick = async () => {
     panel.hidden = !panel.hidden;
@@ -1283,9 +1389,7 @@ function wirePfPreview() {
   $('closePfPreview').onclick = () => { panel.hidden = true; };
   async function enterExam(resume) {
     if (!pfChartReady()) {
-      $('pfPreviewStatus').textContent = state.workspace?.cells.length > 1
-        ? '当前图表保留了其他分屏，请新建单图标签页，选择 XAUUSD、1 分钟并打开回放。'
-        : '请先选择 XAUUSD，切换到单图 1 分钟并打开回放。';
+      $('pfPreviewStatus').textContent = pfBlockedReason();
       return;
     }
     state.replay.pause();
@@ -1310,7 +1414,10 @@ function wirePfPreview() {
       let sim;
       if (resume) {
         const active = await getActiveExam();
-        if (!active || active.profileId !== state.profile.id) throw new Error('请先选择考试使用的 XAUUSD 数据档案');
+        if (!active) throw new Error('没有进行中的考试');
+        if (active.profileId !== state.profile.id) {
+          throw new Error(`请先切换到这场考试使用的 ${active.account?.exam?.symbol || '—'} 数据档案`);
+        }
         const cursor = active.account.exam.cursor;
         const bar = await state.replay.source.prevBar(cursor + 1);
         if (!bar || bar.timestamp !== cursor) throw new Error('考试游标对应的行情不存在，无法安全恢复');
@@ -1347,11 +1454,12 @@ function wirePfPreview() {
           if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error('图表未定位到考试起点');
         }
         sim = await controller.start({ id: `PF-${crypto.randomUUID()}`, startTs: bar.timestamp, startPrice: bar.close,
-          micro: $('pfMicro').checked, tag: $('pfTag').value.trim(), profileId: state.profile.id,
+          micro: $('pfMicro').checked, symbol: state.profile.symbol, tag: $('pfTag').value.trim(), profileId: state.profile.id,
           mode: selectedMode === 'range' ? 'range' : 'random', endTs, coverage });
       }
       state._pfPreviousTrade = state.trade;
       state._pfPreviousCursor = previousCursor;
+      state._pfProfileAtEnter = state.profile;
       state.trade = sim;
       state.pfController = controller;
       setTradeUISim(sim);
@@ -1377,17 +1485,29 @@ function wirePfPreview() {
     $('pfLeave').disabled = true;
     let error = null;
     try { await controller.close(); } catch (e) { error = e; }
+    const back = state._pfProfileAtEnter;
+    const needReload = back && state.profile?.id !== back.id;   // 考试里换过品种 → 图表切回原档案
     state._restoringExam = true;
     try {
+      if (needReload) {
+        const ok = await state.workspace?.setCellSymbol(0, back);
+        if (ok === false) throw new Error('图表切回原品种失败');
+        state.profile = back;
+        try { await kvSet('ui:profile', back.id); } catch {}
+        if ($('symbol')) $('symbol').textContent = back.symbol;
+        setTradeUIApp(state.workspace?.app);
+      }
       if (state._pfPreviousCursor != null) await state.replay.setStart(state._pfPreviousCursor, { enter: true, skipAccountNavigation: true });
     } catch (e) { error ||= e; }
     finally { state._restoringExam = false; }
-    state.pfController = null;
     state.trade = state._pfPreviousTrade;
+    setTradeUISim(state.trade);
     state._pfPreviousTrade = null;
     state._pfPreviousCursor = null;
-    setTradeUISim(state.trade);
+    state._pfProfileAtEnter = null;
+    setTradeUIApp(state.workspace?.app);
     renderTrade(state.trade.snapshot());
+    state.pfController = null;                  // 账户已换回普通场次，最后再摘，避免调用方看到中间态
     lockPfUi(false);
     $('pfLeave').disabled = false;
     await refreshPfList().catch(() => {});

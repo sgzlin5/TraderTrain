@@ -1,25 +1,29 @@
-// Independent exam simulator. XAUUSD prices are used as a proxy for GC/MGC.
+// Independent exam simulator. The chart symbol decides which contract applies;
+// XAUUSD spot is still accepted as a price proxy for GC/MGC.
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
-import { pfXauProxyContract, pfClosingFloor, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
+import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
 const validOptionalPrice = n => n == null || validPrice(n);
 
 export class PropFirmTrade extends TradeSim {
-  constructor({ micro = false, startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
+  constructor({ micro = false, symbol = 'XAUUSD', startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
     super();
     if (!Number.isFinite(startTs)) throw new RangeError('An exam start time is required');
     if (!['random', 'range'].includes(mode) || (mode === 'range' && (!Number.isFinite(endTs) || endTs <= startTs))) throw new RangeError('Invalid exam interval');
+    const sym = String(symbol || '').toUpperCase();
+    if (!pfSymbolSupported(sym)) throw new RangeError(`Unsupported exam symbol: ${symbol}`);
     this.onChange = onChange || (() => {});
     this.micro = !!micro;
-    this.contract = pfXauProxyContract(this.micro);
+    this.symbol = sym;
+    this.contract = pfContractFor(sym, this.micro);
     this.equity = 50000;
     this.qtyMode = 'contracts';
     this.qty = 1;
     this.exam = {
-      version: 1, status: 'active', startTs, cursor: startTs, mode, endTs: mode === 'range' ? endTs : null, floor: 48000,
+      version: 1, status: 'active', symbol: sym, startTs, cursor: startTs, mode, endTs: mode === 'range' ? endTs : null, floor: 48000,
       day: pfTradingDay(startTs), dayStartBalance: 50000, daily: {}, settled: false,
       lastBar: Number.isFinite(startPrice) ? { timestamp: startTs, close: startPrice } : null,
       reason: null, finishedAt: null
@@ -34,10 +38,29 @@ export class PropFirmTrade extends TradeSim {
     if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
     if (mode !== 'contracts') return { ok: false, reason: '考试数量单位为手' };
     const q = Number(value);
-    if (!Number.isInteger(q) || q < 1 || q > (this.micro ? 40 : 4)) return { ok: false, reason: '手数超出考试限制' };
+    if (!Number.isInteger(q) || q < 1 || q > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
     this.qty = q; this.emit(); return { ok: true };
   }
   sizeFor() { return this.qty; }
+  /**
+   * 换考核品种（同一个考试号）。只有空仓、无未成交挂单时才允许，
+   * 余额/已实现/日终账本原样延续，只有点数价值与手续费换成本品种的。
+   */
+  setSymbol(symbol) {
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
+    if (this.pos) return { ok: false, reason: '有持仓时不能换品种' };
+    if ((this.orders || []).some(o => !o.done)) return { ok: false, reason: '有挂单时不能换品种' };
+    const sym = String(symbol || '').toUpperCase();
+    if (!pfSymbolSupported(sym)) return { ok: false, reason: `不支持的考试品种：${symbol}` };
+    if (sym === this.symbol) return { ok: true, unchanged: true, symbol: sym, contract: this.contract };
+    const from = this.symbol;
+    this.symbol = sym;
+    this.contract = pfContractFor(sym, this.micro);
+    this.exam.symbol = sym;
+    (this.exam.switches ||= []).push({ ts: this.exam.cursor, from, to: sym });
+    this.emit();
+    return { ok: true, from, to: sym, contract: this.contract };
+  }
   setStop(price) {
     if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: '考试已结束或暂停' };
     return validOptionalPrice(price) ? super.setStop(price) : { ok: false, reason: '止损价格无效' };
@@ -51,7 +74,7 @@ export class PropFirmTrade extends TradeSim {
   _pnl(price, pos = this.pos) { return super._pnl(price, pos) * this.contract.pointValue; }
 
   snapshot() {
-    return { ...super.snapshot(), exam: structuredClone(this.exam), micro: this.micro,
+    return { ...super.snapshot(), exam: structuredClone(this.exam), micro: this.micro, symbol: this.symbol,
       target: this.result().target };
   }
   accountSnapshot() {
@@ -62,8 +85,12 @@ export class PropFirmTrade extends TradeSim {
     this._batch++;
     try {
       this.micro = !!saved.micro;
-      this.contract = pfXauProxyContract(this.micro);
+      const sym = String(saved.exam.symbol || 'XAUUSD').toUpperCase();
+      if (!pfSymbolSupported(sym)) throw new Error(`Unsupported exam symbol: ${sym}`);
+      this.symbol = sym;
+      this.contract = pfContractFor(sym, this.micro);
       this.exam = structuredClone(saved.exam);
+      this.exam.symbol = sym;
       super.restoreAccount(saved);
     } finally { this._batch--; }
     this.emit();
@@ -100,7 +127,7 @@ export class PropFirmTrade extends TradeSim {
     if (!['long', 'short'].includes(side) || !validPrice(price) ||
         !validOptionalPrice(options.sl) || !validOptionalPrice(options.tp)) return { ok: false, reason: '方向或价格无效' };
     const qty = options.qty == null ? this.qty : Number(options.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > (this.micro ? 40 : 4)) return { ok: false, reason: '手数超出考试限制' };
+    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
     return super.placeLimit(side, price, bar, { ...options, qty });
   }
   onLimitFill(order, bar) {

@@ -27,7 +27,7 @@ start.bat            # 起服务（固定端口 8733）+ 用独立 profile 打�
 | 绘图 | Vela 原生工具栏与绘图持久化；部分旧 klinecharts 扩展绘图工具已退场（见 `docs/VELA-REMAINING.md`） |
 | 指标 | Vela native 指标、SMC/订单流与 Vela Pine 运行时；支持指标配置、提醒和策略回测，具体兼容范围以实测为准 |
 | 交易 | 模拟下单（市价/限价）、止损止盈、持仓与成交、按盎司计 PnL |
-| PF 考试 | 本地 XAUUSD 回放模拟 GC/MGC 考核；随机／区间模式、考核规则、断点恢复和本地成绩，详见手册 |
+| PF 考试 | 本地 ES／NQ／GC 回放模拟期货考核（XAUUSD 现货可作 GC 代理）；随机／区间模式、考核规则、断点恢复和本地成绩，详见手册 |
 | 实时 | biquote（免费无 key）1 分钟线：20 s 轮询，**收盘自动入库**（独立 live 分片，读时与历史合并，同 ts 历史优先） |
 | 迁移 | 换机迁移：配置（json）与行情（`.ttdata`）导出/导入，4M 根 107 MB 往返 <1 s |
 | 复盘 | 场次统计、复盘档案、报告打印（另存 PDF）、备注 |
@@ -50,7 +50,8 @@ app/index.html?selftest=1 … 49      # 浏览器自检；部分旧内核用例�
 bash tools/check_js.sh              # app/src 模块语法检查
 node tools/check_refs.mjs           # 全 app/src/*.js 的未定义引用扫描（需 npm ci）
 node --test tools/test_ui_security_engineering.mjs # UI/打包/扫描器回归（需 npm ci）
-node --test tools/test_prop_firm*.mjs # PF 规则、持久化控制、筛选等 Node 测试
+node --test tools/test_prop_firm*.mjs # PF 规则、品种合约、持久化控制、筛选等 Node 测试
+python tools/atas_csv2bin.py <atas.csv> --symbol ES --out data/bin # ATAS 美东时间 CSV → UTC 分年 bin
 python tools/test_prop_firm_store_browser.py --app # 隔离 Chrome 考试流程（需 Python websockets）
 python tools/test_prop_firm_store_browser.py --passing # 三个交易日达标并存档
 ```

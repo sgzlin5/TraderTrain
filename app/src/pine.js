@@ -60,6 +60,11 @@ let _pw = null;
 let _pwSeq = 0;
 const _pwPending = new Map();
 let _pwBroken = false;
+// 串行派发：worker 一次只算一个，超时计时从真正派发起算，
+// 免得排在别人后面的请求被误判超时。
+const _pwQueue = [];
+let _pwBusy = null;
+export const PINE_WORKER_TIMEOUT_MS = 60000;
 
 function pineWorker() {
   if (_pw || _pwBroken) return _pw;
@@ -71,14 +76,18 @@ function pineWorker() {
       if (!slot) return;
       _pwPending.delete(id);
       clearTimeout(slot.timer);
+      _pwBusy = null;
       slot.resolve(e.data);
+      pwDispatch();
     };
     _pw.onerror = (err) => {
       // Worker 起不来（CSP / 老浏览器）：退回主线程，不再重试
       _pwBroken = true;
+      console.warn('[pine worker]', err?.message || err);
       for (const [, slot] of _pwPending) { clearTimeout(slot.timer); slot.resolve(null); }
       _pwPending.clear();
-      console.warn('[pine worker]', err?.message || err);
+      _pwBusy = null;
+      drainQueue(null);
     };
   } catch {
     _pwBroken = true;
@@ -87,14 +96,50 @@ function pineWorker() {
   return _pw;
 }
 
-function askWorker(payload, timeout = 15000) {
+/** 把排队中的请求一次性结掉（value=null 允许主线程兜底；{__timeout:true} 禁止兜底） */
+function drainQueue(value) {
+  const rest = _pwQueue.splice(0);
+  for (const item of rest) item.resolve(value);
+}
+
+function pwDispatch() {
+  if (_pwBusy || !_pwQueue.length) return;
   const w = pineWorker();
-  if (!w) return Promise.resolve(null);
+  if (!w) { drainQueue(null); return; }
+  const item = _pwQueue.shift();
+  _pwBusy = item;
+  item.timer = setTimeout(() => {
+    // 超时：算不完的脚本会一直占着 worker，直接重建，避免堵住后面的编译。
+    const w2 = _pw;
+    _pwPending.delete(item.id);
+    _pwBusy = null;
+    _pw = null;
+    try { w2?.terminate(); } catch {}
+    item.resolve({ __timeout: true });
+    drainQueue({ __timeout: true });
+  }, item.timeout);
+  _pwPending.set(item.id, { resolve: item.resolve, timer: item.timer });
+  try { w.postMessage({ id: item.id, ...item.payload }); }
+  catch {
+    clearTimeout(item.timer);
+    _pwPending.delete(item.id);
+    _pwBusy = null;
+    item.resolve(null);
+    pwDispatch();
+  }
+}
+
+/**
+ * 交给 worker 算。返回值：
+ *   {…}              worker 的结果
+ *   {__timeout:true} 超时，调用方**不能**再在主线程重算一遍（会双倍耗时并卡界面）
+ *   null             worker 不可用，调用方可以主线程兜底
+ */
+function askWorker(payload, timeout = PINE_WORKER_TIMEOUT_MS) {
   const id = ++_pwSeq;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { _pwPending.delete(id); resolve(null); }, timeout);
-    _pwPending.set(id, { resolve, timer });
-    try { w.postMessage({ id, ...payload }); } catch { clearTimeout(timer); _pwPending.delete(id); resolve(null); }
+    _pwQueue.push({ id, payload, resolve, timeout, timer: null });
+    pwDispatch();
   });
 }
 
@@ -111,6 +156,13 @@ export async function compilePine(src, bars, inputs = null, symbol = null) {
 
   if (_useWorker) {
     const r = await askWorker({ src: pre, bars: pineBars, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym });
+    if (r && r.__timeout) {
+      // 超时绝不能退回主线程重算：那样等于把同一段重活再跑一遍，界面会冻住整个时长
+      return {
+        ok: false, timeout: true, line: null,
+        error: `指标计算超过 ${Math.round(PINE_WORKER_TIMEOUT_MS / 1000)} 秒，已取消（脚本过重）。请缩小回测区间或简化脚本后重试。`
+      };
+    }
     if (r) {
       if (!r.ok) return { ok: false, error: String(r.error || '').slice(0, 400), line: r.line ?? null };
       return {

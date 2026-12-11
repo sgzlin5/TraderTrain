@@ -119,17 +119,57 @@ async def pump_input(br):
             pass
 
 
+async def wait_ready(br, timeout_s):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            if await br.evaluate("window.__UI_READY__ === true"):
+                return True
+        except Exception:
+            pass
+        await asyncio.sleep(0.3)
+    return False
+
+
+async def wait_profile(br, timeout_s):
+    """等 boot 真把数据档案装进来（换页偶发读到空列表 → 工作区 0 格）。"""
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            if await br.evaluate("(window.__APP__ && window.__APP__.profiles ? window.__APP__.profiles.length : 0) > 0"):
+                return True
+        except Exception:
+            pass
+        await asyncio.sleep(0.3)
+    return False
+
+
 async def run_one(br, base, n, fresh, timeout_s, ready_timeout=25):
     url = f"{base}/app/index.html?selftest={n}" + ("&fresh=1" if fresh else "")
     t0 = time.time()
     await br.goto(url)
     # 等页面就绪（有的用例自己等，这里只兜底）
-    deadline = time.time() + ready_timeout
-    while time.time() < deadline:
-        v = await br.evaluate("window.__UI_READY__ === true")
-        if v:
-            break
-        await asyncio.sleep(0.3)
+    if not await wait_ready(br, ready_timeout):
+        # 换页偶发不 boot（上一页还没拆干净/模块缓存时序），重载一次再等；
+        # 仍不就带上 boot 阶段一起报，别只丢一个 TIMEOUT。
+        try:
+            await br.send("Page.reload", {})
+        except Exception:
+            pass
+        if not await wait_ready(br, ready_timeout):
+            try:
+                diag = await br.evaluate("JSON.stringify({stage:window.__BOOT_STAGE__,err:window.__BOOT_ERR__,ready:document.readyState})")
+            except Exception:
+                diag = "{}"
+            return {"test": n, "pass": None, "ms": round((time.time() - t0) * 1000),
+                    "state": "TIMEOUT", "boot": diag}
+    # 除 #1（它自己负责导入）之外，都要求 boot 已经装上档案，否则工作区是 0 格
+    if n != 1 and not await wait_profile(br, 8):
+        try:
+            await br.send("Page.reload", {})
+            await wait_ready(br, ready_timeout)
+        except Exception:
+            pass
     res = None
     deadline = time.time() + timeout_s
     while time.time() < deadline:
