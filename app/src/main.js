@@ -42,6 +42,7 @@ import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
 import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
+import { kitifyTradeForm, watchTradeForm } from './tradeFormKit.js';
 import { initReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { normalizeReplayCfg, parseHM, addDays, etAt, snapForward, sessionSkip, nextDayStart, randomDayStart } from './replayModes.js';
@@ -2704,6 +2705,18 @@ async function boot() {
       initUiKit(document.body);
       const missed = kitifyByIds(['wsReport', 'wsChallenge', 'wsJump', 'wsHelp', 'btnSession', 'btnArchive', 'btnData'], { variant: 'outline', size: 'sm' });
       if (missed.length) console.warn('[ui:kitify]', missed);
+      // 下单面板是懒创建的：最多重试 12 次补齐 ttQty 之类晚出现的输入
+      let tries = 0;
+      const tryForm = () => {
+        const missedForm = kitifyTradeForm();
+        if (!missedForm.length || ++tries > 12) {
+          if (missedForm.length) console.warn('[ui:kitifyForm]', missedForm);
+          return;
+        }
+        setTimeout(tryForm, 300);
+      };
+      tryForm();
+      watchTradeForm();
     }
   } catch (e) { logErr('ui:kit', e); }
   window.__BOOT_STAGE__ = 'ready';
