@@ -5,7 +5,8 @@
  * 交易记录里由 TradeSim 写入：pnl / risk / mae / mfe / maeR / mfeR / rMultiple。
  */
 import { pfEasternTime } from './propFirm.js';
-import { analyzeExecutions } from './journalAdapter.js';
+// 浏览器侧不能解析裸包名：journalAdapter（含 @luxalgo/journal-core）走 esbuild 预打包（npm run build:journal）
+import { analyzeExecutions } from '../vendor/journal/journal-adapter.bundle.js';
 
 /** The simulator's equity is its starting capital; realized P&L is separate. */
 export function reportInitialCapital(sim) {
