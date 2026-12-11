@@ -1763,6 +1763,6 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | P2-2 Journal 复算 | 报告接入 journal-core 并给出对账 | ✅ | `report.journalReconcile()`；报告抽屉显示“Journal 对账 一致（$490.80）”（实机）；`tools/test_report_journal.mjs` 4 例 |
 | P2-3 多品种黄金样本 | GC/ES 以外品种与旧账本对账补齐 | ❌ 未达 | 目前只有 GC（含代理 −1.60）与 ES 样例 |
 | P3-1 三处注入 | 提交前 / 提交后绘制前 / 绘制后 的刷新与终止 | ✅ | `tools/test_prop_firm_replay_gate.mjs` 9 例：先落库再揭示、提交失败不揭示、提交后缓冲区变化即冻结、关闭中的竞态、重建后仍先提交 |
-| P3-2 旧数据迁移 | 版本化迁移 + 迁移失败可回退 | ❌ 未达 | 仅 revision 校验 + sticky failure（`PropFirmWriter`），无迁移脚本 |
+| P3-2 旧数据迁移 | 版本化迁移 + 迁移失败可回退 | ✅ | `EXAM_SCHEMA=2` + `migrateRecord()` 纯函数；`getExam()` 同事务先写 `pf:backup:<id>` 再替换（revision+1、记 `migratedFrom`）；`restoreExamBackup()` 可回退；`test_prop_firm_migration.mjs` 5 例 + 实机：7→8、备份停 7、交易未变、schema 9 拒读原样保留、回退 revision 9 / NOT_FOUND |
 | P3-3 成绩页 | 本地成绩/逐笔/权益曲线 | ✅ 基本 / ❌ 展示层 | `report.js` + `reportUi.js` 已有；未展示行情品种/代理/规格版本 |
 | P4 扩展与发布 | 多图 + 图上交易 + 离线全流程演练 | ❌ 未开始 | 打包与许可项已就绪（`test_package_legal`、`Vela-NOTICE.txt`） |
