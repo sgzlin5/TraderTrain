@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>原生图表 · TraderTrain</title>
+  <link rel="icon" href="assets/icon.ico">
+  <link rel="stylesheet" href="native-workspace.css">
+</head>
+<body>
+  <header>
+    <a href="index.html">← 返回交易台</a>
+    <strong>TraderTrain · 原生图表预览</strong>
+    <span>本地行情回放；交易与 PF 考试请在交易台使用</span>
+  </header>
+  <section class="controls" aria-label="本地行情与回放控制">
+    <label>本地数据 <select id="profile" disabled></select></label>
+    <label>回放起点（电脑本地时间） <input id="start" type="datetime-local" step="60" disabled></label>
+    <button id="startReplay" disabled>开始回放</button>
+    <button id="backtestStep" disabled>前进一根</button>
+    <button id="play" disabled>播放</button>
+    <button id="pause" disabled>暂停</button>
+    <button id="stop" disabled>退出回放</button>
+  </section>
+  <p id="status" role="status" aria-live="polite">正在读取本地行情…</p>
+  <main id="nativeChart" aria-label="原生行情图表"></main>
+  <script src="vendor/vela/vela-workspace.bundle.js"></script>
+  <script type="module" src="src/nativeWorkspace.js"></script>
+</body>
+</html>
