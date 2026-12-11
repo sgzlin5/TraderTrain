@@ -2698,6 +2698,12 @@ async function boot() {
     schedulePineRefresh();
   };
   window.__BOOT_STAGE__ = 'ready';
+  // ?panel=challenge|pf|data|help：控制台直达对应面板（只点一下已有入口，不新开逻辑）
+  const panel = new URLSearchParams(location.search).get('panel');
+  const PANEL_BTN = { challenge: 'wsChallenge', help: 'wsHelp', data: 'btnData', pf: 'btnPfPreview' };
+  if (panel && PANEL_BTN[panel]) {
+    try { $(PANEL_BTN[panel])?.click(); } catch (e) { logErr('panel:deeplink', e); }
+  }
 }
 
 boot().catch(showBootError);
