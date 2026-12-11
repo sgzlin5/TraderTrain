@@ -13,7 +13,8 @@
     "test:unit": "npm run --silent test:record && npm run --silent test:policy && npm run --silent test:fold",
     "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js",
     "build:native-workspace": "esbuild tools/vela-workspace-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela-workspace.bundle.js",
-    "build:journal": "esbuild app/src/journalAdapter.js --bundle --format=esm --outfile=app/vendor/journal/journal-adapter.bundle.js"
+    "build:journal": "esbuild app/src/journalAdapter.js --bundle --format=esm --outfile=app/vendor/journal/journal-adapter.bundle.js",
+    "build:ui": "esbuild tools/vela-ui-entry.mjs --bundle --format=esm --minify --outfile=app/vendor/vela-ui/vela-ui.bundle.js"
   },
   "devDependencies": {
     "@luxalgo/vela": "^0.11.2",
@@ -23,6 +24,7 @@
     "pinets": "^0.13.1"
   },
   "dependencies": {
-    "@luxalgo/journal-core": "0.1.0"
+    "@luxalgo/journal-core": "0.1.0",
+    "@luxalgo/vela-ui": "0.4.7"
   }
 }
