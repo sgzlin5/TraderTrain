@@ -1747,3 +1747,22 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 - **决定**：不做自建「搜索工具」面板，保持 Vela 0.11 原生 `.vela-dtb` 分组格（线条 / 斐波那契 / 形态 / 测量 / 形状 / 文本 / 图标 / 磁吸），点格弹出该组工具列表。
 - **依据**：官方应用那套「搜索框 + 快捷键 + 星标」在 SDK bundle 里不存在（无 Search tools / panel 组件；`getSupportedOverlays()` 返回 `[]`），属 Vela 自家产品外壳；且 SDK 分组弹层只响应真实指针事件，合成 `click()` / `PointerEvent` 均不展开，自建面板无法打通「点条目→激活工具」。
 - **保留修复**：通用 `button{}` 样式已排除 `.vela-dtb-*`（点击后高亮框与图标错位的成因）；左缘左拉自动取更早数据（`startOlderWatch`，窗口深度 20k）。
+
+## 原生回测计划门槛登记（PLAN-vela-native-backtesting，2026-12-12）
+
+| 门槛 | 判据 | 结果 | 证据 |
+|---|---|---|---|
+| P0-1 基线锁定 | Vela / pinets / journal-core 版本固定且旧界面保留 | ✅ | `package.json`：`vela ^0.11.2`、`vela-pinets ^0.3.6`、`journal-core 0.1.0`；`app/index.html` 仍在 |
+| P0-2 已知问题 | 考试期换品种/切 TAB/开挑战、挑战截止后撮合、移动止损重算 R、报告初始资金、定时器释放 | ✅ 7 项已修 / 1 项不适用 | `propFirmTrade` 入口守卫；`main.js` `_pfSwitching` / `challengeBoundary`；`trade.js` `initialRisk`；`report.js` `reportInitialCapital`；`vela.js` `_olderTimer` + `destroy()`；“图上快捷下单漏传止损”因该入口尚未实现而不适用 |
+| P0-3 回归 | 全部 node 用例通过 | ✅ | `node --test tools/test_*.mjs` → **197 通过 / 0 失败** |
+| P1-1 双档案逐根对照 | XAUUSD 与 ES 各逐根揭示并与源数据逐字段对照 | ✅ 120 根 × 2 档案 | `tools/test_native_workspace_browser.py --real` → `revealed:120`，`calls:2` |
+| P1-2 高周期与起止/缺口 | 5m 切片与本地 `aggregate()` 逐桶一致 | ✅ 20 桶 | 同上 `five:20`；修复了 `source.frame()` 末桶含未来 1m 根的前视泄漏，`tools/test_source_frame_clip.mjs` 2 例 red→green |
+| P1-3 未来数据 A/B | 只改未来、指标输入必须不变 | ✅ | `--lookahead` → `equalPrefix:true`（`last` 停在已揭示根） |
+| P1-4 原生控件拦截 | 决策：**不拦截** | ✅（改为裁剪能力） | 预览页 `layout:false / live:false / persist:false`，仅本地 provider + 自有回放按钮；页头声明“交易与 PF 考试请在交易台使用”；不暴露 symbol/timeframe 切换 |
+| P2-1 统一订单入口 | 所有下单经同一命令 | ✅ | `trade.js.placeOrder(side, kind, bar, {...})`，limit/stop/stopLimit + 括号单 |
+| P2-2 Journal 复算 | 报告接入 journal-core 并给出对账 | ✅ | `report.journalReconcile()`；报告抽屉显示“Journal 对账 一致（$490.80）”（实机）；`tools/test_report_journal.mjs` 4 例 |
+| P2-3 多品种黄金样本 | GC/ES 以外品种与旧账本对账补齐 | ❌ 未达 | 目前只有 GC（含代理 −1.60）与 ES 样例 |
+| P3-1 三处注入 | 提交前 / 提交后绘制前 / 绘制后 的刷新与终止 | ✅ | `tools/test_prop_firm_replay_gate.mjs` 9 例：先落库再揭示、提交失败不揭示、提交后缓冲区变化即冻结、关闭中的竞态、重建后仍先提交 |
+| P3-2 旧数据迁移 | 版本化迁移 + 迁移失败可回退 | ❌ 未达 | 仅 revision 校验 + sticky failure（`PropFirmWriter`），无迁移脚本 |
+| P3-3 成绩页 | 本地成绩/逐笔/权益曲线 | ✅ 基本 / ❌ 展示层 | `report.js` + `reportUi.js` 已有；未展示行情品种/代理/规格版本 |
+| P4 扩展与发布 | 多图 + 图上交易 + 离线全流程演练 | ❌ 未开始 | 打包与许可项已就绪（`test_package_legal`、`Vela-NOTICE.txt`） |
