@@ -525,9 +525,16 @@ export function setTradeUIApp(app) {
 
 function barNow() { try { return ctxRef?.app?.lastBar?.() ?? null; } catch { return null; } }
 
+function challengeBlock() {
+  const g = window.__TT_CHALLENGE_GUARD__;
+  return typeof g === 'function' ? g({ sim: ctxRef?.sim }) : null;
+}
+
 function placeLimit(side, price, from = '右键') {
   const sim = ctxRef?.sim;
   if (!sim) return;
+  const blocked = challengeBlock();
+  if (blocked) { toast(blocked, 'error'); return; }
   const r = sim.placeLimit(side, price, barNow());
   if (r && r.ok === false) { toast(`挂单失败：${r.reason}`, 'error'); return; }
   syncTradeUI();
@@ -538,6 +545,8 @@ function market(side) {
   const sim = ctxRef?.sim;
   const p = lastPrice();
   if (!sim || p == null) { toast('还没有行情，无法下单', 'error'); return; }
+  const blockedMarket = challengeBlock();
+  if (blockedMarket) { toast(blockedMarket, 'error'); return; }
   const r = sim.openMarket(side, p, barNow());
   if (r && r.ok === false) { toast(`下单失败：${r.reason}`, 'error'); return; }
   syncTradeUI();
