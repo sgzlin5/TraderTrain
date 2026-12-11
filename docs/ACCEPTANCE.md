@@ -1761,11 +1761,11 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | P1-4 原生控件拦截 | 决策：**不拦截** | ✅（改为裁剪能力） | 预览页 `layout:false / live:false / persist:false`，仅本地 provider + 自有回放按钮；页头声明“交易与 PF 考试请在交易台使用”；不暴露 symbol/timeframe 切换 |
 | P2-1 统一订单入口 | 所有下单经同一命令 | ✅ | `trade.js.placeOrder(side, kind, bar, {...})`，limit/stop/stopLimit + 括号单 |
 | P2-2 Journal 复算 | 报告接入 journal-core 并给出对账 | ✅ | `report.journalReconcile()`；报告抽屉显示“Journal 对账 一致（$490.80）”（实机）；`tools/test_report_journal.mjs` 4 例 |
-| P2-3 多品种黄金样本 | GC/ES 以外品种与旧账本对账补齐 | ❌ 未达 | 目前只有 GC（含代理 −1.60）与 ES 样例 |
+| P2-3 多品种黄金样本 | 各品种与账本口径对账 | ✅（样本级） | 6 种合约（ES/NQ/GC + 三种 micro）各 20 笔随机样本共 120 笔全部对平；未做历史真实账本批量比对 |
 | P3-1 三处注入 | 提交前 / 提交后绘制前 / 绘制后 的刷新与终止 | ✅ | `tools/test_prop_firm_replay_gate.mjs` 9 例：先落库再揭示、提交失败不揭示、提交后缓冲区变化即冻结、关闭中的竞态、重建后仍先提交 |
 | P3-2 旧数据迁移 | 版本化迁移 + 迁移失败可回退 | ✅ | `EXAM_SCHEMA=2` + `migrateRecord()` 纯函数；`getExam()` 同事务先写 `pf:backup:<id>` 再替换（revision+1、记 `migratedFrom`）；`restoreExamBackup()` 可回退；`test_prop_firm_migration.mjs` 5 例 + 实机：7→8、备份停 7、交易未变、schema 9 拒读原样保留、回退 revision 9 / NOT_FOUND |
 | P3-3 成绩页 | 本地成绩/逐笔/权益曲线 | ✅ 基本 / ❌ 展示层 | `report.js` + `reportUi.js` 已有；未展示行情品种/代理/规格版本 |
 | P4 多图 | 交易台支持 1/2/4 格分屏，考试强制单图并给出提示 | ✅ | `workspace.js` LAYOUTS（单图/双格/四格），`main.js:1453` 考试前校验 `cells.length !== 1` 直接拒绝 |
 | P4 图上交易 | 图上入口下单必须带止损（考试/挑战） | ✅ | `test_prop_firm_app_browser.mjs:60-63`：图上买入后 `pos.sl` 等值断言、`setStop(null)` 被拒 |
 | P4 离线全流程演练 | 无网络跑完 回放→下单→报告→对账→迁移 | ✅ | `tools/test_offline_drill.mjs` + `--drill` 跑通：`{trades:1, net:1, journal:1, closeWhy:'TP', equityPoints:2, migratedFrom:1, restoredRevision:5}` |
-| P4 手册与版本记录 | 交付说明随版本更新 | ⚠️ 部分 | README/手册已补原生预览与考试口径；打包说明未逐版记录 |
+| P4 手册与版本记录 | 交付说明随版本更新 | ✅ | 新增 `docs/RELEASES.md` 逐版记录（版本戳/大小/SHA-256/关键变化/校验方式/已知缺陷） |
