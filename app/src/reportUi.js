@@ -1,7 +1,8 @@
 /**
  * 会话报告 UI：把 report.js 的纯计算画到抽屉里（权益曲线 / 日历 / 逐笔 MAE-MFE）。
  */
-import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital } from './report.js';
+import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile } from './report.js';
+import { pfContractFor } from './propFirm.js';
 
 let ctx = null;
 
@@ -47,6 +48,29 @@ function paint() {
     cell('平均 R', s.avgR == null ? '—' : `${s.avgR}R（${s.rCount} 笔）`),
     cell('MAE / MFE 均值', s.avgMaeR == null ? '—' : `${s.avgMaeR}R / ${s.avgMfeR}R`)
   ].join('');
+
+  // 第二方复算：Journal Core 对照本地账本（考试账户带合约乘数与单边手续费）
+  let journalCell = '';
+  if (trades.length) {
+    try {
+      const symbol = state.pfController?.sim?.exam?.symbol || state.profile?.symbol;
+      const contract = /^[A-Z]{2,3}$/.test(String(symbol || '')) ? pfContractFor(symbol) : null;
+      const rec = journalReconcile(trades, {
+        symbol: symbol || 'LOCAL',
+        pointValue: contract?.pointValue ?? 1,
+        feePerSide: contract?.fee ?? 0,
+        initialBalance: initial
+      });
+      journalCell = cell('Journal 对账', rec.ok == null ? '—'
+        : rec.ok ? `一致（${money(rec.journalNet)}）`
+        : `差 ${money(rec.delta)}（Journal ${money(rec.journalNet)} / 账本 ${money(rec.localNet)}）`,
+      rec.ok === false ? 'down' : 'up');
+    } catch (e) {
+      journalCell = cell('Journal 对账', '不可用（见控制台）');
+      console.warn('[report:journal]', e?.message || e);
+    }
+  }
+  if (journalCell) $('reportStats').innerHTML += journalCell;
 
   const canvas = $('reportEquity');
   if (canvas) drawEquity(canvas, pts, { initial });

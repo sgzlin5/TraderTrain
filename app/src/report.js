@@ -5,6 +5,7 @@
  * 交易记录里由 TradeSim 写入：pnl / risk / mae / mfe / maeR / mfeR / rMultiple。
  */
 import { pfEasternTime } from './propFirm.js';
+import { analyzeExecutions } from './journalAdapter.js';
 
 /** The simulator's equity is its starting capital; realized P&L is separate. */
 export function reportInitialCapital(sim) {
@@ -42,6 +43,31 @@ export function calendarByDay(trades) {
   return [...map.values()]
     .map(c => ({ ...c, pnl: +c.pnl.toFixed(2) }))
     .sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/**
+ * 三向对账用的第二方：把本地平仓记录拆成成交事实，交给 Journal Core 0.1.0 独立复算。
+ * 本地口径（reportSummary.net）应与 Journal 的 netPnl 一致；差额即手续费/乘数/配对口径的偏差。
+ * R 不用 Journal 的：0.1.0 期货 realizedR 不含合约乘数（已知 100R 偏差），R 仍取本地初损。
+ */
+export function journalReconcile(trades, opts = {}) {
+  const { accountId = 'local-account', instrumentId = 'local-instrument', symbol = 'LOCAL',
+    pointValue = 1, feePerSide = 0, initialBalance = 100000, timeZone = 'America/New_York' } = opts;
+  const list = (trades || []).filter(t => Number.isFinite(t.pnl) && Number.isFinite(t.openTs) && Number.isFinite(t.closeTs));
+  const localNet = +list.reduce((s, t) => s + (t.pnl || 0), 0).toFixed(2);
+  if (!list.length) return { ok: null, reason: 'no trades', journalNet: 0, localNet: 0, delta: 0, closedTrades: 0 };
+  const fills = [];
+  list.forEach((t, i) => {
+    const qty = t.qty ?? 1;
+    const fee = +(feePerSide * qty).toFixed(2);
+    const base = { accountId, instrumentId, symbol, contract: 'FUT', assetClass: 'futures', quantity: qty, fee, pointValue };
+    fills.push({ ...base, id: `open-${i}`, side: t.side === 'long' ? 'buy' : 'sell', price: t.entry, timestamp: t.openTs, sequence: i * 2 });
+    fills.push({ ...base, id: `close-${i}`, side: t.side === 'long' ? 'sell' : 'buy', price: t.exit, timestamp: t.closeTs, sequence: i * 2 + 1 });
+  });
+  const { metrics, trades: rounds } = analyzeExecutions(fills, { initialBalance, timeZone });
+  const journalNet = +Number(metrics.netPnl).toFixed(2);
+  return { ok: Math.abs(journalNet - localNet) <= 0.01, journalNet, localNet,
+    delta: +(journalNet - localNet).toFixed(2), closedTrades: rounds.length };
 }
 
 /** 汇总（报告页头部用）；R 相关只统计设了止损的单 */
