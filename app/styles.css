@@ -1516,3 +1516,9 @@ body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px sol
 [data-ui-kit="on"] .ctx-sub .mi .k, [data-ui-kit="on"] .ctx-sub .mi kbd{color:var(--dimmer);font-size:11px;letter-spacing:.4px}
 [data-ui-kit="on"] #ctxMenu .mi-sep, [data-ui-kit="on"] .ctx-sub .mi-sep{height:1px;margin:4px 6px;background:var(--line)}
 [data-ui-kit="on"] #ctxMenu .mi[disabled], [data-ui-kit="on"] .ctx-sub .mi[disabled]{opacity:.4;cursor:default}
+
+/* 图标 SVG 作为 flex 子项时会被压成 2px 宽（只剩一条细线 → 看起来「没图标」）：
+   显式禁掉收缩并给最小尺寸。收藏条、工具选择器、左侧工具栏的「清空画图」一起修。 */
+.tt-fav-icon svg,.tt-fav-clear svg,.tt-pick-icon svg,.tt-dtb-clear .vela-dtb-hit svg{
+  flex:0 0 auto!important;min-width:17px;min-height:17px}
+.vela-dtb-hit svg,.vela-dtb-icon svg,.vela-dtb-btn svg{flex:0 0 auto!important;min-width:16px;min-height:16px}
