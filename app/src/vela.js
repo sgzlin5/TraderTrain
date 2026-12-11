@@ -120,6 +120,7 @@ export class VelaChartApp extends ChartCompat {
       this._ro.observe(this.container);
     }
     this.startOlderWatch();          // 左拉顶到窗口最前面时自动取更早的一段
+    this.bindDrawingShortcuts();     // Alt+T/H/V… 选工具 + 原生 flyout 里的快捷键提示
     return this.chart;
   }
 
@@ -172,6 +173,34 @@ export class VelaChartApp extends ChartCompat {
   /** 实时续传后把「窗口右端」跟到最新一根（只推 anchor，不重建 store）。
    *  不跟进的话 lastTs() 会永远停在退出回放时的锚点：实时追赶每轮都判定"落后 N 根"，
    *  重复推同样的根，图表看着就是不走（实测症状）。 */
+  /** 绘图工具快捷键（Alt+ 组合）。功能键由 host 绑定，提示用
+   *  chart.drawings.setToolShortcuts() 推给原生 flyout —— 文档："Hints are pushed as
+   *  display strings via setToolShortcuts, so they always match the host's bindings". */
+  static DRAW_KEYS = {
+    trendline: 't', hline: 'h', vline: 'v', ray: 'r',
+    parallelchannel: 'p', rectangle: 'b', text: 'x'
+  };
+
+  bindDrawingShortcuts() {
+    const d = this.chart?.drawings;
+    if (!d || this._drawKeysBound) return;
+    this._drawKeysBound = true;
+    const hints = {};
+    for (const [tool, key] of Object.entries(VelaChartApp.DRAW_KEYS)) hints[tool] = `Alt+${key.toUpperCase()}`;
+    try { d.setToolShortcuts?.(hints); } catch (e) { console.warn('[vela:shortcuts]', e?.message || e); }
+    const onKey = (ev) => {
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const tag = (ev.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || ev.target?.isContentEditable) return;
+      const hit = Object.entries(VelaChartApp.DRAW_KEYS).find(([, k]) => k === ev.key.toLowerCase());
+      if (!hit) return;
+      ev.preventDefault();
+      try { d.setTool(hit[0]); } catch (e) { console.warn('[vela:shortcut]', e?.message || e); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    this._drawKeyOff = () => window.removeEventListener('keydown', onKey, true);
+  }
+
   /** 视口左缘顶到窗口最前面时自动换锚取更早的一段。
    *  Vela 0.11 的 feed 只有 load（整窗）+ loadRange（尾部续传），左拉不会自己取历史
    *  （实测：panBy 之后 feed.calls 为空、镜像首根不变）——只能按新锚重建窗口。 */
