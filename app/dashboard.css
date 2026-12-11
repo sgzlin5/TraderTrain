@@ -80,6 +80,6 @@ a{color:inherit;text-decoration:none}
 .db-start-head{padding:2px 2px 0;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
 .db-instruments{border-top:1px solid var(--line);margin:18px 0 0;padding-top:14px}
 .db-cta-holder{margin-top:4px}
-.db-wide-btn{width:100%;justify-content:center}
+.db-daily-foot [data-slot="button"]{width:100%;justify-content:center}
 .db-daily-foot{margin:0 0 4px}
 .db-empty-block{grid-column:1/-1}

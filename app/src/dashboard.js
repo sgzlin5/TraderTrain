@@ -74,7 +74,6 @@ function buildDailyCard() {
     onClick: () => { location.href = 'index.html?panel=challenge'; }
   });
   go.el.id = 'dbGoChallenge';
-  go.el.classList.add('db-wide-btn');
   holder.querySelector('#dbDailyFoot').appendChild(go.el);
   return card;
 }

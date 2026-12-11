@@ -27,3 +27,6 @@ app/BUILD
 packaging/*.spec
 __pycache__/
 *.pyc
+
+# npx skills add 在 Windows 上生成的符号链接目录（真身在 .agents/skills）
+.claude/skills/
