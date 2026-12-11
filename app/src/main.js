@@ -2543,6 +2543,45 @@ async function refresh() {
   await renderUsage();
 }
 
+async function offerPackagedImport() {
+  try {
+    const pack = (state.manifest?.profiles || []).filter(p => p.bytes <= 1024 * 1024 * 1024);
+    if (state.profiles.length || !pack.length) return;
+    const totalMB = MB(pack.reduce((sum, p) => sum + (p.bytes || 0), 0));
+    const names = pack.map(p => p.symbol).join(' / ');
+    const ok = await confirmDialog({
+      title: '发现内置行情数据',
+      desc: `随程序附带 ${pack.length} 个 1 分钟档案：${names}（合计约 ${totalMB} MB）。
+导入到本地后即可离线回放；也可以在「数据」面板里逐个导入。`,
+      ok: '导入全部',
+      cancel: '稍后'
+    });
+    if (!ok) return;
+    const { importProfile } = await import('./loader.js');
+    let done = 0;
+    for (const p of pack) {
+      try {
+        await importProfile(p, {
+          onProgress: ({ doneBytes, totalBytes }) => {
+            const pct = totalBytes ? Math.round(doneBytes / totalBytes * 100) : 0;
+            updateStatus(`导入内置行情 ${p.symbol}（${done + 1}/${pack.length}）${pct}%`);
+          }
+        });
+        done += 1;
+      } catch (e) {
+        logErr('autopack:import', e);
+        updateStatus(`导入 ${p.symbol} 失败：${e?.message || e}`);
+      }
+    }
+    await refresh();
+    updateStatus(`内置行情导入完成：${done}/${pack.length} 个档案`);
+    if (done) {
+      const first = state.profiles[0];
+      if (first) await loadProfile(first);
+    }
+  } catch (e) { logErr('autopack', e); }
+}
+
 function showBootError(err) {
   const msg = String((err && (err.stack || err.message)) || err);
   window.__BOOT_ERR__ = msg;
@@ -2626,6 +2665,9 @@ async function boot() {
   catch (err) { msg(`manifest 读取失败：${err.message}`, true); }
   await renderAvail();
   await refresh();
+  // exe 随包带了 data/bin，但档案只存在 IndexedDB 里 → 首次启动档案为空。
+  // 这里主动问一次「要不要把内置档案导入本地」，否则新用户永远停在空状态。
+  await offerPackagedImport();
   // 没有任何行情 → 图表区给一句人话（exe 首次启动、换了数据空间都会遇到）
   const ce = $('chartEmpty');
   if (ce) {

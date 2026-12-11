@@ -51,3 +51,39 @@ test('complete trailing bucket is left untouched', () => {
     assert.equal(out.at(-1).volume, 1);
   });
 });
+
+// 跨年边界：anchor 在 1 月 1 日，尾桶属于新年份，聚合必须跨年取块且仍按 anchor 截断。
+test('cross-year trailing bucket is clipped and reads both chunks', async () => {
+  const M5 = 5 * M;
+  const t = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h, mi);
+  const m1 = [
+    { timestamp: t(2025, 12, 31, 23, 55), open: 100, high: 101, low: 99, close: 100, volume: 1 },
+    { timestamp: t(2025, 12, 31, 23, 56), open: 100, high: 102, low: 99, close: 101, volume: 1 },
+    { timestamp: t(2025, 12, 31, 23, 59), open: 101, high: 103, low: 100, close: 102, volume: 1 },
+    { timestamp: t(2026, 1, 1, 0, 0), open: 200, high: 201, low: 199, close: 200, volume: 1 },
+    { timestamp: t(2026, 1, 1, 0, 1), open: 200, high: 205, low: 198, close: 204, volume: 1 },
+    { timestamp: t(2026, 1, 1, 0, 2), open: 204, high: 206, low: 203, close: 205, volume: 1 },
+    { timestamp: t(2026, 1, 1, 0, 3), open: 205, high: 230, low: 204, close: 229, volume: 9 },  // anchor 之后，必须排除
+    { timestamp: t(2026, 1, 1, 0, 4), open: 229, high: 240, low: 228, close: 239, volume: 9 }
+  ];
+  const agg2025 = [{ timestamp: t(2025, 12, 31, 23, 55), open: 100, high: 103, low: 99, close: 102, volume: 3 }];
+  const agg2026 = [{ timestamp: t(2026, 1, 1, 0, 0), open: 200, high: 240, low: 198, close: 239, volume: 20 }];
+
+  const src = Object.create(BarSource.prototype);
+  src.chunks = [{ year: 2025 }, { year: 2026 }];
+  src.hasLive = false;
+  src.lastReadMs = 0;
+  src.chunkIndexFor = ts => (new Date(ts).getUTCFullYear() >= 2026 ? 1 : 0);
+  src.aggFor = async year => (year === 2026 ? agg2026 : agg2025);
+  src.frame1m = async (anchorTs, count) => m1.filter(b => b.timestamp <= anchorTs).slice(-count);
+
+  const out = await src.frame(t(2026, 1, 1, 0, 2), M5, 100);
+  assert.equal(out.length, 2, '应含 2025 末桶与 2026 首桶');
+  assert.equal(out[0].timestamp, t(2025, 12, 31, 23, 55));
+  const last = out.at(-1);
+  assert.equal(last.timestamp, t(2026, 1, 1, 0, 0), '尾桶起点应是 00:00');
+  assert.equal(last.close, 205, 'close 取 anchor（00:02）');
+  assert.equal(last.high, 206, 'high 不能吃到 00:03/00:04 的 230/240');
+  assert.equal(last.low, 198);
+  assert.equal(last.volume, 3, '只算 00:00..00:02 三根');
+});

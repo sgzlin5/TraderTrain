@@ -34,5 +34,19 @@ for (const f of files) {
     fail = 1;
   }
 }
+
+// feed.mirror 是「预载缓冲」：里面含游标之后的 K 线，业务代码必须走 app.bars（按游标截断）。
+// 只允许 vela 数据层与主壳读写它，别处出现就是潜在前视。
+const MIRROR_ALLOW = new Set(['vela-data.js', 'vela.js', 'main.js', 'replayV.js', 'workspace.js']);
+const MIRROR_USE = /\.mirror\b/;
+for (const f of files) {
+  if (MIRROR_ALLOW.has(f) || /^selftest/.test(f)) continue;   // 自检脚本按设计会拿全量根做指标对拍
+  const text = fs.readFileSync(path.join(dir, f), 'utf8');
+  const hit = text.split(/\r?\n/).findIndex(line => MIRROR_USE.test(line) && !line.trim().startsWith('//'));
+  if (hit >= 0) {
+    console.log(`WARN ${f}:${hit + 1} reads feed.mirror — use app.bars (cursor-capped) instead`);
+    fail = 1;
+  }
+}
 if (!fail) console.log(`REFS OK (${files.length} files)`);
 process.exitCode = fail;
