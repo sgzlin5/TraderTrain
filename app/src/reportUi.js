@@ -115,11 +115,23 @@ function paint() {
   if (canvas) drawEquity(canvas, pts, { initial });
 
   const days = calendarByDay(trades);
-  $('reportCal').innerHTML = days.length
-    ? days.map(d => `<div class="d ${d.pnl > 0 ? 'win' : d.pnl < 0 ? 'loss' : ''}">
+  if (uiEnabled && days.length) {
+    // 交易日历走 kit 的 figure：label=日期、value=当日盈亏、sub=胜/总
+    const cal = $('reportCal');
+    cal.classList.add('rep-cal-kit');
+    cal.replaceChildren(...days.map(d => createFigure({
+      label: d.day.slice(5),
+      value: `${d.pnl >= 0 ? '+' : ''}${d.pnl.toFixed(0)}`,
+      sub: `${d.wins}/${d.count}`,
+      tone: d.pnl > 0 ? 'profit' : d.pnl < 0 ? 'loss' : undefined
+    }).el));
+  } else {
+    $('reportCal').innerHTML = days.length
+      ? days.map(d => `<div class="d ${d.pnl > 0 ? 'win' : d.pnl < 0 ? 'loss' : ''}">
         <span class="day">${d.day.slice(5)}</span><span class="pnl">${d.pnl >= 0 ? '+' : ''}${d.pnl.toFixed(0)}</span>
         <span class="day">${d.wins}/${d.count}</span></div>`).join('')
-    : '<p class="muted">还没有成交。</p>';
+      : '<p class="muted">还没有成交。</p>';
+  }
 
   $('reportCount').textContent = trades.length ? `${trades.length} 笔` : '';
   const when = t => (t.closeTs ? new Date(t.closeTs).toISOString().slice(5, 16).replace('T', ' ') : '—');
