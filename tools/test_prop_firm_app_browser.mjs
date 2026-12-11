@@ -11,6 +11,7 @@ const waitFor = async (fn, label) => {
 export async function setup() {
   const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
     open: 2000 + i / 100, high: 2001 + i / 100, low: 1999 + i / 100, close: 2000 + i / 100, volume: 0 }));
+  bars[105].low = 1800; // An actual replayed candle fails the micro exam after reload.
   const buffer = encode(bars);
   const chunk = { year: 2026, key: 'fixture/2026', bars: bars.length, first: bars[0].timestamp, last: bars.at(-1).timestamp };
   const laterStart = Date.parse('2027-01-05T15:00:00Z');
@@ -33,6 +34,39 @@ export async function run() {
   const cursor = start + 100 * 60000;
   await app.replay.setStart(cursor, { enter: true });
   await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'initial cursor');
+  const nativeNext = app.app.chart.replay.state.nextTime;
+  const expectedNext = (await app.replay.source.nextBars(cursor, 1))[0];
+  const bufferedNext = app.app.feed.barAt(nativeNext);
+  assert(nativeNext === expectedNext.timestamp && bufferedNext?.close === expectedNext.close,
+    'native next bar does not match the local source');
+  assert(app.app.bars.barAt(nativeNext) === null, 'business bar query exposed the next replay bar');
+  assert(app.app.bars.allBars().every(b => b.timestamp <= cursor), 'business bar list included future replay data');
+  // Start a real challenge using a one-day profile range, then exercise the
+  // chart entry and cutoff against genuine replay events.
+  const first = app.profile.first, last = app.profile.last;
+  app.profile.first = Date.parse('2026-01-05T14:00:00Z');
+  app.profile.last = Date.parse('2026-01-05T23:59:00Z');
+  const oldPrice = app.app.lastBar().close;
+  app.trade.openMarket('long', oldPrice, app.app.lastBar());
+  document.getElementById('chStart').click();
+  assert(!app.challenge?.active, 'challenge started with an existing position');
+  app.trade.closePos(oldPrice, app.app.lastBar()); app.trade.resetAccount();
+  document.getElementById('chStart').click();
+  await waitFor(() => app.challenge?.active, 'start challenge');
+  app.profile.first = first; app.profile.last = last;
+  const challengeCursor = app.replay.cursor;
+  app.challenge.endTs = challengeCursor + 60000;
+  const initialPrice = app.app.lastBar().close;
+  document.getElementById('sl').value = String(initialPrice - 10);
+  document.getElementById('ttBuy').click();
+  assert(app.trade.pos?.sl === initialPrice - 10, 'chart order omitted its challenge stop');
+  assert(app.trade.setStop(null).ok === false, 'challenge allowed removing its stop');
+  assert(await app.replay.step(1) === 0, 'challenge disclosed the cutoff bar');
+  assert(!app.challenge.active && !app.trade.pos && app.replay.cursor === challengeCursor, 'challenge did not close at the last disclosed bar');
+  assert(app.trade.trades.at(-1)?.exit === initialPrice, 'challenge used a future price for settlement');
+  app.challenge = null; app.trade.resetAccount();
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'restore cursor after challenge');
   document.getElementById('btnPfPreview').click();
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
   document.getElementById('pfMode').value = 'current';
@@ -58,7 +92,17 @@ export async function run() {
     }
   }
   assert(await app.replay.setStart(cursor - 60000) === false, 'rewind was not blocked');
-  assert(await app.replay.step(3) === 3, 'exam replay failed to advance');
+  const disclosed = [];
+  app.app.chart.on('bar', payload => {
+    const b = payload?.bar || payload;
+    if (b?.time != null && app.pfController?.sim) {
+      disclosed.push({ timestamp: b.time, persisted: app.pfController.writer.record.account.exam.cursor });
+    }
+  });
+  assert(await app.replay.step(4) === 4, 'exam replay failed to advance');
+  assert(disclosed.length === 4 && disclosed.every(b => b.timestamp === b.persisted), 'exam revealed a bar before its cursor was saved');
+  assert(app.trade.realized === -1.92 && !app.trade.suspended, 'exam changed fees or left account frozen');
+  assert(!document.getElementById('pfPreviewStatus').textContent.includes('已暂停'), 'exam status still shows a temporary commit pause');
   const examCursor = app.replay.cursor;
   assert(app.trade.exam.cursor === examCursor && examCursor > cursor, 'exam did not follow replay');
   document.getElementById('pfLeave').click();
@@ -82,9 +126,17 @@ export async function afterReload() {
   document.getElementById('pfResume').click();
   await waitFor(() => app.pfController?.sim, 'resume after reload');
   assert(app.trade.pos?.qty === 2 && app.trade.realized === -1.92, 'position lost after reload');
-  assert(app.trade.exam.cursor === start + 103 * 60000, 'cursor lost after reload');
+  assert(app.trade.exam.cursor === start + 104 * 60000, 'cursor lost after reload');
   const current = app.trade.exam.cursor;
-  app.trade.onBar({ timestamp: current + 60000, open: 2000, high: 2001, low: 1800, close: 2000 });
+  let terminalEvent = false, terminalCommitted = false;
+  app.app.chart.on('bar', payload => {
+    const b = payload?.bar || payload;
+    if (b?.time === current + 60000) {
+      terminalEvent = true;
+      terminalCommitted = app.pfController.writer.record.account.exam.status === 'failed';
+    }
+  });
+  assert(await app.replay.step(1) === 1 && terminalEvent && terminalCommitted, 'terminal candle was not committed before disclosure');
   await app.pfController.writer.flush();
   assert(app.trade.exam.status === 'failed', 'failed result did not settle');
   assert(await app.replay.step(1) === 0, 'replay advanced after exam failure');
@@ -131,9 +183,13 @@ export async function afterReload() {
   await waitFor(() => !document.getElementById('pfResume').disabled, 'resume paused range exam');
   document.getElementById('pfResume').click();
   await waitFor(() => app.pfController?.sim, 'recover paused range exam');
-  app.trade.onBar({ timestamp: app.trade.exam.endTs + 60000, open: 2000, high: 2000, low: 2000, close: 2000 });
+  const beforeEnd = app.replay.cursor;
+  const activeSource = app.replay.source, savedNext = activeSource.nextBars;
+  activeSource.nextBars = async () => [{ ...app.app.lastBar(), timestamp: app.trade.exam.endTs }];
+  try { assert(await app.replay.step(1) === 0, 'range boundary candle was disclosed'); }
+  finally { activeSource.nextBars = savedNext; }
   await app.pfController.writer.flush();
-  assert(app.trade.exam.reason === 'range_expired', 'range did not expire');
+  assert(app.trade.exam.reason === 'range_expired' && app.replay.cursor === beforeEnd, 'range did not expire at the previous candle');
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave range exam');
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'random exam available');
@@ -149,10 +205,11 @@ export async function afterReload() {
   } finally { Math.random = originalRandom; }
   assert(app.trade.exam.mode === 'random', 'random mode missing');
   assert(app.trade.exam.startTs === Date.parse('2027-01-06T05:00:00Z'), 'random start must be New York midnight');
+  await app.pfController.writer.flush();
+  const savedCursor = app.replay.cursor;
   app.pfController.writer.save = async () => { throw Error('模拟存储失败'); };
-  app.trade.setQtyMode('contracts', 2);
-  try { await app.pfController.writer.flush(); throw Error('save failure was ignored'); }
-  catch (error) { assert(error.message === '模拟存储失败', 'wrong save failure'); }
+  assert(await app.replay.step(1) === 0, 'failed precommit was counted as a replay step');
+  assert(app.replay.cursor === savedCursor && app.trade.exam.cursor === savedCursor, 'failed precommit disclosed or applied a new bar');
   assert(app.trade.suspended && await app.replay.step(1) === 0, 'save failure did not freeze exam replay');
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave random exam');
@@ -193,7 +250,46 @@ export async function runGc() {
   assert(app.trade.openMarket('long', bar.close, bar).ok === true, 'GC order rejected');
   assert(Math.abs(app.trade.realized + 4.6) < 1e-9, 'GC entry commission is wrong');
   assert(document.getElementById('pfPreviewStatus').textContent.includes('GC 标准'), 'status line omits the contract');
+  const played = [];
+  app.app.chart.on('bar', payload => {
+    const b = payload?.bar || payload;
+    if (b?.time != null && app.pfController?.writer) played.push([b.time, app.pfController.writer.record.account.exam.cursor]);
+  });
+  app.replay.setSpeed(16);
+  app.replay.play();
+  await waitFor(() => played.length >= 2, 'controlled exam autoplay');
+  app.replay.pause();
+  await waitFor(() => !app.replay._stepBusy, 'autoplay commit finishes');
+  assert(played.every(([shown, saved]) => shown === saved), 'autoplay disclosed a candle before saving it');
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave GC exam');
   return 'PASS: GC profile opens an exam with the GC contract';
+}
+
+export async function runGap() {
+  await waitFor(() => window.__UI_READY__, 'application boot');
+  const app = window.__APP__, cursor = start + 1499 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'gap starting cursor');
+  document.getElementById('btnPfPreview').click();
+  await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
+  document.getElementById('pfMode').value = 'current';
+  document.getElementById('pfPreviewCreate').click();
+  await waitFor(() => app.pfController?.sim, 'create exam before gap');
+  const controller = app.pfController, replay = app.replay.primary;
+  const [next] = await replay.source.nextBars(cursor, 1);
+  assert(next.timestamp - cursor > 300 * 86400000, 'fixture does not contain a long gap');
+  const rs = app.app.chart.replay.state;
+  assert(!rs.active || rs.nextTime !== next.timestamp, 'gap unexpectedly already buffered');
+  await controller.prepareBar(next);
+  const valid = () => app.pfController === controller && controller.sim?.suspended &&
+    controller.writer?.record.account.exam.cursor === next.timestamp && !!controller._pendingReveal;
+  const shown = await replay.revealCommittedByReload(next, valid);
+  assert(shown.timestamp === next.timestamp && replay.cursor === next.timestamp, 'rebuilt chart did not show committed gap bar');
+  await controller.acknowledgeBar(shown);
+  assert(await app.replay.step(1) === 1, 'controlled replay failed after gap rebuild');
+  assert(controller.writer.record.account.exam.cursor === app.replay.cursor, 'post-gap cursor was not committed');
+  document.getElementById('pfLeave').click();
+  await waitFor(() => !app.pfController, 'leave gap exam');
+  return 'PASS: isolated committed chart rebuild across a year-long gap';
 }

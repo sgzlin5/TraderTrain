@@ -19,7 +19,7 @@ const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.lo
  * - onTick(bar1m) 每 1m 步触发一次（交易撮合/状态栏依赖它，bar 为 klinecharts 形状）。
  */
 export class ReplayV {
-  constructor(app, { onTick, onState, canAdvance, beforeAdvance } = {}) {
+  constructor(app, { onTick, onState, canAdvance, beforeAdvance, controlledAdvance } = {}) {
     this.app = app;
     this.source = app.source;
     this.cursor = app.profile.last;
@@ -30,6 +30,7 @@ export class ReplayV {
     this.onState = onState || (() => {});
     this.canAdvance = canAdvance || (() => true);
     this.beforeAdvance = beforeAdvance || null;
+    this.controlledAdvance = controlledAdvance || null;
     this._tickMap = new Map();          // bar.time → 该桶的 1m 组成（tick 源会被预取，必须按桶键控）
     this._startTs = null;               // 回放起点（起点桶的 ≤ 起点部分要折成预置 tick）
     this._rendered = null;              // 渲染态的最后一根（forming 桶 ≠ store 里的完整桶）
@@ -93,9 +94,11 @@ export class ReplayV {
     // 只在回放态消费：历史装载不触发（'bar' 只在 live tick / 揭示时发，但加载尾部也可能算
     // "appended"——用 replay.active 把口子收死，避免 boot 时对每根历史 bar 调 onTick）
     c.on('bar', (payload) => {
+      if (this._controlledRebuild) return;
+      const b = payload && payload.bar ? payload.bar : payload;
+      if (b && b.time != null) this._lastBarEvent = toBiz(b);
       const s = this._rs();
       if (!s?.active) return;
-      const b = payload && payload.bar ? payload.bar : payload;
       if (b && b.time != null) {
         const bb = toBiz(b);
         this.cursor = bb.timestamp;
@@ -235,9 +238,16 @@ export class ReplayV {
   async step(n = 1) {
     const r = this.app.chart?.replay;
     if (!r || !this.canAdvance()) return 0;
-    await this._ensureReplay();
     let advanced = 0;
     for (let i = 0; i < n; i++) {
+      if (!this.canAdvance()) break;
+      const controlled = this.controlledAdvance?.(this);
+      if (controlled != null) {
+        if (!await controlled) break;
+        advanced++;
+        continue;
+      }
+      await this._ensureReplay();
       if (!this.canAdvance()) break;
       if (this.beforeAdvance && await this.beforeAdvance(this.cursor) === false) break;
       if (!this.canAdvance()) break;
@@ -292,6 +302,62 @@ export class ReplayV {
     this._bindTicks();
     this._prebake();
     return true;
+  }
+
+  /** Rebuild a depleted 1m window only after its target bar is committed.
+   * The caller owns the account lock and validates that commit throughout. */
+  async revealCommittedByReload(bar, validate) {
+    if (this.spanMs !== 60000 || !bar || typeof validate !== 'function' || !validate()) throw new Error('无法安全重建考试行情窗口');
+    const app = this.app, replay = app.chart?.replay, previousCursor = this.cursor;
+    if (!replay || !app.container || app._controlledRebuild || app._pfHiddenRestore) throw new Error('图表不能重建行情窗口');
+    const carry = await this.source.prevBar(previousCursor + 1);
+    if (!carry || carry.timestamp !== previousCursor || !validate()) throw new Error('缺少换窗前的已知行情');
+    const container = app.container, oldVisibility = container.style.visibility;
+    const oldInert = container.inert, oldAria = container.getAttribute('aria-hidden');
+    const restoreChart = () => {
+      container.style.visibility = oldVisibility;
+      container.inert = oldInert;
+      if (oldAria === null) container.removeAttribute('aria-hidden'); else container.setAttribute('aria-hidden', oldAria);
+      app._pfHiddenRestore = null;
+    };
+    const shield = document.createElement('div');
+    shield.textContent = '正在安全加载考试行情…';
+    Object.assign(shield.style, { position: 'fixed', inset: '0', zIndex: '2147483647',
+      background: '#101114', color: '#fff', display: 'grid', placeItems: 'center', fontSize: '16px' });
+    const blockKey = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+    document.body.appendChild(shield);
+    window.addEventListener('keydown', blockKey, true);
+    container.style.visibility = 'hidden'; container.inert = true; container.setAttribute('aria-hidden', 'true');
+    app._controlledRebuild = true; this._controlledRebuild = true;
+    let complete = false;
+    try {
+      try { replay.stop(); } catch {}
+      app.replayCarryBar = carry;
+      try { await app.seek(bar.timestamp); }
+      finally { app.replayCarryBar = null; }
+      if (!validate()) throw new Error('考试状态已变化');
+      await this._stopReplayHard(replay);
+      if (!validate()) throw new Error('考试状态已变化');
+      app.replayParked = false;
+      await replay.start({ from: bar.timestamp });
+      const actual = app.feed.barAt(bar.timestamp), state = replay.state;
+      if (!validate() || !state.active || state.cursorTime !== bar.timestamp || !actual ||
+          ['timestamp', 'open', 'high', 'low', 'close'].some(k => actual[k] !== bar[k]) ||
+          (actual.volume ?? 0) !== (bar.volume ?? 0)) throw new Error('换窗后图表与已保存行情不一致');
+      this.cursor = bar.timestamp; this._rendered = { ...actual }; this._tickMap = new Map();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!validate() || !replay.state.active || replay.state.cursorTime !== bar.timestamp) throw new Error('换窗后回放状态已变化');
+      complete = true;
+      return actual;
+    } finally {
+      app._controlledRebuild = false; this._controlledRebuild = false;
+      app.replayCarryBar = null;
+      if (complete) restoreChart();
+      else app._pfHiddenRestore = restoreChart;
+      window.removeEventListener('keydown', blockKey, true);
+      shield.remove();
+      if (complete) { this.onTick(bar, bar); this.emit(); }
+    }
   }
 
   /** 回退 n 根（重建窗口，游标落在目标根） */

@@ -61,7 +61,9 @@ export async function snapForward(source, ts) {
  * 固定时段：游标在窗口外就返回「下一段窗口的起点」；在窗口内返回 null。
  * 窗口内但当天已无后续（收盘）也交给这里，由 snap 落位到下一交易日。
  */
-export async function sessionSkip(cursor, cfg, source) {
+export async function sessionSkip(cursor, cfg, source, { exam = false, challenge = false } = {}) {
+  // Exams and challenges own their own sequential clock and prohibit seeks.
+  if (exam || challenge) return null;
   const c = normalizeReplayCfg(cfg);
   const startMin = parseHM(c.start), endMin = parseHM(c.end);
   if (startMin == null || endMin == null || startMin >= endMin) return null;

@@ -25,7 +25,7 @@ export function validateExamUpdate(previous, next, expectedRevision) {
   validateRecord(previous); validateRecord(next);
   if (previous.revision !== expectedRevision) throw new ExamStoreError('CONFLICT', '考试已在其他窗口更新，请重新加载');
   const a = previous.account.exam, b = next.account.exam;
-  if (next.id !== previous.id || a.startTs !== b.startTs || a.mode !== b.mode || a.endTs !== b.endTs ||
+  if (next.id !== previous.id || a.startTs !== b.startTs || a.mode !== b.mode || a.endTs !== b.endTs || a.riskPolicy !== b.riskPolicy ||
       previous.account.micro !== next.account.micro || b.cursor < a.cursor || a.status !== 'active') {
     throw new ExamStoreError('INVALID_TRANSITION', '考试状态不能回退或修改');
   }

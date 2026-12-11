@@ -60,6 +60,105 @@ test('terminal result is persisted before releasing the editing lease', async ()
   assert.equal(released, true);
 });
 
+test('a prepared bar is saved before it is acknowledged and blocks concurrent trading', async () => {
+  const store = memoryStore();
+  let allowSave, signalSave;
+  const started = new Promise(resolve => { signalSave = resolve; });
+  const gate = new Promise(resolve => { allowSave = resolve; });
+  const save = store.saveExam.bind(store);
+  store.saveExam = async (...args) => { signalSave(); await gate; return save(...args); };
+  const controller = new PropFirmController({ store, acquire: async () => async () => {} });
+  const sim = await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
+  const next = { timestamp: startTs + 60000, open: 2000, high: 2001, low: 1999, close: 2000 };
+  const prepared = controller.prepareBar(next);
+  await started;
+  assert.equal(sim.exam.cursor, startTs);
+  assert.equal(sim.openMarket('long', 2000, startBar).ok, false);
+  assert.equal(sim.resetAccount().ok, false);
+  assert.equal(sim.markPrice(1000).ok, false);
+  await assert.rejects(controller.prepareBar(next), /不能推进/);
+  next.close = 2001; // The caller cannot alter the captured candle during the write.
+  allowSave();
+  const result = await prepared;
+  assert.equal(result.timestamp, next.timestamp);
+  assert.equal(store.current.account.exam.cursor, next.timestamp);
+  assert.equal(store.current.account.exam.lastBar.close, 2000);
+  assert.equal(sim.exam.cursor, next.timestamp);
+  assert.equal(sim.suspended, true);
+  await assert.rejects(controller.acknowledgeBar(next), /不一致/);
+  assert.equal(sim.suspended, true);
+  await controller.acknowledgeBar({ ...next, close: 2000 });
+  assert.equal(sim.suspended, false);
+  await controller.close();
+});
+
+test('a failed precommit leaves the old cursor and freezes the account', async () => {
+  const store = memoryStore();
+  store.saveExam = async () => { throw Error('disk failed'); };
+  const controller = new PropFirmController({ store, acquire: async () => async () => {} });
+  const sim = await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
+  await assert.rejects(controller.prepareBar({ ...startBar, timestamp: startTs + 60000 }), /disk failed/);
+  assert.equal(sim.exam.cursor, startTs);
+  assert.equal(store.current.account.exam.cursor, startTs);
+  assert.equal(sim.suspended, true);
+  await assert.rejects(controller.close(), /disk failed/);
+});
+
+test('a committed but undisclosed bar is restored without being matched twice', async () => {
+  const store = memoryStore();
+  const acquire = async () => async () => {};
+  const first = new PropFirmController({ store, acquire });
+  const sim = await first.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
+  sim.openMarket('long', 2000, startBar);
+  const next = { timestamp: startTs + 60000, open: 2000, high: 2001, low: 1999, close: 2000 };
+  await first.prepareBar(next);
+  await first.close();
+  const second = new PropFirmController({ store, acquire });
+  const restored = (await second.resume()).sim;
+  assert.equal(restored.exam.cursor, next.timestamp);
+  assert.equal(restored.realized, -2.3);
+  restored.onBar(next);
+  assert.equal(restored.realized, -2.3);
+  assert.equal(restored.pos.qty, 1);
+  await second.close();
+});
+
+test('a terminal prepared bar retains the lease until the committed reveal is acknowledged', async () => {
+  const store = memoryStore(); let released = false;
+  const controller = new PropFirmController({ store, acquire: async () => async () => { released = true; } });
+  const sim = await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
+  sim.openMarket('long', 2000, startBar);
+  const next = { timestamp: startTs + 60000, open: 2000, high: 2001, low: 1979, close: 2000 };
+  const result = await controller.prepareBar(next);
+  assert.equal(result.status, 'failed');
+  assert.equal(store.current.account.exam.status, 'failed');
+  assert.equal(released, false);
+  assert.equal(sim.suspended, true);
+  await controller.acknowledgeBar(next);
+  assert.equal(released, true);
+  assert.equal(sim.suspended, true);
+  await controller.close();
+});
+
+test('closing while a bar is being saved waits for the committed state', async () => {
+  const store = memoryStore(); let allowSave, signalSave, released = false;
+  const gate = new Promise(resolve => { allowSave = resolve; });
+  const started = new Promise(resolve => { signalSave = resolve; });
+  const save = store.saveExam.bind(store);
+  store.saveExam = async (...args) => { signalSave(); await gate; return save(...args); };
+  const controller = new PropFirmController({ store, acquire: async () => async () => { released = true; } });
+  await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
+  const next = { ...startBar, timestamp: startTs + 60000 };
+  const preparing = controller.prepareBar(next);
+  await started;
+  const closing = controller.close();
+  assert.equal(released, false);
+  allowSave();
+  await preparing; await closing;
+  assert.equal(released, true);
+  assert.equal(store.current.account.exam.cursor, next.timestamp);
+});
+
 test('lease rejects concurrent editor and releases cleanly', async () => {
   let held = false;
   const locks = { async request(_name, _options, fn) {

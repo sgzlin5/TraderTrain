@@ -23,7 +23,7 @@ export class PropFirmTrade extends TradeSim {
     this.qtyMode = 'contracts';
     this.qty = 1;
     this.exam = {
-      version: 1, status: 'active', symbol: sym, startTs, cursor: startTs, mode, endTs: mode === 'range' ? endTs : null, floor: 48000,
+      version: 1, riskPolicy: 'stop-first-v2', status: 'active', symbol: sym, startTs, cursor: startTs, mode, endTs: mode === 'range' ? endTs : null, floor: 48000,
       day: pfTradingDay(startTs), dayStartBalance: 50000, daily: {}, settled: false,
       lastBar: Number.isFinite(startPrice) ? { timestamp: startTs, close: startPrice } : null,
       reason: null, finishedAt: null
@@ -33,6 +33,15 @@ export class PropFirmTrade extends TradeSim {
 
   emit() { if (!this._batch) super.emit(); }
   setEquity() { return { ok: false, reason: '考试资金不可修改' }; }
+  resetAccount() {
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
+    return { ok: false, reason: '考试账户不可重置' };
+  }
+  markPrice(price) {
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
+    super.markPrice(price);
+    return { ok: true };
+  }
   setQty(q) { return this.setQtyMode('contracts', q); }
   setQtyMode(mode, value) {
     if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
@@ -71,6 +80,10 @@ export class PropFirmTrade extends TradeSim {
   }
   cancelOrder(id) { if (this.exam.status === 'active' && !this.suspended) super.cancelOrder(id); }
   cancelOrders() { if (this.exam.status === 'active' && !this.suspended) super.cancelOrders(); }
+  _pointValue() { return this.contract.pointValue; }
+  _protectiveOpen(pos, bar) {
+    return this.exam.riskPolicy === 'stop-first-v2' ? super._protectiveOpen(pos, bar) : bar.open;
+  }
   _pnl(price, pos = this.pos) { return super._pnl(price, pos) * this.contract.pointValue; }
 
   snapshot() {
@@ -121,20 +134,18 @@ export class PropFirmTrade extends TradeSim {
     } finally { this._batch--; }
     this.emit(); return result;
   }
-  placeLimit(side, price, bar, options = {}) {
+  placeOrder(side, type = 'limit', bar, options = {}) {
     const reason = this._canTrade(bar);
     if (reason) return { ok: false, reason };
-    if (!['long', 'short'].includes(side) || !validPrice(price) ||
+    if (!['long', 'short'].includes(side) || !['limit', 'stop', 'stopLimit'].includes(type) || !validPrice(options.price) ||
         !validOptionalPrice(options.sl) || !validOptionalPrice(options.tp)) return { ok: false, reason: '方向或价格无效' };
     const qty = options.qty == null ? this.qty : Number(options.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
-    return super.placeLimit(side, price, bar, { ...options, qty });
+    return super.placeOrder(side, type, bar, { ...options, qty });
   }
   onLimitFill(order, bar) {
     this.realized = money(this.realized - order.qty * this.contract.fee);
-    // OHLC does not reveal whether the adverse extreme was before the fill;
-    // use it conservatively for this simulation rather than inventing a path.
-    this._evaluate(bar.timestamp, order.side === 'long' ? bar.low : bar.high);
+    this._evaluateBarRisk(bar, { newEntry: true });
     return this.exam.status === 'active';
   }
   closePos(price, bar, why = 'manual') {
@@ -150,6 +161,7 @@ export class PropFirmTrade extends TradeSim {
         // Include both fees in the trade's net P&L; entry was already charged.
         record.pnl = money(record.pnl - 2 * fee);
         record.fees = money(2 * fee);
+        record.rMultiple = record.risk ? +(record.pnl / record.risk).toFixed(2) : null;
       }
       this._evaluate(bar?.timestamp ?? this.exam.cursor);
     } finally { this._batch--; }
@@ -165,6 +177,7 @@ export class PropFirmTrade extends TradeSim {
         this.realized = money(this.realized - fee);
         record.pnl = money(record.pnl - 2 * fee);
         record.fees = money(2 * fee);
+        record.rMultiple = record.risk ? +(record.pnl / record.risk).toFixed(2) : null;
       }
       this.exam.status = 'failed'; this.exam.reason = 'drawdown'; this.exam.finishedAt = timestamp;
       this.orders = this.orders.filter(o => o.done);
@@ -175,6 +188,25 @@ export class PropFirmTrade extends TradeSim {
       this.exam.status = 'passed'; this.exam.reason = 'target'; this.exam.finishedAt = timestamp;
       this.orders = this.orders.filter(o => o.done);
     }
+  }
+
+  /** Opening gaps take priority; otherwise a protective stop before the
+   *  drawdown floor closes the position before the later adverse extreme. */
+  _evaluateBarRisk(bar, { newEntry = false } = {}) {
+    const pos = this.pos;
+    if (!pos) return;
+    // Older persisted exams keep their original adverse-extreme-first rule.
+    if (this.exam.riskPolicy !== 'stop-first-v2') {
+      this._evaluate(bar.timestamp, pos.side === 'long' ? bar.low : bar.high);
+      return;
+    }
+    const initialMark = newEntry ? pos.entry : bar.open;
+    if (validPrice(initialMark)) this._evaluate(bar.timestamp, initialMark);
+    if (this.exam.status !== 'active' || !this.pos) return;
+    const adverse = pos.side === 'long' ? bar.low : bar.high;
+    const stopHit = validPrice(pos.sl) && (pos.side === 'long' ? adverse <= pos.sl : adverse >= pos.sl);
+    const stopEquity = stopHit ? money(this.equity + this.realized + this._pnl(pos.sl, pos)) : null;
+    if (!stopHit || stopEquity <= this.exam.floor) this._evaluate(bar.timestamp, adverse);
   }
   _settle(timestamp, price) {
     if (this.pos) this.closePos(price, { timestamp }, '强平');
@@ -228,13 +260,11 @@ export class PropFirmTrade extends TradeSim {
       this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
       if (this.exam.status !== 'active') return null;
       if (!pfTradingAllowed(bar.timestamp)) { this._lastPrice = bar.close; return null; }
-      // With only OHLC, an adverse extreme is conservatively considered before
-      // a stop/target on a pre-existing position.
-      if (this.pos) this._evaluate(bar.timestamp, this.pos.side === 'long' ? bar.low : bar.high);
+      if (this.pos) this._evaluateBarRisk(bar);
       if (this.exam.status !== 'active') return null;
       const before = this.pos;
       const result = super.onBar(bar);
-      if (!before && this.pos) this._evaluate(bar.timestamp, this.pos.side === 'long' ? bar.low : bar.high);
+      if (!before && this.pos) this._evaluateBarRisk(bar, { newEntry: true });
       this._evaluate(bar.timestamp);
       return result;
     } finally { this._batch--; this.emit(); }

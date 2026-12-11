@@ -1,7 +1,7 @@
 /**
  * 会话报告 UI：把 report.js 的纯计算画到抽屉里（权益曲线 / 日历 / 逐笔 MAE-MFE）。
  */
-import { equityPoints, calendarByDay, reportSummary, drawEquity } from './report.js';
+import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital } from './report.js';
 
 let ctx = null;
 
@@ -32,7 +32,7 @@ function money(v) {
 function paint() {
   const { state, $ } = ctx;
   const trades = state.trade?.trades || [];
-  const initial = state.trade?.initialCapital ?? 100000;
+  const initial = reportInitialCapital(state.trade);
   const s = reportSummary(trades, initial);
   const pts = equityPoints(trades, initial);
 

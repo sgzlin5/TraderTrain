@@ -50,6 +50,13 @@ test('sessionSkip keeps the cursor inside the window', () => {
   return sessionSkip(inside, cfg, src).then(v => assert.equal(v, null));
 });
 
+test('fixed-session mode never jumps an exam or active challenge clock', async () => {
+  const outside = etAt('2026-01-06', 17 * 60);
+  const source = { async nextBars() { throw new Error('restricted replay must not query a seek target'); } };
+  assert.equal(await sessionSkip(outside, cfg, source, { exam: true }), null);
+  assert.equal(await sessionSkip(outside, cfg, source, { challenge: true }), null);
+});
+
 test('sessionSkip jumps to the same day when before the open, next day when after the close', async () => {
   const src = fakeSource({ first: Date.parse('2026-01-02T00:00:00Z'), last: Date.parse('2026-01-10T23:59:00Z') });
   const before = await sessionSkip(etAt('2026-01-06', 8 * 60), cfg, src);

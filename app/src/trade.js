@@ -12,6 +12,7 @@ export class TradeSim {
     this.realized = 0;
     this.onChange = onChange || (() => {});
     this._seq = 0;
+    this.tradeGuard = null;
   }
 
   // 抽屉里手填数量 = 明确指定盎司数，口径随之切到 oz（面板的 %权益 走 setQtyMode）
@@ -97,11 +98,27 @@ export class TradeSim {
     return (pos.side === 'long' ? price - pos.entry : pos.entry - price) * pos.qty;
   }
 
+  _pointValue() { return 1; }
+
+  // A bar's open may precede an intrabar entry. After such an entry, an
+  // attached stop cannot fill at a price observed before the position existed.
+  _protectiveOpen(pos, bar) {
+    return pos.openTs != null && pos.openTs === bar.timestamp ? pos.entry : bar.open;
+  }
+
+  _initialRisk(side, entry, stop, qty) {
+    if (!Number.isFinite(stop) || !(stop > 0) || !Number.isFinite(entry) || !(entry > 0) ||
+        !Number.isFinite(qty) || !(qty > 0) || (side === 'long' ? stop >= entry : stop <= entry)) return null;
+    return Math.abs(entry - stop) * qty * this._pointValue();
+  }
+
   openMarket(side, price, bar, { sl, tp } = {}) {
     if (this.pos) return { ok: false, reason: '已有持仓' };
     const qty = this.sizeFor(price);
     if (!(qty > 0)) return { ok: false, reason: '数量无效' };
-    this.pos = { side, entry: price, qty, sl: sl ?? null, tp: tp ?? null, openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
+    const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price, qty, sl });
+    if (reason) return { ok: false, reason };
+    this.pos = { side, entry: price, qty, sl: sl ?? null, tp: tp ?? null, initialRisk: this._initialRisk(side, price, sl, qty), openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
     this._lastPrice = price;
     this.emit();
     return { ok: true, pos: this.pos };
@@ -129,6 +146,8 @@ export class TradeSim {
     const ref = kind === 'stopLimit' ? lim : px;      // 方向以「真正成交的那条价」为准
     if (slN != null && (side === 'long' ? !(slN < ref) : !(slN > ref))) return { ok: false, reason: '止损价方向不对' };
     if (tpN != null && (side === 'long' ? !(tpN > ref) : !(tpN < ref))) return { ok: false, reason: '止盈价方向不对' };
+    const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price: ref, qty: q, sl: slN });
+    if (reason) return { ok: false, reason };
     const o = {
       id: ++this._seq, side, kind, price: px, limit: lim, qty: q, sl: slN, tp: tpN,
       ts: bar?.timestamp ?? null, done: false, triggered: false
@@ -154,6 +173,8 @@ export class TradeSim {
   setStop(price) {
     const o = this._stopTarget();
     if (!o) return { ok: false, reason: '没有持仓或挂单' };
+    const reason = this.tradeGuard?.({ action: 'stop', sim: this, target: o, price });
+    if (reason) return { ok: false, reason };
     o.sl = price == null ? null : Number(price);
     this.emit();
     return { ok: true, target: o };
@@ -189,17 +210,17 @@ export class TradeSim {
     const p = this.pos;
     const pnl = this._pnl(price, p);
     this.realized += pnl;
-    // 风险（R）：入场到止损的距离 × 数量；没设止损就没有 R
-    const risk = p.sl != null && Number.isFinite(p.sl) ? Math.abs(p.entry - p.sl) * p.qty : null;
+    // 风险（R）保留入场时的止损；旧持仓或无初始止损时保持未知。
+    const risk = Number.isFinite(p.initialRisk) && p.initialRisk > 0 ? p.initialRisk : null;
     const rec = {
       side: p.side, entry: p.entry, exit: price, qty: p.qty, pnl: +pnl.toFixed(2),
       openTs: p.openTs, closeTs: bar?.timestamp ?? null, why,
       sl: p.sl ?? null, tp: p.tp ?? null, risk,
       mae: +(p.mae ?? 0).toFixed(4), mfe: +(p.mfe ?? 0).toFixed(4),
-      maeMoney: +((p.mae ?? 0) * p.qty).toFixed(2), mfeMoney: +((p.mfe ?? 0) * p.qty).toFixed(2),
+      maeMoney: +((p.mae ?? 0) * p.qty * this._pointValue()).toFixed(2), mfeMoney: +((p.mfe ?? 0) * p.qty * this._pointValue()).toFixed(2),
       rMultiple: risk ? +(pnl / risk).toFixed(2) : null,
-      maeR: risk ? +(((p.mae ?? 0) * p.qty) / risk).toFixed(2) : null,
-      mfeR: risk ? +(((p.mfe ?? 0) * p.qty) / risk).toFixed(2) : null
+      maeR: risk ? +(((p.mae ?? 0) * p.qty * this._pointValue()) / risk).toFixed(2) : null,
+      mfeR: risk ? +(((p.mfe ?? 0) * p.qty * this._pointValue()) / risk).toFixed(2) : null
     };
     this.trades.push(rec);
     this.pos = null;
@@ -225,8 +246,9 @@ export class TradeSim {
         if (!hit) continue;
         // 跳空穿过触发价：按更差的开盘价成交（真实成交不会比触发价更优）
         const fill = o.side === 'long' ? Math.max(o.price, open) : Math.min(o.price, open);
+        if (!this._allowFill(o, fill)) continue;
         o.done = true;
-        this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, openTs: bar.timestamp, mae: 0, mfe: 0 };
+        this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
         if (this.onLimitFill?.(o, bar) === false) return null;
         continue;
       }
@@ -242,8 +264,9 @@ export class TradeSim {
       const hit = o.side === 'long' ? bar.low <= px : bar.high >= px;
       if (!hit) continue;
       const fill = o.side === 'long' ? Math.min(px, open) : Math.max(px, open);
+      if (!this._allowFill(o, fill)) continue;
       o.done = true;
-      this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, openTs: bar.timestamp, mae: 0, mfe: 0 };
+      this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
       if (this.onLimitFill?.(o, bar) === false) return null;
     }
     // 2) 记录持仓期最大不利/有利偏移（MAE/MFE，价格单位）
@@ -258,17 +281,27 @@ export class TradeSim {
     //    无法知道这根内部先走哪边，取对交易者最不利的顺序；tools/test_trade_orders.mjs 有断言。
     if (this.pos) {
       const p = this.pos;
+      const protectiveOpen = this._protectiveOpen(p, bar);
       if (p.side === 'long') {
-        if (p.sl != null && bar.low <= p.sl) return this.closePos(Math.min(p.sl, bar.open ?? p.sl), bar, 'SL');
+        if (p.sl != null && bar.low <= p.sl) return this.closePos(Math.min(p.sl, protectiveOpen ?? p.sl), bar, 'SL');
         if (p.tp != null && bar.high >= p.tp) return this.closePos(p.tp, bar, 'TP');
       } else {
-        if (p.sl != null && bar.high >= p.sl) return this.closePos(Math.max(p.sl, bar.open ?? p.sl), bar, 'SL');
+        if (p.sl != null && bar.high >= p.sl) return this.closePos(Math.max(p.sl, protectiveOpen ?? p.sl), bar, 'SL');
         if (p.tp != null && bar.low <= p.tp) return this.closePos(p.tp, bar, 'TP');
       }
     }
     // 只有状态真的变了才通知 UI（回放每根都 emit 会把图表 overlay 重建成瓶颈）
     if (this._sig() !== sigBefore) this.emit();
     return null;
+  }
+
+  _allowFill(order, price) {
+    const reason = this.tradeGuard?.({ action: 'entry', sim: this, side: order.side, price, qty: order.qty, sl: order.sl });
+    if (!reason) return true;
+    order.done = true;
+    order.cancelled = true;
+    order.cancelReason = reason;
+    return false;
   }
 
   /** 状态签名：pos/挂单数/成交数/SL-TP 不变时不触发 UI 重建 */

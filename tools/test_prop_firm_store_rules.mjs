@@ -49,6 +49,12 @@ test('a normal forward update still passes', () => {
   assert.doesNotThrow(() => validateExamUpdate(prev, next, 1));
 });
 
+test('risk rules cannot change during an active exam, including legacy exams', () => {
+  assert.throws(() => validateExamUpdate(record(), record({ cursor: 3000, riskPolicy: 'stop-first-v2' }), 1), /不能回退或修改/);
+  assert.throws(() => validateExamUpdate(record({ riskPolicy: 'stop-first-v2' }), record({ cursor: 3000 }), 1), /不能回退或修改/);
+  assert.doesNotThrow(() => validateExamUpdate(record({ riskPolicy: 'stop-first-v2' }), record({ cursor: 3000, riskPolicy: 'stop-first-v2' }), 1));
+});
+
 test('a stale revision is rejected before anything else', () => {
   const prev = record();
   assert.throws(() => validateExamUpdate(prev, record({ cursor: 3000 }), 2), /其他窗口更新/);
