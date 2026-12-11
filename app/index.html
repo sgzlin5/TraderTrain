@@ -21,7 +21,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="desk">
 
 <div id="reportRoot" aria-hidden="true"></div>
 
@@ -32,35 +32,20 @@
 </div>
 
 <header id="top">
-  <div class="wordmark">
-    <img class="logo" src="assets/logo.png" alt="klinecharts logo" title="图表内核 klinecharts">
-    <span class="names"><strong class="rainbow">复盘行情，沉淀判断。</strong><em>TRADERTRAIN / REFLECT · REFINE</em></span>
+  <div class="ws-brand">
+    <img class="logo" src="assets/logo.png" alt="TraderTrain" title="TraderTrain">
+    <b>TraderTrain</b><em>回测台</em>
   </div>
-  <span class="vline"></span>
-  <div class="field">
-    <span class="lbl">品种</span>
+  <div class="ws-tab" id="wsTab">
     <b id="symbol">XAUUSD</b>
     <span class="tag">1M</span>
     <span id="volTag" class="tag" hidden></span>
+    <span class="ws-tab-x" id="wsTabX" title="切换品种（打开数据面板）">✕</span>
   </div>
-  <div class="field">
-    <span class="lbl">周期</span>
-    <nav id="periods" aria-label="周期"></nav>
-  </div>
-  <div class="field">
-    <span class="lbl">定位</span>
-    <input type="date" id="date" title="定位到日期（UTC）">
-    <button id="goto" class="btn">跳转</button>
-  </div>
+  <button class="ws-plus" id="wsPlus" title="新增图表（新 TAB）">＋</button>
   <span class="spacer"></span>
-  <nav class="nav" aria-label="功能">
-    <span class="vline"></span>
-    <button id="btnSession" class="btn"><i>01</i>场次</button>
-    <button id="btnArchive" class="btn"><i>02</i>复盘档案</button>
-    <button id="btnTrade" class="btn"><i>03</i>交易</button>
-    <button id="btnPfPreview" class="btn">PF 考试</button>
-    <button id="btnData" class="btn"><i>04</i>数据</button>
-  </nav>
+  <button class="ws-ghost" id="wsHelp" title="快捷键（?）">？快捷键</button>
+  <span class="ws-avatar" title="本地账户">L</span>
 </header>
 
 <aside id="pfPreview" class="panel drawer" hidden>
@@ -139,13 +124,16 @@
 
 
 <div id="topbar2" class="topbar2">
-  <span class="tb2-label">图表操作</span>
-  <span class="spacer"></span>
+  <div class="ws-search" id="wsSearch" title="切换品种（打开数据面板）">
+    <span aria-hidden="true">🔍</span><b id="wsSearchName">XAUUSD</b><span class="caret">▾</span>
+  </div>
+  <nav id="periods" aria-label="周期"></nav>
+  <span class="ws-sep"></span>
   <nav class="nav tb2-acts" aria-label="图表操作">
     <button aria-label="回放模式开关" id="btnReplay" class="icon-btn replay-btn" title="回放模式：打开后显示起点 / 播放 / 步进 / 速度" aria-pressed="false">
       <span class="rp-ico" aria-hidden="true">⟲</span><span class="rp-txt">回放</span>
     </button>
-    <button aria-label="跳到最新 K 线（并退出回放切回实时）" id="btnLatest" class="icon-btn latest-btn" title="跳到最新 K 线：退出回放、回到实时边缘">
+    <button aria-label="跳到最新 K 线" id="btnLatest" class="icon-btn latest-btn" title="跳到最新 K 线：退出回放、回到数据边缘">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
         <path d="M2.2 3.4l4.6 4.6-4.6 4.6"/><path d="M7.6 3.4l4.6 4.6-4.6 4.6"/><path d="M14 3v10"/>
       </svg>
@@ -168,7 +156,19 @@
       指标<span id="indBadge" class="badge" hidden>0</span>
     </button>
     <button aria-label="切换主题" id="btnTheme" class="icon-btn theme-btn" title="切换主题"><span id="themeIcon">☀</span></button>
+    <span class="ws-sep"></span>
+    <label class="ws-locate" title="定位到日期（UTC）">
+      <input type="date" id="date"><button id="goto" class="ws-mini">跳转</button>
+    </label>
   </nav>
+  <span class="spacer"></span>
+  <nav class="nav ws-menu" aria-label="功能">
+    <button id="btnSession" class="ws-chip" title="场次与统计"><i>01</i>场次</button>
+    <button id="btnArchive" class="ws-chip" title="复盘档案"><i>02</i>复盘</button>
+    <button id="btnPfPreview" class="ws-chip" title="PF 模拟考试">PF</button>
+    <button id="btnData" class="ws-chip" title="数据与导入"><i>04</i>数据</button>
+  </nav>
+  <button id="btnTrade" class="ws-chip ws-primary" title="下单面板"><i>03</i>下单面板</button>
 </div>
 
 <div id="tabBar">
@@ -262,6 +262,23 @@
     <tr><td>Esc</td><td>关闭当前面板 / 取消选择</td></tr>
     <tr><td>?</td><td>打开 / 关闭这张表</td></tr>
   </table>
+</div>
+
+<div id="wsBar">
+  <div class="ws-ranges" id="wsRanges" aria-label="显示区间">
+    <button data-days="1">1D</button>
+    <button data-days="7">7D</button>
+    <button data-days="30">1M</button>
+    <button data-days="90">3M</button>
+    <button data-days="182">6M</button>
+    <button data-days="365">1Y</button>
+    <button data-days="1826">5Y</button>
+    <button data-days="0" class="on">全部</button>
+  </div>
+  <span class="spacer"></span>
+  <span class="ws-clock" id="wsClock">--:--:--</span>
+  <span class="ws-tz">UTC+8</span>
+  <span class="ws-rth">RTH ⌄</span>
 </div>
 
 <footer id="status">

@@ -1693,3 +1693,19 @@ layoutMenu: opened=true, byX=true, byOutside=true, byToggle=true, byEsc=true
 | 回归 | Node 123 通过（删除 `tools/test_live_settlement.mjs`，实时结算用例随功能下线）；`check_js`/`check_refs` 124 文件通过 |
 
 界面原型：`prototype/dashboard.html` 复刻截图版交易台（Vela 顶栏 + 左绘图栏 + 主图 EMA/RMA/成交量 + 右侧下单面板 + 底部区间条），1280×800 下逐块对齐。
+
+## 交易台外壳（复刻原型 dashboard，2026-12-12）
+
+`app/index.html` 换成 40px 品牌顶栏 + 40px 工具条 + 左绘图栏 + 主图 + 右侧「下单面板」+ 底部区间条；布局样式集中在 `app/styles.css` 的 `body.desk` 段，**去掉 body 上的 `desk` 类即回到旧界面**。行为在新模块 `app/src/desk.js`。
+
+| 判据 | 实测 |
+|---|---|
+| 顶栏 | `TraderTrain 回测台` + 品种 tab（`#symbol`/`#volTag` 保留）+ ＋（新增图表）+ ？快捷键 + 头像 |
+| 工具条 | 品种搜索、`#periods` 周期组、回放/最新/保存/布局/指标/主题、定位日期+跳转、右侧 01 场次 / 02 复盘 / PF / 04 数据 / 03 下单面板 |
+| 左栏 | `#tools.rail` 常驻，绘图工具可点 |
+| 右栏 | `#tradePanel` 固定 300px 停靠，`#btnTrade` 开合 |
+| 底部 | 1D/7D/1M/3M/6M/1Y/5Y/全部 区间按钮 + 时钟 + UTC+8 + RTH |
+| 区间可用 | 点 7D 后 `chart.getVisibleRange()` = `{from:1780362060000,to:1780415940000}`，数据不足时自动夹到档案首根 |
+| 入口回归 | 数据抽屉、场次、复盘档案、PF 面板、下单面板逐一点开均正常；`__UI_READY__` 为 true、无 `BOOT_ERR` |
+| 单图不占行 | TAB 只有一张时 `#tabBar` 计算样式 `display:none`，多图时自动出现（MutationObserver） |
+| 静态检查 | `check_js` / `check_refs` 各 125 文件通过；Node 123 通过 |
