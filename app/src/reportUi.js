@@ -3,6 +3,7 @@
  */
 import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile } from './report.js';
 import { pfContractFor } from './propFirm.js';
+import { uiEnabled, createFigure } from './uiKit.js';
 
 let ctx = null;
 
@@ -38,7 +39,21 @@ function paint() {
   const pts = equityPoints(trades, initial);
 
   const cell = (k, v, cls = '') => `<div class="cell"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
-  $('reportStats').innerHTML = [
+  if (uiEnabled) {
+    const stats = $('reportStats');
+    stats.classList.add('rep-figs');
+    const tone = cls => (cls === 'up' ? 'profit' : cls === 'down' ? 'loss' : undefined);
+    stats.replaceChildren(...[
+      ['净盈亏', money(s.net), s.net >= 0 ? 'up' : 'down'],
+      ['最终权益', money(s.finalEquity), ''],
+      ['胜率', `${s.winRate}%（${s.count} 笔）`, ''],
+      ['盈利因子', Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞', ''],
+      ['期望', money(s.expectancy), s.expectancy >= 0 ? 'up' : 'down'],
+      ['最大回撤', `${money(s.maxDrawdown)}（${s.maxDrawdownPct}%）`, 'down'],
+      ['平均 R', s.avgR == null ? '—' : `${s.avgR}R（${s.rCount} 笔）`, ''],
+      ['MAE / MFE 均值', s.avgMaeR == null ? '—' : `${s.avgMaeR}R / ${s.avgMfeR}R`, '']
+    ].map(([label, value, cls]) => createFigure({ label, value: String(value), tone: tone(cls) }).el));
+  } else $('reportStats').innerHTML = [
     cell('净盈亏', money(s.net), s.net >= 0 ? 'up' : 'down'),
     cell('最终权益', money(s.finalEquity)),
     cell('胜率', `${s.winRate}%（${s.count} 笔）`),
@@ -50,7 +65,7 @@ function paint() {
   ].join('');
 
   // 第二方复算：Journal Core 对照本地账本（考试账户带合约乘数与单边手续费）
-  let journalCell = '';
+  let journalText = null, journalCls = '';
   if (trades.length) {
     try {
       const symbol = state.pfController?.sim?.exam?.symbol || state.profile?.symbol;
@@ -61,16 +76,25 @@ function paint() {
         feePerSide: contract?.fee ?? 0,
         initialBalance: initial
       });
-      journalCell = cell('Journal 对账', rec.ok == null ? '—'
+      journalText = rec.ok == null ? '—'
         : rec.ok ? `一致（${money(rec.journalNet)}）`
-        : `差 ${money(rec.delta)}（Journal ${money(rec.journalNet)} / 账本 ${money(rec.localNet)}）`,
-      rec.ok === false ? 'down' : 'up');
+        : `差 ${money(rec.delta)}（Journal ${money(rec.journalNet)} / 账本 ${money(rec.localNet)}）`;
+      journalCls = rec.ok === false ? 'down' : 'up';
     } catch (e) {
-      journalCell = cell('Journal 对账', '不可用（见控制台）');
+      journalText = '不可用（见控制台）';
       console.warn('[report:journal]', e?.message || e);
     }
   }
-  if (journalCell) $('reportStats').innerHTML += journalCell;
+  if (journalText != null) {
+    if (uiEnabled) {
+      $('reportStats').appendChild(createFigure({
+        label: 'Journal 对账', value: journalText,
+        tone: journalCls === 'down' ? 'loss' : 'profit'
+      }).el);
+    } else {
+      $('reportStats').innerHTML += cell('Journal 对账', journalText, journalCls);
+    }
+  }
 
   // 成绩页口径标注：行情品种 / 合约规格 / 规则版本 / 数据范围（考试时才有意义）
   const sim = state.pfController?.sim;
