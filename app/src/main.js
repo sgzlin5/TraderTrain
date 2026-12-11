@@ -2176,6 +2176,21 @@ async function loadProfile(profile) {
   state._appReady?.(true);
 }
 
+/** 外壳（品种 tab / 搜索框）用的切品种入口：单图走 loadProfile，多图只换第 1 格 */
+window.__TT_PICK_PROFILE__ = async (profileId) => {
+  const prof = (state.profiles || []).find(p => p.id === profileId);
+  if (!prof) return false;
+  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
+  const cells = state.workspace?.cells?.length || 1;
+  if (cells > 1) {
+    await state.workspace.setCellSymbol(0, prof);
+    syncTabSymbols(); await saveTabs();
+  } else {
+    await loadProfile(prof);
+  }
+  return true;
+};
+
 async function refresh() {
   state.profiles = await getProfiles();
   await renderProfiles();

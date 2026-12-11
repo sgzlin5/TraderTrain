@@ -12,9 +12,48 @@ export function initDesk({ state, $, logErr = () => {} }) {
     if (help) help.hidden = !help.hidden;
   });
 
-  // 品种：点 tab 或搜索框都打开数据面板（品种/档案都在这）
-  for (const id of ['wsTabX', 'wsSearch']) {
-    $(id)?.addEventListener('click', () => $('btnData')?.click());
+  // 品种：点 tab / 搜索框 → 弹出标的菜单（本地已导入的档案），菜单底部还有「导入/管理数据」
+  const openPicker = (anchor) => {
+    let menu = $('wsSymMenu');
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.id = 'wsSymMenu';
+      menu.className = 'ctx-menu cell-sym';
+      menu.hidden = true;
+      document.body.appendChild(menu);
+    }
+    const list = state.profiles || [];
+    const curId = state.profile?.id || state.workspace?.cells?.[0]?.profile?.id || '';
+    menu.innerHTML = '<div class="mi-head">选择标的</div>' + (list.length
+      ? list.map(p => `<button class="mi" data-prof="${p.id}" ${p.id === curId ? 'data-on="1"' : ''}>
+          <span class="nm">${p.symbol}</span><span class="sub">${p.id} · ${p.bars.toLocaleString()} 根</span></button>`).join('')
+      : '<div class="mi-empty">还没有导入任何行情。用下面的「导入 / 管理数据」。</div>')
+      + '<button class="mi" data-act="data"><span class="nm">＋ 导入 / 管理数据…</span></button>';
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = `${Math.round(r.left)}px`;
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.hidden = false;
+    menu.querySelectorAll('[data-prof]').forEach(b => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
+        menu.hidden = true;
+        await window.__TT_PICK_PROFILE__?.(b.dataset.prof);
+      };
+    });
+    menu.querySelector('[data-act="data"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menu.hidden = true;
+      $('btnData')?.click();
+    });
+    const close = (e) => {
+      if (menu.contains(e.target)) return;
+      menu.hidden = true;
+      document.removeEventListener('mousedown', close, true);
+    };
+    setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+  };
+  for (const id of ['wsTab', 'wsTabX', 'wsSearch']) {
+    $(id)?.addEventListener('click', (e) => { e.stopPropagation(); openPicker($(id)); });
   }
 
   // 品种名跟随当前档案
