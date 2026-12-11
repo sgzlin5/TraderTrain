@@ -543,7 +543,8 @@ class Handler(SimpleHTTPRequestHandler):
         top = rel[0]
         if top == "app":
             allowed = (
-                rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"])
+                rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"],
+                        ["app", "native-workspace.html"], ["app", "native-workspace.css"])
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
                 or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))

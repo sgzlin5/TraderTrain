@@ -41,3 +41,14 @@ test('empty ledger reports null verdict rather than a false pass', () => {
   assert.equal(rec.closedTrades, 0);
   assert.equal(rec.reason, 'no trades');
 });
+
+test('every exam contract reconciles: NQ / ES-micro / GC-micro and multi-lot', () => {
+  for (const [symbol, qty, entry, exit, micro] of [['NQ', 1, 16500, 16504, false], ['ES', 3, 4800, 4797, true], ['GC', 2, 3650, 3655, true]]) {
+    const c = pfContractFor(symbol, micro);
+    const pnl = +(((exit - entry) * c.pointValue * qty) - c.fee * qty * 2).toFixed(2);
+    const rec = journalReconcile([trade({ side: 'long', qty, entry, exit, pnl })],
+      { symbol, pointValue: c.pointValue, feePerSide: c.fee, initialBalance: 50000 });
+    assert.equal(rec.ok, true, `${symbol} delta ${rec.delta}`);
+    assert.ok(Math.abs(rec.journalNet - pnl) < 0.01, `${symbol} journal ${rec.journalNet} vs ${pnl}`);
+  }
+});
