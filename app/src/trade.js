@@ -107,16 +107,44 @@ export class TradeSim {
     return { ok: true, pos: this.pos };
   }
 
-  placeLimit(side, price, bar, { sl, tp, qty } = {}) {
-    const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(price);
+  /**
+   * 挂单（复刻 Charts Replay 的四类）：limit / stop / stopLimit。
+   * - limit：价格回踩成交
+   * - stop：价格突破触发，按触发价（跳空按开盘）成交
+   * - stopLimit：先触发 stop，再变成 limit 挂单等回踩（从下一根起撮合）
+   * 括号单 = 入场单同时带 sl/tp（openMarket / placeOrder 都支持）。
+   */
+  placeOrder(side, type = 'limit', bar, { price, limit = null, sl = null, tp = null, qty } = {}) {
+    const kind = ['limit', 'stop', 'stopLimit'].includes(type) ? type : 'limit';
+    const px = Number(price);
+    if (!(px > 0)) return { ok: false, reason: '价格无效' };
+    const lim = kind === 'stopLimit' ? Number(limit) : null;
+    if (kind === 'stopLimit' && !(lim > 0)) return { ok: false, reason: '止损限价单缺少限价' };
+    const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(px);
     if (!(q > 0)) return { ok: false, reason: '数量无效' };
+    const slN = sl == null || sl === '' ? null : Number(sl);
+    const tpN = tp == null || tp === '' ? null : Number(tp);
+    if (slN != null && !(slN > 0)) return { ok: false, reason: '止损价无效' };
+    if (tpN != null && !(tpN > 0)) return { ok: false, reason: '止盈价无效' };
+    const ref = kind === 'stopLimit' ? lim : px;      // 方向以「真正成交的那条价」为准
+    if (slN != null && (side === 'long' ? !(slN < ref) : !(slN > ref))) return { ok: false, reason: '止损价方向不对' };
+    if (tpN != null && (side === 'long' ? !(tpN > ref) : !(tpN < ref))) return { ok: false, reason: '止盈价方向不对' };
     const o = {
-      id: ++this._seq, side, price, qty: q, sl: sl ?? null, tp: tp ?? null,
-      ts: bar?.timestamp ?? null, done: false
+      id: ++this._seq, side, kind, price: px, limit: lim, qty: q, sl: slN, tp: tpN,
+      ts: bar?.timestamp ?? null, done: false, triggered: false
     };
     this.orders.push(o);
     this.emit();
     return o;
+  }
+
+  placeLimit(side, price, bar, opts = {}) {
+    return this.placeOrder(side, 'limit', bar, { ...opts, price });
+  }
+
+  /** 括号单：入场单 + 止损 + 止盈（缺一个就按普通单处理） */
+  placeBracket(side, type, bar, { price, limit, sl, tp, qty } = {}) {
+    return this.placeOrder(side, type, bar, { price, limit, sl, tp, qty });
   }
 
   cancelOrder(id) { this.orders = this.orders.filter(o => o.id !== id); this.emit(); }
@@ -180,12 +208,32 @@ export class TradeSim {
     for (const o of this.orders) {
       if (o.done) continue;
       if (o.ts != null && bar.timestamp != null && bar.timestamp <= o.ts) continue;
-      const hit = o.side === 'long' ? bar.low <= o.price : bar.high >= o.price;
-      if (!hit) continue;
       if (this.pos) continue;            // 已有持仓：挂单继续挂着（标 done 会让这笔单凭空消失）
-      // 跳空：开盘已越过限价时按更优的开盘价成交（否则成交价好于真实市场）
+      const kind = o.kind || 'limit';
       const open = bar.open ?? o.price;
-      const fill = o.side === 'long' ? Math.min(o.price, open) : Math.max(o.price, open);
+
+      if (kind === 'stop') {
+        const hit = o.side === 'long' ? bar.high >= o.price : bar.low <= o.price;
+        if (!hit) continue;
+        // 跳空穿过触发价：按更差的开盘价成交（真实成交不会比触发价更优）
+        const fill = o.side === 'long' ? Math.max(o.price, open) : Math.min(o.price, open);
+        o.done = true;
+        this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, openTs: bar.timestamp };
+        if (this.onLimitFill?.(o, bar) === false) return null;
+        continue;
+      }
+
+      if (kind === 'stopLimit' && !o.triggered) {
+        const hit = o.side === 'long' ? bar.high >= o.price : bar.low <= o.price;
+        if (!hit) continue;
+        o.triggered = true;              // 已触发，变成限价单，从下一根起撮合
+        continue;
+      }
+
+      const px = kind === 'stopLimit' ? o.limit : o.price;
+      const hit = o.side === 'long' ? bar.low <= px : bar.high >= px;
+      if (!hit) continue;
+      const fill = o.side === 'long' ? Math.min(px, open) : Math.max(px, open);
       o.done = true;
       this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, openTs: bar.timestamp };
       if (this.onLimitFill?.(o, bar) === false) return null;
@@ -209,7 +257,8 @@ export class TradeSim {
   /** 状态签名：pos/挂单数/成交数/SL-TP 不变时不触发 UI 重建 */
   _sig() {
     const p = this.pos;
-    const pend = this.orders.filter(o => !o.done).length;
-    return `${p ? `${p.side}@${p.entry}/${p.sl}/${p.tp}` : '-'}|${this.trades.length}|${pend}`;
+    const pend = this.orders.filter(o => !o.done);
+    const trig = pend.filter(o => o.triggered).length;
+    return `${p ? `${p.side}@${p.entry}/${p.sl}/${p.tp}` : '-'}|${this.trades.length}|${pend.length}|${trig}`;
   }
 }
