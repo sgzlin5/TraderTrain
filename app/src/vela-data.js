@@ -42,8 +42,10 @@ export class TTFeed {
         : await this.source.frame(to, span, cap);
     } catch (e) {
       console.error('[vela-data:slice]', e?.message || e);
-      return [];
+      this.app.dataError = e;
+      throw e;
     }
+    this.app.dataError = null;
     if (from != null && bars.length) {
       let lo = 0, hi = bars.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].timestamp < from) lo = m + 1; else hi = m; }

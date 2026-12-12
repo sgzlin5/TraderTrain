@@ -18,8 +18,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
 
 
-async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False):
+async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False):
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
+        if screenshot:
+            await ws.send(json.dumps({'id': 999, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
+                'width': 1440, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}}))
+            while True:
+                if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 999: break
         # Target discovery can precede the initial navigation's execution context.
         for request_id in range(10, 110):
             await ws.send(json.dumps({'id': request_id, 'method': 'Runtime.evaluate', 'params': {
@@ -58,16 +63,17 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             return
         module = ('/tools/test_prop_firm_pass_browser.mjs' if passing
                   else '/tools/test_offline_drill.mjs' if drill else '/tools/test_prop_firm_app_browser.mjs')
-        setup_name = 'setupGc' if gc else 'setup'
-        run_name = 'runGap' if gap else 'runGc' if gc else 'run'
+        setup_name = 'setupSymbols' if audit_symbol else 'setupSplit' if split or audit_split else 'setupGc' if gc else 'setup'
+        run_name = 'runPeriodAudit' if audit_period else 'runSymbolAudit' if audit_symbol else 'runHealAudit' if audit_heal else 'runSplitAudit' if audit_split else 'runDashboard' if dashboard else 'runSplit' if split else 'runGapFailure' if gap_fail else 'runGap' if gap else 'runGc' if gc else 'run'
         await evaluate(2, f"import('{module}').then(m => m.{setup_name}())")
         await ws.send(json.dumps({'id': 3, 'method': 'Page.navigate', 'params': {'url':
-            await evaluate(4, "location.origin + '/app/index.html'")}}))
+            await evaluate(4, "location.origin + '/app/dashboard.html'" if dashboard else "location.origin + '/app/index.html'")}}))
         while True:
             if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 3: break
         for request_id in range(200, 400):
             try:
-                if await evaluate(request_id, "location.pathname === '/app/index.html' && window.__UI_READY__ === true"):
+                ready = "location.pathname === '/app/dashboard.html' && document.body.dataset.ui === 'vela'" if dashboard else "location.pathname === '/app/index.html' && window.__UI_READY__ === true"
+                if await evaluate(request_id, ready):
                     break
             except (KeyError, RuntimeError): pass
             await asyncio.sleep(0.1)
@@ -75,7 +81,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             diagnostic = await evaluate(601, "({stage:window.__BOOT_STAGE__,error:window.__BOOT_ERR__,url:location.href,ready:document.readyState})")
             raise RuntimeError(f'Application boot timed out: {diagnostic}')
         print(await evaluate(5, f"import('{module}').then(m => m.{run_name}())"))
-        if passing or gc or gap or drill: return
+        if passing or gc or gap or drill or split or gap_fail or dashboard or audit_split or audit_heal or audit_symbol or audit_period: return
         if screenshot:
             await ws.send(json.dumps({'id': 9, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
             while True:
@@ -105,6 +111,13 @@ def main():
     parser.add_argument('--gc', action='store_true')
     parser.add_argument('--precommit', action='store_true')
     parser.add_argument('--gap', action='store_true')
+    parser.add_argument('--split', action='store_true')
+    parser.add_argument('--gap-fail', action='store_true')
+    parser.add_argument('--dashboard', action='store_true')
+    parser.add_argument('--audit-split', action='store_true')
+    parser.add_argument('--audit-heal', action='store_true')
+    parser.add_argument('--audit-symbol', action='store_true')
+    parser.add_argument('--audit-period', action='store_true')
     parser.add_argument('--drill', action='store_true', help='offline end-to-end drill (replay → bracket → report → journal → migration)')
     args = parser.parse_args()
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
@@ -137,8 +150,8 @@ def main():
                 time.sleep(0.1)
             if page is None: raise RuntimeError('Chrome did not load the test origin')
             screenshot = cache / 'pf-browser-preview.png' if args.screenshot else None
-            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill, screenshot,
-                             args.passing, args.gc, args.precommit, args.gap, args.drill))
+            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period, screenshot,
+                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

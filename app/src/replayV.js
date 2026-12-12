@@ -172,7 +172,7 @@ export class ReplayV {
    *  不占步数 —— setStart 后图上直接可见起点桶的已走部分，步进从起点下一根开始）。
    *  守卫：只有「首个隐藏桶包含起点」时才有预烤（起点落在缺口上时下一个桶在起点之后，
    *  没有已走部分，消费一步反而会多走一根）。 */
-  _prebake() {
+  async _prebake() {
     const r = this.app.chart?.replay;
     const span = this.spanMs;
     if (!r || span <= 60_000 || !r.state.active) return;
@@ -181,13 +181,15 @@ export class ReplayV {
     // 起点所在桶被 _fromFor 整根藏掉了：按 1m tick 把「起点之前的已走部分」烤出来，
     // 否则图上只有一个 1m 的小尖（1D 就是 1/1440 根）。tick 固定是 1m，可直接算条数。
     const bucketStart = Math.floor(st / span) * span;
-    const perBar = Math.max(1, Math.round(span / 60_000));
-    const need = Math.min(Math.max(1, Math.ceil((st - bucketStart) / 60_000) + 1), perBar);
-    for (let i = 0; i < need; i++) {
-      let ok = false;
-      try { ok = r.stepUpdate(); } catch { ok = false; }
-      if (!ok) break;
+    const previous = await this.source.prevBar(st + 1);
+    if (!previous || previous.timestamp < bucketStart) return;
+    // _bindTicks folds the entire known portion into ONE synthetic tick.
+    // stepUpdate returns false while Vela asynchronously loads the tick source.
+    for (let i = 0; i < 200; i++) {
+      if (r.stepUpdate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
     }
+    throw new Error('回放起点的分钟数据加载超时');
   }
 
   /** 把 Vela 内部回放停干净。它在 setMarket/historyComplete 之后会把 active **异步续回来**
@@ -210,6 +212,12 @@ export class ReplayV {
   async setStart(ts, { enter = true, skipAccountNavigation = false } = {}) {
     this.pause();
     if (enter && !skipAccountNavigation && ts < this.cursor && accountNavigator) await accountNavigator(this.cursor, ts, this);
+    const previousCursor = this.cursor;
+    const container = this.app.container;
+    if (container && this._seekVisibility == null) this._seekVisibility = container.style.visibility;
+    if (container) container.style.visibility = 'hidden';
+    let complete = false;
+    try {
     this.cursor = ts;
     this._startTs = ts;
     this.bucket = null;
@@ -217,21 +225,28 @@ export class ReplayV {
     // enter=false = 宿主退出回放/追实时：先挂 parked，seek 期间 Vela 续上回放也不会被封顶
     this.app.replayParked = !enter;
     await this._stopReplayHard(r);
-    await this.app.seek(ts).catch(() => {});
+    await this.app.seek(ts);
     // 关键：设起点后**必须进回放态**，否则 store 里游标右侧那段「跑道」会直接画出来
     // （症状：随机起点一按，未来 K 线全露）。退出回放/实时追窗这类调用传 { enter:false }。
     if (r && enter) {
-      try {
-        await r.start({ from: this._fromFor(ts) });
-        this._rendered = null; this._tickMap = new Map(); this._bindTicks();
-        this._prebake();
-      } catch {}
+      await r.start({ from: this._fromFor(ts) });
+      this._rendered = null; this._tickMap = new Map(); this._bindTicks();
+      await this._prebake();
     } else if (r) {
       // 退出回放这条路：seek 里的 setMarket 会按「换周期把回放续到新数据」把 active 又拉回来
       // （Vela 原生行为），所以重建窗口之后必须再停一次 —— 且要停到"不再自己活过来"为止。
       await this._stopReplayHard(r);
     }
     this.emit();
+    complete = true;
+    } finally {
+      if (complete) {
+        if (container) container.style.visibility = this._seekVisibility;
+        this._seekVisibility = null;
+      } else {
+        this.cursor = previousCursor;
+      }
+    }
   }
 
   /** 前进 n 个 1m 步；返回实际步数（>1m 走 stepUpdate，1m 走 step；跑道耗尽自动续窗） */
@@ -300,7 +315,7 @@ export class ReplayV {
     this._rendered = null;
     this._tickMap = new Map();
     this._bindTicks();
-    this._prebake();
+    await this._prebake();
     return true;
   }
 
@@ -331,19 +346,26 @@ export class ReplayV {
     app._controlledRebuild = true; this._controlledRebuild = true;
     let complete = false;
     try {
-      try { replay.stop(); } catch {}
+      await this._stopReplayHard(replay);
+      if (!validate()) throw new Error('考试状态已变化');
       app.replayCarryBar = carry;
       try { await app.seek(bar.timestamp); }
       finally { app.replayCarryBar = null; }
       if (!validate()) throw new Error('考试状态已变化');
-      await this._stopReplayHard(replay);
-      if (!validate()) throw new Error('考试状态已变化');
       app.replayParked = false;
       await replay.start({ from: bar.timestamp });
+      if (replay.state.cursorTime == null && validate()) {
+        await this._stopReplayHard(replay);
+        app.replayCarryBar = carry;
+        try { await app.seek(bar.timestamp); } finally { app.replayCarryBar = null; }
+        await this._stopReplayHard(replay);
+        if (!validate()) throw new Error('考试状态已变化');
+        await replay.start({ from: bar.timestamp });
+      }
       const actual = app.feed.barAt(bar.timestamp), state = replay.state;
       if (!validate() || !state.active || state.cursorTime !== bar.timestamp || !actual ||
           ['timestamp', 'open', 'high', 'low', 'close'].some(k => actual[k] !== bar[k]) ||
-          (actual.volume ?? 0) !== (bar.volume ?? 0)) throw new Error('换窗后图表与已保存行情不一致');
+          (actual.volume ?? 0) !== (bar.volume ?? 0)) throw new Error('换窗后图表与已保存行情不一致，请退出并继续考试');
       this.cursor = bar.timestamp; this._rendered = { ...actual }; this._tickMap = new Map();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (!validate() || !replay.state.active || replay.state.cursorTime !== bar.timestamp) throw new Error('换窗后回放状态已变化');

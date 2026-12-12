@@ -4,7 +4,7 @@
  * 纯计算 + 一块 canvas 绘制，不碰 DOM 结构，方便单测和复用。
  * 交易记录里由 TradeSim 写入：pnl / risk / mae / mfe / maeR / mfeR / rMultiple。
  */
-import { pfEasternTime } from './propFirm.js';
+import { pfEasternTime, pfContractFor } from './propFirm.js';
 // 浏览器侧不能解析裸包名：journalAdapter（含 @luxalgo/journal-core）走 esbuild 预打包（npm run build:journal）
 import { analyzeExecutions } from '../vendor/journal/journal-adapter.bundle.js';
 
@@ -51,10 +51,20 @@ export function calendarByDay(trades) {
  * 本地口径（reportSummary.net）应与 Journal 的 netPnl 一致；差额即手续费/乘数/配对口径的偏差。
  * R 不用 Journal 的：0.1.0 期货 realizedR 不含合约乘数（已知 100R 偏差），R 仍取本地初损。
  */
+export function journalReportSpec(sim, profile) {
+  const symbol = sim?.exam?.symbol || profile?.symbol || 'LOCAL';
+  const contract = sim?.exam ? pfContractFor(symbol, sim.micro) : null;
+  return { symbol, pointValue: contract?.pointValue ?? 1, feePerSide: contract?.fee ?? 0 };
+}
+
 export function journalReconcile(trades, opts = {}) {
   const { accountId = 'local-account', instrumentId = 'local-instrument', symbol = 'LOCAL',
     pointValue = 1, feePerSide = 0, initialBalance = 100000, timeZone = 'America/New_York' } = opts;
-  const list = (trades || []).filter(t => Number.isFinite(t.pnl) && Number.isFinite(t.openTs) && Number.isFinite(t.closeTs));
+  const list = trades || [];
+  const incomplete = list.filter(t => !t || !Number.isFinite(t.pnl) || !Number.isFinite(t.openTs) ||
+    !Number.isFinite(t.closeTs) || t.closeTs < t.openTs || !Number.isFinite(t.entry) || !Number.isFinite(t.exit) ||
+    !['long', 'short'].includes(t.side) || (t.qty != null && (!Number.isFinite(t.qty) || t.qty <= 0)));
+  if (incomplete.length) return { ok: null, reason: 'incomplete trades', incomplete: incomplete.length };
   const localNet = +list.reduce((s, t) => s + (t.pnl || 0), 0).toFixed(2);
   if (!list.length) return { ok: null, reason: 'no trades', journalNet: 0, localNet: 0, delta: 0, closedTrades: 0 };
   const fills = [];

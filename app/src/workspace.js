@@ -70,10 +70,12 @@ export class Workspace {
   }
 
   /** 建一格：挂图表 + 绘图层 + Pine 管理器 */
-  async _createCell(i, period, profile = null) {
+  async _createCell(i, period, profile = null, { hidden = false } = {}) {
     const prof = profile || this.profile;
     const el = this._mkEl(i);
+    el.style.visibility = 'hidden';
     const app = new VelaChartApp(el, prof);
+    try {
     app.canLoadOlder = () => this.opts.canLoadOlder?.() !== false;
     el.__ttApp = app;   // [vela P5] 主题切换经 DOM 找到每格图表
     registerChartRoot(app); // renderer may mount synchronously inside new Vela()
@@ -103,7 +105,13 @@ export class Workspace {
     tag.title = '点击切换该格品种';
     tag.style.cursor = 'pointer';
     tag.onclick = (e) => { e.stopPropagation(); this.opts.onPickSymbol?.(i); };
+    if (!hidden) el.style.visibility = '';
     return cell;
+    } catch (error) {
+      try { app.dispose(); } catch {}
+      el.remove();
+      throw error;
+    }
   }
 
   /** 按布局同步格子数量（保留已有格子） */
@@ -142,10 +150,20 @@ export class Workspace {
     if (cell.profile?.id === profile.id) return true;
     const period = cell.app.periodKey;
     const layout = this.layoutKey;
+    const fresh = await this._createCell(i, period, profile, { hidden: true });
+    try {
+      if (this.multi?.primary?.app?.chart?.replay?.state?.active) {
+        await fresh.replay.setStart(this.multi.cursor, { skipAccountNavigation: true });
+      }
+    } catch (error) {
+      try { fresh.app.dispose(); } catch {}
+      fresh.el.remove();
+      throw error;
+    }
+    this.cells[i] = fresh;
     try { cell.app.dispose(); } catch {}
     cell.el.remove();
-    const fresh = await this._createCell(i, period, profile);
-    this.cells[i] = fresh;
+    fresh.el.style.visibility = '';
     this.applyGrid(layoutByKey(layout));
     this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance });
     // 新格的数据区间可能不覆盖当前游标：落到它自己的最后一根，避免“空图”
@@ -214,24 +232,36 @@ export class MultiReplay {
     // [vela P1] 交给每格的 ReplayV：回放中 = 原生 seek；未在回放 = 重灌窗口
     // opts 必须透传：{enter:false} 是"退出回放/追实时"的语义，丢了它每格会重新进回放态
     // （症状：点回放开关退出后，图表仍停在旧游标，实时数据永远追不上）
-    await Promise.all(this.list.map(r => r.setStart(ts, opts).catch(() => {})));
+    try {
+      for (const r of this.list) await r.setStart(ts, opts);
+    } catch (error) {
+      console.error('回放定位失败', error);
+      this._syncFailed = true;
+      this.pause();
+      return false;
+    }
+    this._syncFailed = false;
     this.emit();
     return true;
   }
 
   async step(n = 1) {
-    if (this._stepBusy || !this.canAdvance()) return 0;
+    if (this._stepBusy || this._syncFailed || !this.canAdvance()) return 0;
     this._stepBusy = true;
     try {
       let advanced = 0;
-      for (const r of this.list) {
-        const a = await r.step(n);
-        advanced = Math.max(advanced, a);
+      for (let i = 0; i < n; i++) {
+        const count = await this.primary?.step(1) || 0;
+        if (!count) break;
+        advanced += count;
+        const c = this.primary.cursor;
+        for (const r of this.list.slice(1)) {
+          // Rebuild at the committed primary clock; revealing a complete higher
+          // timeframe bar here would disclose minutes the primary has not reached.
+          try { await r.setStart(c, { skipAccountNavigation: true }); }
+          catch (error) { this._syncFailed = true; this.pause(); throw error; }
+        }
       }
-      // 共享时钟：主格（cells[0]）的 1m 游标就是全工作区的时钟（旧模型各格 cursor 同值）。
-      // 各格原生回放的内部游标（桶级/tick 级）允许有半步差，但对 UI/撮合暴露的 cursor 必须一致。
-      const c = this.primary?.cursor;
-      if (advanced && c != null) this.list.forEach(r => { r.cursor = c; });
       if (advanced) this.emit();
       return advanced;
     } finally { this._stepBusy = false; }

@@ -1,6 +1,6 @@
 // 从 IndexedDB 的年分片里按需读窗口（年块常驻缓存，窗口解码）
 import { getChunk } from './db.js';
-import { createDecoder } from './record.js';
+import { createDecoder, asDataView, RECORD_BYTES, FIELD } from './record.js';
 import { aggregate, aggregateBuffer } from './aggregate.js';
 import { readLiveRange } from './liveStore.js';
 
@@ -46,6 +46,17 @@ export class BarSource {
     if (!ch) throw new Error(`缺少 ${year} 年分片`);
     const buf = await getChunk(ch.key);
     if (!buf) throw new Error(`${year} 年分片未找到（可能被删除），请重新导入`);
+    if (buf.byteLength % RECORD_BYTES) throw new Error(`${year} 年行情分片长度不完整，请重新导入`);
+    const dv = asDataView(buf);
+    for (let o = 0; o < dv.byteLength; o += RECORD_BYTES) {
+      const open = dv.getInt32(o + FIELD.OPEN, true), high = dv.getInt32(o + FIELD.HIGH, true);
+      const low = dv.getInt32(o + FIELD.LOW, true), close = dv.getInt32(o + FIELD.CLOSE, true);
+      const volume = dv.getFloat32(o + FIELD.VOLUME, true);
+      if (high < Math.max(open, low, close) || low > Math.min(open, high, close) || !Number.isFinite(volume) || volume < 0) {
+        const ts = Number(dv.getBigInt64(o + FIELD.TS, true));
+        throw new Error(`${this.profile.symbol} ${year} 年行情存在无效 K 线（时间戳 ${ts}），请核对原始数据并重新导入`);
+      }
+    }
     this.bufCache.set(year, buf);
     this._touch(year);
     return buf;

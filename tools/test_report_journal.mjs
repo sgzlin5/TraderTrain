@@ -1,7 +1,7 @@
 // 报告 ↔ Journal Core 三向对账中的"第二方复算"：本地平仓记录 → 成交事实 → 回合 → netPnl。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { journalReconcile } from '../app/src/report.js';
+import { journalReconcile, journalReportSpec } from '../app/src/report.js';
 import { pfTradePnl, pfContractFor } from '../app/src/propFirm.js';
 
 const T0 = Date.parse('2026-01-05T15:00:00Z');
@@ -40,6 +40,20 @@ test('empty ledger reports null verdict rather than a false pass', () => {
   assert.equal(rec.ok, null);
   assert.equal(rec.closedTrades, 0);
   assert.equal(rec.reason, 'no trades');
+});
+
+test('an incomplete trade prevents a misleading successful reconciliation', () => {
+  const valid = trade({ pnl: 3 });
+  const rec = journalReconcile([valid, trade({ pnl: 999, openTs: null })]);
+  assert.equal(rec.ok, null);
+  assert.equal(rec.reason, 'incomplete trades');
+  assert.equal(rec.incomplete, 1);
+});
+
+test('report uses the exam contract for XAUUSD proxy and micro accounts, and spot units for ordinary accounts', () => {
+  assert.deepEqual(journalReportSpec({ exam: { symbol: 'XAUUSD' }, micro: false }, {}), { symbol: 'XAUUSD', pointValue: 100, feePerSide: 2.30 });
+  assert.deepEqual(journalReportSpec({ exam: { symbol: 'GC' }, micro: true }, {}), { symbol: 'GC', pointValue: 10, feePerSide: 0.96 });
+  assert.deepEqual(journalReportSpec(null, { symbol: 'NQ' }), { symbol: 'NQ', pointValue: 1, feePerSide: 0 });
 });
 
 test('every exam contract reconciles: NQ / ES-micro / GC-micro and multi-lot', () => {

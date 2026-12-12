@@ -208,9 +208,12 @@ function wsOptions(tabId = null) {
           const gate = new PropFirmReplayGate({ controller, source, validate,
             peek: () => {
               const rs = chart.replay.state;
-              if (!rs.active || !Number.isFinite(rs.nextTime)) throw new Error('当前行情窗口已用尽，请退出并继续考试');
+              if (!rs.active || !Number.isFinite(rs.nextTime)) return null;
               return replay.app.feed.barAt(rs.nextTime);
             },
+            revealAfterReload: bar => replay.revealCommittedByReload(bar, () => validate() && !controller._closing &&
+              controller.sim === sim && sim.suspended && controller._pendingReveal?.bar?.timestamp === bar.timestamp &&
+              controller.writer?.record.account.exam.cursor === bar.timestamp),
             reveal: () => {
               replay._lastBarEvent = null;
               if (!chart.replay.step()) throw new Error('图表未能揭示已保存的行情');
@@ -325,6 +328,7 @@ async function syncGlobalToCell(i, prof) {
 function openCellSymbolPicker(i) {
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
+  if (i === 0 && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
   if ((state.workspace?.cells?.length || 0) > 1 && i === 0) {
     updateStatus('第 1 格是主图（时间与回放跟着它走），请点右侧对照图的品种名来换');
     return;
@@ -356,6 +360,7 @@ function openCellSymbolPicker(i) {
       const prof = list.find(p => p.id === b.dataset.sym);
       menu.hidden = true;
       if (!prof) return;
+      if (i === 0 && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
       updateStatus(`第 ${i + 1} 格切到 ${prof.symbol}…`);
       const ok = await state.workspace.setCellSymbol(i, prof);
       if (ok === false) { updateStatus(`切换到 ${prof.symbol} 失败`); return; }
@@ -669,7 +674,13 @@ function renderPeriods() {
       b.classList.add('active');
       hideOvBar();
       const t0 = performance.now();
+      const replayCursor = state.replayMode ? state.replay?.cursor : null;
+      if (replayCursor != null) state.replay.pause();
       await state.app.switchPeriod(p.key);
+      if (replayCursor != null) {
+        try { await state.workspace.active.replay.setStart(replayCursor, { skipAccountNavigation: true }); }
+        catch (error) { updateStatus(`切周期失败：${error.message}`); return; }
+      }
       if (state.replay) state.replay.bucket = null;
       if (state.draw) { state.draw.periodKey = p.key; await state.draw.load(); }
       if (state.workspace) {
@@ -698,9 +709,10 @@ function updateStatus(extra = '') {
   const app = state.app;
   if (!app) { $('stPeriod').textContent = '-'; $('stLoaded').textContent = '-'; $('stMsg').textContent = extra; return; }
   let n = app.bars ? app.bars.length : 0;
+  if (app.dataError) extra = `行情读取失败：${app.dataError.message || app.dataError}`;
   // 自愈：窗口里有行情但业务取到 0 根 = anchor 落在窗口之外（换品种/恢复视图的各种路径都可能造成）。
   // 直接把锚点拉回窗口最新一根，用户不用手动点「最新」。
-  if (n === 0 && (app.feed?.mirror?.length || 0) > 0 && !app._healing) {
+  if (n === 0 && (app.feed?.mirror?.length || 0) > 0 && !app._healing && !state.replayMode && !state.pfController && !state._pfTransition && !app._controlledRebuild && !app.chart?.replay?.state?.active) {
     app._healing = true;
     try { Promise.resolve(app.seek(app.feed.mirror[app.feed.mirror.length - 1].time)).catch(() => {}); } catch {}
     setTimeout(() => { app._healing = false; }, 1200);
@@ -1627,7 +1639,14 @@ function wirePfPreview() {
         if ($('symbol')) $('symbol').textContent = back.symbol;
         setTradeUIApp(state.workspace?.app);
       }
-      if (state._pfPreviousCursor != null) await state.replay.setStart(state._pfPreviousCursor, { enter: true, skipAccountNavigation: true });
+      if (state._pfPreviousCursor != null) {
+        await state.replay.setStart(state._pfPreviousCursor, { enter: true, skipAccountNavigation: true });
+        if (state.app?._pfHiddenRestore) {
+          for (let i = 0; i < 40 && state.app.lastBar()?.timestamp !== state._pfPreviousCursor; i++) await new Promise(r => setTimeout(r, 50));
+          if (state.app.lastBar()?.timestamp !== state._pfPreviousCursor) throw new Error('普通回放未恢复，图表保持隐藏');
+          state.app._pfHiddenRestore();
+        }
+      }
     } catch (e) { error ||= e; }
     finally { state._restoringExam = false; }
     state.trade = state._pfPreviousTrade;
@@ -2189,6 +2208,8 @@ function resetTabs() {
 
 async function loadProfile(profile) {
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
+  if (state.profile?.id !== profile?.id && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
+  const previousProfileId = state.profile?.id;
   try { if (state.live) { await state.live.stop(); state.live = null; paintLive({ state: 'idle' }); } } catch {}
   // 换数据源：回测成交层是上一个品种的，先清掉（开关也复位）
   try { setBtTrades(null); _bt.plotOn = false; $('btPlot')?.classList.remove('on'); $('btPlot')?.setAttribute('aria-pressed', 'false'); } catch {}
@@ -2213,8 +2234,8 @@ async function loadProfile(profile) {
     // 表现就是标题变了、图还是旧品种（实测：点加载 NQ，标签 NQ、K 线仍是黄金）。
     for (const t of uniq) {
       const syms = Array.isArray(t.symbols) ? t.symbols : null;
-      const stale = syms && syms.some(id => id && id !== profile.id);
-      await createTab({ ...t, ...(stale ? { symbols: syms.map(() => profile.id) } : {}), restore: true });
+      const switchingProfile = previousProfileId && previousProfileId !== profile.id;
+      await createTab({ ...t, ...(switchingProfile && syms ? { symbols: syms.map((id, i) => i === 0 ? profile.id : id) } : {}), restore: true });
     }
   } else {
     await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods });
@@ -2578,6 +2599,7 @@ window.__TT_PICK_PROFILE__ = async (profileId) => {
   if (!prof) return false;
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return false; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
+  if (state.trade?.pos || state.trade?.orders?.some(o => !o.done)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const cells = state.workspace?.cells?.length || 1;
   if (cells > 1) {
     await state.workspace.setCellSymbol(0, prof);
@@ -2803,6 +2825,7 @@ async function boot() {
   try {
     if (uiEnabled) {
       initUiKit(document.body);
+      applyThemePaneLayout();
       const missed = kitifyByIds(['wsReport', 'wsChallenge', 'wsJump', 'wsHelp', 'btnSession', 'btnArchive', 'btnData'], { variant: 'outline', size: 'sm' });
       if (missed.length) console.warn('[ui:kitify]', missed);
       // 下单面板是懒创建的：最多重试 12 次补齐 ttQty 之类晚出现的输入
