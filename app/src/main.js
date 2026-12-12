@@ -2183,6 +2183,16 @@ async function loadProfile(profile) {
   window.__BOOT_STAGE__ = 'mounted';
   await state.app.waitLoaded();
   state.app.applyPrecisionFromData();
+  // 换品种时 tab 会恢复上次的可见区间，那是上一个品种的时间轴：落在新数据范围外就一根 K 线都画不出来
+  // （症状：右侧价格轴还停在旧品种的价位、主图空白）。这里把窗口夹回新档案的数据范围。
+  try { state.app.stopOlderWatch?.(); } catch (e) { logErr('loadProfile:stopOlder', e); }
+  try {
+    const last = profile.last ?? profile.chunks?.at(-1)?.last;
+    // 换档案一律回最新一根：旧档案恢复的缩放/可见区间落到新数据上会变成「1 根宽」的窗口，
+    // 主图看着就是空白（实测换品种后右侧还挂着上一个品种的价格轴）。
+    if (last) await state.app.seek(last);
+  } catch (e) { logErr('loadProfile:anchorClamp', e); }
+  setTimeout(() => { try { state.app.startOlderWatch?.(); } catch (e) { logErr('loadProfile:startOlder', e); } }, 1500);
   updateAsOf();
   detectVolume();
   window.__BOOT_STAGE__ = 'loaded';

@@ -169,8 +169,12 @@ export class VelaChartApp extends ChartCompat {
    *  visibleRange，store 由我们的返回值锚定在请求窗口（实测 15 ms 级 + 一次中间浅载）。 */
   async reloadWindow(anchorTs, { identity = false } = {}) {
     this._suppressOlder = true;
+    this._reloading = (this._reloading || 0) + 1;
     try { return await this._reloadWindow(anchorTs, { identity }); }
-    finally { setTimeout(() => { this._suppressOlder = false; }, 250); }
+    finally {
+      this._reloading = Math.max(0, (this._reloading || 1) - 1);
+      setTimeout(() => { this._suppressOlder = false; }, 250);
+    }
   }
 
   async _reloadWindow(anchorTs, { identity = false } = {}) {
@@ -191,7 +195,13 @@ export class VelaChartApp extends ChartCompat {
     });
     try { await this.chart.historyComplete(); } catch {}   // 深度回填落地后再继续（防乱序/镜像未齐）
     this._loadedOnce = true;
-    this.anchor = anchorTs;
+    // 只有新窗口真的覆盖了 anchor 才认这次锚点：重灌可能被 setMarket 的身份缓存挡掉，
+    // 那时窗口没动、anchor 却被推走 → app.bars 一根都取不到（实测：换品种后主图空白、
+    // 右侧价格轴还停在上一个品种）。覆盖不到就保留旧锚并记一次 miss。
+    const mm = this.feed?.mirror;
+    const covered = !!(mm && mm.length && mm[0].time <= anchorTs && mm[mm.length - 1].time >= anchorTs - span);
+    if (covered) { this.anchor = anchorTs; this._reloadMissed = 0; }
+    else this._reloadMissed = (this._reloadMissed || 0) + 1;
     this.stats = {
       loads: this.stats.loads + 1,
       lastMs: +(this.feed.lastReadMs || 0).toFixed(1),
@@ -246,33 +256,58 @@ export class VelaChartApp extends ChartCompat {
    *  （实测：panBy 之后 feed.calls 为空、镜像首根不变）——只能按新锚重建窗口。 */
   startOlderWatch() {
     if (this._olderTimer || typeof setInterval !== 'function') return;
+    // 只有「用户真的动了图」（滚轮/拖拽/方向键）才允许向前翻页。纯轮询会在换档案、
+    // 恢复旧缩放这些非用户操作时刻触发，把 anchor 一路推到窗口之外，主图整片空白。
+    const mark = () => { this._userPanAt = performance.now(); };
+    this._olderMarks = ['wheel', 'pointerdown', 'touchstart', 'keydown'];
+    this._olderMarkFn = mark;
+    for (const e of this._olderMarks) this.container?.addEventListener?.(e, mark, { passive: true });
     this._olderTimer = setInterval(() => { this._checkOlder(); }, 400);
   }
 
   stopOlderWatch() {
     if (this._olderTimer) { clearInterval(this._olderTimer); this._olderTimer = null; }
+    if (this._olderMarkFn) {
+      for (const e of this._olderMarks || []) this.container?.removeEventListener?.(e, this._olderMarkFn);
+      this._olderMarkFn = null;
+    }
   }
 
   async _checkOlder() {
     const m = this.feed?.mirror, c = this.chart;
-    if (!m?.length || !c || this._suppressOlder || this._olderBusy || this.canLoadOlder?.() === false) return;
+    if (!m?.length || !c || this._suppressOlder || this._olderBusy || this._reloading || this.canLoadOlder?.() === false) return;
     if (performance.now() - (this._olderAt || 0) < 900) return;
+    if (!this._userPanAt || performance.now() - this._userPanAt > 1500) return;   // 没有用户操作，不自动翻页
     let vr = null;
     try { vr = c.getVisibleRange(); } catch { return; }
     const from = vr?.from;
     if (!Number.isFinite(from)) return;
+    // 可见区间只有几根宽 = 缩放塌了（换档案恢复旧区间时会这样），这不是用户在左拉，
+    // 再翻页只会把 anchor 越推越远、主图更空。
+    if (!Number.isFinite(vr?.to) || vr.to - from < periodSpanMs(this.periodKey) * 3) return;
     const span = periodSpanMs(this.periodKey);
     const first = m[0].time;
+    // 可见区间左端比窗口还早 = 用户把镜头拉得比窗口更宽（换品种后恢复旧缩放也会这样）。
+    // 这时再「向前翻页」会让 anchor 一路走到窗口之前 → 一根 K 线都画不出来（实测：主图空白、
+    // 右侧还留着上一个品种的价格轴）。只在左缘正好压在窗口起点时才翻页。
+    if (from < first) return;
     if (from > first + span * 2) return;                         // 还没顶到左缘
     const oldest = this.profile?.first ?? first;
     if (first <= oldest + span * 2) return;                      // 档案最老就在这儿了
     this._olderBusy = true; this._olderAt = performance.now();
+    const before = first;
     try {
       await this.reloadWindow(from - span * Math.round(this.pageFor(this.periodKey) * 0.5));
     } catch (e) {
       console.warn('[vela:older]', e?.message || e);
     } finally {
-      setTimeout(() => { this._olderBusy = false; }, 500);
+      const after = this.feed?.mirror?.[0]?.time;
+      // 窗口没往前挪（重灌被挡 / 已到能取到的最老）就别再翻，否则 anchor 会一路走到窗口
+      // 之外，图表整片空白，而且每次 400ms 都再撞一次。
+      if (after == null || after >= before) this._olderMisses = (this._olderMisses || 0) + 1;
+      else this._olderMisses = 0;
+      const backoff = this._olderMisses >= 2 ? 5000 : 500;
+      setTimeout(() => { this._olderBusy = false; }, backoff);
     }
   }
 
