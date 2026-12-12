@@ -96,4 +96,37 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 .db-cta-holder{margin-top:4px}
 .db-daily-foot [data-slot="button"]{width:100%;justify-content:center}
 .db-daily-foot{margin:0 0 4px}
+
+/* New session dialog uses the same Vela surface, controls and accent as the workspace. */
+.db-new-dialog{width:min(620px,calc(100vw - 32px));max-height:min(90vh,820px);padding:0;overflow:auto;
+  color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 16px 48px rgba(0,0,0,.45);font:inherit}
+.db-new-dialog::backdrop{background:rgba(0,0,0,.7)}
+.db-new-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;padding:22px 24px 8px}
+.db-new-head h2{font-size:18px;line-height:1.35;margin:0 0 4px;color:var(--text)}
+.db-new-head p{margin:0;color:var(--muted);font-size:12px}
+.db-new-close{background:none;border:0;color:var(--muted);font-size:22px;line-height:1;cursor:pointer;padding:0 3px}
+.db-new-fields{display:grid;gap:14px;padding:20px 24px 8px}
+.db-new-fields label:not(.db-new-micro){display:grid;gap:6px;color:var(--muted);font-size:12px}
+.db-new-fields label span{display:inline}
+.db-new-fields input:not([type="checkbox"]),.db-new-fields select{width:100%;height:34px;padding:0 10px;
+  border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:13px system-ui,sans-serif;color-scheme:dark}
+:root[data-mode="light"] .db-new-fields input,:root[data-mode="light"] .db-new-fields select{color-scheme:light}
+.db-new-fields input:focus-visible,.db-new-fields select:focus-visible,.db-new-actions button:focus-visible,.db-new-close:focus-visible{outline:2px solid var(--vela-accent,#2962ff);outline-offset:2px}
+.db-new-fields small{color:var(--faint);font-size:11px;line-height:1.45}
+.db-new-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.db-new-grid[hidden],.db-new-fields [hidden]{display:none}
+.db-new-micro{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:6px;font-size:12px}
+.db-new-micro input{appearance:none;width:34px;height:19px;flex:none;margin:1px 0 0;border:1px solid var(--line);border-radius:999px;background:var(--bg);cursor:pointer}
+.db-new-micro input::before{content:"";display:block;width:13px;height:13px;margin:2px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.db-new-micro input:checked{background:var(--vela-accent,#2962ff);border-color:var(--vela-accent,#2962ff)}
+.db-new-micro input:checked::before{transform:translateX(15px);background:#fff}
+.db-new-micro input:disabled{opacity:.4;cursor:not-allowed}
+.db-new-micro span{display:grid!important;gap:3px}.db-new-micro strong{font-size:12px;color:var(--text)}
+.db-new-error{color:var(--down);font-size:12px;margin:0}
+.db-new-actions{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px 22px}
+.db-new-actions button{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 14px;color:var(--text);background:transparent;font:600 12px system-ui,sans-serif;cursor:pointer}
+.db-new-actions button[type="submit"]{background:var(--vela-accent,#2962ff);border-color:var(--vela-accent,#2962ff);color:#fff}
+.db-new-actions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:520px){.db-new-grid{grid-template-columns:1fr}.db-new-head{padding:18px 18px 6px}.db-new-fields{padding:16px 18px 6px}.db-new-actions{padding:14px 18px 18px}}
 .db-empty-block{grid-column:1/-1}

@@ -5,6 +5,7 @@ import { HISTORY_KEY } from './challenge.js';
 import { instrumentRows, dailyCard, subtitle, fmtDay, fmtR } from './dashboardModel.js';
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
 import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
+import { createBacktestDialog } from './newBacktestUi.js';
 
 const $ = id => document.getElementById(id);
 const money = v => {
@@ -49,7 +50,7 @@ const dailyMarkup = () => `
   </div>
   <div class="db-daily-foot" id="dbDailyFoot"></div>`;
 
-function buildStartCard() {
+function buildStartCard(onNew) {
   const holder = document.createElement('div');
   holder.className = 'db-start';
   holder.innerHTML = startMarkup();
@@ -57,7 +58,7 @@ function buildStartCard() {
   $('dbStartCard').replaceChildren(card.el);
   const cta = createButton({
     text: '＋ 新建回测 →', variant: 'default', size: 'lg',
-    onClick: () => { location.href = 'index.html'; }
+    onClick: onNew
   });
   cta.el.id = 'dbNewRun';
   holder.querySelector('#dbCta').appendChild(cta.el);
@@ -182,7 +183,8 @@ async function boot() {
 
   if (uiEnabled) {
     initUiKit(document.body);
-    buildStartCard();
+    const newRun = createBacktestDialog(profiles);
+    buildStartCard(() => newRun.show());
     buildDailyCard();
   } else {
     // 旧界面：同样的容器，换回自建卡片与普通链接
@@ -190,7 +192,9 @@ async function boot() {
     start.className = 'db-card db-start';
     start.innerHTML = startMarkup();
     $('dbStartCard').replaceChildren(start);
-    $('dbCta').innerHTML = '<a class="db-cta" href="index.html">＋ 新建回测 <span aria-hidden="true">→</span></a>';
+    const newRun = createBacktestDialog(profiles);
+    $('dbCta').innerHTML = '<button type="button" class="db-cta" id="dbNewRun">＋ 新建回测 <span aria-hidden="true">→</span></button>';
+    $('dbNewRun').onclick = () => newRun.show();
     const daily = document.createElement('aside');
     daily.className = 'db-card db-daily';
     daily.innerHTML = dailyMarkup().replace('id="dbDailyTagSlot"', 'id="dbDailyTag"');

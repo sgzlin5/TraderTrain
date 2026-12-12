@@ -69,13 +69,26 @@ export class TTFeed {
     const vr = cfg.visibleRange;
     const last = this.app.profile.last ?? 0;
     let storeTo;
+    let storeFrom;
     if (vr && vr.to != null) {
       const viewportBars = vr.from != null ? Math.ceil((vr.to - vr.from) / span) + 1 : 0;
       storeTo = vr.to + Math.max(depth - viewportBars, 0) * span;
+      storeFrom = storeTo - (depth - 1) * span;
+      // The time window can include a whole weekend. For the startup replay,
+      // reserve real candles behind the cursor and retain a bounded forward buffer.
+      if (span === 60_000 && vr.to - span + 1 === this.app.initialReplayAnchor && viewportBars > 0 && depth > viewportBars) {
+        const historyCount = Math.min(viewportBars * 2, Math.floor(depth / 2));
+        const history = await this._slice(null, vr.to, historyCount, span);
+        if (history.length) {
+          storeFrom = history[0].timestamp;
+          storeTo = vr.to + (depth - history.length) * span;
+        }
+      }
     } else {
       storeTo = last;
+      storeFrom = storeTo - (depth - 1) * span;
     }
-    const bars = await this._slice(storeTo - (depth - 1) * span, storeTo, depth, span);
+    const bars = await this._slice(storeFrom, storeTo, depth, span);
     const carry = this.app.replayCarryBar;
     if (span === 60_000 && carry && (!bars.length || carry.timestamp < bars[0].timestamp)) {
       bars.unshift(carry);
@@ -138,7 +151,8 @@ export class TTFeed {
     return {
       ticker: cfg.symbol || this.symbol, description: cfg.symbol || this.symbol,
       pricescale: Math.pow(10, dp), mintick: Math.pow(10, -dp),
-      pricePrecision: dp, minMove: Math.pow(10, -dp), timezone: 'UTC'
+      pricePrecision: dp, minMove: Math.pow(10, -dp), timezone: 'UTC',
+      ...(this.app.profile.zeroVolume ? { volume: false } : {})
     };
   }
 
@@ -152,13 +166,20 @@ export class TTFeed {
     const m = this.mirror;
     if (!m.length || out[0].time > m[m.length - 1].time) {
       this.mirror = m.concat(out);
-    } else if (out[out.length - 1].time < m[0].time) {
-      this.mirror = out.concat(m);
+    } else if (out[out.length - 1].time <= m[0].time) {
+      const start = out[out.length - 1].time === m[0].time ? 1 : 0;
+      this.mirror = out.concat(m.slice(start));
     } else {
-      const map = new Map();
-      for (const b of m) map.set(b.time, b);
-      for (const b of out) map.set(b.time, b);
-      this.mirror = [...map.values()].sort((a, b) => a.time - b.time);
+      const merged = [];
+      let i = 0, j = 0;
+      while (i < m.length && j < out.length) {
+        if (m[i].time < out[j].time) merged.push(m[i++]);
+        else {
+          if (m[i].time === out[j].time) i++;
+          merged.push(out[j++]);
+        }
+      }
+      this.mirror = merged.concat(m.slice(i), out.slice(j));
     }
     if (this.mirror.length > MIRROR_CAP) this.mirror = this.mirror.slice(this.mirror.length - MIRROR_CAP);
   }

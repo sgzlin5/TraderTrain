@@ -192,6 +192,7 @@ async function liveSourceReady(symbol, { timeout = 8000, tries = 2 } = {}) {
 
 /** 回放模式开关：关着的时候回放相关控件全部不出现 */
 async function applyReplayMode(on, opts = {}) {
+  if (!on && state.session?.isolatedDrawings && state._backtestReady) { updateStatus('当前回测会话需要保持回放模式'); return false; }
   if (!on && state.trade?.exam?.status === 'active' && !state._restoringExam) {
     updateStatus('考试进行中，请先完成考试');
     return false;
@@ -270,6 +271,7 @@ async function catchUpLive(newestTs) {
 
 /** 跳到最新 K 线：退出回放、回到实时边缘，并把实时采集拉起来 */
 async function jumpToLatest(opts = {}) {
+  if (state.session?.isolatedDrawings && state._backtestReady) { updateStatus('当前回测会话需要保持回放模式'); return null; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return null; }
   const p = state.profile;
   if (!p) { updateStatus('还没有行情数据', true); return null; }

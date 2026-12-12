@@ -468,9 +468,9 @@ export function syncTradeUI(snap) {
     const q = $id('ttQty');
     const modeEl = $id('ttQtyMode');
     if (modeEl) {
-      modeEl.disabled = !!s.exam;
+      modeEl.disabled = !!s.exam || !!s.futures;
       const contracts = modeEl.querySelector('option[value="contracts"]');
-      if (contracts) contracts.hidden = !s.exam;
+      if (contracts) contracts.hidden = !s.exam && !s.futures;
     }
     if (modeEl && modeEl.value !== s.qtyMode) modeEl.value = s.qtyMode;
     if (q && document.activeElement !== q) q.value = String(s.qtyMode === 'pct' ? s.pct : s.qty);
@@ -664,9 +664,9 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   // 恢复上次的权益 / 数量口径
   import('./db.js').then(async ({ kvGet }) => {
     const eq = await kvGet(KV_EQ);
-    if (ctxRef?.sim === sim && !sim.exam && Number.isFinite(Number(eq)) && Number(eq) > 0) sim.setEquity(eq);
+    if (ctxRef?.sim === sim && !sim.exam && !sim.contract && Number.isFinite(Number(eq)) && Number(eq) > 0) sim.setEquity(eq);
     const q = await kvGet(KV_QTY);
-    if (ctxRef?.sim === sim && !sim.exam && q && q.mode) sim.setQtyMode(q.mode, q.value);
+    if (ctxRef?.sim === sim && !sim.exam && !sim.contract && q && q.mode) sim.setQtyMode(q.mode, q.value);
     syncTradeUI();
   }).catch(() => {});
 

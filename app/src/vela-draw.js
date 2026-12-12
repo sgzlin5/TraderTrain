@@ -56,7 +56,7 @@ export class DrawLayerV {
     this._wire();
   }
 
-  key() { return `draw:${this.symbol}:${this.periodKey}`; }
+  key() { return this.sessionId ? `draw-session:${this.sessionId}:${this.symbol}:${this.periodKey}` : `draw:${this.symbol}:${this.periodKey}`; }
 
   _wire() {
     if (this._wired || !this.chart) return;

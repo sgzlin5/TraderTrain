@@ -69,7 +69,7 @@ function paint() {
   let journalText = null, journalCls = '';
   if (trades.length) {
     try {
-      const examSim = state.pfController?.sim;
+      const examSim = state.pfController?.sim || state.trade;
       const rec = examSim?.exam?.switches?.length ? { ok: null, reason: 'mixed contracts' } : journalReconcile(trades, {
         ...journalReportSpec(examSim, state.profile),
         initialBalance: initial
@@ -107,7 +107,10 @@ function paint() {
     $('reportHint').textContent = `考试账户 · ${sym} · ${sim.micro ? 'Micro' : '标准'} $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
       `规则 ${sim.exam.riskPolicy || 'v1'} · 数据 ${span}`;
   } else if ($('reportHint')) {
-    $('reportHint').textContent = '曲线按平仓时间排序；基准线是初始资金。';
+    const trade = state.trade;
+    $('reportHint').textContent = trade?.futures
+      ? `回测账户 · ${trade.symbol} · ${trade.micro ? 'Micro' : '标准'} $${trade.contract.pointValue}/点 · 单边 $${trade.fee.toFixed(2)}`
+      : '曲线按平仓时间排序；基准线是初始资金。';
   }
 
   const canvas = $('reportEquity');

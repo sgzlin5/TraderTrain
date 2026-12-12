@@ -75,15 +75,15 @@ body{
 /* ---------- 通用控件 ---------- */
 /* 排除 Vela 原生绘图工具栏（.vela-dtb-*）：它按自己的几何算高亮框，
    通用 button 的 padding/border/active 位移会让高亮与图标错位（点击后“漂移”） */
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell){
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell){
   font:var(--fs-sm)/1 var(--sans);letter-spacing:.25px;color:var(--muted);white-space:nowrap;
   background:var(--tint);border:1px solid var(--line-strong);border-radius:3px;
   padding:8px 11px;cursor:pointer;
   transition:color .15s,border-color .15s,background .15s;
 }
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell):hover{color:var(--cyan);border-color:var(--accent-line);background:var(--accent-soft)}
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell):active{transform:translateY(.5px)}
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-hit):not(.vela-dtb-cell):focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):hover{color:var(--cyan);border-color:var(--accent-line);background:var(--accent-soft)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):active{transform:translateY(.5px)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
 button.primary{background:var(--ice);border-color:var(--ice);color:var(--ink);font-weight:600}
 button.primary:hover{background:#cdf5ff;border-color:#cdf5ff;color:var(--ink)}
 button.ok{color:var(--up);border-color:rgba(95,227,192,.42);background:rgba(95,227,192,.07)}
@@ -1400,6 +1400,12 @@ body.desk .ws-brand{display:flex;align-items:center;gap:7px;padding-right:10px;b
 body.desk .ws-brand .logo{width:18px;height:18px;border-radius:4px}
 body.desk .ws-brand b{font-size:13px;font-weight:600;letter-spacing:.2px}
 body.desk .ws-brand em{font-style:normal;font-size:10px;color:var(--muted);letter-spacing:.6px}
+body.desk .ws-home{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 8px;
+  border:1px solid transparent;border-radius:6px;color:var(--muted);font-size:12px;text-decoration:none;white-space:nowrap;flex:none}
+body.desk .ws-home svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+body.desk .ws-home:hover{color:var(--text);background:var(--hover)}
+body.desk .ws-home:focus-visible{outline:2px solid var(--vela-accent,#2962ff);outline-offset:2px}
+body.desk .ws-home[aria-disabled="true"]{opacity:.5;pointer-events:none}
 body.desk .ws-tab{display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:5px;
   border:1px solid var(--line);background:var(--surface);font-size:12px}
 body.desk .ws-tab b{color:var(--gold,#f0b429);font-weight:600}
