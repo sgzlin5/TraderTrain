@@ -387,11 +387,18 @@ export async function runSplitAudit() {
   await cells[1].app.switchPeriod('5m');
   const cursor = start + 100 * 60000;
   await app.replay.setStart(cursor, { enter: true });
+  const loads = cells[1].app.stats.loads;
   const inspect = () => ({ primary: app.replay.cursor, secondaryVisible: cells[1].app.chart.replay.state.cursorTime,
     secondaryReported: cells[1].replay.cursor, secondaryBar: cells[1].app.lastBar() });
   const before = inspect(), steps = await app.replay.step(1), after = inspect();
   assert(before.secondaryBar.close === 4100, 'initial secondary bar disclosed future');
   assert(steps === 1 && after.primary === cursor + 60000 && after.secondaryBar.close === 4101, 'secondary bar is not aligned with the primary cursor');
+  for (let i = 2; i <= 7; i++) {
+    assert(await app.replay.step(1) === 1 && cells[1].replay.cursor === cursor + i * 60000,
+      'secondary replay lost the clock at a higher-timeframe boundary');
+    assert(cells[1].app.lastBar()?.close === (4100 + i), 'secondary replay revealed the wrong partial candle');
+  }
+  assert(cells[1].app.stats.loads === loads, 'secondary replay reloaded an already-covered window');
   return JSON.stringify({ before, steps, after });
 }
 
@@ -427,12 +434,35 @@ export async function runPeriodAudit() {
   const app = window.__APP__, cursor = start + 102 * 60000;
   await app.replay.setStart(cursor, { enter: true });
   await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'period audit cursor');
-  document.querySelector('#periods button[data-key="5m"]').click();
-  await waitFor(() => app.app.periodKey === '5m', 'period switched');
-  await new Promise(resolve => setTimeout(resolve, 900));
+  const choose = key => document.querySelector(`#periods button[data-key="${key}"]`).onclick();
+  const loads = app.app.stats.loads;
+  await choose('5m');
+  assert(app.app.stats.loads === loads + 1, 'switching the replay period reloaded twice');
   assert(app.replay.cursor === cursor && app.app.lastBar()?.timestamp === cursor - 2 * 60000 && app.app.lastBar()?.close === 2001.02, 'period switch failed to restore the forming bar');
-  return JSON.stringify({ requestedCursor: cursor, replayCursor: app.replay.cursor,
-    state: app.app.chart.replay.state, lastBar: app.app.lastBar(), visibleLast: app.app.bars.allBars().at(-1), expectedClose: 2001.02 });
+  const first = choose('1h');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await Promise.all([first, choose('5m')]);
+  assert(app.app.periodKey === '5m' && app.draw.periodKey === '5m' &&
+    app.tabs.find(tab => tab.id === app.activeTab)?.period === '5m', 'rapid switching saved the wrong period');
+  await choose('1m');
+  const end = start + 1499 * 60000;
+  const [next] = await app.replay.source.nextBars(end, 1);
+  await app.replay.setStart(end, { enter: true });
+  const primary = app.replay.primary, onTick = primary.onTick, revealed = [];
+  primary.onTick = (...args) => { revealed.push(args[0].timestamp); onTick(...args); };
+  try {
+    assert(await app.replay.step(1) === 1 && app.replay.cursor === next.timestamp, 'ordinary replay did not cross the gap');
+  } finally {
+    primary.onTick = onTick;
+  }
+  const known = app.app.bars.allBars();
+  assert(revealed.length === 1 && revealed[0] === next.timestamp &&
+    known.length === 1 && known[0].timestamp === next.timestamp, 'gap rebuild carried stale candles or disclosed future ones');
+  await waitFor(() => {
+    const view = app.app.chart.getVisibleRange();
+    return view && view.from <= next.timestamp && view.to >= next.timestamp;
+  }, 'replay viewport shows the first candle after the gap');
+  return 'PASS: period switching, rapid selection, and the ordinary gap viewport';
 }
 
 export async function runDashboard() {
