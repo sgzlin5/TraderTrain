@@ -293,6 +293,35 @@ function wsOptions(tabId = null) {
 }
 
 /** 分屏时点某格的品种标签 → 选这一格要看的品种 */
+
+/** 换格品种后把全局状态跟上：主图（第 1 格）换品种 = 整个应用换品种。
+ *  以前只换了格子里的图表，state.profile / 左上角品种 / 回放器 / 下单面板还指着旧档案，
+ *  表现就是「切了没反应，只有新建图表才行」。 */
+async function syncGlobalToCell(i, prof) {
+  const ws = state.workspace;
+  const cell = ws?.cells?.[i];
+  if (!cell || !prof) return;
+  if (i === 0) {
+    state.profile = prof;
+    if (ws) ws.profile = prof;
+    try { await kvSet('ui:profile', prof.id); } catch (e) { logErr('cellSymbol:kv', e); }
+    if ($('symbol')) $('symbol').textContent = prof.symbol;
+    try { if (state.pine) state.pine.symbol = prof.symbol; } catch {}
+    try { state.replay = cell.replay; } catch {}
+    try { state.replay?.setEmitter?.((snap) => { renderReplay(snap); updateStatus(); }); } catch {}
+    try { setTradeUIApp(cell.app); } catch (e) { logErr('cellSymbol:trade', e); }
+  }
+  const tag = cell.el?.querySelector('.cell-tag');
+  if (tag) tag.textContent = `${prof.symbol} · ${cell.app.periodKey.toUpperCase()}`;
+  syncTabSymbols();
+  await saveTabs();
+  try { updateAsOf(); } catch {}
+  try { detectVolume(); } catch {}
+  try { refreshLegend?.(); } catch {}
+  bindActiveCell();
+  updateStatus(`已切到 ${prof.symbol}`);
+}
+
 function openCellSymbolPicker(i) {
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
@@ -328,10 +357,9 @@ function openCellSymbolPicker(i) {
       menu.hidden = true;
       if (!prof) return;
       updateStatus(`第 ${i + 1} 格切到 ${prof.symbol}…`);
-      await state.workspace.setCellSymbol(i, prof);
-      syncTabSymbols();
-      await saveTabs();
-      updateStatus(`第 ${i + 1} 格：${prof.symbol} · ${state.workspace.cells[i].app.periodKey.toUpperCase()}`);
+      const ok = await state.workspace.setCellSymbol(i, prof);
+      if (ok === false) { updateStatus(`切换到 ${prof.symbol} 失败`); return; }
+      await syncGlobalToCell(i, prof);
     };
   });
   const close = (e) => {
@@ -2172,7 +2200,6 @@ async function loadProfile(profile) {
   state.profile = profile;
   try { await kvSet('ui:profile', profile.id); } catch {}
   if (state.pine) state.pine.symbol = profile.symbol;
-  if ($('symbol')) $('symbol').textContent = profile.symbol;
   // ---- 多图工作区（分屏）：默认按上次的分屏布局，格子周期可各自不同 ----
   const split = (await kvGet('ui:split')) || { key: '1', periods: null };
   state.wsLayout = split.key || '1';
@@ -2182,7 +2209,13 @@ async function loadProfile(profile) {
   const tabsSaved = (await kvGet('ui:tabs')) || null;
   if (Array.isArray(tabsSaved) && tabsSaved.length) {
     const uniq = [...new Map(tabsSaved.map(t => [t.id, t])).values()];   // 去掉历史重复
-    for (const t of uniq) await createTab({ ...t, restore: true });
+    // 换品种时，存档里的格子品种属于「上一个档案」：照搬会把新档案又盖回旧品种，
+    // 表现就是标题变了、图还是旧品种（实测：点加载 NQ，标签 NQ、K 线仍是黄金）。
+    for (const t of uniq) {
+      const syms = Array.isArray(t.symbols) ? t.symbols : null;
+      const stale = syms && syms.some(id => id && id !== profile.id);
+      await createTab({ ...t, ...(stale ? { symbols: syms.map(() => profile.id) } : {}), restore: true });
+    }
   } else {
     await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods });
   }
@@ -2192,6 +2225,7 @@ async function loadProfile(profile) {
   state.app.applyPrecisionFromData();
   // 换品种时 tab 会恢复上次的可见区间，那是上一个品种的时间轴：落在新数据范围外就一根 K 线都画不出来
   // （症状：右侧价格轴还停在旧品种的价位、主图空白）。这里把窗口夹回新档案的数据范围。
+  if ($('symbol')) $('symbol').textContent = profile.symbol;    // 只在真正装好后改标题
   try { state.app.stopOlderWatch?.(); } catch (e) { logErr('loadProfile:stopOlder', e); }
   try {
     const last = profile.last ?? profile.chunks?.at(-1)?.last;
