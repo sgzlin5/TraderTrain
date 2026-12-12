@@ -27,6 +27,25 @@ export async function setup() {
   return 'fixture ready';
 }
 
+export async function prepareHomeNavigation() {
+  const app = window.__APP__;
+  const home = document.getElementById('wsHome');
+  assert(home && home.getAttribute('href') === 'dashboard.html', 'home control is missing');
+  assert(getComputedStyle(home).display !== 'none' && home.getBoundingClientRect().width > 0, 'home control is not visible');
+  const cursor = start + 100 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'home test cursor');
+  document.getElementById('btnPfPreview').click();
+  await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'home test exam panel');
+  document.getElementById('pfMode').value = 'current';
+  document.getElementById('pfPreviewCreate').click();
+  await waitFor(() => app.pfController?.sim, 'home test exam');
+  document.getElementById('ttBuy').click();
+  assert(app.trade.pos, 'home test position did not open');
+  globalThis.sessionStorage.setItem('home-exam-id', app.pfController.writer.record.id);
+  return 'exam active';
+}
+
 export async function run() {
   await waitFor(() => window.__UI_READY__, 'application boot');
   await waitFor(() => document.body.dataset.uiKit === 'on', 'Vela theme host');

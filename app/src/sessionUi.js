@@ -10,17 +10,20 @@ import { fmtTs, fmtDay } from './fmt.js';
 import { fmtPrice } from './instruments.js';
 import { TradeSim } from './trade.js';
 import { PropFirmTrade } from './propFirmTrade.js';
+import { FuturesTrade } from './futuresTrade.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
 let $ = (id) => document.getElementById(id);
 let store = null;
+let enableReplay = null;
 let MB = (n) => +(n / 1048576).toFixed(1);
 
 export function initSessionUi(deps) {
   state = deps.state;
   if (deps.$) $ = deps.$;
   if (deps.store) store = deps.store;
+  if (deps.applyReplayMode) enableReplay = deps.applyReplayMode;
   if (deps.MB) MB = deps.MB;
 }
 
@@ -42,7 +45,11 @@ async function activateAccount(ses, { price = null } = {}) {
       trade = new PropFirmTrade({ startTs: exam.startTs, micro: !!ses.account.micro, onChange: trade.onChange });
       state.trade = trade;
       state.onTradeInstanceChanged?.(trade);
-    } else if (!exam && trade instanceof PropFirmTrade) {
+    } else if (!exam && ses.account?.kind === 'futures' && !(trade instanceof FuturesTrade)) {
+      trade = new FuturesTrade({ symbol: ses.account.symbol, micro: ses.account.micro, fee: ses.account.fee, equity: ses.account.equity, onChange: trade.onChange });
+      state.trade = trade;
+      state.onTradeInstanceChanged?.(trade);
+    } else if (!exam && ses.account?.kind !== 'futures' && (trade instanceof PropFirmTrade || trade instanceof FuturesTrade)) {
       trade = new TradeSim({ onChange: trade.onChange });
       state.trade = trade;
       state.onTradeInstanceChanged?.(trade);
@@ -58,6 +65,18 @@ async function activateAccount(ses, { price = null } = {}) {
     state._tradeSeen = trade.trades.length;
     state._tradeSessionId = ses.id;
     state.prevPos = trade.pos;
+    for (const tab of state.tabs || []) {
+      for (const cell of tab.ws?.cells || []) {
+        if (!cell.draw) continue;
+        const nextSessionId = ses.isolatedDrawings ? ses.id : null;
+        if (cell.draw.sessionId === nextSessionId) continue;
+        clearTimeout(cell.draw._persistTimer);
+        await cell.draw.persist();
+        cell.draw.sessionId = nextSessionId;
+        cell.app.chart?.drawings?.fromJSON({ version: 1, drawings: [] });
+        await cell.draw.load();
+      }
+    }
   } finally { state._restoringTrade = false; }
 }
 
@@ -112,7 +131,7 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
 })[ch]);
 
 function renderStats(session) {
-  const st = computeStats(session.trades);
+  const st = computeStats(session.trades, session.initialCapital || 100000);
   const cell = (v, label) => `<div class="s"><b>${v}</b><span>${label}</span></div>`;
   $('statBox').innerHTML = [
     cell(st.count, '笔数'),
@@ -180,10 +199,26 @@ async function renderSessionList() {
     open.onclick = async () => {
       const full = await store.get(s.id);
       if (!full) return;
+      if (full.profileId && full.profileId !== state.profile?.id) { const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return; }
       await state._tradeSave;
+      state.replay?.pause();
+      state._backtestReady = false;
+      if (full.isolatedDrawings) $('chart').style.visibility = 'hidden';
       state.session = full;
       await store.setActive(full.id);
       await activateAccount(full);
+      if (full.isolatedDrawings) {
+        try {
+          if (state.app.periodKey !== '1m') await state.app.switchPeriod('1m');
+          if (!state.replayMode) await enableReplay?.(true, { silent: true });
+          const cursor = full.cursor ?? full.startTs;
+          if (await state.replay.setStart(cursor, { enter: true, skipAccountNavigation: true }) === false || state.app.lastBar()?.timestamp !== cursor) throw new Error('无法恢复回测游标');
+          state.replayCfg = full.replayCfg || state.replayCfg;
+          if ($('rpMode')) { $('rpMode').value = state.replayCfg.kind; $('rpMode').dispatchEvent(new Event('change')); }
+          state._backtestReady = true;
+          $('chart').style.visibility = '';
+        } catch (error) { if ($('stMsg')) $('stMsg').textContent = `恢复回测失败：${error.message}`; return; }
+      }
       $('sessName').value = full.name;
       $('sessNote').value = full.note || '';
       await renderSession();

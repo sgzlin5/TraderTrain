@@ -39,15 +39,16 @@ function installChartCompat(chart, app) {
 export class VelaChartApp extends ChartCompat {
   /** 图表内核标记（selftest / 功能探测用） */
   isVela = true;
-  constructor(container, profile) {
+  constructor(container, profile, { period = '1m', replayStart = null } = {}) {
     super();                            // 派生自 ChartCompat（兼容面基类，无构造参数）
     this.container = container;
     this.profile = profile;
     this.source = new BarSource(profile);
-    this.periodKey = '1m';
+    this.periodKey = PERIODS.some(p => p.key === period) ? period : '1m';
     // 有实时段时默认锚在实时边缘，否则锚在历史末尾（开盘即最新）——与旧版一致
     const liveEnd = profile.live?.last || 0;
-    this.anchor = liveEnd > (profile.last || 0) ? liveEnd : profile.last;
+    this.initialReplayAnchor = Number.isFinite(replayStart) && replayStart >= profile.first && replayStart <= profile.last ? replayStart : null;
+    this.anchor = this.initialReplayAnchor ?? Math.max(profile.last || 0, liveEnd);
     this.depth = 20000;                 // 回放窗口深度（0.11 起允许 20k：1m≈14 天，堆 ~1 MB）
     this.chart = null;
     this.feed = null;          // 自定义 MarketDataFeed（store 锚定可见窗口）
@@ -147,13 +148,15 @@ export class VelaChartApp extends ChartCompat {
     this.chart = new Vela(this.container, {
       theme: velaTheme(),
       locale: 'zh-Hans',
-      animations: { zoom: 180, pan: true, autoScale: true, intro: false, liveBar: false },   // [P5] 官方同款滚轮缩放缓动 + 惯性平移；intro 首绘揭示保持关闭
+      animations: { zoom: 35, pan: true, intro: false, liveBar: false },
       drawings: { toolbar: true },   // [P5] 官方原生绘图工具栏（工具全集 + 设置弹窗 + 撤销重做）
-      live: true                        // [R15] 重开实测：干净 profile 下再做一次首跑门控验证
+      live: true,                       // [R15] Pine 首跑依赖 feed 的合成首 tick
+      ...this._marketWindow(this.anchor)
     }, { dataFeed: this.feed });
     this._theme = buildVelaTheme(velaTheme());     // 主题对象基线：setStyles 在它上面盖用户改的涨跌色/网格
     installChartCompat(this.chart, this);
-    await this.reloadWindow(this.anchor);
+    await this.chart.historyComplete();
+    this._recordWindow(this.anchor);
     // 容器尺寸变化兜底（Vela 自带观察，这里只防面板开合的极端情况）
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => { try { this.chart.resize(); } catch {} });
@@ -164,9 +167,7 @@ export class VelaChartApp extends ChartCompat {
     return this.chart;
   }
 
-  /** 按 anchor 重建窗口。同身份 setMarket 不会重取数（实测：store 永锚实时尾），
-   *  所以已加载过时先用一个廉价中间周期切走身份，再切回来 —— feed.load(cfg) 携带
-   *  visibleRange，store 由我们的返回值锚定在请求窗口（实测 15 ms 级 + 一次中间浅载）。 */
+  /** 按 anchor 重建窗口。force 直接重读当前周期，无需切到另一个周期再切回来。 */
   async reloadWindow(anchorTs, { identity = false } = {}) {
     this._suppressOlder = true;
     this._reloading = (this._reloading || 0) + 1;
@@ -177,24 +178,27 @@ export class VelaChartApp extends ChartCompat {
     }
   }
 
-  async _reloadWindow(anchorTs, { identity = false } = {}) {
+  _marketWindow(anchorTs) {
     const span = periodSpanMs(this.periodKey);
     const page = this.pageFor(this.periodKey);
-    const t0 = performance.now();
-    if (!identity && this._loadedOnce) {
-      // 中间身份：真实周期（不能用 2m 这类未登记周期 —— span 会回退 1m），浅 store 即弃
-      const alt = this.periodKey === '1m' ? '5m' : '1m';
-      await this.chart.setMarket({ timeframe: alt, bars: 400 });
-      try { await this.chart.historyComplete(); } catch {}
-    }
-    await this.chart.setMarket({
+    return {
       symbol: this.profile.symbol,
       timeframe: this.periodKey,
       bars: this.depth,
       visibleRange: { from: anchorTs - page * span, to: anchorTs + span - 1 }
-    });
+    };
+  }
+
+  async _reloadWindow(anchorTs, { identity = false } = {}) {
+    const t0 = performance.now();
+    await this.chart.setMarket({ ...this._marketWindow(anchorTs), force: !identity });
     try { await this.chart.historyComplete(); } catch {}   // 深度回填落地后再继续（防乱序/镜像未齐）
-    this._loadedOnce = true;
+    this._recordWindow(anchorTs);
+    return performance.now() - t0;
+  }
+
+  _recordWindow(anchorTs) {
+    const span = periodSpanMs(this.periodKey);
     // 只有新窗口真的覆盖了 anchor 才认这次锚点：重灌可能被 setMarket 的身份缓存挡掉，
     // 那时窗口没动、anchor 却被推走 → app.bars 一根都取不到（实测：换品种后主图空白、
     // 右侧价格轴还停在上一个品种）。覆盖不到就保留旧锚并记一次 miss。
@@ -209,7 +213,6 @@ export class VelaChartApp extends ChartCompat {
     };
     this._markLoaded(this.feed.length);
     if (this._onInit) { const f = this._onInit; this._onInit = null; f(this.feed.length); }
-    return performance.now() - t0;
   }
 
   /** 窗口右端定到 ts 并重灌（回放起点 / 跳转 / 回退共用）——语义同旧 seek */
@@ -255,29 +258,54 @@ export class VelaChartApp extends ChartCompat {
    *  Vela 0.11 的 feed 只有 load（整窗）+ loadRange（尾部续传），左拉不会自己取历史
    *  （实测：panBy 之后 feed.calls 为空、镜像首根不变）——只能按新锚重建窗口。 */
   startOlderWatch() {
-    if (this._olderTimer || typeof setInterval !== 'function') return;
-    // 只有「用户真的动了图」（滚轮/拖拽/方向键）才允许向前翻页。纯轮询会在换档案、
-    // 恢复旧缩放这些非用户操作时刻触发，把 anchor 一路推到窗口之外，主图整片空白。
-    const mark = () => { this._userPanAt = performance.now(); };
-    this._olderMarks = ['wheel', 'pointerdown', 'touchstart', 'keydown'];
-    this._olderMarkFn = mark;
-    for (const e of this._olderMarks) this.container?.addEventListener?.(e, mark, { passive: true });
-    this._olderTimer = setInterval(() => { this._checkOlder(); }, 400);
+    if (this._olderEvents || !this.container) return;
+    const events = new AbortController();
+    const opts = { passive: true, capture: true, signal: events.signal };
+    let drag = null;
+    const mark = () => {
+      this._userPanAt = performance.now();
+      clearTimeout(this._olderTimer);
+      this._olderTimer = setTimeout(() => {
+        this._olderTimer = null;
+        this._checkOlder();
+      }, 200);
+    };
+    this.container.addEventListener('wheel', mark, opts);
+    this.container.addEventListener('pointerdown', event => {
+      if (event.button === 0 && event.isPrimary) drag = { id: event.pointerId, x: event.clientX, moved: false };
+    }, opts);
+    this.container.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId || Math.abs(event.clientX - drag.x) < 4) return;
+      drag.x = event.clientX;
+      drag.moved = true;
+      this._draggingHistory = true;
+      mark();
+    }, opts);
+    const finish = event => {
+      if (event.type !== 'blur' && event.pointerId !== drag?.id) return;
+      if (drag?.moved) mark();
+      drag = null;
+      this._draggingHistory = false;
+    };
+    const win = this.container.ownerDocument.defaultView;
+    for (const type of ['pointerup', 'pointercancel', 'blur']) win.addEventListener(type, finish, opts);
+    this._olderEvents = events;
   }
 
   stopOlderWatch() {
-    if (this._olderTimer) { clearInterval(this._olderTimer); this._olderTimer = null; }
-    if (this._olderMarkFn) {
-      for (const e of this._olderMarks || []) this.container?.removeEventListener?.(e, this._olderMarkFn);
-      this._olderMarkFn = null;
-    }
+    if (this._olderTimer) { clearTimeout(this._olderTimer); this._olderTimer = null; }
+    this._olderEvents?.abort();
+    this._olderEvents = null;
+    this._userPanAt = null;
+    this._draggingHistory = false;
   }
 
   async _checkOlder() {
     const m = this.feed?.mirror, c = this.chart;
     if (!m?.length || !c || this._suppressOlder || this._olderBusy || this._reloading || this.canLoadOlder?.() === false) return;
-    if (performance.now() - (this._olderAt || 0) < 250) return;
-    if (!this._userPanAt || performance.now() - this._userPanAt > 1500) return;   // 没有用户操作，不自动翻页
+    const idle = performance.now() - (this._userPanAt ?? -Infinity);
+    if (this._draggingHistory || idle < 180 || idle > 1200) return;
+    if (c.replay?.state?.playing || this.isReplayPlaying?.()) return;
     let vr = null;
     try { vr = c.getVisibleRange(); } catch { return; }
     const from = vr?.from;
@@ -295,11 +323,20 @@ export class VelaChartApp extends ChartCompat {
     if (from > first + span * 120) return;               // 距窗口起点还远（2 小时 1m 跑道）
     const oldest = this.profile?.first ?? first;
     if (first <= oldest + span * 2) return;                      // 档案最老就在这儿了
-    this._olderBusy = true; this._olderAt = performance.now();
+    const replayCursor = c.replay?.state?.cursorTime;
+    // One refill per gesture. SetMarket replaces the series, so keep it out of the
+    // drag itself and restore the user's view after the earlier bars arrive.
+    this._userPanAt = null;
+    this._olderBusy = true;
     const before = first;
     try {
       // 一次多取几屏：步长太小 → 每拖一点就再等一轮，体感就是「总要等 1~2 秒」。
-      await this.reloadWindow(from - span * this.pageFor(this.periodKey) * 2);
+      await this.reloadWindow(Math.max(oldest, from - span * this.pageFor(this.periodKey) * 2));
+      const after = this.feed?.mirror?.[0]?.time;
+      if (!this._userPanAt && after < before && c === this.chart &&
+          (replayCursor == null || c.replay?.state?.cursorTime === replayCursor)) {
+        c.setVisibleRange(vr);
+      }
     } catch (e) {
       console.warn('[vela:older]', e?.message || e);
     } finally {

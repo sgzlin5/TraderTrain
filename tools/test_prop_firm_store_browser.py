@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
 
 
-async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False):
+async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False):
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
         if screenshot:
             await ws.send(json.dumps({'id': 999, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
@@ -67,12 +67,12 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
         run_name = 'runPeriodAudit' if audit_period else 'runSymbolAudit' if audit_symbol else 'runHealAudit' if audit_heal else 'runSplitAudit' if audit_split else 'runDashboard' if dashboard else 'runSplit' if split else 'runGapFailure' if gap_fail else 'runGap' if gap else 'runGc' if gc else 'run'
         await evaluate(2, f"import('{module}').then(m => m.{setup_name}())")
         await ws.send(json.dumps({'id': 3, 'method': 'Page.navigate', 'params': {'url':
-            await evaluate(4, "location.origin + '/app/dashboard.html'" if dashboard else "location.origin + '/app/index.html'")}}))
+            await evaluate(4, "location.origin + '/app/dashboard.html'" if dashboard or new_backtest else "location.origin + '/app/index.html'")}}))
         while True:
             if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 3: break
         for request_id in range(200, 400):
             try:
-                ready = "location.pathname === '/app/dashboard.html' && document.body.dataset.ui === 'vela'" if dashboard else "location.pathname === '/app/index.html' && window.__UI_READY__ === true"
+                ready = "location.pathname === '/app/dashboard.html' && document.body.dataset.ui === 'vela'" if dashboard or new_backtest else "location.pathname === '/app/index.html' && window.__UI_READY__ === true"
                 if await evaluate(request_id, ready):
                     break
             except (KeyError, RuntimeError): pass
@@ -80,6 +80,173 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
         else:
             diagnostic = await evaluate(601, "({stage:window.__BOOT_STAGE__,error:window.__BOOT_ERR__,url:location.href,ready:document.readyState})")
             raise RuntimeError(f'Application boot timed out: {diagnostic}')
+        if new_backtest:
+            result = await evaluate(690, """(() => {
+              document.getElementById('dbNewRun').click();
+              const dialog=document.querySelector('.db-new-dialog');
+              if (!dialog?.open) throw Error('new backtest dialog did not open');
+              return {open:dialog.open};
+            })()""")
+            if not result.get('open'): raise RuntimeError('dialog did not open')
+            if screenshot:
+                await ws.send(json.dumps({'id': 691, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
+                while True:
+                    shot = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    if shot.get('id') == 691: break
+                screenshot.write_bytes(base64.b64decode(shot['result']['data']))
+            await evaluate(6910, """(async () => {
+              const start=document.getElementById('newRunStart'), previous=start.value;
+              start.value='1900-01-01T00:00'; document.getElementById('newRunForm').requestSubmit();
+              for (let i=0; i<40 && document.getElementById('newRunError').hidden; i++) await new Promise(r=>setTimeout(r,25));
+              if (document.getElementById('newRunError').hidden || !document.querySelector('.db-new-dialog').open) throw Error('invalid start was accepted');
+              start.value=previous;
+            })()""")
+            await evaluate(692, """(() => {
+              document.getElementById('newRunName').value='浏览器回测';
+              document.getElementById('newRunTag').value='测试策略';
+              document.getElementById('newRunCapital').value='25000';
+              document.getElementById('newRunMicro').click();
+              document.getElementById('newRunFee').value='0.50';
+              document.getElementById('newRunForm').requestSubmit();
+              return true;
+            })()""")
+            for request_id in range(900, 1100):
+                try:
+                    if await evaluate(request_id, "location.pathname.endsWith('/index.html') && window.__UI_READY__ === true"): break
+                except (KeyError, RuntimeError): pass
+                await asyncio.sleep(0.1)
+            else:
+                diagnostic = await evaluate(1101, "({url:location.href,error:document.getElementById('newRunError')?.textContent,stage:window.__BOOT_STAGE__,status:document.getElementById('stMsg')?.textContent})")
+                raise RuntimeError('new backtest navigation timed out: ' + json.dumps(diagnostic))
+            state = await evaluate(1102, """(() => { const s=window.__APP__, t=s.trade;
+              return {name:s.session?.name,tag:s.session?.tags?.[0],isolated:s.session?.isolatedDrawings,
+                capital:t?.equity,kind:t?.accountSnapshot()?.kind,micro:t?.micro,fee:t?.fee,point:t?.contract?.pointValue,
+                start:s.session?.startTs,cursor:s.replay?.cursor,period:s.app?.periodKey,replay:s.replayMode,
+                drawingKey:s.workspace?.active?.draw?.key(),status:document.getElementById('stMsg')?.textContent,
+                windowLoads:s.app.stats.loads, marketLoads:s.app.feed.calls.filter(c => !c.fn).map(c=>c.tf),
+                futureVisible:s.app.bars.allBars().some(bar=>bar.timestamp>s.replay.cursor)}; })()""")
+            if not (state.get('name') == '浏览器回测' and state.get('tag') == '测试策略' and state.get('isolated') and
+                    state.get('capital') == 25000 and state.get('kind') == 'futures' and state.get('micro') and
+                    state.get('fee') == 0.5 and state.get('point') == 10 and state.get('cursor') == state.get('start') and
+                    state.get('period') == '1m' and state.get('replay') and state.get('drawingKey', '').startswith('draw-session:') and
+                    state.get('windowLoads') == 1 and state.get('marketLoads') == ['1m'] and not state.get('futureVisible')):
+                raise AssertionError('new backtest settings were not applied: ' + json.dumps(state, ensure_ascii=False))
+            isolation = await evaluate(11020, """(async () => { const s=window.__APP__, old=s.session, cell=s.workspace.active;
+              const p=s.app.lastBar();
+              cell.app.chart.drawings.add('hline', {anchors:[{time:p.timestamp,price:p.close}]});
+              await cell.draw.persist();
+              const {SessionStore}=await import('/app/src/session.js'), {activateAccount}=await import('/app/src/sessionUi.js');
+              const store=new SessionStore(), other=await store.create({symbol:old.symbol,name:'另一会话',startTs:old.startTs,period:'1m'});
+              other.isolatedDrawings=true; other.account=structuredClone(old.account); await store.save(other);
+              s.session=other; await activateAccount(other);
+              const otherCount=cell.app.chart.drawings.toJSON().drawings.length;
+              s.session=old; await activateAccount(old); await store.setActive(old.id);
+              return {otherCount,restoredCount:cell.app.chart.drawings.toJSON().drawings.length}; })()""")
+            if isolation.get('otherCount') != 0 or isolation.get('restoredCount') != 1:
+                raise AssertionError('drawings are not isolated across sessions: ' + json.dumps(isolation))
+            before_reload = await evaluate(1103, """(async () => { const s=window.__APP__, t=s.trade, b=s.app.lastBar();
+              t.setQty(2); if (!t.openMarket('long', b.close, b).ok) throw Error('cannot open futures position');
+              if (await s.replay.step(2) !== 2) throw Error('backtest did not advance');
+              await s._tradeSave;
+              return {cursor:s.replay.cursor, realized:t.realized, qty:t.pos?.qty}; })()""")
+            await evaluate(11030, 'window.__newBacktestReloadMarker = true')
+            await ws.send(json.dumps({'id': 1104, 'method': 'Page.reload'}))
+            while True:
+                if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 1104: break
+            for request_id in range(1105, 1305):
+                try:
+                    if await evaluate(request_id, "!window.__newBacktestReloadMarker && window.__UI_READY__ === true"): break
+                except (KeyError, RuntimeError): pass
+                await asyncio.sleep(0.1)
+            else: raise RuntimeError('new backtest reload timed out')
+            restored = await evaluate(1306, """(() => { const s=window.__APP__, t=s.trade;
+              return {cursor:s.replay.cursor, visible:s.app.lastBar()?.timestamp, realized:t.realized,
+                qty:t.pos?.qty, capital:t.equity, point:t.contract?.pointValue, chartVisible:document.getElementById('chart').style.visibility}; })()""")
+            if not (restored.get('cursor') == before_reload.get('cursor') == restored.get('visible') and
+                    restored.get('qty') == before_reload.get('qty') == 2 and restored.get('realized') == before_reload.get('realized') == -1 and
+                    restored.get('capital') == 25000 and restored.get('point') == 10 and restored.get('chartVisible') != 'hidden'):
+                raise AssertionError('new backtest did not restore account and cursor: ' + json.dumps(restored))
+            print('PASS: new backtest creates and restores its isolated micro account and replay cursor')
+            return
+        if home_navigation:
+            await evaluate(700, "import('/tools/test_prop_firm_app_browser.mjs').then(m => m.prepareHomeNavigation())")
+            await evaluate(701, "document.getElementById('wsHome').click(); true")
+            for request_id in range(720, 820):
+                try:
+                    if await evaluate(request_id, "location.pathname.endsWith('/dashboard.html') && document.readyState === 'complete'"): break
+                except (KeyError, RuntimeError): pass
+                await asyncio.sleep(0.1)
+            else: raise RuntimeError('home navigation timed out')
+            saved = await evaluate(821, """import('/app/src/propFirmStore.js').then(async m => {
+              const exam = await m.getActiveExam();
+              return {id: exam?.id, expected: sessionStorage.getItem('home-exam-id'), position: exam?.account?.position || exam?.account?.pos};
+            })""")
+            if not saved or saved.get('id') != saved.get('expected') or not saved.get('position'):
+                raise AssertionError('exam position was not saved before navigating home: ' + json.dumps(saved))
+            print('PASS: home navigation saves the active exam and opens the dashboard')
+            return
+        if drawing_geometry:
+            # Use real CDP pointer input: dispatchEvent does not activate CSS :active.
+            rect = await evaluate(701, """(() => {
+              const button = document.querySelector('.vela-dtb-cell .vela-dtb-arrow');
+              if (!button) throw Error('drawing toolbar arrow not found');
+              const cell = button.closest('.vela-dtb-cell').getBoundingClientRect();
+              const box = button.getBoundingClientRect();
+              return {cellX:cell.x+cell.width/2, cellY:cell.y+cell.height/2, x:box.x+box.width/2, y:box.y+box.height/2};
+            })()""")
+            async def mouse(request_id, kind, x, y, button='none', buttons=0):
+                await ws.send(json.dumps({'id': request_id, 'method': 'Input.dispatchMouseEvent', 'params': {
+                    'type': kind, 'x': x, 'y': y, 'button': button, 'buttons': buttons, 'clickCount': 1 if button == 'left' else 0}}))
+                while True:
+                    if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == request_id: break
+            await mouse(702, 'mouseMoved', rect['cellX'], rect['cellY'])
+            await mouse(703, 'mouseMoved', rect['x'], rect['y'])
+            measure = """(() => { const e = document.querySelector('.vela-dtb-cell .vela-dtb-arrow');
+              const b = e.getBoundingClientRect(), c = e.closest('.vela-dtb-cell').getBoundingClientRect();
+              return {top:b.top, height:b.height, cellCenter:c.top+c.height/2, transform:getComputedStyle(e).transform}; })()"""
+            before = await evaluate(704, measure)
+            await mouse(705, 'mousePressed', rect['x'], rect['y'], 'left', 1)
+            pressed = await evaluate(706, measure)
+            await mouse(707, 'mouseReleased', rect['x'], rect['y'], 'left', 0)
+            opened = await evaluate(708, "document.querySelector('.vela-dtb-cell .vela-dtb-arrow').closest('.vela-dtb-cell').classList.contains('vela-open')")
+            print('drawing arrow geometry:', json.dumps({'before': before, 'pressed': pressed}))
+            if abs(before['top'] - pressed['top']) > 0.5 or abs(pressed['top'] + pressed['height']/2 - pressed['cellCenter']) > 1:
+                raise AssertionError('drawing toolbar arrow moved away from its center while pressed')
+            if not opened: raise AssertionError('drawing toolbar menu did not open')
+            details = await evaluate(709, """(() => { const e = document.querySelector('.vela-dtb-flyout .vela-dtb-item');
+              const badge = e?.querySelector('.vela-dtb-badge'), s = e && getComputedStyle(e);
+              const r = e?.getBoundingClientRect(), b = badge?.getBoundingClientRect();
+              return {label:e?.getAttribute('aria-label'), height:r?.height, badgeHeight:b?.height,
+                paddingTop:s?.paddingTop, paddingBottom:s?.paddingBottom, border:s?.borderTopWidth,
+                background:s?.backgroundColor, itemTop:r?.top, itemBottom:r?.bottom, badgeTop:b?.top, badgeBottom:b?.bottom}; })()""")
+            print('drawing menu item geometry:', json.dumps(details))
+            groups = await evaluate(711, """(() => [...document.querySelectorAll('.vela-dtb-cell .vela-dtb-arrow')].map(e => {
+              const cell=e.closest('.vela-dtb-cell'), a=e.getBoundingClientRect(), c=cell.getBoundingClientRect();
+              return {group:cell.dataset.group || 'magnet', offset:Math.round((a.top+a.height/2-c.top-c.height/2)*100)/100};
+            }))()""")
+            print('drawing toolbar arrow offsets:', json.dumps(groups))
+            if any(abs(g['offset']) > 1 for g in groups): raise AssertionError('a drawing toolbar arrow is not centered')
+            floating = await evaluate(710, """(async () => {
+              const app = window.__APP__.app, bars = app.bars.allBars(), d = app.chart.drawings;
+              const a = bars.at(-60), b = bars.at(-20);
+              const rec = d.add('trendline', {anchors:[{time:a.timestamp,price:a.close},{time:b.timestamp,price:b.close}]});
+              d.openSettings(rec.id);
+              await new Promise(r => setTimeout(r, 400));
+              return [...document.querySelectorAll('.vela-dpop button')].slice(0, 5).map(e => {
+                const s = getComputedStyle(e); return {class:e.className, tip:e.dataset.tip, inline:e.getAttribute('style'),
+                  height:s.height, padding:s.padding, background:s.backgroundColor, border:s.borderTopWidth}; });
+            })()""")
+            print('drawing floating controls:', json.dumps(floating))
+            float_rect = await evaluate(712, """(() => { const e=document.querySelector('.vela-dpop button.vela-dpop-btn[data-tip="Styles"]');
+              if (!e) return null; const r=e.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()""")
+            if float_rect:
+                await mouse(713, 'mouseMoved', float_rect['x'], float_rect['y'])
+                await mouse(714, 'mousePressed', float_rect['x'], float_rect['y'], 'left', 1)
+                transform = await evaluate(715, "getComputedStyle(document.querySelector('.vela-dpop button.vela-dpop-btn[data-tip=Styles]')).transform")
+                await mouse(716, 'mouseReleased', float_rect['x'], float_rect['y'], 'left', 0)
+                print('drawing floating pressed transform:', transform)
+            print('PASS: drawing toolbar arrow stays centered and opens its menu')
+            return
         print(await evaluate(5, f"import('{module}').then(m => m.{run_name}())"))
         if passing or gc or gap or drill or split or gap_fail or dashboard or audit_split or audit_heal or audit_symbol or audit_period: return
         if screenshot:
@@ -118,6 +285,9 @@ def main():
     parser.add_argument('--audit-heal', action='store_true')
     parser.add_argument('--audit-symbol', action='store_true')
     parser.add_argument('--audit-period', action='store_true')
+    parser.add_argument('--drawing-geometry', action='store_true')
+    parser.add_argument('--home-navigation', action='store_true')
+    parser.add_argument('--new-backtest', action='store_true')
     parser.add_argument('--drill', action='store_true', help='offline end-to-end drill (replay → bracket → report → journal → migration)')
     args = parser.parse_args()
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
@@ -137,10 +307,16 @@ def main():
         try:
             port_file = pathlib.Path(profile) / 'DevToolsActivePort'
             for _ in range(100):
-                if port_file.exists(): break
+                try:
+                    lines = port_file.read_text().splitlines()
+                    if lines:
+                        port = lines[0]
+                        break
+                except (FileNotFoundError, PermissionError):
+                    pass
                 if chrome.poll() is not None: raise RuntimeError('Chrome exited before starting')
                 time.sleep(0.1)
-            port = port_file.read_text().splitlines()[0]
+            else: raise RuntimeError('Chrome did not publish its debugging port')
             page = None
             for _ in range(100):
                 with urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=5) as response:
@@ -150,8 +326,8 @@ def main():
                 time.sleep(0.1)
             if page is None: raise RuntimeError('Chrome did not load the test origin')
             screenshot = cache / 'pf-browser-preview.png' if args.screenshot else None
-            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period, screenshot,
-                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period))
+            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period or args.drawing_geometry or args.home_navigation or args.new_backtest, screenshot,
+                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period, args.drawing_geometry, args.home_navigation, args.new_backtest))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

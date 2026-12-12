@@ -52,9 +52,9 @@ export function calendarByDay(trades) {
  * R 不用 Journal 的：0.1.0 期货 realizedR 不含合约乘数（已知 100R 偏差），R 仍取本地初损。
  */
 export function journalReportSpec(sim, profile) {
-  const symbol = sim?.exam?.symbol || profile?.symbol || 'LOCAL';
-  const contract = sim?.exam ? pfContractFor(symbol, sim.micro) : null;
-  return { symbol, pointValue: contract?.pointValue ?? 1, feePerSide: contract?.fee ?? 0 };
+  const symbol = sim?.exam?.symbol || sim?.symbol || profile?.symbol || 'LOCAL';
+  const contract = sim?.exam ? pfContractFor(symbol, sim.micro) : sim?.futures ? sim.contract : null;
+  return { symbol, pointValue: contract?.pointValue ?? 1, feePerSide: sim?.futures ? sim.fee : contract?.fee ?? 0 };
 }
 
 export function journalReconcile(trades, opts = {}) {

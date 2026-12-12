@@ -206,10 +206,8 @@ export class ReplayV {
     try { return !r.state.active; } catch { return false; }
   }
 
-  /** 设定回放起点：窗口重建（store 锚到 ts）。回放激活时要先 stop 干净退出 ——
-   *  周期往返会把回放 carry-over 到新市场（实测进入 cursorTime:null/remaining:0 的僵死态），
-   *  重建后再 start 重进。 */
-  async setStart(ts, { enter = true, skipAccountNavigation = false } = {}) {
+  /** 设定回放起点。启动时可复用已经按起点读取的窗口。 */
+  async setStart(ts, { enter = true, skipAccountNavigation = false, reuseLoadedWindow = false } = {}) {
     this.pause();
     if (enter && !skipAccountNavigation && ts < this.cursor && accountNavigator) await accountNavigator(this.cursor, ts, this);
     const previousCursor = this.cursor;
@@ -225,8 +223,12 @@ export class ReplayV {
     const r = this.app.chart?.replay;
     // enter=false = 宿主退出回放/追实时：先挂 parked，seek 期间 Vela 续上回放也不会被封顶
     this.app.replayParked = !enter;
-    await this._stopReplayHard(r);
-    await this.app.seek(ts);
+    const useLoaded = reuseLoadedWindow && enter && r && !r.state.active && this.spanMs === 60_000 &&
+      this.app.anchor === ts && this.app.feed?.barAt(ts) && r.bounds?.last > ts;
+    if (!useLoaded) {
+      await this._stopReplayHard(r);
+      await this.app.seek(ts);
+    }
     // 关键：设起点后**必须进回放态**，否则 store 里游标右侧那段「跑道」会直接画出来
     // （症状：随机起点一按，未来 K 线全露）。退出回放/实时追窗这类调用传 { enter:false }。
     if (r && enter) {

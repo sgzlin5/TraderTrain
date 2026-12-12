@@ -62,7 +62,7 @@ export function tradesToCsv(trades) {
 }
 
 export function sessionToJson(session) {
-  const stats = computeStats(session.trades);
+  const stats = computeStats(session.trades, session.initialCapital || 100000);
   return JSON.stringify({ ...session, stats, exportedAt: new Date().toISOString() }, null, 1);
 }
 
@@ -237,7 +237,7 @@ export class SessionStore {
     await kvSet(`session:${session.id}`, session);
     const list = await this.list();
     const i = list.findIndex(x => x.id === session.id);
-    const st = computeStats(session.trades || []);
+    const st = computeStats(session.trades || [], session.initialCapital || 100000);
     const brief = {
       id: session.id, symbol: session.symbol, name: session.name,
       createdAt: session.createdAt, endedAt: session.endedAt,

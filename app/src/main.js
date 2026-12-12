@@ -180,7 +180,19 @@ const TAB_PERIODS = ['1m', '5m', '15m', '1h'];
 function wsOptions(tabId = null) {
   return {
     canLoadOlder: () => !state.pfController && !state._pfTransition && !state._pfSwitching,
-    canSeek: () => {
+    canSeek: (ts, opts = {}) => {
+      if (state.session?.isolatedDrawings && state._backtestReady && opts.enter === false && !state._restoringExam) {
+        updateStatus('当前回测会话需要保持回放模式');
+        return false;
+      }
+      if (state.session?.isolatedDrawings && ts < state.session.startTs && !state._restoringExam) {
+        updateStatus('不能跳到本次回测起点之前，请新建回测');
+        return false;
+      }
+      if (state.session?.isolatedDrawings && state.session.accountTimelineFloor != null && ts <= state.session.accountTimelineFloor && !state._restoringExam) {
+        updateStatus('该时间早于可恢复的账户记录，请新建回测');
+        return false;
+      }
       if (state.challenge?.active && !state._restoringExam && !state._challengeStarting) {
         updateStatus('挑战进行中，不能跳转或倒退');
         return false;
@@ -276,6 +288,13 @@ function wsOptions(tabId = null) {
     },
     onChange: () => renderTools(),
     getStyles: () => resolveToolStyles(state.drawStyles, state.drawTemplates),
+    getDrawingSessionId: () => state.session?.isolatedDrawings ? state.session.id : null,
+    onCursor: (cursor, { enter } = {}) => {
+      const ses = state.session;
+      if (!enter || !state._backtestReady || !state.replayMode || state.pfController || !ses?.isolatedDrawings || !Number.isFinite(cursor) || cursor === ses.cursor || state.activeTab !== tabId) return;
+      ses.cursor = cursor;
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveCursor', e));
+    },
     onTick: (bar1m) => {
       state.trade?.onBar(bar1m);
       renderPfPreview();
@@ -360,6 +379,7 @@ function openCellSymbolPicker(i) {
       const prof = list.find(p => p.id === b.dataset.sym);
       menu.hidden = true;
       if (!prof) return;
+      if (i === 0 && state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return; }
       if (i === 0 && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
       updateStatus(`第 ${i + 1} 格切到 ${prof.symbol}…`);
       const ok = await state.workspace.setCellSymbol(i, prof);
@@ -389,7 +409,7 @@ async function createTab(opts = {}) {
   root.dataset.tab = id;
   $('tabPark').appendChild(root);
 
-  const ws = new Workspace(root, state.profile, wsOptions(id));
+  const ws = new Workspace(root, state.profile, { ...wsOptions(id), initialReplayAnchor: opts.replayStart });
   const tab = {
     id,
     name: opts.name || `图表 ${state.tabs.length + 1}`,
@@ -401,10 +421,9 @@ async function createTab(opts = {}) {
   };
   state.tabs.push(tab);
   const restoreProfiles = (tab.cellSymbols || []).map(id => (state.profiles || []).find(p => p.id === id) || null);
-  await ws.applyLayout(tab.layout, { periods: tab.periods, profiles: restoreProfiles });
-  if (tab.period && tab.period !== ws.cells[0].app.periodKey) {
-    await ws.cells[0].app.switchPeriod(tab.period);
-  }
+  const initialPeriods = tab.period ? [tab.period, ...(tab.periods || []).slice(1)] : tab.periods;
+  await ws.applyLayout(tab.layout, { periods: initialPeriods, profiles: restoreProfiles });
+  ws.opts.initialReplayAnchor = null;
   tab.period = ws.cells[0].app.periodKey;
   renderTabs();
   return tab;
@@ -2206,8 +2225,9 @@ function resetTabs() {
   const park = $('tabPark'); if (park) park.innerHTML = '';
 }
 
-async function loadProfile(profile) {
+async function loadProfile(profile, { replayStart } = {}) {
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
+  if (state.session?.isolatedDrawings && state.profile?.id !== profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
   if (state.profile?.id !== profile?.id && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const previousProfileId = state.profile?.id;
   try { if (state.live) { await state.live.stop(); state.live = null; paintLive({ state: 'idle' }); } } catch {}
@@ -2234,11 +2254,11 @@ async function loadProfile(profile) {
     // 表现就是标题变了、图还是旧品种（实测：点加载 NQ，标签 NQ、K 线仍是黄金）。
     for (const t of uniq) {
       const syms = Array.isArray(t.symbols) ? t.symbols : null;
-      const switchingProfile = previousProfileId && previousProfileId !== profile.id;
-      await createTab({ ...t, ...(switchingProfile && syms ? { symbols: syms.map((id, i) => i === 0 ? profile.id : id) } : {}), restore: true });
+      const switchingProfile = Number.isFinite(replayStart) || (previousProfileId && previousProfileId !== profile.id);
+      await createTab({ ...t, ...(switchingProfile && syms ? { symbols: syms.map((id, i) => i === 0 ? profile.id : id) } : {}), replayStart, restore: true });
     }
   } else {
-    await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods });
+    await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods, replayStart });
   }
   activateTab(state.tabs[0].id);
   window.__BOOT_STAGE__ = 'mounted';
@@ -2252,7 +2272,7 @@ async function loadProfile(profile) {
     const last = profile.last ?? profile.chunks?.at(-1)?.last;
     // 换档案一律回最新一根：旧档案恢复的缩放/可见区间落到新数据上会变成「1 根宽」的窗口，
     // 主图看着就是空白（实测换品种后右侧还挂着上一个品种的价格轴）。
-    if (last) await state.app.seek(last);
+    if (!Number.isFinite(replayStart) && last && state.app.anchor !== last) await state.app.seek(last);
   } catch (e) { logErr('loadProfile:anchorClamp', e); }
   setTimeout(() => { try { state.app.startOlderWatch?.(); } catch (e) { logErr('loadProfile:startOlder', e); } }, 1500);
   updateAsOf();
@@ -2317,7 +2337,7 @@ async function loadProfile(profile) {
   // 启动自动补缺口会联网（Dukascopy），已随在线下载一起停用。
 
   // 图表/回放对象就绪后再落实回放开关状态（这时 seek 才有意义）
-  try { await applyReplayMode(replayPref === true, { silent: true }); } catch (e) { logErr('replay:恢复', e); }
+  try { await applyReplayMode(Number.isFinite(replayStart) || replayPref, { silent: true }); } catch (e) { logErr('replay:恢复', e); }
   window.__BOOT_STAGE__ = 'replay';
 
   try { window.__A_wireSmc?.(state.app); } catch (e) { logErr('smc:wire', e); }   // [R14] SMC 层触发接线
@@ -2483,7 +2503,14 @@ function wireReplayModes() {
     $('rpStartHM').value = cfg.start;
     $('rpEndHM').value = cfg.end;
   };
-  const save = () => { try { kvSet('ui:replayMode', state.replayCfg); } catch {} };
+  const save = () => {
+    try { kvSet('ui:replayMode', state.replayCfg); } catch {}
+    const ses = state.session;
+    if (ses?.isolatedDrawings && state._backtestReady) {
+      ses.replayCfg = { ...state.replayCfg };
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveMode', e));
+    }
+  };
   mode.onchange = () => {
     state.replayCfg = normalizeReplayCfg({ ...state.replayCfg, kind: mode.value });
     sync(); save();
@@ -2512,7 +2539,7 @@ function wireReplayModes() {
   sync();
   (async () => {
     try {
-      const saved = await kvGet('ui:replayMode');
+      const saved = state.session?.isolatedDrawings ? state.session.replayCfg : await kvGet('ui:replayMode');
       if (saved && typeof saved === 'object') {
         state.replayCfg = normalizeReplayCfg({ ...state.replayCfg, ...saved });
         sync();
@@ -2599,6 +2626,7 @@ window.__TT_PICK_PROFILE__ = async (profileId) => {
   if (!prof) return false;
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return false; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
+  if (state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
   if (state.trade?.pos || state.trade?.orders?.some(o => !o.done)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const cells = state.workspace?.cells?.length || 1;
   if (cells > 1) {
@@ -2683,6 +2711,31 @@ const wireLive = (...a) => liveUi.wireLive(...a);
 
 async function boot() {
   window.__BOOT_STAGE__ = 'boot:start';
+  $('wsHome').addEventListener('click', async event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (state._pfTransition || state._homeNavigation) { updateStatus('请等待当前操作完成'); return; }
+    state._homeNavigation = true;
+    $('wsHome').setAttribute('aria-disabled', 'true');
+    try {
+      state.replay?.pause();
+      if (state.pfController) {
+        if (!state.pfController.writer) throw new Error('考试状态不可用，请重新进入考试后重试');
+        await state.pfController.writer.flush();
+        await state.pfController.close();
+      }
+      if (state._tradeSave) await state._tradeSave;
+      location.assign($('wsHome').href);
+    } catch (error) {
+      updateStatus(`返回首页失败：${error.message || error}`);
+      // close() releases the exam even when a pending write fails. Do not let
+      // a second click treat that closed writer as a successful save.
+      if (!state.pfController || state.pfController.writer) {
+        state._homeNavigation = false;
+        $('wsHome').removeAttribute('aria-disabled');
+      }
+    }
+  });
   // 宿主注入必须最早：下面 loadProfile() 就会调到 renderPineApplied / updateIndBadge。
   // Pine 面板先注入 —— 指标 UI 族拿的是它的 renderPineApplied。
   prefsUi.initPrefsUi({ state, $, updateStatus, renderReplay, applyChartThemeAll, applyThemePaneLayout, syncLayoutUI, toolsState, placeTools, placeAt });
@@ -2697,7 +2750,7 @@ async function boot() {
   liveUi.initLiveUi({ state, $, updateStatus, logErr, confirmDialog, resetForTest, updateAsOf, refreshTradeFloating });
   tradePanel.initTradePanel({ state, $, updateStatus, logErr, store, renderSession, renderShotList });
   archiveUi.initArchiveUi({ state, $, updateStatus, store, renderStats, renderPeriods, renderTrade, renderSession, exportSessionReport });
-  sessionUi.initSessionUi({ state, $, store, MB });
+  sessionUi.initSessionUi({ state, $, store, MB, applyReplayMode });
   indUi.initIndUi({
     state, $, updateStatus, renderAlerts, renderPineApplied, renderInputs, copyWindowShot, closeIndicatorPanel,
   });
@@ -2748,10 +2801,32 @@ async function boot() {
     $('ceGoData') && ($('ceGoData').onclick = () => { ce.hidden = true; $('btnData')?.click(); });
   }
 
+  const launchId = globalThis.sessionStorage.getItem('tt:new-backtest');
+  const launchSession = launchId ? await store.get(launchId) : null;
+  if (launchId && !launchSession) globalThis.sessionStorage.removeItem('tt:new-backtest');
+  const activeSession = launchSession || await store.get(await store.activeId());
+  const backtestSession = activeSession?.isolatedDrawings ? activeSession : null;
+  if (backtestSession) $('chart').style.visibility = 'hidden';
   if (state.profiles.length) {
     const lastId = await kvGet('ui:profile').catch(() => null);
-    const pick = state.profiles.find(p => p.id === lastId) || state.profiles[state.profiles.length - 1];
-    await loadProfile(pick);
+    const pick = state.profiles.find(p => p.id === backtestSession?.profileId) || state.profiles.find(p => p.id === lastId) || state.profiles[state.profiles.length - 1];
+    if (backtestSession && pick.id === backtestSession.profileId) await store.setActive(backtestSession.id);
+    await loadProfile(pick, { replayStart: pick.id === backtestSession?.profileId ? backtestSession.cursor ?? backtestSession.startTs : null });
+  }
+
+  if (backtestSession) {
+    try {
+      if (state.profile?.id !== backtestSession.profileId || state.session?.id !== backtestSession.id) throw new Error('找不到所选的行情或回测会话');
+      if (state.app.periodKey !== '1m') await state.app.switchPeriod('1m');
+      if (!state.replayMode) await applyReplayMode(true, { silent: true });
+      const target = backtestSession.cursor ?? backtestSession.startTs;
+      const ok = await state.replay.setStart(target, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: true });
+      if (ok === false || state.app.lastBar()?.timestamp !== target) throw new Error('无法恢复回测游标');
+      state.replayCfg = normalizeReplayCfg(backtestSession.replayCfg);
+      state._backtestReady = true;
+      $('chart').style.visibility = '';
+      globalThis.sessionStorage.removeItem('tt:new-backtest');
+    } catch (error) { updateStatus(`恢复回测失败：${error.message}`); }
   }
 
   window.__BOOT_STAGE__ = 'ui:bind';

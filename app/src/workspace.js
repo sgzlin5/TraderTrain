@@ -74,14 +74,14 @@ export class Workspace {
     const prof = profile || this.profile;
     const el = this._mkEl(i);
     el.style.visibility = 'hidden';
-    const app = new VelaChartApp(el, prof);
+    const app = new VelaChartApp(el, prof, { period, replayStart: this.opts.initialReplayAnchor });
     try {
     app.canLoadOlder = () => this.opts.canLoadOlder?.() !== false;
+    app.isReplayPlaying = () => this.multi?.playing === true || this.multi?._stepBusy === true;
     el.__ttApp = app;   // [vela P5] 主题切换经 DOM 找到每格图表
     registerChartRoot(app); // renderer may mount synchronously inside new Vela()
     await app.mount();
     wireSmcLayerTriggers(app);
-    if (period) await app.switchPeriod(period);
     await app.waitLoaded();
     const draw = new DrawLayerV(app.chart, {
       symbol: prof.symbol,
@@ -89,6 +89,7 @@ export class Workspace {
       onChange: () => this.opts.onChange?.(),
       getStyles: () => this.opts.getStyles?.()
     });
+    draw.sessionId = this.opts.getDrawingSessionId?.() || null;
     const pine = new PineManagerV(app.chart);
     const replay = new ReplayV(app, {
       canAdvance: () => this.opts.canAdvance?.() !== false,
@@ -128,7 +129,7 @@ export class Workspace {
     }
     // 多出来的格子先留着（切回时复用），只隐藏并暂停
     this.applyGrid(layout);
-    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance });
+    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
     if (this.activeIndex >= layout.cells) this.activeIndex = 0;
     this.setActive(this.activeIndex);
     return layout;
@@ -165,7 +166,7 @@ export class Workspace {
     cell.el.remove();
     fresh.el.style.visibility = '';
     this.applyGrid(layoutByKey(layout));
-    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance });
+    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
     // 新格的数据区间可能不覆盖当前游标：落到它自己的最后一根，避免“空图”
     const cur = this.multi.cursor;
     if (cur && profile.last && cur > profile.last) {
@@ -199,7 +200,7 @@ export class Workspace {
 
 /** 共享游标的回放控制：所有格子同步（每格按自己的周期聚合） */
 export class MultiReplay {
-  constructor(replays, { canSeek, canAdvance } = {}) {
+  constructor(replays, { canSeek, canAdvance, onCursor } = {}) {
     this.list = replays.filter(Boolean);
     this.playing = false;
     this.speed = 1;
@@ -207,6 +208,7 @@ export class MultiReplay {
     this._emit = null;
     this.canSeek = canSeek || (() => true);
     this.canAdvance = canAdvance || (() => true);
+    this.onCursor = onCursor || (() => {});
     this._stepBusy = false;
   }
 
@@ -241,6 +243,7 @@ export class MultiReplay {
       return false;
     }
     this._syncFailed = false;
+    this.onCursor(this.cursor, { enter: opts.enter !== false });
     this.emit();
     return true;
   }
@@ -262,7 +265,7 @@ export class MultiReplay {
           catch (error) { this._syncFailed = true; this.pause(); throw error; }
         }
       }
-      if (advanced) this.emit();
+      if (advanced) { this.onCursor(this.cursor, { enter: true }); this.emit(); }
       return advanced;
     } finally { this._stepBusy = false; }
   }
