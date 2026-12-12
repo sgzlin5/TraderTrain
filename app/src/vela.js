@@ -173,7 +173,7 @@ export class VelaChartApp extends ChartCompat {
     try { return await this._reloadWindow(anchorTs, { identity }); }
     finally {
       this._reloading = Math.max(0, (this._reloading || 1) - 1);
-      setTimeout(() => { this._suppressOlder = false; }, 250);
+      setTimeout(() => { this._suppressOlder = false; }, 120);
     }
   }
 
@@ -276,7 +276,7 @@ export class VelaChartApp extends ChartCompat {
   async _checkOlder() {
     const m = this.feed?.mirror, c = this.chart;
     if (!m?.length || !c || this._suppressOlder || this._olderBusy || this._reloading || this.canLoadOlder?.() === false) return;
-    if (performance.now() - (this._olderAt || 0) < 900) return;
+    if (performance.now() - (this._olderAt || 0) < 250) return;
     if (!this._userPanAt || performance.now() - this._userPanAt > 1500) return;   // 没有用户操作，不自动翻页
     let vr = null;
     try { vr = c.getVisibleRange(); } catch { return; }
@@ -291,13 +291,15 @@ export class VelaChartApp extends ChartCompat {
     // 这时再「向前翻页」会让 anchor 一路走到窗口之前 → 一根 K 线都画不出来（实测：主图空白、
     // 右侧还留着上一个品种的价格轴）。只在左缘正好压在窗口起点时才翻页。
     if (from < first) return;
-    if (from > first + span * 2) return;                         // 还没顶到左缘
+    // 留一段跑道就提前取：等真的顶到左缘再取，用户必然会看到 1~2 秒空白。
+    if (from > first + span * 120) return;               // 距窗口起点还远（2 小时 1m 跑道）
     const oldest = this.profile?.first ?? first;
     if (first <= oldest + span * 2) return;                      // 档案最老就在这儿了
     this._olderBusy = true; this._olderAt = performance.now();
     const before = first;
     try {
-      await this.reloadWindow(from - span * Math.round(this.pageFor(this.periodKey) * 0.5));
+      // 一次多取几屏：步长太小 → 每拖一点就再等一轮，体感就是「总要等 1~2 秒」。
+      await this.reloadWindow(from - span * this.pageFor(this.periodKey) * 2);
     } catch (e) {
       console.warn('[vela:older]', e?.message || e);
     } finally {
@@ -306,7 +308,7 @@ export class VelaChartApp extends ChartCompat {
       // 之外，图表整片空白，而且每次 400ms 都再撞一次。
       if (after == null || after >= before) this._olderMisses = (this._olderMisses || 0) + 1;
       else this._olderMisses = 0;
-      const backoff = this._olderMisses >= 2 ? 5000 : 500;
+      const backoff = this._olderMisses >= 2 ? 5000 : 120;
       setTimeout(() => { this._olderBusy = false; }, backoff);
     }
   }

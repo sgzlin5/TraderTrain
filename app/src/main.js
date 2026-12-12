@@ -669,7 +669,14 @@ function updateStatus(extra = '') {
   extra = extra || state.statusMsg || '';
   const app = state.app;
   if (!app) { $('stPeriod').textContent = '-'; $('stLoaded').textContent = '-'; $('stMsg').textContent = extra; return; }
-  const n = app.bars ? app.bars.length : 0;
+  let n = app.bars ? app.bars.length : 0;
+  // 自愈：窗口里有行情但业务取到 0 根 = anchor 落在窗口之外（换品种/恢复视图的各种路径都可能造成）。
+  // 直接把锚点拉回窗口最新一根，用户不用手动点「最新」。
+  if (n === 0 && (app.feed?.mirror?.length || 0) > 0 && !app._healing) {
+    app._healing = true;
+    try { Promise.resolve(app.seek(app.feed.mirror[app.feed.mirror.length - 1].time)).catch(() => {}); } catch {}
+    setTimeout(() => { app._healing = false; }, 1200);
+  }
   $('stPeriod').textContent = `周期 ${app.periodKey}`;
   $('stLoaded').textContent = `已加载 ${n} 根 · 读窗 ${app.stats.lastMs} ms`;
   $('stMsg').textContent = extra;

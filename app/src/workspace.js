@@ -153,6 +153,12 @@ export class Workspace {
     if (cur && profile.last && cur > profile.last) {
       try { await fresh.app.seek(profile.last); } catch {}
     }
+    // 旧格的缩放/可见区间对不上新数据时锚点会落在窗口外 —— 这里再兜一次，确保一换就有图
+    try {
+      const m = fresh.app.feed?.mirror || [];
+      const a = fresh.app.anchor;
+      if (m.length && (!(a >= m[0].time) || !(a <= m[m.length - 1].time))) await fresh.app.seek(profile.last || m[m.length - 1].time);
+    } catch {}
     this.setActive(this.activeIndex);
     this.opts.onCellsChanged?.();
     return true;
