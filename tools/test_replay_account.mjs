@@ -13,6 +13,20 @@ const chart = () => {
   return { replay: r, on(event, fn) { listeners.set(event, fn); } };
 };
 
+test('rebuilding a forming candle does not execute the same minute again', async () => {
+  const handlers = new Map();
+  let ticks = 0, replay;
+  const engine = { state: { active: false }, pause() {}, stop() { this.state.active = false; },
+    async start() { this.state.active = true; }, setTicks() {},
+    stepUpdate() { replay._tickMap.set(300000, [bar(360000)]); handlers.get('replay:tick')({ cursorTime: 300000, index: 0 }); return true; } };
+  const app = { profile: { last: 600000 }, periodKey: '5m', chart: { replay: engine, on: (name, fn) => handlers.set(name, fn) },
+    source: { prevBar: async () => bar(360000) }, seek: async () => {} };
+  replay = new ReplayV(app, { onTick: () => ticks++ });
+  await replay.setStart(360000, { skipAccountNavigation: true });
+  assert.equal(ticks, 0);
+  assert.equal(replay._rendered.close, 100);
+});
+
 test('rewinding with no at-time account snapshot forks an empty session before seek', async () => {
   const t = new TradeSim();
   const old = { id: 'old', symbol: 'XAUUSD', trades: [], shots: [], name: 'old' };
