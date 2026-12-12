@@ -115,11 +115,15 @@ export class ReplayV {
   _bindTicks() {
     const r = this.app.chart?.replay;
     if (!r || this.spanMs === 60_000) return;
-    const need = Math.ceil(this.spanMs / 60_000) + 2;
+    const span = this.spanMs;
+    const need = Math.ceil(span / 60_000) + 2;
     const startTs = this._startTs;
-    r.setTicks(async (bar, { end }) => {
+    const tickMap = this._tickMap;
+    r.setTicks(async (bar, { end, signal }) => {
       try {
+        end = Math.min(end, bar.time + span);
         const bars = await this.source.nextBars(bar.time - 1, need);
+        if (signal?.aborted) return [];
         const inSpan = bars.filter(b => b.timestamp >= bar.time && b.timestamp < end);
         if (startTs != null && bar.time <= startTs && startTs < end) {
           const pre = inSpan.filter(b => b.timestamp <= startTs);
@@ -133,14 +137,14 @@ export class ReplayV {
               close: pre[pre.length - 1].close,
               volume: pre.reduce((s, b) => s + (b.volume || 0), 0)
             };
-            this._tickMap.set(bar.time, [synth, ...rest]);
+            tickMap.set(bar.time, [synth, ...rest]);
             return [
               { price: synth.close, high: synth.high, low: synth.low, open: synth.open, volume: synth.volume },
               ...rest.map(b => ({ price: b.close, high: b.high, low: b.low, open: b.open, volume: b.volume }))
             ];
           }
         }
-        this._tickMap.set(bar.time, inSpan);
+        tickMap.set(bar.time, inSpan);
         return inSpan.map(b => ({ price: b.close, high: b.high, low: b.low, open: b.open, volume: b.volume }));
       } catch {
         return [];                      // 空列表 = 整根揭示（引擎文档语义）
@@ -184,9 +188,13 @@ export class ReplayV {
     const previous = await this.source.prevBar(st + 1);
     if (!previous || previous.timestamp < bucketStart) return;
     // _bindTicks folds the entire known portion into ONE synthetic tick.
-    // stepUpdate returns false while Vela asynchronously loads the tick source.
+    // Vela may accept the step before the tick source has delivered it.
+    const ticks = this._tickMap;
+    let requested = false;
     for (let i = 0; i < 200; i++) {
-      if (r.stepUpdate()) return;
+      if (!requested) requested = r.stepUpdate();
+      if (requested && this.cursor === previous.timestamp && ticks.get(bucketStart)?.[0]?.timestamp === previous.timestamp &&
+          (this._rendered?.timestamp === bucketStart || !r.state.active)) return;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     throw new Error('回放起点的分钟数据加载超时');
@@ -207,7 +215,7 @@ export class ReplayV {
   }
 
   /** 设定回放起点。启动时可复用已经按起点读取的窗口。 */
-  async setStart(ts, { enter = true, skipAccountNavigation = false, reuseLoadedWindow = false } = {}) {
+  async setStart(ts, { enter = true, skipAccountNavigation = false, reuseLoadedWindow = false, reuseReplayWindow = false, period } = {}) {
     this.pause();
     if (enter && !skipAccountNavigation && ts < this.cursor && accountNavigator) await accountNavigator(this.cursor, ts, this);
     const previousCursor = this.cursor;
@@ -217,31 +225,34 @@ export class ReplayV {
     let complete = false;
     this._seeking = true;
     try {
-    this.cursor = ts;
-    this._startTs = ts;
-    this.bucket = null;
-    const r = this.app.chart?.replay;
-    // enter=false = 宿主退出回放/追实时：先挂 parked，seek 期间 Vela 续上回放也不会被封顶
-    this.app.replayParked = !enter;
-    const useLoaded = reuseLoadedWindow && enter && r && !r.state.active && this.spanMs === 60_000 &&
-      this.app.anchor === ts && this.app.feed?.barAt(ts) && r.bounds?.last > ts;
-    if (!useLoaded) {
-      await this._stopReplayHard(r);
-      await this.app.seek(ts);
-    }
-    // 关键：设起点后**必须进回放态**，否则 store 里游标右侧那段「跑道」会直接画出来
-    // （症状：随机起点一按，未来 K 线全露）。退出回放/实时追窗这类调用传 { enter:false }。
-    if (r && enter) {
-      await r.start({ from: this._fromFor(ts) });
-      this._rendered = null; this._tickMap = new Map(); this._bindTicks();
-      await this._prebake();
-    } else if (r) {
-      // 退出回放这条路：seek 里的 setMarket 会按「换周期把回放续到新数据」把 active 又拉回来
-      // （Vela 原生行为），所以重建窗口之后必须再停一次 —— 且要停到"不再自己活过来"为止。
-      await this._stopReplayHard(r);
-    }
-    this.emit();
-    complete = true;
+      this.cursor = ts;
+      this._startTs = ts;
+      this.bucket = null;
+      const r = this.app.chart?.replay;
+      // Vela 可能在切换行情后恢复回放。退出时用 parked 保留实时视图。
+      this.app.replayParked = !enter;
+      const bounds = r?.bounds;
+      const from = this._fromFor(ts);
+      const canReuse = !period && enter && r && bounds;
+      const useLoaded = canReuse && reuseLoadedWindow && !r.state.active && this.spanMs === 60_000 &&
+        this.app.anchor === ts && this.app.feed?.barAt(ts) && bounds.last > ts;
+      const useReplay = canReuse && reuseReplayWindow && r.state.active && from >= bounds.first && from < bounds.last;
+      if (!useLoaded && !useReplay) {
+        await this._stopReplayHard(r);
+        if (period) this.app.periodKey = period;
+        await this.app.seek(ts);
+        if (this.app.dataError) throw this.app.dataError;
+      }
+      if (r && enter) {
+        await r.start({ from: this._fromFor(ts) });
+        this._rendered = null; this._tickMap = new Map(); this._bindTicks();
+        await this._prebake();
+      } else if (r) {
+        await this._stopReplayHard(r);
+      }
+      this.cursor = ts;
+      this.emit();
+      complete = true;
     } finally {
       this._seeking = false;
       if (complete) {
@@ -274,9 +285,16 @@ export class ReplayV {
       // 看起来就是按了没反应。step() 会把正在成形的桶直接收完，语义 = 旧版「前进一根」。
       let ok = r.step();
       if (!ok) {
-        if (!(await this._extendIfNeeded())) break;
-        ok = r.step();
+        const extension = await this._extendIfNeeded();
+        if (!extension) break;
+        ok = extension === 'revealed' || r.step();
         if (!ok) break;
+        const to = r.state.cursorTime;
+        const view = this.app.chart.getVisibleRange?.();
+        if (to != null && (!view || to < view.from || to > view.to)) {
+          const from = to - this.spanMs * this.app.pageFor(this.app.periodKey);
+          this.app.chart.setVisibleRange({ from, to });
+        }
       }
       advanced++;
     }
@@ -295,25 +313,23 @@ export class ReplayV {
     if (s.active && s.remaining > 0) return true;
     const last = this.app.profile.last || 0;
     if (!last || this.cursor + this.spanMs > last) return false;   // 真到头
-    let anchor = this.cursor;
-    let carry = null;
     if (this.spanMs === 60_000) {
-      // A time-based runway may contain no candles after a long data gap.
-      // Position the viewport just before the next actual candle, so it is
-      // loaded but still hidden until replay reveals it.
       const next = (await this.source.nextBars(this.cursor, 1))?.[0];
       if (!next || !this.canAdvance()) return false;
-      anchor = Math.max(this.cursor, next.timestamp - this.spanMs);
-      if (anchor > this.cursor) {
-        carry = await this.source.prevBar(this.cursor + 1);
-        if (!carry || carry.timestamp !== this.cursor || !this.canAdvance()) return false;
+      if (next.timestamp > this.cursor + this.spanMs) {
+        // Start the new window on the first real candle. Carrying the old
+        // candle across the gap makes Vela infer a multi-year bar interval.
+        await this.setStart(next.timestamp, { skipAccountNavigation: true });
+        const revealed = this.app.feed?.barAt(next.timestamp);
+        if (!revealed || !this.canAdvance()) return false;
+        this._rendered = revealed;
+        this.onTick(revealed, revealed);
+        return 'revealed';
       }
     }
     try { r.stop(); } catch {}                                      // 同 setStart：先退出再重建
-    this.app.replayCarryBar = carry;
-    try { await this.app.seek(anchor); }
+    try { await this.app.seek(this.cursor); }
     catch { return false; }
-    finally { this.app.replayCarryBar = null; }
     this.app.replayParked = false;
     await r.start({ from: this._fromFor(this.cursor) });
     this._rendered = null;

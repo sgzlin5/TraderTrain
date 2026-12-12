@@ -118,6 +118,7 @@ export class Workspace {
   /** 按布局同步格子数量（保留已有格子） */
   async applyLayout(key, { periods, profiles } = {}) {
     const layout = layoutByKey(key);
+    this.multi?.pause();
     this.layoutKey = layout.key;
 
     // 补格子
@@ -129,7 +130,7 @@ export class Workspace {
     }
     // 多出来的格子先留着（切回时复用），只隐藏并暂停
     this.applyGrid(layout);
-    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
+    this.multi = new MultiReplay(this.cells.slice(0, layout.cells).map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
     if (this.activeIndex >= layout.cells) this.activeIndex = 0;
     this.setActive(this.activeIndex);
     return layout;
@@ -166,7 +167,7 @@ export class Workspace {
     cell.el.remove();
     fresh.el.style.visibility = '';
     this.applyGrid(layoutByKey(layout));
-    this.multi = new MultiReplay(this.cells.map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
+    this.multi = new MultiReplay(this.cells.slice(0, layoutByKey(layout).cells).map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
     // 新格的数据区间可能不覆盖当前游标：落到它自己的最后一根，避免“空图”
     const cur = this.multi.cursor;
     if (cur && profile.last && cur > profile.last) {
@@ -248,9 +249,23 @@ export class MultiReplay {
     return true;
   }
 
+  async changePeriod(change) {
+    const pending = Promise.allSettled([this._periodChange, this._currentStep]).then(change);
+    this._periodChange = pending;
+    this.pause();
+    try { return await pending; }
+    finally { if (this._periodChange === pending) this._periodChange = null; }
+  }
+
   async step(n = 1) {
-    if (this._stepBusy || this._syncFailed || !this.canAdvance()) return 0;
+    if (this._stepBusy || this._periodChange || this._syncFailed || !this.canAdvance()) return 0;
     this._stepBusy = true;
+    this._currentStep = this._step(n);
+    try { return await this._currentStep; }
+    finally { this._stepBusy = false; this._currentStep = null; }
+  }
+
+  async _step(n) {
     try {
       let advanced = 0;
       for (let i = 0; i < n; i++) {
@@ -258,16 +273,20 @@ export class MultiReplay {
         if (!count) break;
         advanced += count;
         const c = this.primary.cursor;
-        for (const r of this.list.slice(1)) {
-          // Rebuild at the committed primary clock; revealing a complete higher
-          // timeframe bar here would disclose minutes the primary has not reached.
-          try { await r.setStart(c, { skipAccountNavigation: true }); }
-          catch (error) { this._syncFailed = true; this.pause(); throw error; }
-        }
+        // Restart each follower at the committed clock. Only refill followers
+        // whose loaded data can no longer form the requested candle.
+        const results = await Promise.allSettled(this.list.slice(1).map(r =>
+          r.setStart(c, { skipAccountNavigation: true, reuseReplayWindow: true })));
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
       }
       if (advanced) { this.onCursor(this.cursor, { enter: true }); this.emit(); }
       return advanced;
-    } finally { this._stepBusy = false; }
+    } catch (error) {
+      this._syncFailed = true;
+      this.pause();
+      throw error;
+    }
   }
 
   async back(n = 1) {
@@ -286,7 +305,7 @@ export class MultiReplay {
   msPerBar() { return Math.max(16, 260 / Math.max(0.25, this.speed)); }
 
   play() {
-    if (this.playing || !this.canAdvance()) return;
+    if (this.playing || this._periodChange || !this.canAdvance()) return;
     this.playing = true;
     this.emit();
     const tick = async () => {

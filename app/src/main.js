@@ -688,32 +688,44 @@ function renderPeriods() {
     b.className = p.key === state.app?.periodKey ? 'active' : '';
     b.onclick = async () => {
       if (state.pfController || state._pfTransition) { updateStatus('考试期间不能切换周期'); return; }
-      if (!state.app) return;
+      const ws = state.workspace, cell = ws?.active, replay = ws?.multi;
+      if (!cell || !replay) return;
       [...nav.children].forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       hideOvBar();
       const t0 = performance.now();
-      const replayCursor = state.replayMode ? state.replay?.cursor : null;
-      if (replayCursor != null) state.replay.pause();
-      await state.app.switchPeriod(p.key);
-      if (replayCursor != null) {
-        try { await state.workspace.active.replay.setStart(replayCursor, { skipAccountNavigation: true }); }
-        catch (error) { updateStatus(`切周期失败：${error.message}`); return; }
+      try {
+        await replay.changePeriod(async () => {
+          if (ws !== state.workspace || replay !== ws.multi || !ws.cells.includes(cell) ||
+              state.pfController || state._pfTransition || cell.app.periodKey === p.key) return;
+          if (state.replayMode && replay.cursor != null) {
+            await cell.replay.setStart(replay.cursor, { skipAccountNavigation: true, period: p.key });
+          } else {
+            await cell.app.switchPeriod(p.key);
+          }
+          if (!ws.cells.includes(cell)) return;
+          cell.draw.periodKey = p.key;
+          await cell.draw.load();
+          cell.el.querySelector('.cell-tag').textContent = `${cell.profile.symbol} · ${p.key.toUpperCase()}`;
+          const t = state.tabs.find(x => x.ws === ws);
+          if (t) {
+            t.periods = ws.cells.map(c => c.app.periodKey);
+            t.period = t.periods[0];
+            await saveTabs();
+          }
+          renderTabs();
+          if (ws !== state.workspace) return;
+          state.wsPeriods = ws.cells.map(c => c.app.periodKey);
+          kvSet('ui:split', { key: state.wsLayout, periods: state.wsPeriods });
+          updateStatus(`切周期 ${p.label} · ${Math.round(performance.now() - t0)} ms`);
+          markDirty();
+          schedulePineRefresh();
+        });
+      } catch (error) {
+        if (ws === state.workspace) updateStatus(`切周期失败：${error.message}`);
+      } finally {
+        if (ws === state.workspace) renderPeriods();
       }
-      if (state.replay) state.replay.bucket = null;
-      if (state.draw) { state.draw.periodKey = p.key; await state.draw.load(); }
-      if (state.workspace) {
-        const cell = state.workspace.active;
-        if (cell) cell.el.querySelector('.cell-tag').textContent = `${cell.profile?.symbol || state.profile?.symbol || ''} · ${p.key.toUpperCase()}`;
-        state.wsPeriods = state.workspace.cells.map(c => c.app.periodKey);
-        kvSet('ui:split', { key: state.wsLayout, periods: state.wsPeriods });
-        const t = state.tabs.find(x => x.id === state.activeTab);
-        if (t) { t.period = p.key; saveTabs(); }
-        renderTabs();
-      }
-      updateStatus(`切周期 ${p.label} · ${Math.round(performance.now() - t0)} ms`);
-      markDirty();
-      schedulePineRefresh();
     };
     nav.appendChild(b);
   }
