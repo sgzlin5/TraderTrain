@@ -7,6 +7,13 @@
 export const RECORD_BYTES = 28;
 export const PRICE_SCALE = 1000;
 
+export function quantizePrice(price, scale = PRICE_SCALE) {
+  const value = Math.round(price * scale);
+  if (!Number.isFinite(price) || !Number.isFinite(scale) || scale <= 0 || value < -2147483648 || value > 2147483647)
+    throw new RangeError(`价格 ${price} 超出定点格式可表示范围（scale=${scale}）`);
+  return value;
+}
+
 /** 字段字节偏移（热循环里直接用，避免每根建对象） */
 export const FIELD = { TS: 0, OPEN: 8, HIGH: 12, LOW: 16, CLOSE: 20, VOLUME: 24 };
 
@@ -43,11 +50,13 @@ export function encode(bars, scale = PRICE_SCALE) {
   bars.forEach((b, i) => {
     const o = i * RECORD_BYTES;
     dv.setBigInt64(o + FIELD.TS, BigInt(Math.trunc(b.timestamp)), true);
-    dv.setInt32(o + FIELD.OPEN, Math.round(b.open * scale), true);
-    dv.setInt32(o + FIELD.HIGH, Math.round(b.high * scale), true);
-    dv.setInt32(o + FIELD.LOW, Math.round(b.low * scale), true);
-    dv.setInt32(o + FIELD.CLOSE, Math.round(b.close * scale), true);
-    dv.setFloat32(o + FIELD.VOLUME, Number(b.volume) || 0, true);
+    dv.setInt32(o + FIELD.OPEN, quantizePrice(b.open, scale), true);
+    dv.setInt32(o + FIELD.HIGH, quantizePrice(b.high, scale), true);
+    dv.setInt32(o + FIELD.LOW, quantizePrice(b.low, scale), true);
+    dv.setInt32(o + FIELD.CLOSE, quantizePrice(b.close, scale), true);
+    const volume = b.volume == null ? 0 : Number(b.volume);
+    if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(Math.fround(volume))) throw new RangeError('成交量无效');
+    dv.setFloat32(o + FIELD.VOLUME, volume, true);
   });
   return buf;
 }

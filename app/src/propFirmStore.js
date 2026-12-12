@@ -131,6 +131,7 @@ function atomic(db, perform) {
 
 export async function createExam(record) {
   const data = structuredClone(record);
+  data.schema = EXAM_SCHEMA;
   validateRecord(data);
   if (data.account.exam.status !== 'active') throw new ExamStoreError('INVALID', '新考试必须处于进行中');
   const db = await openDB();

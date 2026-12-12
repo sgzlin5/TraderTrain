@@ -1,11 +1,11 @@
-:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#090d12;color:#e2e8ed}
+:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#151619;color:#d1d4dc}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:flex;flex-direction:column}
-header{display:flex;gap:18px;align-items:center;min-height:52px;padding:10px 18px;border-bottom:1px solid #27313b;flex-wrap:wrap}
-header a{color:#91cfe6;text-decoration:none} header span{font-size:12px;color:#9babb9}
-.controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px 18px}
-label{display:grid;gap:5px;font-size:12px;color:#aab7c1}
-select,input,button{font:inherit;color:#e2e8ed;background:#111a23;border:1px solid #34414d;border-radius:5px;padding:7px 9px}
-button{cursor:pointer}button:hover:not(:disabled){border-color:#7ac5df}button:disabled{cursor:not-allowed;opacity:.45}
-#status{font-size:12px;color:#9babb9;margin:0;padding:0 18px 8px;min-height:22px}
+.tt-native-header{display:flex;gap:18px;align-items:center;min-height:44px;padding:8px 16px;border-bottom:1px solid #2a2b30;flex-wrap:wrap}
+.tt-native-header a{color:#38c0fd;text-decoration:none} .tt-native-header span{font-size:12px;color:#868a96}
+.controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:8px 16px}
+.controls label{display:grid;gap:5px;font-size:12px;color:#868a96}
+.controls :is(select,input,button){font:12px system-ui,"Microsoft YaHei",sans-serif;color:#d1d4dc;background:#1c1d20;border:1px solid #2a2b30;border-radius:4px;padding:7px 9px}
+.controls button{cursor:pointer}.controls button:hover:not(:disabled){background:#34353b}.controls button:disabled{cursor:not-allowed;opacity:.45}
+#status{font-size:12px;color:#868a96;margin:0;padding:0 16px 8px;min-height:22px}
 #status.error{color:#ff8888} #nativeChart{position:relative;min-height:280px;flex:1}

@@ -4,6 +4,7 @@ import { getProfiles, kvGet } from './db.js';
 import { HISTORY_KEY } from './challenge.js';
 import { instrumentRows, dailyCard, subtitle, fmtDay, fmtR } from './dashboardModel.js';
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
+import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
 
 const $ = id => document.getElementById(id);
 const money = v => {
@@ -139,27 +140,32 @@ function paintDaily(history) {
 function paintMeta(build) {
   const box = $('dbMeta');
   if (!box) return;
+  const toggleTheme = async button => {
+    const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
+    applyThemeMode(next);
+    button.textContent = next === 'light' ? '☀' : '☾';
+    await saveTheme(next);
+  };
   if (!uiEnabled) {
     box.innerHTML = `<span class="db-badge">本地模式</span>
       <button class="db-icon" id="dbTheme" title="切换明暗">☾</button>
       <span class="db-build" id="dbBuild">${build}</span>`;
     $('dbTheme')?.addEventListener('click', () => {
-      document.body.classList.toggle('light');
-      $('dbTheme').textContent = document.body.classList.contains('light') ? '☀' : '☾';
+      toggleTheme($('dbTheme'));
     });
     return;
   }
   const mode = createBadge({ text: '本地模式', variant: 'outline' });
-  const themeBtn = createButton({ text: '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
+  const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
   const kbd = build ? createKbd({ text: build }) : null;
   box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []));
   themeBtn.el.addEventListener('click', () => {
-    document.body.classList.toggle('light');
-    themeBtn.el.textContent = document.body.classList.contains('light') ? '☀' : '☾';
+    toggleTheme(themeBtn.el);
   });
 }
 
 async function boot() {
+  applyThemeMode(await loadTheme());
   let profiles = [];
   let history = [];
   try { profiles = await getProfiles(); } catch { profiles = []; }

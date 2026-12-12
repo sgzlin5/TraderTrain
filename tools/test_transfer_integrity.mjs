@@ -4,6 +4,8 @@ import { parseCsv, parseHeader } from '../app/src/csvparse.js';
 import * as db from '../app/src/db.js';
 import { importData, exportData, peekData } from '../app/src/transfer.js';
 import { importCsvSources, appendCsvSources } from '../app/src/ingest.js';
+import { decode, encode } from '../app/src/record.js';
+import { BarSource } from '../app/src/source.js';
 
 // Isolated, in-memory IndexedDB subset: never opens the user's browser profile.
 const stores = { chunks: new Map(), kv: new Map(), live: new Map(), blobs: new Map() };
@@ -85,6 +87,36 @@ test('time-only full datetime and separate Chinese columns remain compatible', (
   parseCsv('时间,开盘,最高,最低,收盘\n2026-01-02 03:04:05,1,2,0,1\n', { onRow: r => rows.push(r) });
   parseCsv('日期,时间,开盘,最高,最低,收盘\n2026.01.03,04:05:06,1,2,0,1\n', { onRow: r => rows.push(r) });
   assert.deepEqual(rows.map(r => r.ts), [Date.UTC(2026, 0, 2, 3, 4, 5), Date.UTC(2026, 0, 3, 4, 5, 6)]);
+});
+
+test('CSV rejects missing or inconsistent OHLC and negative volume', () => {
+  const rows = [];
+  const result = parseCsv('datetime,open,high,low,close,volume\n2026-01-02 00:00, ,2,0,1,1\n2026-01-02 00:01,1,0,2,1,1\n2026-01-02 00:02,1,2,0,1,-1\n2026-01-02 00:03,1,2,0,1,3', { onRow: row => rows.push(row) });
+  assert.equal(result.skipped, 3);
+  assert.equal(rows.length, 1);
+});
+
+test('price overflow is rejected before binary storage', async () => {
+  assert.throws(() => encode([{ timestamp: 1, open: 2147483.648, high: 2147483.648, low: 1, close: 1 }]), /超出/);
+  reset();
+  await assert.rejects(importCsvSources([{ name: 'BIG.csv', getText: async () => 'datetime,open,high,low,close\n2026-01-02 00:00,2147483.648,2147483.648,1,1' }]), /超出/);
+  assert.equal((await db.getProfiles()).length, 0);
+});
+
+test('duplicate minute retains last input row', async () => {
+  reset();
+  const csv = 'datetime,open,high,low,close\n2026-01-02 00:00,100,100,100,100\n2026-01-02 00:00,200,200,200,200\n2026-01-02 00:01,201,201,201,201';
+  const profile = await importCsvSources([{ name: 'TEST.csv', getText: async () => csv }]);
+  assert.equal(profile.dupeTimestamps, 1);
+  assert.equal(decode(await db.getChunk(profile.chunks[0].key))[0].close, 200);
+});
+
+test('invalid persisted OHLC fails closed before loading or aggregation', async () => {
+  reset();
+  const bytes = encode([{ timestamp: Date.UTC(2007, 9, 4, 13, 57), open: 5864.25, high: 5864.25, low: 5867.5, close: 5864.25 }]);
+  await db.putChunk('bad-nq', bytes);
+  const source = new BarSource({ symbol: 'NQ', chunks: [{ year: 2007, key: 'bad-nq' }] });
+  await assert.rejects(source.bufFor(2007), /无效 K 线/);
 });
 
 test('collision import stages keys then reclaims superseded bytes', async () => {

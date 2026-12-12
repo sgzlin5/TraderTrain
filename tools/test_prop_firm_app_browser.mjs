@@ -29,7 +29,25 @@ export async function setup() {
 
 export async function run() {
   await waitFor(() => window.__UI_READY__, 'application boot');
+  await waitFor(() => document.body.dataset.uiKit === 'on', 'Vela theme host');
+  const dark = getComputedStyle(document.body);
+  assert(dark.getPropertyValue('--vela-accent').trim() === '#2962ff', 'Vela accent is not the native blue');
+  assert(getComputedStyle(document.documentElement).getPropertyValue('--chart-bg').trim() === '#151619', 'dark chart background does not match Vela');
+  const { applyThemeMode } = await import('../app/src/theme.js');
+  applyThemeMode('light');
+  assert(getComputedStyle(document.body).getPropertyValue('--vela-bg').trim() !== '#151619', 'Vela UI did not follow light mode');
+  applyThemeMode('dark');
   const app = window.__APP__;
+  const period = document.querySelector('.tt-period-picker [data-slot="select-trigger"]');
+  assert(period, 'native-style timeframe selector is missing');
+  const choosePeriod = async key => {
+    period.click();
+    await waitFor(() => [...document.querySelectorAll('[data-slot="select-item"]')].some(el => el.textContent.trim() === key), `timeframe menu ${key}`);
+    [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === key).click();
+    await waitFor(() => app.app?.periodKey === key, `change timeframe to ${key}`);
+  };
+  await choosePeriod('5m');
+  await choosePeriod('1m');
   assert(app.profile?.symbol === 'XAUUSD', 'fixture profile not loaded');
   const cursor = start + 100 * 60000;
   await app.replay.setStart(cursor, { enter: true });
@@ -69,12 +87,21 @@ export async function run() {
   await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'restore cursor after challenge');
   document.getElementById('btnPfPreview').click();
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
+  const selectStyle = getComputedStyle(document.getElementById('pfMode'));
+  assert(parseFloat(selectStyle.height) - parseFloat(selectStyle.paddingTop) - parseFloat(selectStyle.paddingBottom) >= parseFloat(selectStyle.fontSize) * 1.3,
+    'exam mode select text is vertically clipped');
   document.getElementById('pfMode').value = 'current';
   document.getElementById('pfTag').value = '<img src=x onerror=alert(1)>';
   document.getElementById('pfMicro').checked = true;
   document.getElementById('pfPreviewCreate').click();
-  await waitFor(() => app.pfController?.sim, 'create exam');
+  try { await waitFor(() => app.pfController?.sim, 'create exam'); }
+  catch (error) { throw Error(`${error.message}: ${document.getElementById('pfPreviewStatus').textContent}`); }
   assert(app.trade.micro && app.trade.equity === 50000, 'exam account is not active');
+  period.click();
+  await waitFor(() => [...document.querySelectorAll('[data-slot="select-item"]')].some(el => el.textContent.trim() === '5m'), 'exam timeframe menu');
+  [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === '5m').click();
+  await Promise.resolve();
+  assert(app.app.periodKey === '1m' && period.textContent.trim() === '1m', 'rejected exam timeframe change was not reflected in the selector');
   document.getElementById('ttQty').value = '2';
   document.getElementById('ttQty').dispatchEvent(new Event('change'));
   document.getElementById('ttBuy').click();
@@ -266,7 +293,7 @@ export async function runGc() {
   return 'PASS: GC profile opens an exam with the GC contract';
 }
 
-export async function runGap() {
+export async function runGap(failRebuild = false) {
   await waitFor(() => window.__UI_READY__, 'application boot');
   const app = window.__APP__, cursor = start + 1499 * 60000;
   await app.replay.setStart(cursor, { enter: true });
@@ -281,15 +308,125 @@ export async function runGap() {
   assert(next.timestamp - cursor > 300 * 86400000, 'fixture does not contain a long gap');
   const rs = app.app.chart.replay.state;
   assert(!rs.active || rs.nextTime !== next.timestamp, 'gap unexpectedly already buffered');
-  await controller.prepareBar(next);
-  const valid = () => app.pfController === controller && controller.sim?.suspended &&
-    controller.writer?.record.account.exam.cursor === next.timestamp && !!controller._pendingReveal;
-  const shown = await replay.revealCommittedByReload(next, valid);
-  assert(shown.timestamp === next.timestamp && replay.cursor === next.timestamp, 'rebuilt chart did not show committed gap bar');
-  await controller.acknowledgeBar(shown);
+  if (failRebuild) {
+    const originalSeek = app.app.seek.bind(app.app);
+    app.app.seek = async () => { throw Error('模拟换窗失败'); };
+    try { assert(await app.replay.step(1) === 0, 'failed rebuild advanced the chart'); }
+    finally { app.app.seek = originalSeek; }
+    assert(controller.sim.suspended && controller.writer.record.account.exam.cursor === next.timestamp, 'committed checkpoint was not preserved');
+    assert(app.app.container.style.visibility === 'hidden', 'failed rebuild did not hide the chart');
+    document.getElementById('pfLeave').click();
+    await waitFor(() => !app.pfController, 'leave failed gap rebuild');
+    assert(app.app.container.style.visibility !== 'hidden' && app.replay.cursor === cursor, 'ordinary chart did not recover');
+    await waitFor(() => !document.getElementById('pfResume').disabled, 'resume after failed rebuild');
+    document.getElementById('pfResume').click();
+    await waitFor(() => app.pfController?.sim, 'resume committed gap checkpoint');
+    assert(app.replay.cursor === next.timestamp && app.trade.exam.cursor === next.timestamp, 'committed gap checkpoint did not restore');
+    return 'PASS: failed gap rebuild restores ordinary chart and committed exam';
+  }
+  let rebuilt = false;
+  const rebuild = replay.revealCommittedByReload.bind(replay);
+  replay.revealCommittedByReload = async (bar, valid) => {
+    assert(controller.writer.record.account.exam.cursor === bar.timestamp, 'gap bar was not committed before rebuild');
+    rebuilt = true;
+    return rebuild(bar, valid);
+  };
+  const steps = await app.replay.step(1);
+  assert(steps === 1 && rebuilt && replay.cursor === next.timestamp,
+    `controlled replay did not cross gap: steps=${steps} rebuilt=${rebuilt} cursor=${replay.cursor} status=${controller.sim?.suspendReason}`);
   assert(await app.replay.step(1) === 1, 'controlled replay failed after gap rebuild');
   assert(controller.writer.record.account.exam.cursor === app.replay.cursor, 'post-gap cursor was not committed');
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave gap exam');
   return 'PASS: isolated committed chart rebuild across a year-long gap';
+}
+
+export async function runGapFailure() { return runGap(true); }
+
+export async function setupSplit() {
+  await setup();
+  const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
+    open: 4000 + i, high: 4001 + i, low: 3999 + i, close: 4000 + i, volume: 0 }));
+  const data = encode(bars), chunk = { year: 2026, key: 'fixture/split-gc', bars: bars.length, first: bars[0].timestamp, last: bars.at(-1).timestamp };
+  await putChunk(chunk.key, data);
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' }, recordBytes: 28,
+    priceScale: 1000, zeroVolume: true, bars: bars.length, bytes: data.byteLength, first: chunk.first, last: chunk.last, chunks: [chunk] });
+  await kvSet('ui:profile', 'XAUUSD-1m');
+  await kvSet('ui:tabs', [{ id: 'split-test', name: 'split', layout: '2v', periods: ['1m', '1m'], symbols: ['XAUUSD-1m', 'GC-1m'], period: '1m' }]);
+}
+
+export async function runSplit() {
+  await waitFor(() => window.__UI_READY__, 'split application boot');
+  const app = window.__APP__;
+  assert(app.workspace.cells.length === 2, 'split layout was not restored');
+  assert(app.workspace.cells[0].profile.id === 'XAUUSD-1m' && app.workspace.cells[1].profile.id === 'GC-1m', 'split symbols were overwritten on startup');
+  return 'PASS: saved split symbols restored independently';
+}
+
+export async function runSplitAudit() {
+  const app = window.__APP__, cells = app.workspace.cells;
+  await cells[1].app.switchPeriod('5m');
+  const cursor = start + 100 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  const inspect = () => ({ primary: app.replay.cursor, secondaryVisible: cells[1].app.chart.replay.state.cursorTime,
+    secondaryReported: cells[1].replay.cursor, secondaryBar: cells[1].app.lastBar() });
+  const before = inspect(), steps = await app.replay.step(1), after = inspect();
+  assert(before.secondaryBar.close === 4100, 'initial secondary bar disclosed future');
+  assert(steps === 1 && after.primary === cursor + 60000 && after.secondaryBar.close === 4101, 'secondary bar is not aligned with the primary cursor');
+  return JSON.stringify({ before, steps, after });
+}
+
+export async function runHealAudit() {
+  const app = window.__APP__, cursor = start + 100 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'audit cursor');
+  const chart = app.app, oldSeek = chart.seek;
+  let target = null;
+  chart.seek = async ts => { target = ts; };
+  try { chart._controlledRebuild = true; app.replay.emit(); }
+  finally { chart._controlledRebuild = false; chart.seek = oldSeek; }
+  assert(target === null, 'status healing tried to seek during replay');
+  return JSON.stringify({ cursor, target, deltaMinutes: target == null ? null : (target - cursor) / 60000 });
+}
+
+export async function setupSymbols() { await setupSplit(); await kvSet('ui:tabs', null); }
+
+export async function runSymbolAudit() {
+  const app = window.__APP__, cursor = start + 100 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'symbol audit cursor');
+  const account = app.trade, oldBar = app.app.lastBar();
+  const opened = account.openMarket('long', oldBar.close, oldBar);
+  assert(opened.ok, 'ordinary position did not open');
+  const switched = await window.__TT_PICK_PROFILE__('GC-1m');
+  assert(switched === false && app.profile.id === 'XAUUSD-1m' && app.trade === account && app.trade.pos, 'switching symbols with a position was not blocked');
+  return JSON.stringify({ symbol: app.profile.symbol, sameAccount: app.trade === account,
+    position: app.trade.pos, chartPrice: app.app.lastBar()?.close });
+}
+
+export async function runPeriodAudit() {
+  const app = window.__APP__, cursor = start + 102 * 60000;
+  await app.replay.setStart(cursor, { enter: true });
+  await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'period audit cursor');
+  document.querySelector('#periods button[data-key="5m"]').click();
+  await waitFor(() => app.app.periodKey === '5m', 'period switched');
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert(app.replay.cursor === cursor && app.app.lastBar()?.timestamp === cursor - 2 * 60000 && app.app.lastBar()?.close === 2001.02, 'period switch failed to restore the forming bar');
+  return JSON.stringify({ requestedCursor: cursor, replayCursor: app.replay.cursor,
+    state: app.app.chart.replay.state, lastBar: app.app.lastBar(), visibleLast: app.app.bars.allBars().at(-1), expectedClose: 2001.02 });
+}
+
+export async function runDashboard() {
+  const body = document.body, root = document.documentElement;
+  const initial = getComputedStyle(body).getPropertyValue('--vela-bg').trim();
+  assert(initial === '#151619', `dashboard is not using Vela dark: ${initial}`);
+  const button = document.querySelector('[aria-label="切换明暗"]');
+  assert(button, 'dashboard theme button not found');
+  button.click();
+  await waitFor(() => root.dataset.mode === 'light', 'dashboard light theme');
+  assert(getComputedStyle(body).getPropertyValue('--vela-bg').trim() === '#ffffff', 'dashboard Vela theme did not become light');
+  button.click();
+  await waitFor(() => root.dataset.mode === 'dark', 'dashboard dark theme');
+  assert(getComputedStyle(body).getPropertyValue('--vela-bg').trim() === '#151619', 'dashboard Vela theme did not return to dark');
+  return 'PASS: dashboard follows the Vela dark and light themes';
 }

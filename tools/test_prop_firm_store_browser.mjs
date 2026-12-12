@@ -10,7 +10,9 @@ export async function run() {
   assert(created.filter(x => x.status === 'fulfilled').length === 1, 'concurrent creates must have one winner');
   const winner = created.find(x => x.status === 'fulfilled').value;
   assert(created.find(x => x.status === 'rejected').reason.code === 'ACTIVE', 'second create must report active exam');
-  assert((await getActiveExam()).id === winner.id, 'active exam must be readable');
+  const readWinner = await getActiveExam();
+  assert(readWinner.id === winner.id && readWinner.schema === 2 && readWinner.revision === winner.revision,
+    'reading a newly created exam must not migrate it or change its revision');
   const first = structuredClone(winner), second = structuredClone(winner);
   first.account.exam.cursor += 60000;
   second.account.exam.cursor += 120000;

@@ -10,20 +10,15 @@ import {
 /** ?ui=legacy 时整套 kit 不启用，界面维持旧实现 */
 export const uiEnabled = new URLSearchParams(location.search).get('ui') !== 'legacy';
 
-/** ?theme=light 时用 kit 的亮色基线（实验性：应用自身色板仍是深色，需配合看） */
-const THEME_BASE = new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark';
-
-/** 品牌主题：把交易台现有色板映射到 kit token */
-export const theme = createTheme({
-  base: THEME_BASE,
-  accent: '#b6efff',
+/** Use Vela's own palette; keep the same typeface for Chinese labels. */
+const common = {
   radius: 'md',
-  font: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-  tokens: {
-    'surface-elev': '#0b1522',
-    'surface-sunken': '#04090f'
-  }
-});
+  font: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+};
+export const theme = createTheme({ ...common, base: 'dark' });
+const lightTheme = createTheme({ ...common, base: 'light' });
+const currentTheme = () => document.documentElement.dataset.mode === 'light' ||
+  (!document.documentElement.dataset.mode && new URLSearchParams(location.search).get('theme') === 'light') ? lightTheme : theme;
 
 /**
  * 把现有元素「换成 kit 按钮」而不动它的监听器：
@@ -62,16 +57,16 @@ let host = null;
 export function initUiKit(root = document.body) {
   if (!uiEnabled || !root) return null;
   if (host && host !== root) return host;
-  host = ensureUIHost(root, theme);
+  ensureUIHost(root, currentTheme());
+  host = root;
   root.dataset.uiKit = 'on';
-  // Vela 皮肤：图表底色也换成官方 dark 的 #151619（Vela 不读 CSS 变量，theme.js 会读这个值）
-  try { document.documentElement.style.setProperty('--chart-bg', '#151619'); } catch {}
+  document.documentElement.dataset.uiKit = 'on';
   return host;
 }
 
 export function setUiTheme(root = document.body) {
-  if (!uiEnabled || !root) return;
-  applyTheme(root, theme);
+  if (!uiEnabled || !root || !host) return;
+  applyTheme(root, currentTheme());
 }
 
 export {

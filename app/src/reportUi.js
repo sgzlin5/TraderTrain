@@ -1,7 +1,7 @@
 /**
  * 会话报告 UI：把 report.js 的纯计算画到抽屉里（权益曲线 / 日历 / 逐笔 MAE-MFE）。
  */
-import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile } from './report.js';
+import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile, journalReportSpec } from './report.js';
 import { pfContractFor } from './propFirm.js';
 import { uiEnabled, createFigure, createDataTable } from './uiKit.js';
 
@@ -69,18 +69,17 @@ function paint() {
   let journalText = null, journalCls = '';
   if (trades.length) {
     try {
-      const symbol = state.pfController?.sim?.exam?.symbol || state.profile?.symbol;
-      const contract = /^[A-Z]{2,3}$/.test(String(symbol || '')) ? pfContractFor(symbol) : null;
-      const rec = journalReconcile(trades, {
-        symbol: symbol || 'LOCAL',
-        pointValue: contract?.pointValue ?? 1,
-        feePerSide: contract?.fee ?? 0,
+      const examSim = state.pfController?.sim;
+      const rec = examSim?.exam?.switches?.length ? { ok: null, reason: 'mixed contracts' } : journalReconcile(trades, {
+        ...journalReportSpec(examSim, state.profile),
         initialBalance: initial
       });
-      journalText = rec.ok == null ? '—'
+      journalText = rec.reason === 'incomplete trades' ? `不可对账（${rec.incomplete} 笔资料不完整）`
+        : rec.reason === 'mixed contracts' ? '不可对账（涉及品种切换）'
+        : rec.ok == null ? '—'
         : rec.ok ? `一致（${money(rec.journalNet)}）`
         : `差 ${money(rec.delta)}（Journal ${money(rec.journalNet)} / 账本 ${money(rec.localNet)}）`;
-      journalCls = rec.ok === false ? 'down' : 'up';
+      journalCls = rec.ok == null ? '' : rec.ok ? 'up' : 'down';
     } catch (e) {
       journalText = '不可用（见控制台）';
       console.warn('[report:journal]', e?.message || e);
@@ -90,7 +89,7 @@ function paint() {
     if (uiEnabled) {
       $('reportStats').appendChild(createFigure({
         label: 'Journal 对账', value: journalText,
-        tone: journalCls === 'down' ? 'loss' : 'profit'
+        tone: journalCls === 'down' ? 'loss' : journalCls === 'up' ? 'profit' : undefined
       }).el);
     } else {
       $('reportStats').innerHTML += cell('Journal 对账', journalText, journalCls);
@@ -101,11 +100,11 @@ function paint() {
   const sim = state.pfController?.sim;
   if (sim?.exam && $('reportHint')) {
     const sym = sim.exam.symbol;
-    const c = pfContractFor(sym);
+    const c = pfContractFor(sym, sim.micro);
     const p = state.profile;
     const span = p && Number.isFinite(p.first) && Number.isFinite(p.last)
       ? `${new Date(p.first).toISOString().slice(0, 10)} → ${new Date(p.last).toISOString().slice(0, 10)}` : '—';
-    $('reportHint').textContent = `考试账户 · ${sym} · 标准 $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
+    $('reportHint').textContent = `考试账户 · ${sym} · ${sim.micro ? 'Micro' : '标准'} $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
       `规则 ${sim.exam.riskPolicy || 'v1'} · 数据 ${span}`;
   } else if ($('reportHint')) {
     $('reportHint').textContent = '曲线按平仓时间排序；基准线是初始资金。';

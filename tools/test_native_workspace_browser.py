@@ -1,6 +1,7 @@
 """Run the native workspace against a local IndexedDB fixture in isolated Chrome."""
 import asyncio
 import argparse
+import base64
 import functools
 import http.server
 import json
@@ -18,8 +19,13 @@ CACHE = ROOT / '.cache' / 'native-workspace-test'
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
 
 
-async def check(url, ui=False):
+async def check(url, ui=False, screenshot=None):
     async with websockets.connect(url, max_size=8 * 1024 * 1024) as ws:
+        if screenshot:
+            await ws.send(json.dumps({'id': 900, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
+                'width': 1440, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}}))
+            while True:
+                if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 900: break
         for request_id in range(1, 401):
             expression = '''(() => {
               if (!location.pathname.endsWith('/native-workspace.html')) return {status:'loading'};
@@ -46,6 +52,12 @@ async def check(url, ui=False):
                     break
             state = message.get('result', {}).get('result', {}).get('value', {})
             if state.get('status') == 'pass':
+                if screenshot:
+                    await ws.send(json.dumps({'id': 901, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
+                    while True:
+                        result = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                        if result.get('id') == 901: break
+                    screenshot.write_bytes(base64.b64decode(result['result']['data']))
                 print('PASS: native workspace and local IndexedDB provider', json.dumps(state['result']))
                 return
             if state.get('status') == 'error':
@@ -60,6 +72,7 @@ def main():
     parser.add_argument('--lookahead', action='store_true', help='compare native indicator inputs with different future bars')
     parser.add_argument('--ui', action='store_true', help='open the native workspace preview with a local fixture')
     parser.add_argument('--journal', action='store_true', help='verify bundled Journal Core in the browser')
+    parser.add_argument('--screenshot', action='store_true', help='capture the native workspace preview at desktop size')
     args = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
     subprocess.run(['node', str(ROOT / 'node_modules' / 'esbuild' / 'bin' / 'esbuild'),
@@ -89,7 +102,7 @@ def main():
                 if page: break
                 time.sleep(0.1)
             if not page: raise RuntimeError('Chrome did not open test page')
-            asyncio.run(check(page['webSocketDebuggerUrl'], args.ui))
+            asyncio.run(check(page['webSocketDebuggerUrl'], args.ui, CACHE / 'native-preview.png' if args.screenshot else None))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

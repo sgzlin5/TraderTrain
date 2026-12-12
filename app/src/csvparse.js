@@ -124,11 +124,13 @@ export function parseCsv(text, { onRow, hasHeader = true, signal } = {}) {
       : (cells[idx.date] || '') + ' ' + (cells[idx.time] ?? '00:00:00');
     const ts = parseTs(tsRaw, idx.datetime != null ? null : (cells[idx.date] || ''), idx.time != null ? cells[idx.time] : undefined);
     const o = cells[idx.open], h = cells[idx.high], l = cells[idx.low], c = cells[idx.close];
-    if (!Number.isFinite(ts) || o == null || h == null || l == null || c == null) { skipped++; continue; }
+    if (!Number.isFinite(ts) || [o, h, l, c].some(x => x == null || !x.trim())) { skipped++; continue; }
     const O = Number(o), H = Number(h), L = Number(l), C = Number(c);
-    if (!Number.isFinite(O) || !Number.isFinite(H) || !Number.isFinite(L) || !Number.isFinite(C)) { skipped++; continue; }
-    const V = idx.volume != null ? Number(cells[idx.volume]) : 0;
-    onRow({ ts, o: O, h: H, l: L, c: C, v: Number.isFinite(V) ? V : 0 });
+    if (![O, H, L, C].every(Number.isFinite) || H < Math.max(O, L, C) || L > Math.min(O, H, C)) { skipped++; continue; }
+    const rawVolume = idx.volume != null ? cells[idx.volume] : null;
+    const V = rawVolume == null || !rawVolume.trim() ? 0 : Number(rawVolume);
+    if (!Number.isFinite(V) || V < 0 || !Number.isFinite(Math.fround(V))) { skipped++; continue; }
+    onRow({ ts, o: O, h: H, l: L, c: C, v: V });
     rows++;
   }
   return { rows, skipped, header: header.cells.length > 0, cols: header.cells };

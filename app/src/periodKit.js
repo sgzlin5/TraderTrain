@@ -1,6 +1,6 @@
-// 周期组的 kit 版本：原 #periods 按钮全部保留（隐藏），selftest 仍查 `.active`、老代码仍能点；
-// 上方挂一个 kit toggle-group 做视觉与点击入口，选择后转发成对原按钮的 click。
-import { uiEnabled, createToggleGroup } from './uiKit.js';
+// Match the native Workspace's compact timeframe selector while retaining the
+// original buttons as the application command targets.
+import { uiEnabled, createSelect } from './uiKit.js';
 
 let tg = null;
 let nav = null;
@@ -14,17 +14,22 @@ export function mountPeriodToggle() {
   if (!nav || !nav.children.length) return null;
   if (tg) { syncPeriodToggle(); return tg; }
   const items = btns().map(b => ({ value: b.dataset.key, label: (b.textContent || '').trim() }));
-  tg = createToggleGroup({
-    type: 'single',
-    items,
-    value: activeKey(),
+  tg = createSelect({
+    options: items,
+    defaultValue: activeKey(),
     size: 'sm',
     onValueChange: (v) => {
-      const key = Array.isArray(v) ? v[0] : v;
-      const b = btns().find(x => x.dataset.key === key);
-      if (b && !b.classList.contains('active')) b.click();
+      const b = btns().find(x => x.dataset.key === v);
+      if (b && !b.classList.contains('active')) {
+        b.click();
+        // The host may reject a change (e.g. during an exam). Reflect the
+        // actual chart period rather than leaving the selector on a rejected value.
+        Promise.resolve().then(syncPeriodToggle);
+      }
     }
   });
+  tg.el.classList.add('tt-period-picker');
+  tg.trigger?.setAttribute('aria-label', '图表周期');
   nav.dataset.kitified = '1';
   nav.style.display = 'none';
   nav.after(tg.el);

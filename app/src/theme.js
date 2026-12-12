@@ -2,6 +2,7 @@
 // 只覆盖「皮肤之上」的动态部分（颜色与网格开关），字体/十字光标等仍由 chart.js 的 THEME 决定
 import { buildVelaTheme } from './chart.js';
 import { kvGet, kvSet } from './db.js';
+import { setUiTheme } from './uiKit.js';
 
 const KEY = 'layout:chart';
 const THEME_KEY = 'ui:theme';
@@ -56,6 +57,7 @@ export function applyThemeMode(key) {
   const meta = themeMeta(key);
   document.documentElement.dataset.theme = meta.key;
   document.documentElement.dataset.mode = meta.mode;      // 亮暗底子（CSS/图表共用）
+  setUiTheme();
   return meta.key;
 }
 

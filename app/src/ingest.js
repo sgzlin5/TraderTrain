@@ -3,7 +3,7 @@
 //   importCsvSources  —— 整段导入（替换该品种档案）
 //   appendCsvSources  —— 增量续传（只重写受影响的年份分片，其余年份沿用旧 key）
 import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks, withProfileWriteLock } from './db.js';
-import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, firstTs, lastTs, tsAt } from './record.js';
+import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, firstTs, lastTs, tsAt, quantizePrice } from './record.js';
 
 /** 自动长块的紧凑行缓冲：ts(Float64) + 4×价格(Int32) + 量(Float32)，约 28 B/行 */
 class RowSink {
@@ -22,10 +22,10 @@ class RowSink {
     if (this.n === this.cap) this._alloc(this.cap * 2);
     const i = this.n++;
     this.ts[i] = ts;
-    this.px[i * 4] = Math.round(o * scale);
-    this.px[i * 4 + 1] = Math.round(h * scale);
-    this.px[i * 4 + 2] = Math.round(l * scale);
-    this.px[i * 4 + 3] = Math.round(c * scale);
+    this.px[i * 4] = quantizePrice(o, scale);
+    this.px[i * 4 + 1] = quantizePrice(h, scale);
+    this.px[i * 4 + 2] = quantizePrice(l, scale);
+    this.px[i * 4 + 3] = quantizePrice(c, scale);
     this.vol[i] = v;
   }
 }
@@ -82,7 +82,7 @@ async function buildFromSources(sources, { symbol, onProgress = () => {}, signal
   for (let k = 0; k < n; k++) {
     const i = idx[k];
     const ts = sink.ts[i];
-    if (ts === prevTs) { dupes++; continue; }
+    if (ts === prevTs) { dupes++; kept[kept.length - 1] = i; continue; }
     prevTs = ts;
     const y = ymdUTC(ts);
     counts.set(y, (counts.get(y) || 0) + 1);
@@ -227,9 +227,11 @@ export function appendCsvSources(sources, opt = {}) {
 
 async function appendCsvSourcesUnlocked(sources, opt = {}) {
   const { onProgress = () => {}, signal } = opt;
-  const built = await buildFromSources(sources, opt);
-  const prev = await getProfile(built.id);
-  if (!prev) throw new Error(`没有 ${built.id} 的档案，先整段导入一次再续传`);
+  const id = `${(opt.symbol || inferSymbol(sources.map(s => s.name))).toUpperCase()}-1m`;
+  const prev = await getProfile(id);
+  if (!prev) throw new Error(`没有 ${id} 的档案，先整段导入一次再续传`);
+  if (opt.scale != null && opt.scale !== (prev.priceScale || PRICE_SCALE)) throw new Error('续传数据的价格精度与原档案不一致');
+  const built = await buildFromSources(sources, { ...opt, scale: prev.priceScale || PRICE_SCALE });
   const gate = checkImportBudget(built.bytes);          // 单次上限只算这次新增的字节
   if (!gate.ok) throw new Error(gate.message);
 
