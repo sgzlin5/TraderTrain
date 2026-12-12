@@ -82,7 +82,7 @@ export class ReplayV {
     c.on('replay:tick', ({ cursorTime, index }) => {
       const arr = this._tickMap?.get(cursorTime);
       const b = arr?.[index];
-      if (b) { this.cursor = b.timestamp; this.onTick(b, b); this._renderFrom(cursorTime, index, arr); }
+      if (b) { this.cursor = b.timestamp; if (!this._seeking) this.onTick(b, b); this._renderFrom(cursorTime, index, arr); }
       this.emit();
     });
     // 桶完成（最后一个 tick 收敛）：渲染态 = store 里的完整桶
@@ -103,7 +103,7 @@ export class ReplayV {
         const bb = toBiz(b);
         this.cursor = bb.timestamp;
         this._rendered = bb;            // 整根揭示：渲染态 = 揭示的那根
-        this.onTick(bb, bb);
+        if (!this._seeking) this.onTick(bb, bb);
       }
       this.emit();
     });
@@ -217,6 +217,7 @@ export class ReplayV {
     if (container && this._seekVisibility == null) this._seekVisibility = container.style.visibility;
     if (container) container.style.visibility = 'hidden';
     let complete = false;
+    this._seeking = true;
     try {
     this.cursor = ts;
     this._startTs = ts;
@@ -240,6 +241,7 @@ export class ReplayV {
     this.emit();
     complete = true;
     } finally {
+      this._seeking = false;
       if (complete) {
         if (container) container.style.visibility = this._seekVisibility;
         this._seekVisibility = null;
