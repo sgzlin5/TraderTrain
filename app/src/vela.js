@@ -84,6 +84,7 @@ export class VelaChartApp extends ChartCompat {
     return {
       get length() { return count(); }, allBars,
       lastBar: () => app.lastBar(),
+      indexAtOrAfter: ts => Math.min(feed.indexAtOrAfter(ts), count()),
       barAt: ts => allBars().find(b => b.timestamp === ts) || null,
       barAtOrBefore: ts => allBars().findLast(b => b.timestamp <= ts) || null,
       barAtOrAfter: ts => allBars().find(b => b.timestamp >= ts) || null,

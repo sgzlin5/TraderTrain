@@ -11,6 +11,7 @@ import { decimalsFor } from './instruments.js';
 
 const MAX_DEPTH = 20_000;          // 单次 load 的 store 深度上限（回放窗口深度预算）
 const MIRROR_CAP = 40_000;         // 镜像封顶 = 2×MAX_DEPTH，超出丢最老的
+const REPLAY_HISTORY_LOOKBACK = 7 * 86_400_000;
 
 /** BarSource 的 1m 形状 {timestamp,...} → Vela 形状 {time,...} */
 const toVela = (b) => ({ time: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
@@ -70,25 +71,25 @@ export class TTFeed {
     const last = this.app.profile.last ?? 0;
     let storeTo;
     let storeFrom;
+    let viewportBars = 0;
     if (vr && vr.to != null) {
-      const viewportBars = vr.from != null ? Math.ceil((vr.to - vr.from) / span) + 1 : 0;
+      viewportBars = vr.from != null ? Math.ceil((vr.to - vr.from) / span) + 1 : 0;
       storeTo = vr.to + Math.max(depth - viewportBars, 0) * span;
       storeFrom = storeTo - (depth - 1) * span;
-      // The time window can include a whole weekend. For the startup replay,
-      // reserve real candles behind the cursor and retain a bounded forward buffer.
-      if (span === 60_000 && vr.to - span + 1 === this.app.initialReplayAnchor && viewportBars > 0 && depth > viewportBars) {
-        const historyCount = Math.min(viewportBars * 2, Math.floor(depth / 2));
-        const history = await this._slice(null, vr.to, historyCount, span);
-        if (history.length) {
-          storeFrom = history[0].timestamp;
-          storeTo = vr.to + (depth - history.length) * span;
-        }
-      }
     } else {
       storeTo = last;
       storeFrom = storeTo - (depth - 1) * span;
     }
-    const bars = await this._slice(storeFrom, storeTo, depth, span);
+    let bars = await this._slice(storeFrom, storeTo, depth, span);
+    if (span === 60_000 && viewportBars > 0 && depth > viewportBars) {
+      const split = bars.findLastIndex(bar => bar.timestamp <= vr.to) + 1;
+      const setup = vr.to - span + 1 === this.app.initialReplayAnchor;
+      // 补足休市前后的历史，同时保留跨很长数据断层的独立窗口。
+      if (setup || split < Math.min(viewportBars - 1, Math.floor(depth / 2))) {
+        const history = await this._slice(vr.to - REPLAY_HISTORY_LOOKBACK, vr.to, Math.min(viewportBars * 2, Math.floor(depth / 2)), span);
+        bars = history.concat(bars.slice(split, split + depth - history.length));
+      }
+    }
     const carry = this.app.replayCarryBar;
     if (span === 60_000 && carry && (!bars.length || carry.timestamp < bars[0].timestamp)) {
       bars.unshift(carry);

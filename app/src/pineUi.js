@@ -7,7 +7,7 @@
 
 import {
   parseInputs, libList, libSave, libRemove,
-  loadPineMap, loadPineActive, loadPineApplied, savePineApplied, scanCompat,
+  loadPineMap, loadPineApplied, savePineApplied, migratePineApplied, scanCompat,
 } from './pine.js';
 import { updateIndBadge, refreshLegend } from './indUi.js';
 
@@ -30,44 +30,45 @@ function pineMsg(text, bad = false) {
 
 /* ---------------- Pine 指标 ---------------- */
 
-/** 刷新页面后把上次上图的 Pine 指标挂回来。
- *  优先用 pine:applied 里的完整记录（带源码）——指标库里删过、或同名条目被覆盖过都不影响；
- *  旧数据只有 id（pine:active），退回指标库查找。 */
+/** 按标签页和分屏位置恢复完整脚本。旧全局快照只迁入第一个主图。 */
 async function restorePineIndicators() {
-  try {
-    const pine = state.pine;
-    if (!pine || !state.app?.bars?.length) return 0;
-    const applied = await loadPineApplied(null);
-    let n = 0;
-    if (applied) {
-      for (const rec of applied) {
-        if (!rec?.src) continue;
-        const r = await pine.apply({ ...rec });
-        if (r?.ok) n++;
-      }
-    } else {
-      // 旧口径：只有 id，靠指标库找回源码
-      const ids = await loadPineActive();
-      const lib = ids?.length ? await libList() : [];
-      for (const id of ids) {
-        const entry = lib.find(e => e.id === id);
-        if (!entry) continue;
-        const r = await pine.apply({ ...entry });
-        if (r?.ok) n++;
-      }
+  const tabs = state.tabs.slice();
+  const primary = tabs[0]?.ws.cells[0]?.pine;
+  if (primary?.storageKey) await migratePineApplied(primary.storageKey);
+  let restored = 0;
+  for (const tab of tabs) {
+    for (const cell of tab.ws.cells) {
+      if (!state.tabs.includes(tab)) break;
+      restored += await restoreCellPine(cell);
     }
-    state.pineMap = await loadPineMap();
-    renderPineApplied?.();
-    updateIndBadge();
-    refreshLegend();
-    return n;
-  } catch (e) { console.warn('[pine restore]', e?.message); return 0; }
+  }
+  state.pineMap = await loadPineMap();
+  renderPineApplied();
+  updateIndBadge();
+  refreshLegend();
+  return restored;
+}
+
+function restoreCellPine({ pine, app }) {
+  if (!pine?.storageKey || !app.bars.length) return 0;
+  pine.restoration ??= (async () => {
+    const applied = await loadPineApplied([], pine.storageKey);
+    let restored = 0;
+    for (const record of applied) {
+      if (!app.chart) break;
+      if (!record?.src || pine.list().some(item => item.id === record.id)) continue;
+      if ((await pine.apply(record))?.ok) restored++;
+    }
+    return restored;
+  })();
+  return pine.restoration;
 }
 
 /** 把「已上图」的完整记录（带源码）落库，供刷新恢复；返回记录数 */
 async function persistApplied(pine = state.pine) {
+  if (!pine) return 0;
   const recs = pine?.appliedRecords() || [];
-  await savePineApplied(recs);
+  await savePineApplied(recs, pine.storageKey);
   return recs.length;
 }
 
@@ -130,10 +131,11 @@ async function renderLib() {
     const apply = document.createElement('button');
     apply.textContent = '上图';
     apply.onclick = async () => {
-      const bars = state.app.bars.allBars();
-      const r = await state.pine.apply({ ...e }, bars);
+      const pine = state.pine;
+      if (!pine) return;
+      const r = await pine.apply({ ...e });
       pineMsg(r.ok ? `已上图：${r.names.join(', ')}` : `失败：${r.error}`, !r.ok);
-      await persistApplied();
+      if (r.ok) await persistApplied(pine);
       renderPineApplied();
     };
     const del = document.createElement('button');
@@ -230,11 +232,11 @@ async function checkPine() {
 }
 
 async function applyPine() {
+  const pine = state.pine;
   const src = $('pineSrc').value.trim();
   const name = $('pineName').value.trim() || 'PINE 指标';
   if (!src) { pineMsg('源码为空', true); return; }
-  if (!state.app) { pineMsg('先导入并加载数据', true); return; }
-  const bars = state.app.bars.allBars();
+  if (!pine) { pineMsg('先导入并加载数据', true); return; }
   const entry = {
     // 源码没变才算「重算同一个指标」；改过源码算新指标，别覆盖掉上一个指标的库记录
     id: (state.pineEntry && state.pineEntry.src === src ? state.pineEntry.id : '') || `P${Date.now().toString(36)}`,
@@ -244,7 +246,7 @@ async function applyPine() {
   };
   const compat = scanCompat(src);
   const isVela = !!state.app?.chart?.isVela;
-  const r = await state.pine.apply(entry, bars);
+  const r = await pine.apply(entry);
   if (!r.ok) {
     const notes = isVela ? [] : [compat.versionNote, ...compat.hits.map(h => (h.level === 'bad' ? '✕ ' : '! ') + h.msg)].filter(Boolean);
     pineMsg([`编译/应用失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
@@ -253,7 +255,7 @@ async function applyPine() {
   entry.overlay = r.overlay;
   state.pineEntry = entry;
   await libSave(entry);
-  await persistApplied();
+  await persistApplied(pine);
   await renderLib();
   renderPineApplied();
   updateIndBadge();
@@ -267,6 +269,6 @@ async function applyPine() {
 
 /* ---- 对外接口：main.js 只留同名薄壳 ---- */
 export {
-  restorePineIndicators, refreshPine, renderPineApplied, renderLib, persistApplied, removeAppliedPine,
+  restorePineIndicators, restoreCellPine, refreshPine, renderPineApplied, renderLib, persistApplied, removeAppliedPine,
   readEditorInputs, renderInputs, checkPine, applyPine,
 };

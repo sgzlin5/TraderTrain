@@ -1,5 +1,5 @@
 // 场次（session）+ 统计 + 截图 + 导出
-import { kvGet, kvSet, putBlob, getBlob, delBlob, listBlobKeys, blobBytes } from './db.js';
+import { kvGet, kvSet, kvTransaction, putBlob, getBlob, delBlob, listBlobKeys, blobBytes } from './db.js';
 
 const SESSIONS_KEY = 'sessions';
 const ACTIVE_KEY = 'session:active';
@@ -206,8 +206,45 @@ export async function captureChart(host, quality = 0.82) {
 
 /* ---------------- 场次存储 ---------------- */
 
+function briefOf(session) {
+  const st = computeStats(session.trades || [], session.initialCapital || 100000);
+  return {
+    id: session.id, symbol: session.symbol, name: session.name,
+    createdAt: session.createdAt, endedAt: session.endedAt,
+    count: (session.trades || []).length,
+    period: session.period || null, startTs: session.startTs || null,
+    tags: session.tags || [], rating: session.rating || 0,
+    netProfit: st.netProfit, winRate: st.winRate, profitFactor: Number.isFinite(st.profitFactor) ? st.profitFactor : 0,
+    shots: (session.shots || []).length
+  };
+}
+
+async function writeSession(kv, session) {
+  const list = (await kv.get(SESSIONS_KEY)) || [];
+  const brief = briefOf(session);
+  const index = list.findIndex(row => row.id === session.id);
+  if (index < 0) list.push(brief);
+  else list[index] = brief;
+  await Promise.all([kv.set(`session:${session.id}`, session), kv.set(SESSIONS_KEY, list)]);
+  return brief;
+}
+
 export class SessionStore {
+  async repairIndex() {
+    return kvTransaction(async kv => {
+      const list = (await kv.get(SESSIONS_KEY)) || [];
+      const indexed = new Set(list.map(row => row.id));
+      const keys = (await kv.keys()).filter(key => typeof key === 'string' && key.startsWith('session:') &&
+        key !== ACTIVE_KEY && !indexed.has(key.slice('session:'.length)));
+      const recovered = (await Promise.all(keys.map(key => kv.get(key))))
+        .filter(session => session?.id).map(briefOf);
+      if (recovered.length) await kv.set(SESSIONS_KEY, list.concat(recovered));
+    });
+  }
+
   async list() {
+    this.indexReady ??= this.repairIndex().catch(error => { this.indexReady = null; throw error; });
+    await this.indexReady;
     const raw = (await kvGet(SESSIONS_KEY)) || [];
     return raw.map(b => ({
       period: null, startTs: null, tags: [], rating: 0,
@@ -222,61 +259,65 @@ export class SessionStore {
   async setActive(id) { await kvSet(ACTIVE_KEY, id); }
 
   async create({ symbol, name, period = null, startTs = null }) {
-    const id = `S${Date.now().toString(36)}`;
+    const id = `S${crypto.randomUUID()}`;
     const s = {
       id, symbol, name: name || `场次 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`,
       note: '', createdAt: Date.now(), endedAt: null, trades: [], shots: [],
       period, startTs, tags: [], rating: 0, conclusion: ''
     };
-    await this.save(s);          // save 里会维护索引，不要再 push 一次（否则索引里出现两条同 id）
-    await this.setActive(id);
+    await kvTransaction(async kv => {
+      await writeSession(kv, s);
+      await kv.set(ACTIVE_KEY, id);
+    });
     return s;
   }
 
   async save(session) {
-    await kvSet(`session:${session.id}`, session);
-    const list = await this.list();
-    const i = list.findIndex(x => x.id === session.id);
-    const st = computeStats(session.trades || [], session.initialCapital || 100000);
-    const brief = {
-      id: session.id, symbol: session.symbol, name: session.name,
-      createdAt: session.createdAt, endedAt: session.endedAt,
-      count: (session.trades || []).length,
-      period: session.period || null, startTs: session.startTs || null,
-      tags: session.tags || [], rating: session.rating || 0,
-      netProfit: st.netProfit, winRate: st.winRate, profitFactor: Number.isFinite(st.profitFactor) ? st.profitFactor : 0,
-      shots: (session.shots || []).length
-    };
-    if (i >= 0) list[i] = brief; else list.push(brief);
-    await kvSet(SESSIONS_KEY, list);
-    await this.setActive(session.id);
-    return brief;
+    return kvTransaction(async kv => {
+      const stored = await kv.get(`session:${session.id}`);
+      if (stored === null) return null;
+      if (stored?.endedAt != null) return briefOf(stored);
+      return writeSession(kv, session);
+    });
   }
 
   /** 只改档案元信息（标签、评分、结论、名称、周期、起点） */
   async updateMeta(id, patch = {}) {
-    const s = await this.get(id);
-    if (!s) return null;
-    const keys = ['name', 'note', 'tags', 'rating', 'conclusion', 'period', 'startTs', 'endedAt'];
-    for (const k of keys) {
-      if (Object.prototype.hasOwnProperty.call(patch, k)) s[k] = patch[k];
-    }
-    await this.save(s);
-    return s;
+    return kvTransaction(async kv => {
+      const s = await kv.get(`session:${id}`);
+      if (!s) return null;
+      const keys = ['name', 'note', 'tags', 'rating', 'conclusion', 'period', 'startTs'];
+      for (const k of keys) {
+        if (Object.hasOwn(patch, k)) s[k] = patch[k];
+      }
+      await writeSession(kv, s);
+      return s;
+    });
   }
 
   async end(session) {
-    session.endedAt = Date.now();
-    await this.save(session);
+    const ended = await kvTransaction(async kv => {
+      const stored = await kv.get(`session:${session.id}`);
+      if (!stored) return null;
+      if (stored.endedAt == null) {
+        stored.endedAt = Date.now();
+        await writeSession(kv, stored);
+      }
+      return stored.endedAt;
+    });
+    if (ended != null) session.endedAt = ended;
     return session;
   }
 
   async remove(id) {
-    const s = await this.get(id);
+    const s = await kvTransaction(async kv => {
+      const [session, list, active] = await Promise.all([kv.get(`session:${id}`), kv.get(SESSIONS_KEY), kv.get(ACTIVE_KEY)]);
+      await kv.set(`session:${id}`, null);
+      await kv.set(SESSIONS_KEY, (list || []).filter(row => row.id !== id));
+      if (active === id) await kv.remove(ACTIVE_KEY);
+      return session;
+    });
     if (s) for (const k of s.shots || []) { try { await delBlob(k.key); } catch {} }
-    await kvSet(`session:${id}`, null);
-    const list = (await this.list()).filter(x => x.id !== id);
-    await kvSet(SESSIONS_KEY, list);
   }
 
   /** 保存截图并登记到 session.shots */

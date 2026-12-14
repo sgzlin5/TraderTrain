@@ -43,6 +43,29 @@ export async function kvGet(key) { const db = await openDB(); return reqp(tx(db,
 export async function kvSet(key, val) { const db = await openDB(); return reqp(tx(db, 'kv', 'readwrite').put(val, key)); }
 export async function kvDel(key) { const db = await openDB(); return reqp(tx(db, 'kv', 'readwrite').delete(key)); }
 
+export async function kvTransaction(work) {
+  const db = await openDB();
+  const transaction = db.transaction('kv', 'readwrite');
+  const kv = transaction.objectStore('kv');
+  const committed = new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error || new Error('保存事务已中止'));
+  });
+  try {
+    const [result] = await Promise.all([work({
+      get: key => reqp(kv.get(key)),
+      set: (key, value) => reqp(kv.put(value, key)),
+      remove: key => reqp(kv.delete(key)),
+      keys: () => reqp(kv.getAllKeys())
+    }), committed]);
+    return result;
+  } catch (error) {
+    try { transaction.abort(); } catch { /* already completed */ }
+    await committed.catch(() => {});
+    throw error;
+  }
+}
+
 // 分片键：<profileId>@<importId>/<year>；importId 保证新旧导入互不覆盖，取消时能整批回滚
 export const chunkKey = (profileId, year, importId) =>
   `${profileId}${importId ? '@' + importId : ''}/${year}`;

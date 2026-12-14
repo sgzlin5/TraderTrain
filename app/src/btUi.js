@@ -143,7 +143,7 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     btProgress(true, 0.3, `计算中：${fetched.total.toLocaleString()} 根${slow ? ' · 可能要几十秒，可取消' : ''}`);
     pulse = startBtPulse(0.3, `计算中 ${fetched.total.toLocaleString()} 根`);
 
-    const r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol: prof.symbol });
+    const r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol: prof.symbol, spanMs });
     clearInterval(pulse); pulse = 0;
     if (!r.ok) {
       btProgress(false);

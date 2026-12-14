@@ -90,7 +90,7 @@ export class Workspace {
       getStyles: () => this.opts.getStyles?.()
     });
     draw.sessionId = this.opts.getDrawingSessionId?.() || null;
-    const pine = new PineManagerV(app.chart);
+    const pine = new PineManagerV(app.chart, this.opts.tabId ? `pine:applied:${this.opts.tabId}:${i}` : undefined);
     const replay = new ReplayV(app, {
       canAdvance: () => this.opts.canAdvance?.() !== false,
       beforeAdvance: i === 0 ? cursor => this.opts.beforeAdvance?.(cursor) : null,

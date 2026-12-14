@@ -1,6 +1,6 @@
 // Pine 指标：粘贴源码 → 编译 → 注册成 KLineChart 指标（PineTS 运行时，AGPL，仅自用）
 // 计算范围 = 当前窗口的 K 线；窗口变化/回放暂停时重算
-import { kvGet, kvSet } from './db.js';
+import { kvGet, kvSet, kvTransaction } from './db.js';
 import { decimalsFor } from './instruments.js';
 import {
   hashStr, parseInputs, preprocessPine, scanCompat, toPineBars, toPineSeries, pickDrawings, runInThread
@@ -13,18 +13,36 @@ const LIB_KEY = 'pine:lib';
 const MAP_KEY = 'pine:map';      // indName → {id, name}：刷新后还能认出是哪个脚本
 const ACTIVE_KEY = 'pine:active'; // 已上图的脚本 id（旧口径，只为兼容旧数据与自检）
 const APPLIED_KEY = 'pine:applied'; // 已上图的完整记录 {id,name,src,overlay,inputs}：刷新后照它恢复
+const APPLIED_MIGRATED_KEY = 'pine:appliedMigration';
 
 export async function loadPineMap() { try { return (await kvGet(MAP_KEY)) || {}; } catch { return {}; } }
 export async function loadPineActive() { try { return (await kvGet(ACTIVE_KEY)) || []; } catch { return []; } }
 
 /** 已上图记录的完整副本（带源码）。恢复不依赖指标库 —— 库里删掉、或同名覆盖过，图上的还是它自己那份。 */
-export async function loadPineApplied(fallback = []) {
+export async function loadPineApplied(fallback = [], storageKey = APPLIED_KEY) {
   try {
-    const list = await kvGet(APPLIED_KEY);
+    const list = await kvGet(storageKey);
     return Array.isArray(list) ? list : fallback;
   } catch { return fallback; }
 }
-export async function savePineApplied(records) { try { await kvSet(APPLIED_KEY, records || []); } catch {} }
+export async function savePineApplied(records, storageKey = APPLIED_KEY) {
+  await kvSet(storageKey, records || []);
+}
+
+export async function migratePineApplied(storageKey) {
+  if (await kvGet(APPLIED_MIGRATED_KEY)) return;
+  const library = await libList();
+  await kvTransaction(async db => {
+    if (await db.get(APPLIED_MIGRATED_KEY)) return;
+    if (!Array.isArray(await db.get(storageKey))) {
+      const applied = await db.get(APPLIED_KEY);
+      const ids = Array.isArray(applied) ? [] : await db.get(ACTIVE_KEY);
+      const records = Array.isArray(applied) ? applied : (ids || []).map(id => library.find(entry => entry.id === id)).filter(Boolean);
+      await db.set(storageKey, records);
+    }
+    await db.set(APPLIED_MIGRATED_KEY, true);
+  });
+}
 
 export async function rememberPine(indName, entry) {
   const map = await loadPineMap();
@@ -231,10 +249,10 @@ export function cancelBacktest() {
 export function backtestBusy() { return _btPending.size > 0; }
 
 /** 只跑策略（回测）：返回 {ok, strategy, ms, bars} */
-export async function compileBacktest({ src, bars, inputs = null, symbol = null, timeoutMs = BT_TIMEOUT_MS, onPhase } = {}) {
+export async function compileBacktest({ src, bars, inputs = null, symbol = null, spanMs, timeoutMs = BT_TIMEOUT_MS, onPhase } = {}) {
   if (!bars || !bars.length) return { ok: false, error: '没有数据' };
   const pre = preprocessPine(src, bars);
-  const pineBars = toPineBars(bars);
+  const pineBars = toPineBars(bars, spanMs);
   const sym = symbol || 'PINE';
   try { onPhase?.('transfer'); } catch {}
   let w;
@@ -247,7 +265,7 @@ export async function compileBacktest({ src, bars, inputs = null, symbol = null,
     }, timeoutMs);
     _btPending.set(id, { resolve, timer, onPhase });
     try {
-      w.postMessage({ id, mode: 'backtest', src: pre, bars: pineBars, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym });
+      w.postMessage({ id, mode: 'backtest', src: pre, bars: pineBars, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym, spanMs });
     } catch (e) {
       clearTimeout(timer);
       _btPending.delete(id);

@@ -338,22 +338,24 @@ test('simultaneous step requests cannot overtake an asynchronous boundary check'
   assert.equal(called, 1);
 });
 
-test('replay loads a sparse next bar while keeping it beyond the visible anchor', async () => {
+test('stepping across a sparse window reveals and processes the next real bar once', async () => {
   const old = Date.parse('2026-01-07T15:03:00Z');
   const next = Date.parse('2027-01-05T15:00:00Z');
-  const anchors = [], starts = [];
-  const engine = { state: { active: false, remaining: 0 }, stop() { this.state.active = false; },
-    async start(options) { starts.push(options.from); this.state.active = true; } };
+  const anchors = [], starts = [], ticks = [];
+  const nextBar = { timestamp: next, close: 101 };
+  const engine = { state: { active: true, remaining: 0, cursorTime: old }, stop() { this.state.active = false; },
+    step() { return false; }, async start({ from }) { starts.push(from); this.state.active = true; this.state.cursorTime = from; } };
   const app = { profile: { last: next }, periodKey: '1m', source: { async nextBars(ts) {
-    assert.equal(ts, old); return [{ timestamp: next }];
-  }, async prevBar(ts) { assert.equal(ts, old + 1); return { timestamp: old, close: 100 }; }
-  }, chart: { replay: engine, on() {} }, async seek(ts) { assert.equal(this.replayCarryBar.timestamp, old); anchors.push(ts); } };
-  const replay = new ReplayV(app);
+    assert.equal(ts, old); return [nextBar];
+  } }, chart: { replay: engine, on() {}, getVisibleRange: () => ({ from: next, to: next }) },
+  feed: { barAt: ts => ts === next ? nextBar : null }, async seek(ts) { anchors.push(ts); } };
+  const replay = new ReplayV(app, { onTick: bar => ticks.push(bar.timestamp) });
   replay.cursor = old;
-  assert.equal(await replay._extendIfNeeded(), true);
-  assert.deepEqual(anchors, [next - 60000]);
-  assert.deepEqual(starts, [old]);
-  assert.equal(app.replayCarryBar, null);
+  assert.equal(await replay.step(1), 1);
+  assert.equal(replay.cursor, next);
+  assert.deepEqual(anchors, [next]);
+  assert.deepEqual(starts, [next]);
+  assert.deepEqual(ticks, [next]);
 });
 
 test('parked replay does not extend into future data', async () => {

@@ -155,6 +155,7 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     cagr: null, curve: [], rows: []
   };
   const cap = Number(strategy?.initial_capital) || base.initialCapital || 10000;
+  const pointValue = Number(strategy?.pointValue) || 1;
   const n = bars.length;
   if (!n) {
     return { ...base, bars: 0, equityByBar: [], curve: [], monthly: [], fees: 0, sharpe: null, sortino: null, buyHold: null, buyHoldMoney: null, exposure: 0, spanDays: 0, params: src ? parseStrategyParams(src) : {}, parity: btParity(src) };
@@ -167,7 +168,8 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     if (i0 < 0) continue;
     const closed = t.exit_time != null && Number.isFinite(Number(t.exit_time));
     const i1 = closed ? idxAtOrBefore(bars, t.exit_time) : n - 1;
-    tr.push({ ...t, i0, i1: Math.max(i0, i1), closed });
+    const entryCommission = t.entry_commission ?? (closed ? 0 : t.commission) ?? 0;
+    tr.push({ ...t, i0, i1: Math.max(i0, i1), closed, entryCommission });
   }
   tr.sort((a, b) => a.i0 - b.i0);
 
@@ -184,7 +186,7 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
       if (p.closed && p.i1 <= i) { realized += Number(p.profit) || 0; open.splice(k, 1); }
     }
     let un = 0;
-    for (const p of open) un += (bar.close - Number(p.entry_price)) * (Number(p.size) || 0);
+    for (const p of open) un += (bar.close - Number(p.entry_price)) * (Number(p.size) || 0) * pointValue - p.entryCommission;
     if (open.length) openBars++;
     equity[i] = cap + realized + un;
   }
@@ -229,18 +231,19 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
   }
   const monthly = [...mon.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([ym, pnl]) => ({ ym, pnl }));
 
-  // 费用（引擎的 grossprofit/grossloss 已是「扣费后」口径且 grossloss 为正数，
-  // 旧算法 gross−net 会翻倍算错；改为逐笔用「净盈亏 − 价格变动×数量」反推手续费）
+  // 优先用内核成交费用，旧档案缺字段时按净盈亏反推已平仓费用。
   let feeSum = 0;
   for (const t of strategy?.closed || []) {
+    if (Number.isFinite(t.commission)) { feeSum += t.commission; continue; }
     const prof = Number(t.profit);
-    const move = (Number(t.exit_price) - Number(t.entry_price)) * (Number(t.size) || 0);
+    const move = (Number(t.exit_price) - Number(t.entry_price)) * (Number(t.size) || 0) * pointValue;
     if (!Number.isFinite(prof) || !Number.isFinite(move)) continue;
     const d = prof - move;
-    if (Math.abs(d) > 1e-9) feeSum += d;
+    if (Math.abs(d) > 1e-9) feeSum -= d;
   }
+  for (const t of strategy?.open || []) feeSum += t.entry_commission ?? t.commission ?? 0;
   const netP = Number.isFinite(Number(strategy?.netprofit)) ? Number(strategy.netprofit) : base.net;
-  const fees = Math.max(0, -feeSum);
+  const fees = Math.max(0, feeSum);
 
   const firstClose = bars[0].close, lastClose = bars[n - 1].close;
   const spanDays = (bars[n - 1].timestamp - bars[0].timestamp) / 86400000;

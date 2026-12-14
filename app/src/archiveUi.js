@@ -188,15 +188,19 @@ function wireDetail(detail, full) {
   detail.querySelector('#arSaveMeta').onclick = async () => {
     const tags = detail.querySelector('#arTags').value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 12);
     const conclusion = detail.querySelector('#arConclusion').value.trim();
-    await store.updateMeta(full.id, { tags, rating, conclusion });
+    const patch = { tags, rating, conclusion };
+    if (state.session?.id === full.id) Object.assign(state.session, patch);
+    await store.updateMeta(full.id, patch);
     await renderArchive();
-    if (state.session?.id === full.id) { state.session.tags = tags; state.session.rating = rating; state.session.conclusion = conclusion; }
     updateStatus('档案已更新');
   };
 }
 
 /** 打开档案：还原周期 + 起点 + 该场次交易 */
 async function openArchive(brief) {
+  state.replay?.pause?.();
+  await state.replay?._currentStep;
+  await state._tradeSave;
   const full = await store.get(brief.id);
   if (!full) { updateStatus('档案读不出来'); return false; }
   const symWarn = full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol;

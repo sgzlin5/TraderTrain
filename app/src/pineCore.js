@@ -1,5 +1,6 @@
 // Pine 纯函数层：主线程与 Worker 共用（预处理 / 输入解析 / 序列化 / 绘图对象抽取）
 import { decimalsFor } from './instruments.js';
+import { PF_CONTRACTS } from './propFirm.js';
 
 export function hashStr(s) {
   let h = 5381;
@@ -162,19 +163,26 @@ export function toPineSeries(ctx) {
 /**
  * 运行时（PineTS）要求每根 bar 带 openTime / closeTime（不是我们数据里的 timestamp），
  * 否则 `time` / `time_close` / `hour` 全是 null，`request.security("60", …)` 也拿不到别的周期。
- * 这里统一补齐：closeTime 用下一根的开盘时间，最后一根用中位周期补。
+ * 用当前周期计算 closeTime，休市或缺失的下一根不会延长这根 K 线。
  */
-export function toPineBars(bars) {
+function candleSpan(bars, spanMs) {
+  if (Number.isFinite(spanMs) && spanMs >= 60_000) return spanMs;
+  let span = Infinity;
+  for (let i = 1; i < bars.length && i <= 200; i++) {
+    const diff = (bars[i].openTime ?? bars[i].timestamp) - (bars[i - 1].openTime ?? bars[i - 1].timestamp);
+    if (diff > 0) span = Math.min(span, diff);
+  }
+  return Number.isFinite(span) ? span : 60_000;
+}
+
+export function toPineBars(bars, spanMs) {
   if (!Array.isArray(bars) || !bars.length) return bars;
   if (bars[0].openTime !== undefined) return bars;
-  const diffs = [];
-  for (let i = 1; i < bars.length && diffs.length < 200; i++) diffs.push(bars[i].timestamp - bars[i - 1].timestamp);
-  diffs.sort((a, b) => a - b);
-  const span = diffs.length ? diffs[diffs.length >> 1] : 60000;
-  return bars.map((b, i) => ({
+  const span = candleSpan(bars, spanMs);
+  return bars.map(b => ({
     ...b,
     openTime: b.timestamp,
-    closeTime: bars[i + 1] ? bars[i + 1].timestamp : b.timestamp + span
+    closeTime: b.timestamp + span
   }));
 }
 
@@ -184,13 +192,14 @@ export function toPineBars(bars) {
  */
 function pineSource(bars, symbol) {
   const last = bars.length ? bars[bars.length - 1] : null;
-  const dp = decimalsFor(symbol, last ? last.close : null);
-  const mintick = Math.pow(10, -dp);
+  const contract = Object.hasOwn(PF_CONTRACTS, symbol) ? PF_CONTRACTS[symbol] : null;
+  const tick = { ES: 0.25, MES: 0.25, NQ: 0.25, MNQ: 0.25, GC: 0.1, MGC: 0.1 }[symbol];
+  const magnifier = tick ? Math.round(1 / tick) : 10 ** decimalsFor(symbol, last?.close);
   const info = {
     tickerid: symbol || 'PINE', ticker: symbol || 'PINE', prefix: '', root: symbol || 'PINE',
-    description: symbol || 'PINE', type: 'crypto', currency: 'USD', basecurrency: 'USD',
+    description: symbol || 'PINE', type: contract ? 'futures' : 'crypto', currency: 'USD', basecurrency: 'USD',
     timezone: 'UTC', session: '24x7', volumetype: 'base',
-    mintick, minmove: mintick, pricescale: Math.pow(10, dp), pointvalue: 1, mincontract: 0,
+    mintick: 1 / magnifier, minmove: 1, pricescale: magnifier, pointvalue: contract?.pointValue ?? 1, mincontract: contract ? 1 : 0,
     current_contract: '', main_tickerid: symbol || 'PINE', isin: '', country: ''
   };
   return {
@@ -223,18 +232,18 @@ export function pickDrawings(plots) {
 }
 
 /** 把 ctx.strategy 抽成可结构化克隆的形态（回测统计用） */
-export function pickStrategy(s) {
+export function pickStrategy(s, pointValue = 1) {
   if (!s) return null;
   const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
   const trade = (t) => ({
     id: t.id, entry_id: t.entry_id, exit_id: t.exit_id ?? null,
-    size: num(t.size), profit: num(t.profit),
+    size: num(t.size), profit: num(t.profit), commission: num(t.commission), entry_commission: num(t._entry_commission ?? t.entry_commission),
     entry_time: num(t.entry_time), entry_price: num(t.entry_price), entry_bar: num(t.entry_bar_index),
     exit_time: num(t.exit_time), exit_price: num(t.exit_price), exit_bar: num(t.exit_bar_index),
     status: t.status || 'open'
   });
   return {
-    initial_capital: num(s.initial_capital), equity: num(s.equity),
+    pointValue, initial_capital: num(s.initial_capital), equity: num(s.equity),
     netprofit: num(s.netprofit), grossprofit: num(s.grossprofit), grossloss: num(s.grossloss),
     openprofit: num(s.openprofit), max_drawdown: num(s.max_drawdown), cagr: num(s.cagr),
     closed: (s.closedtrades || []).map(trade),
@@ -252,8 +261,10 @@ export function pickAlerts(list) {
 }
 
 /** 主线程内同步执行完整流程（Worker 不可用时的兜底） */
-export async function runInThread(PineTS, src, pineBars, inputs, symbol) {
-  const pt = new PineTS(pineSource(pineBars, symbol), symbol || 'PINE', '1m', pineBars.length);
+export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs) {
+  const span = candleSpan(pineBars, spanMs);
+  const timeframe = span === 86_400_000 ? '1D' : `${Math.max(1, Math.round(span / 60_000))}m`;
+  const pt = new PineTS(pineSource(pineBars, symbol), symbol || 'PINE', timeframe, pineBars.length);
   const ctx = inputs && Object.keys(inputs).length
     ? await (async () => {
         const base = await pt.run(src);
@@ -262,6 +273,6 @@ export async function runInThread(PineTS, src, pineBars, inputs, symbol) {
       })()
     : await pt.run(src);
   const { names, overlay, series, title } = toPineSeries(ctx);
-  return { names, overlay, series, title, plots: pickDrawings(ctx.plots), strategy: pickStrategy(ctx.strategy),
+  return { names, overlay, series, title, plots: pickDrawings(ctx.plots), strategy: pickStrategy(ctx.strategy, PF_CONTRACTS[symbol]?.pointValue),
     pineVersion: ctx.pineVersion ?? null, alerts: pickAlerts(ctx.alerts), ctx };
 }

@@ -38,10 +38,10 @@ function chartForCanvas(canvas) {
 const LINE_STYLE_MAP = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dash: 'dashed', dot: 'dotted' };
 
 /** klinecharts figure → SeriesSpec（线/圆点） */
-function figToSeries(tpl, fig, biz, rows, paramsHash) {
+function figToSeries(scope, tpl, fig, biz, rows, paramsHash) {
   const st = (typeof fig.styles === 'function' ? fig.styles(undefined, undefined) : fig.styles) || {};
   const kind = fig.type === 'circle' ? 'circles' : (fig.type === 'bar' ? 'histogram' : 'line');
-  publishLast(tpl, fig, rows);
+  publishLast(scope, tpl, fig, rows);
   return {
     id: `tt-${tpl.name.toLowerCase()}-${fig.key}-${paramsHash}`,
     title: (fig.title || fig.key).replace(/:\s*$/, '').replace(/:\s*/, ''),
@@ -52,17 +52,17 @@ function figToSeries(tpl, fig, biz, rows, paramsHash) {
       ...(st.color ? {} : {})
     })),
     style: {
-      color: styleOverride(tpl.name, fig.key)?.color || st.color || '#8adeff',
-      width: styleOverride(tpl.name, fig.key)?.size ?? st.size ?? 1,
+      color: styleOverride(scope, tpl.name, fig.key)?.color || st.color || '#8adeff',
+      width: styleOverride(scope, tpl.name, fig.key)?.size ?? st.size ?? 1,
       lineStyle: LINE_STYLE_MAP[st.style] || 'solid'
     }
   };
 }
 
 /** 旧口径 calcParams 长度决定线数：只改了 1 个参数就只留第 1 条线 */
-function sliceFigs(tpl) {
+function sliceFigs(scope, tpl) {
   const all = tpl.figures || [];
-  const n = calcLen(tpl.name);
+  const n = calcLen(scope, tpl.name);
   return (Number.isFinite(n) && n > 0) ? all.slice(0, n) : all;
 }
 
@@ -77,13 +77,13 @@ function publishFigures(tpl) {
 }
 
 /** 末根有效值快照：内核句柄不暴露 result，图例数值从这里取 */
-function publishLast(tpl, fig, rows) {
+function publishLast(scope, tpl, fig, rows) {
   let v = null;
   for (let i = rows.length - 1; i >= 0 && i >= rows.length - 400; i--) {
     const r = rows[i];
     if (r && r[fig.key] != null) { v = r[fig.key]; break; }
   }
-  setLastValue(tpl.name, fig.key, v);
+  setLastValue(scope, tpl.name, fig.key, v);
 }
 
 let _registered = false;
@@ -130,11 +130,11 @@ export function registerNativeVelaIndicators() {
               try { rows = tpl.calc(biz, { params, calcParams: params }) || []; } catch (e) { console.warn('[vela-ind]', tpl.name, e?.message); }
               const ph = params.join('-').replace(/\./g, '_') || 'd';
               // 逐根结果快照：旧口径按 ind.result[i] 读值，内核句柄不给，这里自己留一份
-              setRows(tpl.name, rows);
+              setRows(ctx.data, tpl.name, bars, rows);
               const series = [];
-              for (const fig of sliceFigs(tpl)) {
+              for (const fig of sliceFigs(ctx.data, tpl)) {
                 if (!fig?.key) continue;
-                try { series.push(figToSeries(tpl, fig, biz, rows, ph)); } catch (e) { console.warn('[vela-ind:fig]', tpl.name, fig.key, e?.message); }
+                try { series.push(figToSeries(ctx.data, tpl, fig, biz, rows, ph)); } catch (e) { console.warn('[vela-ind:fig]', tpl.name, fig.key, e?.message); }
               }
               ctx.emit({ series });
             }
@@ -583,7 +583,6 @@ function min(sc) { return sc?.min; }
 function max(sc) { return sc?.max; }
 
 /* ---------------- host 侧 FLOW 计算（喂给像素自绘层） ---------------- */
-const HOST_THROTTLE = new WeakMap();
 const WIRED_CHARTS = new WeakSet();
 
 /** 主作用域跑 FLOW calc → layerBus（layerBus 是主页面里的载荷通道，每帧读它）。
@@ -593,33 +592,32 @@ export function updateSmcLayers(app) {
   if (!app?.chart || typeof window === 'undefined') return;
   if (!app.chart.indicators) return;
   let present;
-  try { present = new Set((app.chart.indicators() || []).filter(h => h.visible !== false).map(h => h.nativeType)); } catch { return; }
+  try { present = new Map((app.chart.indicators() || []).filter(h => h.visible !== false).map(h => [h.nativeType, h])); } catch { return; }
   let wrote = false;
+  const cap = app._cursorCap?.();
+  let bars;
   // FLOW_VP/WALL/DEPTH：像素层载荷（原始 __smc 直接给画派）
   for (const tpl of FLOW_INDS) {
     if (tpl.name === 'FLOW_VOL') continue;
     const type = 'TT_' + tpl.name;
     const key = app.chart;
-    if (!present.has(type)) {
-      HOST_THROTTLE.get(key)?.delete(type);
+    const handle = present.get(type);
+    if (!handle) {
       if (hasFlow(type, key)) { dropLayer(type, key); wrote = true; }
       continue;
     }
-    const now = performance.now();
-    const cap = app._cursorCap?.();
-    const previous = HOST_THROTTLE.get(key)?.get(type);
-    if (previous && previous.cap === cap && now - previous.now < 200) continue;
-    let byType = HOST_THROTTLE.get(key);
-    if (!byType) { byType = new Map(); HOST_THROTTLE.set(key, byType); }
-    byType.set(type, { now, cap });
-    const bars = app.bars.allBars().filter(b => cap == null || b.timestamp <= cap)
-      .map(b => ({ timestamp: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
+    if (!bars) {
+      bars = app.bars?.allBars() || [];
+      if (cap != null && bars.at(-1)?.timestamp > cap) bars = bars.filter(bar => bar.timestamp <= cap);
+    }
     if (!bars.length) { setFlow(type, null, app.chart); wrote = true; continue; }
-    const params = (tpl.calcParams || []).map(d => d);
     try {
+      const inputs = handle.inputValues?.() || {};
+      const params = (tpl.calcParams || []).map((value, i) => inputs[`p${i}`] ?? value);
       const rows = tpl.calc(bars, { params, calcParams: params }) || [];
       const payload = rows.__smc || null;
-      if (payload) { setFlow(type, payload, app.chart); wrote = true; }
+      setFlow(type, payload, key);
+      wrote = true;
     } catch (e) { console.warn('[vela-flow:host]', tpl.name, e?.message); }
   }
   // 载荷更新后主动触发一帧（静态图无数据帧，层不会自发重绘）
@@ -634,7 +632,13 @@ export function wireSmcLayerTriggers(app) {
   if (WIRED_CHARTS.has(c)) return;
   WIRED_CHARTS.add(c);
   let timer = null;
-  const kick = () => { clearTimeout(timer); timer = setTimeout(() => { if (app.chart === c) updateSmcLayers(app); }, 200); };
+  const kick = () => {
+    if (timer != null) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (app.chart === c) updateSmcLayers(app);
+    }, 200);
+  };
   for (const ev of ['load:end', 'bar', 'market:changed', 'replay:step', 'replay:tick']) {
     try { c.on(ev, kick); } catch {}
   }
@@ -649,6 +653,7 @@ export function registerSmcVelaIndicators() {
   let n = 0;
   for (const tpl of [...SMC_INDS, ...FLOW_INDS, ...OSC_INDS]) {
     const isSmc = tpl.name.startsWith('SMC_');
+    const hostFlow = tpl.name.startsWith('FLOW_') && tpl.name !== 'FLOW_VOL';
     try {
       registerNativeIndicator({
         type: 'TT_' + tpl.name,
@@ -667,9 +672,14 @@ export function registerSmcVelaIndicators() {
         },
         create() {
           return {
-            start(ctx, inputs) { this._ctx = ctx; this._inputs = inputs; this._run(); },
+            start(ctx, inputs) {
+              this._ctx = ctx;
+              this._inputs = inputs;
+              if (hostFlow) { ctx.emit({ series: [] }); return; }
+              this._run();
+            },
             stop() { this._ctx = null; this._inputs = null; },
-            onBars() { if (this._ctx) this._run(); },
+            onBars() { if (this._ctx && !hostFlow) this._run(); },
             _run() {
               const ctx = this._ctx;
               if (!ctx) return;
@@ -690,23 +700,24 @@ export function registerSmcVelaIndicators() {
                   style: { color: 'rgba(0,0,0,0)', width: 1, lineStyle: 'solid' }
                 };
                 const payload = rows.__smc || null;
-                const items = payload ? smcPayloadToItems(tpl.name, payload, biz.map(b => ({ time: b.timestamp }))) : [];
+                const items = payload ? smcPayloadToItems(tpl.name, payload, bars) : [];
                 const prim = itemsToPrimitives(items);
                 ctx.emit({ series: [anchor], ...prim });
                 return;
               }
               {
                 // FLOW_VOL：vu/vd 直方图
+                setRows(ctx.data, tpl.name, bars, rows);
                 const series = [];
-                for (const fig of sliceFigs(tpl)) {
+                for (const fig of sliceFigs(ctx.data, tpl)) {
                   if (!fig?.key) continue;
-                  publishLast(tpl, fig, rows);
+                  publishLast(ctx.data, tpl, fig, rows);
                   series.push({
                     id: `tt-${tpl.name.toLowerCase()}-${fig.key}`,
                     title: (fig.title || fig.key).replace(/:\s*/, ''),
                     kind: fig.type === 'bar' || fig.type === 'histogram' ? 'histogram' : 'line',
                     points: rows.map((r, i) => ({ time: biz[i].timestamp, value: r && r[fig.key] != null ? r[fig.key] : null })),
-                    style: { color: styleOverride(tpl.name, fig.key)?.color || (typeof fig.styles === 'function' ? fig.styles() : fig.styles)?.color || '#8adeff', width: styleOverride(tpl.name, fig.key)?.size ?? 1, lineStyle: 'solid', ...(fig.type === 'bar' || fig.type === 'histogram' ? { base: 0 } : {}) }
+                    style: { color: styleOverride(ctx.data, tpl.name, fig.key)?.color || (typeof fig.styles === 'function' ? fig.styles() : fig.styles)?.color || '#8adeff', width: styleOverride(ctx.data, tpl.name, fig.key)?.size ?? 1, lineStyle: 'solid', ...(fig.type === 'bar' || fig.type === 'histogram' ? { base: 0 } : {}) }
                   });
                 }
                 // 之前这里写的是 out.series = series / ctx.emit(out)，而 out 在该作用域根本没定义
@@ -778,8 +789,9 @@ function publishPine(chart, item, plots, entry) {
 }
 
 export class PineManagerV {
-  constructor(chart) {
+  constructor(chart, storageKey) {
     this.chart = chart;
+    this.storageKey = storageKey;
     this.symbol = null;
     this.items = [];
     this._engine = null;
@@ -863,7 +875,9 @@ export class PineManagerV {
       // 逐根快照 + 流式更新：内核不给全量 result，这里按 bar 去重累积（图例/自检读它）
       publishPine(this.chart, item, run.plots || {}, entry);
       // 刷新后要能认出「这个内核指标是哪个脚本」：写 pine:map（旧口径同样一份）
-      try { await rememberPine(item.indName, { id: entry.id, name: item.name }); } catch {}
+      if (!this.storageKey) {
+        try { await rememberPine(item.indName, { id: entry.id, name: item.name }); } catch {}
+      }
       try {
         item._res = res;
         this._resById[entry.id] = res;
@@ -934,7 +948,9 @@ export class PineManagerV {
       delete this._resById?.[id];
       this.items = this.items.filter(x => x !== it);
       dropPine(this.chart, it.indName);
-      try { await forgetPine(it.indName, it.id); } catch {}
+      if (!this.storageKey) {
+        try { await forgetPine(it.indName, it.id); } catch {}
+      }
     }
     return true;
   }

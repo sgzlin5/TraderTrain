@@ -5,6 +5,8 @@ import { aggregate, aggregateBuffer } from './aggregate.js';
 import { readLiveRange } from './liveStore.js';
 
 const MIN = 60_000;
+const NQ_BAD_BAR = 1191506220000; // 2007-10-04 13:57 UTC，原始最低价高于开高收。
+let reportedBadNqBar = false;
 
 /** 合并历史与实时：同一时间戳以历史为准（Dukascopy > biquote） */
 function mergePreferHist(hist, live) {
@@ -48,18 +50,36 @@ export class BarSource {
     if (!buf) throw new Error(`${year} 年分片未找到（可能被删除），请重新导入`);
     if (buf.byteLength % RECORD_BYTES) throw new Error(`${year} 年行情分片长度不完整，请重新导入`);
     const dv = asDataView(buf);
+    let excluded = -1;
     for (let o = 0; o < dv.byteLength; o += RECORD_BYTES) {
       const open = dv.getInt32(o + FIELD.OPEN, true), high = dv.getInt32(o + FIELD.HIGH, true);
       const low = dv.getInt32(o + FIELD.LOW, true), close = dv.getInt32(o + FIELD.CLOSE, true);
       const volume = dv.getFloat32(o + FIELD.VOLUME, true);
       if (high < Math.max(open, low, close) || low > Math.min(open, high, close) || !Number.isFinite(volume) || volume < 0) {
         const ts = Number(dv.getBigInt64(o + FIELD.TS, true));
+        if (this.profile.symbol === 'NQ' && this.scale === 1000 && ts === NQ_BAD_BAR && excluded < 0 &&
+            open === 5864250 && high === open && low === 5867500 && close === open && volume === 2567) {
+          excluded = o;
+          continue;
+        }
         throw new Error(`${this.profile.symbol} ${year} 年行情存在无效 K 线（时间戳 ${ts}），请核对原始数据并重新导入`);
       }
     }
-    this.bufCache.set(year, buf);
+    let validated = buf;
+    if (excluded >= 0) {
+      const raw = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+      const filtered = new Uint8Array(raw.length - RECORD_BYTES);
+      filtered.set(raw.subarray(0, excluded));
+      filtered.set(raw.subarray(excluded + RECORD_BYTES), excluded);
+      validated = filtered.buffer;
+      if (!reportedBadNqBar) {
+        console.warn('[行情] NQ 2007-10-04 13:57 UTC 的已知无效 K 线已按缺口处理');
+        reportedBadNqBar = true;
+      }
+    }
+    this.bufCache.set(year, validated);
     this._touch(year);
-    return buf;
+    return validated;
   }
 
   async decoder(year) {

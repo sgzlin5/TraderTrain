@@ -34,11 +34,19 @@ export class CrosshairSyncV {
     if (!this.enabled) this._clear();
   }
 
+  setWorkspace(workspace) {
+    if (this.ws === workspace) return;
+    this.destroy();
+    this.ws = workspace;
+    this.last = null;
+    this.refresh();
+  }
+
   _onMove(srcCell, e) {
-    this.last = e && e.time != null ? { time: e.time, price: e.price } : null;
+    this.last = e && e.time != null ? { time: e.time, price: e.price, cell: srcCell } : null;
     if (!this.enabled || this._applying) return;
     // 只镜像价格 pane 的水平位（study pane 的 price 是指标值，镜像过去没有意义）
-    const price = e?.paneKind === 'price' || e?.paneKind == null ? e.price : null;
+    const price = e?.paneKind === 'price' || e?.paneKind == null ? e?.price : null;
     this._applying = true;
     try {
       for (const cell of this.ws.cells) {

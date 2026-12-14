@@ -2,8 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FuturesTrade } from '../app/src/futuresTrade.js';
 import { journalReportSpec, journalReconcile } from '../app/src/report.js';
+import { PineTS } from '../app/vendor/pinets.min.browser.es.js';
+import { runInThread, toPineBars } from '../app/src/pineCore.js';
+import { analyze } from '../app/src/backtest.js';
 
 const bar = (ts, price) => ({ timestamp: ts, open: price, high: price + 1, low: price - 1, close: price, volume: 0 });
+
+test('Pine futures strategy uses the requested period, contract size and entry commission', async () => {
+  const spanMs = 5 * 60_000;
+  const friday = Date.parse('2026-01-09T20:55:00Z');
+  const monday = Date.parse('2026-01-12T14:30:00Z');
+  const bars = [bar(friday, 100), bar(monday, 100), bar(monday + spanMs, 102)];
+  const pineBars = toPineBars(bars, spanMs);
+  assert.equal(pineBars[0].closeTime, friday + spanMs);
+  const src = `//@version=5
+strategy("Test fees", initial_capital=10000, process_orders_on_close=true, commission_type=strategy.commission.cash_per_contract, commission_value=2)
+if bar_index == 1
+    strategy.entry(timeframe.period + syminfo.type, strategy.long, qty=1)`;
+  const { strategy } = await runInThread(PineTS, src, pineBars, null, 'ES', spanMs);
+  const report = analyze({ bars, strategy, spanMs, src });
+  assert.equal(strategy.open[0].entry_id, '5futures');
+  assert.equal(strategy.pointValue, 50);
+  assert.deepEqual(report.equityByBar, [10000, 9998, 10098]);
+  assert.equal(report.equity, 10098);
+  assert.equal(report.fees, 2);
+});
 
 test('standard and micro backtests apply point values and both fees', () => {
   for (const [micro, point] of [[false, 50], [true, 5]]) {
