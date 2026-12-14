@@ -35,25 +35,24 @@ function pineMsg(text, bad = false) {
  *  旧数据只有 id（pine:active），退回指标库查找。 */
 async function restorePineIndicators() {
   try {
-    const chart = state.app?.chart;
-    if (!chart) return 0;
-    const bars = state.app?.bars?.allBars?.() || [];
-    if (!bars?.length) return 0;
-    const applied = await loadPineApplied();
+    const pine = state.pine;
+    if (!pine || !state.app?.bars?.length) return 0;
+    const applied = await loadPineApplied(null);
     let n = 0;
-    for (const rec of applied) {
-      if (!rec?.src) continue;
-      const r = await state.pine.apply({ ...rec }, bars);
-      if (r?.ok) n++;
-    }
-    if (!n) {
+    if (applied) {
+      for (const rec of applied) {
+        if (!rec?.src) continue;
+        const r = await pine.apply({ ...rec });
+        if (r?.ok) n++;
+      }
+    } else {
       // 旧口径：只有 id，靠指标库找回源码
       const ids = await loadPineActive();
       const lib = ids?.length ? await libList() : [];
       for (const id of ids) {
         const entry = lib.find(e => e.id === id);
         if (!entry) continue;
-        const r = await state.pine.apply({ ...entry }, bars);
+        const r = await pine.apply({ ...entry });
         if (r?.ok) n++;
       }
     }
@@ -66,13 +65,16 @@ async function restorePineIndicators() {
 }
 
 /** 把「已上图」的完整记录（带源码）落库，供刷新恢复；返回记录数 */
-async function persistApplied() {
-  const list = state.pine?.list?.() || [];
-  const recs = list
-    .filter(it => it && it.id && it.src)
-    .map(it => ({ id: it.id, name: it.name, src: it.src, overlay: !!it.overlay, inputs: it.inputs || {} }));
+async function persistApplied(pine = state.pine) {
+  const recs = pine?.appliedRecords() || [];
   await savePineApplied(recs);
   return recs.length;
+}
+
+async function removeAppliedPine(id, pine = state.pine) {
+  if (!pine || !await pine.remove(id)) return false;
+  await persistApplied(pine);
+  return true;
 }
 
 /**
@@ -100,8 +102,7 @@ function renderPineApplied() {
     : '<div class="muted">还没有上图的指标</div>';
   box.querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = async () => {
-      await state.pine.remove(b.dataset.rm);
-      await persistApplied();
+      await removeAppliedPine(b.dataset.rm);
       renderPineApplied();
       updateIndBadge();
       refreshLegend();
@@ -138,8 +139,9 @@ async function renderLib() {
     const del = document.createElement('button');
     del.className = 'ghost'; del.textContent = '删除';
     del.onclick = async () => {
+      const pine = state.pine;
       await libRemove(e.id);
-      state.pine?.remove(e.id);
+      await removeAppliedPine(e.id, pine);
       renderPineApplied();
       await renderLib();
     };
@@ -265,6 +267,6 @@ async function applyPine() {
 
 /* ---- 对外接口：main.js 只留同名薄壳 ---- */
 export {
-  restorePineIndicators, refreshPine, renderPineApplied, renderLib, persistApplied,
+  restorePineIndicators, refreshPine, renderPineApplied, renderLib, persistApplied, removeAppliedPine,
   readEditorInputs, renderInputs, checkPine, applyPine,
 };

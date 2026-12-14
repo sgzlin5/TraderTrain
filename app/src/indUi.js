@@ -22,6 +22,9 @@ import { fmtDay } from './fmt.js';
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
 let $ = (id) => document.getElementById(id);
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[ch]);
 let updateStatus = () => {};
 let renderAlerts = () => {};
 let renderPineApplied = () => {};
@@ -178,10 +181,9 @@ function renderLegend() {
     b.onclick = (e) => { e.stopPropagation(); openIndSettings(b.dataset.cfg); };
   });
   box.querySelectorAll('[data-rm]').forEach(b => {
-    b.onclick = (e) => {
+    b.onclick = async (e) => {
       e.stopPropagation();
-      if (b.dataset.rm === `PINE_${LUX_SMC_ID}`) { toggleLuxSmc(b); return; }
-      try { chart.removeIndicator({ name: b.dataset.rm }); } catch {}
+      await removeChartIndicator(chart, b.dataset.rm);
       refreshLegend(); updateIndBadge();
       if (!$('indicatorPanel').hidden) renderIndicatorPanel();
     };
@@ -367,7 +369,7 @@ async function applyPineSettings() {
   const bars = state.app?.bars?.allBars?.() || [];
   const r = await state.pine.apply({ ...entry }, bars);
   if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return false; }
-  if (entryId === LUX_SMC_ID) await (await import('./pineUi.js')).persistApplied();
+  await (await import('./pineUi.js')).persistApplied();
   updateIndBadge();
   refreshLegend();
   renderIndicatorPanel();
@@ -507,15 +509,27 @@ function indLabel(name) {
   return name;
 }
 
+async function removeChartIndicator(chart, name) {
+  const pine = state.pine;
+  const script = pine?.findByIndName(name);
+  if (script) {
+    const { removeAppliedPine } = await import('./pineUi.js');
+    await removeAppliedPine(script.id, pine);
+    renderPineApplied();
+  } else {
+    try { chart.removeIndicator({ name }); } catch {}
+  }
+}
+
 async function toggleLuxSmc(button) {
-  if (!state.app || !state.pine) { updateStatus('先加载行情数据'); return; }
+  const pine = state.pine;
+  if (!state.app || !pine) { updateStatus('先加载行情数据'); return; }
   button.disabled = true;
   try {
-    const { persistApplied } = await import('./pineUi.js');
-    const mounted = state.pine.list().some(item => item.id === LUX_SMC_ID);
+    const { persistApplied, removeAppliedPine } = await import('./pineUi.js');
+    const mounted = pine.list().some(item => item.id === LUX_SMC_ID);
     if (mounted) {
-      await state.pine.remove(LUX_SMC_ID);
-      await persistApplied();
+      if (!await removeAppliedPine(LUX_SMC_ID, pine)) throw new Error('指标移除失败');
       updateStatus('已移除 LuxAlgo Smart Money Concepts');
     } else {
       button.textContent = '加载中…';
@@ -523,9 +537,9 @@ async function toggleLuxSmc(button) {
       // Paint the busy state before the Pine engine starts heavy synchronous work.
       await new Promise(resolve => requestAnimationFrame(resolve));
       const entry = await loadLuxSmc();
-      const result = await state.pine.apply(entry);
+      const result = await pine.apply(entry);
       if (!result.ok) throw new Error(result.error || '脚本执行失败');
-      await persistApplied();
+      await persistApplied(pine);
       updateStatus('已添加 LuxAlgo Smart Money Concepts');
     }
     renderPineApplied();
@@ -554,14 +568,15 @@ async function renderIndicatorPanel() {
   // 已上图
   $('indCount').textContent = active.length ? `${active.length} 个` : '空';
   $('indActive').innerHTML = active.length
-    ? active.map(nm => `<div class="t"><span>${indLabel(nm)} <span class="muted">${nm}</span></span>
-        <span class="act"><button class="ghost" data-cfg="${nm}" title="参数与颜色">⚙</button><button class="ghost" data-rm="${nm}">移除</button></span></div>`).join('')
+    ? active.map(name => {
+      const key = escapeHtml(name);
+      return `<div class="t"><span>${escapeHtml(indLabel(name))} <span class="muted">${key}</span></span>
+        <span class="act"><button class="ghost" data-cfg="${key}" title="参数与颜色">⚙</button><button class="ghost" data-rm="${key}">移除</button></span></div>`;
+    }).join('')
     : '<div class="muted">还没有指标</div>';
   $('indActive').querySelectorAll('button[data-rm]').forEach(b => {
-    b.onclick = () => {
-      if (b.dataset.rm === `PINE_${LUX_SMC_ID}`) { toggleLuxSmc(b); return; }
-      // [vela P4] 统一走兼容面：它按 name/nativeType/paneId 匹配（内核原生 h.remove 认不出旧名）
-      try { chart.removeIndicator({ name: b.dataset.rm }); } catch {}
+    b.onclick = async () => {
+      await removeChartIndicator(chart, b.dataset.rm);
       updateIndBadge();
       renderIndicatorPanel();
     };
@@ -630,11 +645,14 @@ async function renderIndicatorPanel() {
           <button class="add ${on ? 'on' : ''}" data-add="${e.id}">${on ? '已添加' : '+ 添加'}</button>
         </span>`;
       row.querySelector('[data-add]').onclick = async () => {
-        if (on) state.pine.remove(e.id);
+        const pine = state.pine;
+        if (!pine) return;
+        const { persistApplied, removeAppliedPine } = await import('./pineUi.js');
+        if (on) await removeAppliedPine(e.id, pine);
         else {
-          const bars = state.app?.bars?.allBars?.() || [];
-          const r = await state.pine.apply({ ...e }, bars);
+          const r = await pine.apply({ ...e });
           if (!r.ok) updateStatus(`Pine 失败：${r.error}`);
+          else await persistApplied(pine);
         }
         renderPineApplied();
         updateIndBadge();
@@ -669,11 +687,7 @@ async function renderIndicatorPanel() {
         <span class="nm"><b>${c.name}</b><small>${c.items.map(indLabel).join(' · ')}</small></span>
         <span class="act"><button class="add" data-use="${c.id}">应用</button>
         <button class="add" data-del="${c.id}">删除</button></span>`;
-      row.querySelector('[data-use]').onclick = () => {
-        const n = applyCombo(chart, c);
-        updateIndBadge(); refreshLegend(); renderIndicatorPanel();
-        updateStatus(`已应用组合「${c.name}」· ${n} 个指标`);
-      };
+      row.querySelector('[data-use]').onclick = () => applyIndicatorCombo(chart, c);
       let armed = false;
       row.querySelector('[data-del]').onclick = async (e) => {
         if (!armed) { armed = true; e.target.textContent = '再点一次'; setTimeout(() => { armed = false; e.target.textContent = '删除'; }, 3000); return; }
@@ -735,6 +749,25 @@ async function renderIndicatorPanel() {
   }
 }
 
+let applyingCombo = false;
+async function applyIndicatorCombo(chart, combo) {
+  if (applyingCombo) return;
+  const pine = state.pine;
+  applyingCombo = true;
+  try {
+    const { persistApplied } = await import('./pineUi.js');
+    const { applied, failed } = await applyCombo(chart, combo, pine);
+    await persistApplied(pine);
+    const missing = failed.length ? ` · 未恢复 ${failed.map(indLabel).join('、')}` : '';
+    updateStatus(`已应用组合「${combo.name}」· ${applied} 个指标${missing}`, !!failed.length);
+    renderPineApplied(); updateIndBadge(); refreshLegend(); renderIndicatorPanel();
+  } catch (error) {
+    updateStatus(`应用组合失败：${error.message}`, true);
+  } finally {
+    applyingCombo = false;
+  }
+}
+
 function wireIndicatorPanel() {
   $('btnIndicator').onclick = async () => {
     const el = $('indicatorPanel');
@@ -775,7 +808,7 @@ function wireIndicatorPanel() {
     const chart = state.app?.chart;
     if (!chart) return;
     try {
-      const c = await saveComboFromChart(chart, $('indComboName').value, state.indPrefs);
+      const c = await saveComboFromChart(chart, $('indComboName').value, state.indPrefs, state.pine);
       state.indCombos = await loadCombos();
       $('indComboForm').hidden = true;
       state.indCat = 'combos';

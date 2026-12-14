@@ -10,7 +10,7 @@ import { FLOW_INDS } from './flow.js';
 import { OSC_INDS } from './oscIndicators.js';
 import { libList, rememberPine, forgetPine } from './pine.js';
 import { kvGet } from './db.js';
-import { setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
+import { setFlow, setCanvas, setArgs, canvasOf, argsOf, layer, flow, hasFlow, dropLayer, countFrame, pushTrace, setKick, tradeMarksOf, btTradesOf } from './layerBus.js';
 import { itemsToPrimitives } from './smcNative.js';
 import {
   addNativeType, nativeTypes, supportedNames, calcLen,
@@ -593,14 +593,18 @@ export function updateSmcLayers(app) {
   if (!app?.chart || typeof window === 'undefined') return;
   if (!app.chart.indicators) return;
   let present;
-  try { present = new Set((app.chart.indicators() || []).map(h => h.nativeType).filter(Boolean)); } catch { return; }
+  try { present = new Set((app.chart.indicators() || []).filter(h => h.visible !== false).map(h => h.nativeType)); } catch { return; }
   let wrote = false;
   // FLOW_VP/WALL/DEPTH：像素层载荷（原始 __smc 直接给画派）
   for (const tpl of FLOW_INDS) {
     if (tpl.name === 'FLOW_VOL') continue;
     const type = 'TT_' + tpl.name;
-    if (!present.has(type)) continue;
     const key = app.chart;
+    if (!present.has(type)) {
+      HOST_THROTTLE.get(key)?.delete(type);
+      if (hasFlow(type, key)) { dropLayer(type, key); wrote = true; }
+      continue;
+    }
     const now = performance.now();
     const cap = app._cursorCap?.();
     const previous = HOST_THROTTLE.get(key)?.get(type);
@@ -751,8 +755,8 @@ function pineErrLine(msg) {
 
 /** 公开面 = 旧 pine.js 的 PineManager（apply/list/remove/compute/clear/symbol/findByIndName） */
 /** Pine 指标快照：indState 里按 indName 存 { names, data:[{key:val}], lines } */
-function publishPine(item, plots, entry) {
-  const rec = pineOf(item.indName) || setPine(item.indName, {
+function publishPine(chart, item, plots, entry) {
+  const rec = pineOf(chart, item.indName) || setPine(chart, item.indName, {
     kernelId: item.kernelId, names: item.names, data: [], lines: []
   });
   rec.kernelId = item.kernelId;
@@ -799,6 +803,27 @@ export class PineManagerV {
 
   findByIndName(indName) { return this.items.find((x) => x.indName === indName) || null; }
 
+  appliedRecords() {
+    return this.items.filter(item => item.id && item.src).map(({ id, name, src, overlay, inputs, lineStyles }) =>
+      ({ id, name, src, overlay, inputs, lineStyles }));
+  }
+
+  async withExecutionPaused(change) {
+    if (!this.items.length) return change();
+    const visible = new Map((this.chart.indicators() || [])
+      .filter(handle => handle.visible !== false && typeof handle.setVisible === 'function')
+      .map(handle => [handle.id, handle]));
+    const paused = this.items.filter(item => visible.has(item.kernelId));
+    try {
+      for (const item of paused) visible.get(item.kernelId).setVisible(false);
+      return await change();
+    } finally {
+      for (const item of paused) {
+        if (this.items.includes(item)) visible.get(item.kernelId).setVisible(true);
+      }
+    }
+  }
+
   /** 编译/上图。entry = {id, name, src, inputs, lineStyles, overlay}，bars 参数兼容旧签名（忽略，Vela 自管数据） */
   async apply(entry) {
     if (!this.chart) return { ok: false, error: '图表未就绪' };
@@ -832,17 +857,18 @@ export class PineManagerV {
         title: run.title || entry.name || 'PINE 指标',
         // 自留一份源码与入参：刷新恢复不依赖指标库（库里被删/被同名覆盖都不影响图上这份）
         src: entry.src || '',
-        inputs: entry.inputs || {}
+        inputs: entry.inputs || {},
+        lineStyles: entry.lineStyles || []
       };
       // 逐根快照 + 流式更新：内核不给全量 result，这里按 bar 去重累积（图例/自检读它）
-      publishPine(item, run.plots || {}, entry);
+      publishPine(this.chart, item, run.plots || {}, entry);
       // 刷新后要能认出「这个内核指标是哪个脚本」：写 pine:map（旧口径同样一份）
       try { await rememberPine(item.indName, { id: entry.id, name: item.name }); } catch {}
       try {
         item._res = res;
         this._resById[entry.id] = res;
         if (typeof res.onUpdate === 'function') {
-          item._off = res.onUpdate((u) => { publishPine(item, (u && u.plots) || {}, entry); });
+          item._off = res.onUpdate((u) => { publishPine(this.chart, item, (u && u.plots) || {}, entry); });
         }
       } catch {}
       this.items = this.items.filter(x => x.id !== item.id);
@@ -897,18 +923,21 @@ export class PineManagerV {
     const it = this.items.find((x) => x.id === id);
     try {
       if (it) {
-        try { it._off?.(); } catch {}
-        try { (it._res?.remove || it._res?.run?.remove)?.(); } catch {}
-        dropPine(it.indName);
-        try { await forgetPine(it.indName, it.id); } catch {}
+        const remove = it._res?.remove || it._res?.run?.remove;
+        await remove?.();
       }
       const h = (this.chart.indicators?.() || []).find(x => x.id === id);
       if (h) await h.remove?.();
-    } catch {}
-    this.items = this.items.filter(x => x.id !== id);
+    } catch (error) { console.warn('[vela-ind:remove]', error?.message); return false; }
+    if (it) {
+      try { it._off?.(); } catch {}
+      delete this._resById?.[id];
+      this.items = this.items.filter(x => x !== it);
+      dropPine(this.chart, it.indName);
+      try { await forgetPine(it.indName, it.id); } catch {}
+    }
+    return true;
   }
 
   async clear() { for (const it of [...this.items]) await this.remove(it.id); }
-
-  findByIndName(name) { return this.items.find(x => x.indName === name) || null; }
 }

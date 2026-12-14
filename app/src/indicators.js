@@ -1,9 +1,10 @@
 import { kvGet, kvSet } from './db.js';
-import { LUX_SMC_ID } from './smcPreset.js';
+import { LUX_SMC_ID, loadLuxSmc } from './smcPreset.js';
+import { libList, loadPineApplied } from './pine.js';
 import { CUSTOM_META } from './customIndicators.js';
 import { OSC_META } from './oscIndicators.js';
 import { supportedNames, forget, setCalcLen, setStyles, figureKeys, styles } from './indState.js';
-import { kick } from './layerBus.js';
+import { dropLayer, kick } from './layerBus.js';
 export { CUSTOM_META, OSC_META };
 
 // 指标库：klinecharts 内置指标 + 本地 Pine 自编
@@ -126,7 +127,7 @@ export async function loadCombos() { try { return (await kvGet(COMBO_KEY)) || []
 export async function saveCombos(list) { try { await kvSet(COMBO_KEY, list || []); } catch {} }
 
 /** 把当前图上的指标存成一个组合 */
-export async function saveComboFromChart(chart, name, prefs) {
+export async function saveComboFromChart(chart, name, prefs, pine) {
   const items = (chart.getIndicators?.() || []).map(i => i.name);
   if (!items.length) throw new Error('当前图上一个指标都没有');
   const combos = await loadCombos();
@@ -135,6 +136,8 @@ export async function saveComboFromChart(chart, name, prefs) {
     name: (name || '').trim().slice(0, 20) || `组合 ${combos.length + 1}`,
     items,
     prefs: Object.fromEntries(items.map(n => [n, prefs?.[n] || null])),
+    pine: Object.fromEntries((pine?.appliedRecords() || []).map(script => [`PINE_${script.id}`, script])
+      .filter(([key]) => items.includes(key))),
     createdAt: new Date().toISOString()
   };
   const next = [combo, ...combos.filter(c => c.name !== combo.name)].slice(0, 30);
@@ -143,18 +146,38 @@ export async function saveComboFromChart(chart, name, prefs) {
 }
 
 /** 应用一个组合：清掉现有一切指标，再按保存的顺序建回来 */
-export function applyCombo(chart, combo) {
-  if (!chart || !combo) return 0;
+export async function applyCombo(chart, combo, pine) {
+  const result = { applied: 0, failed: [] };
+  if (!chart || !combo) return result;
+  const scripts = new Map(Object.entries(combo.pine || {}));
+  const legacy = combo.items.filter(name => name.startsWith('PINE_') && !scripts.get(name)?.src);
+  if (legacy.length && pine) {
+    const [library, saved] = await Promise.all([libList(), loadPineApplied()]);
+    const candidates = new Map([...library, ...saved, ...pine.appliedRecords()].map(script => [`PINE_${script.id}`, script]));
+    for (const name of legacy) {
+      const entry = candidates.get(name);
+      if (entry?.src) scripts.set(name, entry);
+      else if (name === `PINE_${LUX_SMC_ID}`) {
+        try { scripts.set(name, await loadLuxSmc()); } catch {}
+      }
+    }
+  }
+  await pine?.clear();
   for (const ind of chart.getIndicators() || []) {
     try { chart.removeIndicator({ name: ind.name }); } catch {}
   }
-  let n = 0;
   for (const name of combo.items) {
-    const prefs = combo.prefs?.[name] || null;
-    toggleBuiltin(chart, name, OVERLAY_INDS.has(name), prefs);
-    n++;
+    let restored;
+    if (name.startsWith('PINE_')) {
+      const script = scripts.get(name);
+      restored = script?.src && (await pine?.apply(script))?.ok;
+    } else {
+      restored = toggleBuiltin(chart, name, OVERLAY_INDS.has(name), combo.prefs?.[name]);
+    }
+    if (restored) result.applied++;
+    else result.failed.push(name);
   }
-  return n;
+  return result;
 }
 
 export async function removeCombo(id) {
@@ -164,11 +187,8 @@ export async function removeCombo(id) {
 }
 
 export function activeNames(chart) {
-  // [vela P4] Vela：handle.nativeType = 'TT_<name>'
-  if (chart?.isVela || !chart?.getIndicators) {
-    return (chart?.indicators?.() || []).map(h => String(h.nativeType || h.id || '').replace(/^TT_/, '')).filter(Boolean);
-  }
-  return (chart?.getIndicators() || []).map(i => i.name);
+  if (chart?.getIndicators) return (chart.getIndicators() || []).map(i => i.name);
+  return (chart?.indicators?.() || []).map(h => String(h.nativeType || h.id || '').replace(/^TT_/, '')).filter(Boolean);
 }
 
 /* ---------------- 指标参数 / 颜色偏好 ---------------- */
@@ -199,11 +219,14 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
   // [vela P4] Vela 路径：自建指标以 TT_<name> 注册为 native，params 走 inputs
   if (chart.isVela || !chart.createIndicator) {
     const type = 'TT_' + name;
-    const has = (chart.indicators?.() || []).some(i => i.nativeType === type || i.id === type);
-    if (has) {
-      const h = (chart.indicators?.() || []).find(i => i.nativeType === type || i.id === type);
-      try { h?.remove?.(); } catch {}
-      try { kick(chart); } catch {}
+    const handle = (chart.indicators?.() || []).find(i => i.nativeType === type || i.id === type);
+    if (handle) {
+      if (chart.__ttCompat) chart.removeIndicator({ id: handle.id });
+      else {
+        try { handle.remove?.(); } catch {}
+        dropLayer(type, chart);
+        kick(chart);
+      }
       return false;
     }
     // 新建即默认：把上一个实例留下的「活跃参数个数 / 线色覆盖」清掉，否则恢复默认后仍被裁成 1 条线

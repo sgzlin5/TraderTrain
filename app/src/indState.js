@@ -123,26 +123,26 @@ export function supportedNames() {
 
 /* ---------------- Pine 脚本指标的运行快照 ---------------- */
 
-/** indName（'PINE_<kernelId>'） → { kernelId, names, name, data:[{key:val}], lines }
+/** 每格图表按 indName（'PINE_<kernelId>'）保存 { kernelId, names, name, data:[{key:val}], lines }
  *  形态保留旧口径（面板/图例/自检按它读），只是不再放 window 上。 */
-const PINE = new Map();
+const PINE = new WeakMap();
 
-export function setPine(indName, rec) {
-  PINE.set(indName, rec);
+export function setPine(chart, indName, rec) {
+  let scripts = PINE.get(chart);
+  if (!scripts) {
+    scripts = new Map();
+    PINE.set(chart, scripts);
+  }
+  scripts.set(indName, rec);
   return rec;
 }
 
-export function pineOf(indName) {
-  return PINE.get(indName) || null;
+export function pineOf(chart, indName) {
+  return PINE.get(chart)?.get(indName) || null;
 }
 
-/** 全部快照（旧口径 `window.__TT_PINE_IND` 的只读替身） */
-export function pineSnapshots() {
-  return Object.fromEntries(PINE);
-}
-
-export function dropPine(indName) {
-  PINE.delete(indName);
+export function dropPine(chart, indName) {
+  PINE.get(chart)?.delete(indName);
 }
 
 /* ---------------- 整指标下线 ---------------- */
