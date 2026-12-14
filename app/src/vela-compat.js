@@ -6,9 +6,9 @@ import { buildVelaTheme, currentThemeMode } from './chart.js';
 import {
   calcLen, clearCalcLen, setCalcLen, setStyles, nativeTypes,
   figures, figureKeys, styles as indStyles,
-  lastValues as indLastValues, rows as indRows, pineSnapshots
+  lastValues as indLastValues, rows as indRows, pineOf
 } from './indState.js';
-import { layer, flow, dropLayer, canvasOf, kick } from './layerBus.js';
+import { layer, flow, dropLayer, kick } from './layerBus.js';
 
 const velaTheme = currentThemeMode;
 
@@ -35,17 +35,9 @@ export class ChartCompat {
       }
     } catch {}
     // Pine 脚本指标：内核按脚本 id 建，旧口径按 PINE_<id> 认它
-    const pineAll = pineSnapshots();
-    const pineOf = (h) => {
-      const kids = [h.id, h.nativeType].filter(Boolean).map(String);
-      for (const rec of Object.values(pineAll)) {
-        if (rec && kids.includes(String(rec.kernelId))) return rec;
-      }
-      return null;
-    };
     return raw.map((h) => {
       const nt = h.nativeType || h.id || '';
-      const pr = pineOf(h);
+      const pr = pineOf(this.chart, `PINE_${h.id}`) || pineOf(this.chart, `PINE_${nt}`);
       const lname = String(nt).replace(/^TT_/, '');      // 旧口径名（不带 TT_）
       return {
         id: h.id,
@@ -122,10 +114,6 @@ export class ChartCompat {
       // 自绘层（SMC/Flow）摘指标后画布不会自己擦：清载荷 + 直接擦 canvas，避免残影
       if (nt && String(nt).startsWith('TT_')) {
         try { dropLayer(nt, this.chart); } catch {}
-        try {
-          const cv = canvasOf(nt, this.chart);
-          if (cv?.width) cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
-        } catch {}
       }
       removed++;
     }
@@ -273,6 +261,13 @@ export class ChartCompat {
     if (!raw) return false;
     if (cfg.visible !== undefined && typeof raw.setVisible === 'function') {
       try { raw.setVisible(!!cfg.visible); } catch {}
+      if (h.nativeType?.startsWith('TT_FLOW_')) {
+        if (!cfg.visible) {
+          dropLayer(h.nativeType, this.chart);
+          this.chart.resize?.();
+        }
+        kick(this.chart);
+      }
       if (!cfg.calcParams && !cfg.styles) return true;
     }
     let inputs = cfg.inputs || null;

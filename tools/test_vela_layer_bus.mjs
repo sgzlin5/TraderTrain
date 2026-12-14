@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as bus from '../app/src/layerBus.js';
 import { ChartCompat } from '../app/src/vela-compat.js';
+import { dropPine, setPine } from '../app/src/indState.js';
+import { toggleBuiltin } from '../app/src/indicators.js';
 import { initTradePanel, renderTradeMarks } from '../app/src/tradePanel.js';
 import { initBtUi, btTogglePlot, btState } from '../app/src/btUi.js';
-import { registerChartRoot, registerSmcLayers, wireSmcLayerTriggers } from '../app/src/vela-ind.js';
+import { registerChartRoot, registerSmcLayers, updateSmcLayers, wireSmcLayerTriggers } from '../app/src/vela-ind.js';
 import { readFileSync } from 'node:fs';
 
 test('two renderer canvases bind to their own pre-registered roots even when mounted before charts exist', () => {
@@ -126,6 +128,44 @@ test('chart compatibility reads and removes only its own FLOW payload', () => {
   a.removeIndicator('FLOW_VP');
   assert.equal(bus.flow('TT_FLOW_VP', a.chart), null);
   assert.equal(bus.flow('TT_FLOW_VP', b.chart).name, 'b');
+});
+test('hiding or removing FLOW VP clears the canvas and hidden VP skips calculation', () => {
+  globalThis.window ||= {};
+  const app = new ChartCompat();
+  let clears = 0;
+  let reads = 0;
+  const handle = { id: 'vp', nativeType: 'TT_FLOW_VP', visible: true,
+    setVisible(visible) { this.visible = visible; }, remove() { handles.length = 0; } };
+  const handles = [handle];
+  app.chart = { __ttCompat: true, isVela: true, indicators: () => handles,
+    removeIndicator: query => app.removeIndicator(query) };
+  app.bars = { allBars() { reads++; return []; } };
+  bus.setCanvas('TT_FLOW_VP', { width: 100, height: 100,
+    getContext: () => ({ clearRect() { clears++; } }) }, app.chart);
+  bus.setFlow('TT_FLOW_VP', { id: 'visible' }, app.chart);
+
+  app.overrideIndicator({ name: 'FLOW_VP', visible: false });
+  updateSmcLayers(app);
+  assert.equal(reads, 0);
+  assert.equal(clears, 1);
+  assert.equal(bus.flow('TT_FLOW_VP', app.chart), null);
+
+  app.overrideIndicator({ name: 'FLOW_VP', visible: true });
+  bus.setFlow('TT_FLOW_VP', { id: 'shown-again' }, app.chart);
+  toggleBuiltin(app.chart, 'FLOW_VP', true);
+  assert.equal(handles.length, 0);
+  assert.equal(clears, 2);
+  assert.equal(bus.flow('TT_FLOW_VP', app.chart), null);
+});
+test('removing a Pine snapshot does not affect the same script in another chart', () => {
+  const left = new ChartCompat(), right = new ChartCompat();
+  left.chart = { indicators: () => [{ id: 'ema' }] };
+  right.chart = { indicators: () => [{ id: 'ema' }] };
+  setPine(left.chart, 'PINE_ema', { kernelId: 'ema', data: [{ EMA: 5 }] });
+  setPine(right.chart, 'PINE_ema', { kernelId: 'ema', data: [{ EMA: 8 }] });
+  assert.equal(left.indicators()[0].lastValues.EMA, 5);
+  dropPine(left.chart, 'PINE_ema');
+  assert.equal(right.indicators()[0].lastValues.EMA, 8);
 });
 test('trade panel writes marks to active chart rather than legacy channel', () => {
   const chart = { isVela: true, resize() {} };

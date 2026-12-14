@@ -37,11 +37,13 @@ export function layer(type, chart) {
   return channel(chart).layers.get(type) || null;
 }
 
-/** 指标被移除时把载荷一起丢掉，避免下次添加时先画上一份 */
+/** 移除或隐藏指标时同时清除自绘载荷和像素。 */
 export function dropLayer(type, chart) {
   const c = channel(chart);
   c.layers.delete(type);
   c.flows.delete(type);
+  const canvas = c.canvases.get(type);
+  if (canvas?.width) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
 }
 
 export function setFlow(type, payload, chart) {

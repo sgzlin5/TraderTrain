@@ -18,7 +18,12 @@ export async function loadPineMap() { try { return (await kvGet(MAP_KEY)) || {};
 export async function loadPineActive() { try { return (await kvGet(ACTIVE_KEY)) || []; } catch { return []; } }
 
 /** 已上图记录的完整副本（带源码）。恢复不依赖指标库 —— 库里删掉、或同名覆盖过，图上的还是它自己那份。 */
-export async function loadPineApplied() { try { return (await kvGet(APPLIED_KEY)) || []; } catch { return []; } }
+export async function loadPineApplied(fallback = []) {
+  try {
+    const list = await kvGet(APPLIED_KEY);
+    return Array.isArray(list) ? list : fallback;
+  } catch { return fallback; }
+}
 export async function savePineApplied(records) { try { await kvSet(APPLIED_KEY, records || []); } catch {} }
 
 export async function rememberPine(indName, entry) {

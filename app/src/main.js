@@ -699,7 +699,9 @@ function renderPeriods() {
           if (ws !== state.workspace || replay !== ws.multi || !ws.cells.includes(cell) ||
               state.pfController || state._pfTransition || cell.app.periodKey === p.key) return;
           if (state.replayMode && replay.cursor != null) {
-            await cell.replay.setStart(replay.cursor, { skipAccountNavigation: true, period: p.key });
+            // The native engine can otherwise execute on unbounded bars as replay stops and restarts.
+            await cell.pine.withExecutionPaused(() =>
+              cell.replay.setStart(replay.cursor, { skipAccountNavigation: true, period: p.key }));
           } else {
             await cell.app.switchPeriod(p.key);
           }

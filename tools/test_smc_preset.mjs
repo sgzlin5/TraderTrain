@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { builtinList } from '../app/src/indicators.js';
+import { applyCombo, builtinList } from '../app/src/indicators.js';
 import { scanCompat } from '../app/src/pine.js';
+import { PineManagerV } from '../app/src/vela-ind.js';
 import { readFileSync } from 'node:fs';
 import { LUX_SMC_ID, loadLuxSmc } from '../app/src/smcPreset.js';
 
@@ -27,4 +28,31 @@ test('SMC catalog presents only the official LuxAlgo Pine preset', () => {
   const smc = builtinList().filter(item => item.cat === 'smc');
   assert.deepEqual(smc.map(item => item.name), ['LUX_SMC']);
   assert.equal(smc[0].pine, true);
+});
+
+test('a mixed template restores the saved Pine source and parameters through the Pine manager', async () => {
+  const script = { id: 'ema-script', src: '//@version=5\nindicator("EMA")', inputs: { Length: 6 } };
+  const calls = [];
+  const chart = { isVela: true, getIndicators: () => [], indicators: () => [],
+    addNativeIndicator: name => calls.push(name) };
+  const pine = { async clear() { calls.push('clear'); }, async apply(entry) { calls.push(entry); return { ok: true }; } };
+  const result = await applyCombo(chart, { items: ['EMA', 'PINE_ema-script'], pine: { 'PINE_ema-script': script } }, pine);
+  assert.deepEqual(calls, ['clear', 'TT_EMA', script]);
+  assert.deepEqual(result, { applied: 2, failed: [] });
+});
+
+test('a replay period transition pauses only active Pine scripts and restores them after an error', async () => {
+  const handle = (id, visible) => ({ id, visible, setVisible(value) { this.visible = value; } });
+  const active = handle('active', true), hidden = handle('hidden', false), native = handle('native', true);
+  const manager = new PineManagerV({ indicators: () => [active, hidden, native] });
+  manager.items = [{ kernelId: 'active' }, { kernelId: 'hidden' }];
+  await assert.rejects(manager.withExecutionPaused(async () => {
+    assert.equal(active.visible, false);
+    assert.equal(hidden.visible, false);
+    assert.equal(native.visible, true);
+    throw new Error('market change failed');
+  }), /market change failed/);
+  assert.equal(active.visible, true);
+  assert.equal(hidden.visible, false);
+  assert.equal(native.visible, true);
 });
