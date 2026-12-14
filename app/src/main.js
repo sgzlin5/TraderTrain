@@ -203,6 +203,7 @@ function wsOptions(tabId = null) {
       return false;
     },
     canAdvance: () => {
+      if (tabId && state.activeTab !== tabId) return false;
       if (state._pfTransition || state._pfSwitching) return false;
       const sim = state.pfController?.sim;
       return !sim || (!sim.suspended && sim.exam.status === 'active');
@@ -246,6 +247,7 @@ function wsOptions(tabId = null) {
       })();
     },
     beforeAdvance: async () => {
+      if (tabId && state.activeTab !== tabId) return false;
       const sim = state.pfController?.sim;
       const challenge = state.challenge;
       if (challenge?.active) {
@@ -266,6 +268,7 @@ function wsOptions(tabId = null) {
           const target = await sessionSkip(state.replay.cursor, state.replayCfg, state.replay.source, {
             exam: !!sim, challenge: !!state.challenge?.active
           });
+          if (tabId && state.activeTab !== tabId) return false;
           if (target) { await state.replay.setStart(target, { enter: true }); return false; }
         }
         return true;
@@ -291,18 +294,19 @@ function wsOptions(tabId = null) {
     getDrawingSessionId: () => state.session?.isolatedDrawings ? state.session.id : null,
     onCursor: (cursor, { enter } = {}) => {
       const ses = state.session;
-      if (!enter || !state._backtestReady || !state.replayMode || state.pfController || !ses?.isolatedDrawings || !Number.isFinite(cursor) || cursor === ses.cursor || state.activeTab !== tabId) return;
+      if (!enter || !state._backtestReady || !state.replayMode || state.pfController || !ses?.isolatedDrawings || ses.endedAt != null || !Number.isFinite(cursor) || cursor === ses.cursor || state.activeTab !== tabId) return;
       ses.cursor = cursor;
       state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveCursor', e));
     },
     onTick: (bar1m) => {
+      if (tabId && state.activeTab !== tabId) return;
       state.trade?.onBar(bar1m);
       renderPfPreview();
       refreshTradeFloating();          // 持仓中：浮动盈亏跟着每根 1m 走（onBar 只在状态变化时 emit）
       scheduleTick();
       if (++_pushedSincePine >= 120) { _pushedSincePine = 0; schedulePineRefresh(800); }
     },
-    onState: (s) => { if (state.activeTab === state._tabOfReplay) { renderReplay(s); updateStatus(); } },
+    onState: (s) => { if (state.activeTab === tabId) { renderReplay(s); updateStatus(); } },
     onPickSymbol: (i) => openCellSymbolPicker(i),
     onCellsChanged: () => { syncTabSymbols(); saveTabs(); refreshLegend?.(); },
     onActive: (cell) => {
@@ -385,6 +389,7 @@ function openCellSymbolPicker(i) {
       const ok = await state.workspace.setCellSymbol(i, prof);
       if (ok === false) { updateStatus(`切换到 ${prof.symbol} 失败`); return; }
       await syncGlobalToCell(i, prof);
+      Promise.resolve(pineUi.restoreCellPine(state.workspace.cells[i])).then(refreshLegend).catch(e => logErr('pine:恢复', e));
     };
   });
   const close = (e) => {
@@ -409,7 +414,7 @@ async function createTab(opts = {}) {
   root.dataset.tab = id;
   $('tabPark').appendChild(root);
 
-  const ws = new Workspace(root, state.profile, { ...wsOptions(id), initialReplayAnchor: opts.replayStart });
+  const ws = new Workspace(root, state.profile, { ...wsOptions(id), tabId: id, initialReplayAnchor: opts.replayStart });
   const tab = {
     id,
     name: opts.name || `图表 ${state.tabs.length + 1}`,
@@ -434,6 +439,11 @@ function activateTab(id) {
   if ((state.pfController || state._pfTransition) && id !== state.activeTab) { updateStatus('请先退出考试画面'); return false; }
   const tab = state.tabs.find(t => t.id === id);
   if (!tab) return false;
+  if (state.activeTab !== id) {
+    const previous = state.replay;
+    previous?.setEmitter(null);
+    previous?.pause();
+  }
   state.activeTab = id;
 
   for (const t of state.tabs) {
@@ -442,6 +452,7 @@ function activateTab(id) {
   }
 
   state.workspace = tab.ws;
+  state.cxSync?.setWorkspace(tab.ws);
   state.wsLayout = tab.layout;
   state.wsPeriods = tab.periods;
   state._tabOfReplay = id;
@@ -664,9 +675,7 @@ function bindActiveCell() {
   const ws = state.workspace;
   if (!ws) return;
   // [P0] 分屏时回放时钟跟随第 1 格；交易也只对第 1 格，对照图只看不交易
-  if ((ws.cells?.length || 0) > 1) {
-    try { setTradeUIApp(ws.cells[0].app); } catch {}
-  }
+  setTradeUIApp(ws.cells[0]?.app);
   hideOvBar();
   renderPeriods();
   renderTools();
@@ -806,10 +815,15 @@ function wireReplay() {
 
   async function applyStart(ts) {
     const t0 = performance.now();
-    const ok = await state.replay.setStart(ts);
-    if (ok === false) return null;
+    const replay = state.replay;
+    const ok = await replay.setStart(ts);
+    if (ok === false || state.replay !== replay) return null;
     $('startAt').value = fmtLocalInput(ts);
-    if (state.session) { state.session.startTs = ts; store.save(state.session).catch?.(() => {}); }
+    if (state.session && state.session.endedAt == null) {
+      const ses = state.session;
+      ses.startTs = ts;
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveStart', e));
+    }
     // 游标必须落在一根真实存在的 bar 上（1m 源 + 5m 周期的组合下，随机时间点常常
     // 不在当前周期的开盘网格上 → app.lastBar() 落后游标，回放窗口与游标口径打架）
     let lb = state.app?.lastBar?.();
@@ -1971,6 +1985,7 @@ function syncLayoutMenu() {
         if (t) { t.layout = key; t.periods = state.wsPeriods; saveTabs(); }
         kvSet('ui:split', { key, periods: state.wsPeriods });
         bindActiveCell();
+        restorePineIndicators().catch((e) => logErr('pine:恢复', e));
         renderTabs();
         syncLayoutMenu();
         markDirty();
@@ -2250,7 +2265,6 @@ async function loadProfile(profile, { replayStart } = {}) {
   window.__BOOT_STAGE__ = 'loadProfile:start';
   // 自检/外部脚本的等待点：loadProfile 全部装完才 resolve
   window.__APP_READY__ = new Promise((res) => { state._appReady = res; });
-  try { state.pine?.clear(); } catch {}
   resetTabs();                                   // 先拆干净，再按新数据源重建（workspace=null，app/draw/pine 随之归 null）
   state.profile = profile;
   try { await kvSet('ui:profile', profile.id); } catch {}
@@ -2273,6 +2287,7 @@ async function loadProfile(profile, { replayStart } = {}) {
     }
   } else {
     await createTab({ name: '图表 1', layout: state.wsLayout, periods: state.wsPeriods, replayStart });
+    await saveTabs();
   }
   activateTab(state.tabs[0].id);
   window.__BOOT_STAGE__ = 'mounted';
@@ -2338,9 +2353,6 @@ async function loadProfile(profile, { replayStart } = {}) {
   updateStatus(`已加载 ${profile.symbol}（${fmtDay(profile.first)} → ${fmtDay(profile.last)}）`);
   await renderProfiles();
   window.__BOOT_STAGE__ = 'profiles';
-  // Pine 恢复不阻塞 boot：重型脚本（LuxAlgo 等）单次可达分钟级，恢复在后台进行，
-  // 图表先可用；完成时各脚本经自身 apply 流程上图（[R15] 相关：live 期节流另见）
-  restorePineIndicators().catch((e) => logErr('pine:恢复', e));
   // 回放开关：默认关（只留一个入口，打开才出回放控件）
   let replayPref = false;
   try { replayPref = (await kvGet('ui:replay')) === true; } catch {}
@@ -2352,6 +2364,7 @@ async function loadProfile(profile, { replayStart } = {}) {
 
   // 图表/回放对象就绪后再落实回放开关状态（这时 seek 才有意义）
   try { await applyReplayMode(Number.isFinite(replayStart) || replayPref, { silent: true }); } catch (e) { logErr('replay:恢复', e); }
+  restorePineIndicators().catch((e) => logErr('pine:恢复', e));
   window.__BOOT_STAGE__ = 'replay';
 
   try { window.__A_wireSmc?.(state.app); } catch (e) { logErr('smc:wire', e); }   // [R14] SMC 层触发接线
@@ -2371,7 +2384,7 @@ async function loadProfile(profile, { replayStart } = {}) {
     }
   } catch (e) { logErr('float-ui', e); }   // [P5] 收藏工具条 + 收藏/模板持久化恢复
   try {
-    state.tradeUI = initTradeUI({ app: state.app, sim: state.trade });
+    state.tradeUI = initTradeUI({ app: state.workspace?.cells[0]?.app, sim: state.trade });
     state.tradeUI?.setVisible?.(state.replayMode === true);   // [P6] 模拟账户面板：回放时常驻左上角
   } catch (e) { logErr('trade-ui', e); }
   window.__BOOT_STAGE__ = 'ready';
@@ -2520,7 +2533,7 @@ function wireReplayModes() {
   const save = () => {
     try { kvSet('ui:replayMode', state.replayCfg); } catch {}
     const ses = state.session;
-    if (ses?.isolatedDrawings && state._backtestReady) {
+    if (ses?.isolatedDrawings && ses.endedAt == null && state._backtestReady) {
       ses.replayCfg = { ...state.replayCfg };
       state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveMode', e));
     }

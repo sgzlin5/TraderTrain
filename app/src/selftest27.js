@@ -19,23 +19,22 @@ export async function run(state) {
     for (let i = 0; i < 80 && !window.__UI_READY__; i++) await wait(100);
     const chart = state.app?.chart;
     if (!chart) throw new Error('应用未就绪');
-    // 干净起点：清掉脚本库 / 映射 / 已上图的 Pine，避免上一轮残留污染断言
-    const db = await import('./db.js');
-    await db.kvSet('pine:lib', []); await db.kvSet('pine:active', []); await db.kvSet('pine:map', {}); await db.kvSet('pine:applied', []);
-    state.pineMap = {};
-    for (const i of chart.getIndicators() || []) { if (/^PINE_/.test(i.name)) { try { chart.removeIndicator({ name: i.name }); } catch {} } }
-    if (state.pine) state.pine.items = [];
-    await wait(300);
-    const { libSave, libList, loadPineMap } = await import('./pine.js');
+    const cell = state.workspace.active;
+    const { pine } = cell;
+    const { libSave, libRemove, loadPineApplied } = await import('./pine.js');
+    const { persistApplied, restoreCellPine, refreshPine } = await import('./pineUi.js');
+    await pine.restoration;
+    await pine.clear();
     const entry = { id: 'T27' + Date.now().toString(36), name: NAME, src: SRC, inputs: {}, lineStyles: [] };
     await libSave(entry);
-    const r = await state.pine.apply({ ...entry }, state.app.bars.allBars());
+    const r = await pine.apply(entry);
+    await persistApplied(pine);
     log('applied', { ok: r.ok, names: r.names });
     await wait(900);
 
     const ind = chart.getIndicators().find(i => /^PINE_/.test(i.name));
     log('shortName', ind?.shortName);
-    log('map', (await loadPineMap())[ind?.name]);
+    log('stored', (await loadPineApplied([], pine.storageKey)).find(item => item.id === entry.id));
 
     // 图例显示脚本名
     document.getElementById('btnIndicator').click();
@@ -44,10 +43,14 @@ export async function run(state) {
     await wait(600);
     log('legend', [...document.querySelectorAll('#chartLegend .lg-item')].map(e => e.textContent.replace(/\s+/g, ' ').trim()));
 
-    // 模拟刷新：清空内存管理器，只靠持久化映射
-    state.pine.items = [];
-    state.pineMap = await loadPineMap();
-    document.querySelector('#chartLegend [data-cfg]').click();
+    // 清掉运行时实例，再从此格的存档恢复。
+    await pine.clear();
+    pine.restoration = null;
+    await restoreCellPine(cell);
+    await refreshPine();
+    document.getElementById('btnIndicator').click();
+    document.getElementById('closeIndicator').click();
+    document.querySelector(`#chartLegend [data-cfg="${ind.name}"]`).click();
     await wait(1300);
     log('afterSimulatedReload', {
       head: document.getElementById('indSetHead').textContent,
@@ -60,18 +63,14 @@ export async function run(state) {
     await wait(300);
 
     // 收尾
-    try { chart.removeIndicator({ name: ind.name }); } catch {}
-    state.pineMap = {};
-    const { kvSet } = await import('./db.js');
-    await kvSet('pine:map', {});
-    await kvSet('pine:active', []); await kvSet('pine:applied', []);
-    await kvSet('pine:lib', (await libList()).filter(e => e.id !== entry.id));
-    for (const i of chart.getIndicators() || []) { try { chart.removeIndicator({ name: i.name }); } catch {} }
+    await pine.remove(entry.id);
+    await persistApplied(pine);
+    await libRemove(entry.id);
 
     R.pass = (
       r.ok === true && r.names.length === 2
       && R.checks.shortName === NAME.slice(0, 20)
-      && R.checks.map?.name === NAME
+      && R.checks.stored?.name === NAME
       && R.checks.legend[0]?.startsWith(NAME)
       && R.checks.afterSimulatedReload.head.startsWith(NAME)
       && R.checks.afterSimulatedReload.pineBox === true

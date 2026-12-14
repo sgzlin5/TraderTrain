@@ -185,8 +185,12 @@ function updateAsOf() {
   el.textContent = last ? `数据截至 ${fmtTs(last)}${liveLast ? ' · 含实时' : ''}` : '数据截至 -';
 }
 
+function tradeBar() {
+  return (state.replay?.primary?.app ?? state.app)?.lastBar();
+}
+
 function lastPrice() {
-  const b = state.app?.lastBar();
+  const b = tradeBar();
   return b ? b.close : null;
 }
 
@@ -195,7 +199,7 @@ function onTradeChange(snap) {
   renderTrade(snap);
   try { state.tradeUI?.sync?.(snap); } catch {}
   const ses = state.session;
-  if (ses && !state._restoringTrade) {
+  if (ses && ses.endedAt == null && !state._restoringTrade) {
     const seen = state._tradeSeen ?? ses.trades.length;
     const fresh = snap.trades.slice(seen);
     state._tradeSeen = snap.trades.length;
@@ -230,9 +234,9 @@ async function captureShot(session, phase, info) {
   try {
     // 等两帧再截：面板开合会改 #chart 宽度 → canvas 重置后要等重绘（用 setTimeout，后台标签页 rAF 会被节流）
     await new Promise(r => setTimeout(r, 200));
-    if (state.session !== session) return;
+    if (state.session !== session || session.endedAt != null) return;
     const blob = await captureChart($('chart'));
-    if (!blob || blob.size < 3000 || state.session !== session) return;
+    if (!blob || blob.size < 3000 || state.session !== session || session.endedAt != null) return;
     await store.addShot(session, blob, { phase, ts: state.replay?.cursor ?? null, side: info?.side ?? null });
     await store.save(session);
     await renderShotList();
@@ -260,20 +264,20 @@ function wireTrade() {
     if (!state.trade || !state.app) return;
     const p = lastPrice(); if (p == null) return;
     const blockedB = chkChallenge('long', p); if (blockedB) { updateStatus(blockedB); return; }
-    const r = state.trade.openMarket('long', p, state.app.lastBar(), { sl: num('sl'), tp: num('tp') });
+    const r = state.trade.openMarket('long', p, tradeBar(), { sl: num('sl'), tp: num('tp') });
     if (!r.ok) updateStatus(r.reason);
   };
   $('sell').onclick = () => {
     if (!state.trade || !state.app) return;
     const p = lastPrice(); if (p == null) return;
     const blockedS = chkChallenge('short', p); if (blockedS) { updateStatus(blockedS); return; }
-    const r = state.trade.openMarket('short', p, state.app.lastBar(), { sl: num('sl'), tp: num('tp') });
+    const r = state.trade.openMarket('short', p, tradeBar(), { sl: num('sl'), tp: num('tp') });
     if (!r.ok) updateStatus(r.reason);
   };
   $('flat').onclick = () => {
     if (!state.trade || !state.app) return;
     const p = lastPrice(); if (p == null) return;
-    const rec = state.trade.closePos(p, state.app.lastBar(), 'manual');
+    const rec = state.trade.closePos(p, tradeBar(), 'manual');
     if (rec) updateStatus(`平仓 ${rec.side} pnl ${rec.pnl}`);
   };
   const ordPlace = (side) => {
@@ -282,7 +286,7 @@ function wireTrade() {
     const limit = kind === 'stopLimit' ? num('ordLimit') : null;
     if (kind === 'stopLimit' && limit == null) { updateStatus('止损限价单要填限价'); return; }
     const blockedO = chkChallenge(side, limit ?? p); if (blockedO) { updateStatus(blockedO); return; }
-    const result = state.trade.placeOrder(side, kind, state.app.lastBar(), {
+    const result = state.trade.placeOrder(side, kind, tradeBar(), {
       price: p, limit, sl: num('sl'), tp: num('tp')
     });
     const zh = side === 'long' ? '挂多' : '挂空';

@@ -6,7 +6,7 @@ import { buildVelaTheme, currentThemeMode } from './chart.js';
 import {
   calcLen, clearCalcLen, setCalcLen, setStyles, nativeTypes,
   figures, figureKeys, styles as indStyles,
-  lastValues as indLastValues, rows as indRows, pineOf
+  lastValues as indLastValues, rows as indRows, rowAt, pineOf
 } from './indState.js';
 import { layer, flow, dropLayer, kick } from './layerBus.js';
 
@@ -34,10 +34,12 @@ export class ChartCompat {
         for (const x of ids) paneOf[typeof x === 'string' ? x : (x?.id)] = pid;
       }
     } catch {}
+    const chart = this.chart;
+    const scope = chart?.data;
     // Pine 脚本指标：内核按脚本 id 建，旧口径按 PINE_<id> 认它
     return raw.map((h) => {
       const nt = h.nativeType || h.id || '';
-      const pr = pineOf(this.chart, `PINE_${h.id}`) || pineOf(this.chart, `PINE_${nt}`);
+      const pr = pineOf(chart, `PINE_${h.id}`) || pineOf(chart, `PINE_${nt}`);
       const lname = String(nt).replace(/^TT_/, '');      // 旧口径名（不带 TT_）
       return {
         id: h.id,
@@ -50,17 +52,17 @@ export class ChartCompat {
           try {
             const v = typeof h.inputValues === 'function' ? h.inputValues() : (h.values || {});
             const arr = Object.keys(v || {}).sort().map((k) => Number(v[k])).filter((n) => Number.isFinite(n));
-            const lim = calcLen(lname);
+            const lim = calcLen(scope, lname);
             return (Number.isFinite(lim) && lim > 0) ? arr.slice(0, lim) : arr;
           } catch { return []; }
         })(),
         styles: (() => {
           if (pr) return { lines: (pr.lines || []).map((l) => ({ key: l.key, c: l.color, color: l.color, size: l.size })) };
-          const over = indStyles(lname) || {};
+          const over = indStyles(scope, lname) || {};
           const defs = figures(lname);
           const keys = figureKeys(lname);
           const src0 = defs.length ? defs : keys.map((k) => ({ key: k, color: '#8adeff', size: 1 }));
-          const lim = calcLen(lname);
+          const lim = calcLen(scope, lname);
           const src = (Number.isFinite(lim) && lim > 0) ? src0.slice(0, lim) : src0;
           return { lines: src.map((d) => {
             const c = over[d.key]?.color || d.color;
@@ -73,20 +75,21 @@ export class ChartCompat {
         // Pine 用自留快照，其余指标读 emit 时发布的末根值
         lastValues: pr
           ? ((pr.data || [])[(pr.data || []).length - 1] || null)
-          : indLastValues(lname),
+          : indLastValues(scope, lname),
+        valueAt: time => pr ? null : rowAt(scope, lname, time),
         // 旧口径把指标载荷挂在 result.__smc（SMC/Flow 自绘层的数据源）
-        result: (() => {
+        get result() {
           if (pr) return (pr.data || []).slice();          // Pine 脚本：逐根快照
           const t = String(nt || '');
           if (!t.startsWith('TT_')) return undefined;
-          const per = indRows(lname);
-          const lay = layer(t, this.chart);
-          const pay = lay?.__smc || flow(t, this.chart) || null;
+          const per = indRows(scope, lname);
+          const lay = layer(t, chart);
+          const pay = lay?.__smc || flow(t, chart) || null;
           const arr = Array.isArray(per) ? per.slice() : (pay ? [] : null);
           if (!arr) return undefined;
           if (pay) arr.__smc = pay;
           return arr;
-        })(),
+        },
         raw: h,
         remove: () => { try { h.remove?.(); } catch {} }
       };
@@ -123,9 +126,10 @@ export class ChartCompat {
 
   /** 旧建指标口子：一律映射成注册过的 native 指标（TT_<name>） */
   createIndicator(cfg = {}) {
+    const scope = this.chart?.data;
     try {
       const nm = typeof cfg === 'string' ? cfg : (cfg?.name || cfg?.nativeType);
-      if (nm) clearCalcLen(String(nm).replace(/^TT_/, ''));
+      if (nm) clearCalcLen(scope, String(nm).replace(/^TT_/, ''));
     } catch {}
     const name = typeof cfg === 'string' ? cfg : (cfg.name || cfg.nativeType);
     if (!name) return null;
@@ -134,17 +138,17 @@ export class ChartCompat {
       if (Array.isArray(cfg.calcParams) && cfg.calcParams.length) {
         cfg.inputs = Object.assign({}, cfg.inputs);
         cfg.calcParams.forEach((v, i) => { cfg.inputs['p' + i] = v; });
-        setCalcLen(name, cfg.calcParams.length);
+        setCalcLen(scope, name, cfg.calcParams.length);
       }
       if (Array.isArray(cfg.styles?.lines) && cfg.styles.lines.length) {
         const keys = figureKeys(name);
-        const bag = { ...(indStyles(name) || {}) };
+        const bag = { ...(indStyles(scope, name) || {}) };
         cfg.styles.lines.forEach((l, i) => {
           const k = l?.key || keys[i];
           if (!k || !l) return;
           bag[k] = { ...(bag[k] || {}), ...(l.hidden ? { color: 'rgba(0,0,0,0)' } : (l.c || l.color ? { color: l.c || l.color } : {})), ...(Number.isFinite(l.size || l.width) ? { size: l.size || l.width } : {}) };
         });
-        setStyles(name, bag);
+        setStyles(scope, name, bag);
       }
     }
     // 先按自研指标（TT_<name>）找，找不到就用内核自带原生类型（MACD/RSI/KDJ/BOLL…）
@@ -253,6 +257,7 @@ export class ChartCompat {
 
   /** 旧改参口子：calcParams → inputs.p0/p1…（Vela 侧指标参数是 inputs 对象） */
   overrideIndicator(cfg = {}) {
+    const scope = this.chart?.data;
     const name = cfg.name || cfg.nativeType;
     const h = this.indicators().find((x) => name && (
       x.name === name || x.nativeType === name || x.nativeType === 'TT_' + name
@@ -275,14 +280,14 @@ export class ChartCompat {
       inputs = {};
       cfg.calcParams.forEach((v, i) => { inputs['p' + i] = v; });
       // 旧口径：参数个数即线数，多于该数的线不再画
-      setCalcLen(h.name, cfg.calcParams.length);
+      setCalcLen(scope, h.name, cfg.calcParams.length);
     }
     // 线样式覆盖：内核不承载业务线色（props 面为空），改由 emit 时按 key 覆盖
     let styleTouched = false;
     const lines = cfg.styles?.lines || cfg.styles?.series;
     if (Array.isArray(lines) && lines.length) {
       const keys = figureKeys(h.name);
-      const bag = { ...(indStyles(h.name) || {}) };
+      const bag = { ...(indStyles(scope, h.name) || {}) };
       lines.forEach((ln, i) => {
         const key = ln?.key || keys[i];
         if (!key || !ln) return;
@@ -293,14 +298,20 @@ export class ChartCompat {
           ...(Number.isFinite(ln.width) ? { size: ln.width } : {}) };
         styleTouched = true;
       });
-      setStyles(h.name, bag);
+      setStyles(scope, h.name, bag);
     }
     if (!inputs && !styleTouched) return false;
     // 参数变更走内核输入面；只改颜色时用同样的参数回灌一次，强制重算重绘
     const vals = inputs || (typeof raw.inputValues === 'function' ? { ...raw.inputValues() } : null);
     if (vals) {
       for (const fn of ['setInputs', 'updateInputs', 'setParams', 'reconfigure']) {
-        if (typeof raw[fn] === 'function') { try { raw[fn](vals); return true; } catch {} }
+        if (typeof raw[fn] === 'function') {
+          try {
+            raw[fn](vals);
+            if (h.nativeType?.startsWith('TT_FLOW_')) kick(this.chart);
+            return true;
+          } catch {}
+        }
       }
     }
     return styleTouched;

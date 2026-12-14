@@ -68,14 +68,14 @@ function wireLegendHover() {
     let pt = null;
     try {
       if (chart.isVela || !chart.convertFromPixel) {
-        pt = state.cxSync?.last?.time != null ? { timestamp: state.cxSync.last.time } : null;   // [vela] 订阅式读数
+        const last = state.cxSync?.last;
+        if (last?.cell.app.chart === chart) pt = { timestamp: last.time };
       } else {
         const raw = chart.convertFromPixel([{ x: e.clientX - r.left, y: e.clientY - r.top }], { paneId: 'candle_pane' });
         pt = Array.isArray(raw) ? raw[0] : raw;
       }
     } catch {}
-    if (!pt || !Number.isFinite(pt.timestamp)) return;
-    _legendIndexTs = pt.timestamp;
+    _legendIndexTs = Number.isFinite(pt?.timestamp) ? pt.timestamp : null;
     if (timer) return;
     timer = setTimeout(() => { timer = null; renderLegend(); }, 70);
   }, true);
@@ -116,14 +116,14 @@ function renderLegend() {
   box.hidden = false;
 
   const palette = indicatorPalette();
-  const idx = legendValueIndex();
+  const idx = chart?.isVela ? -1 : legendValueIndex();
   const open = state.legendOpen !== false;
 
   const rows = list.map((ind, i) => {
     const off = ind.visible === false;
     const cp = ind.calcParams?.length ? `(${ind.calcParams.join(',')})` : '';
-    // [vela] 内核句柄不给 result 快照，末根值由指标 emit 时发布（__TT_LASTVAL）
-    const res = ind.lastValues || (idx >= 0 ? ind.result?.[idx] : null);
+    const res = _legendIndexTs == null ? ind.lastValues ?? (idx >= 0 ? ind.result?.[idx] : null)
+      : typeof ind.valueAt === 'function' ? ind.valueAt(_legendIndexTs) : (idx >= 0 ? ind.result?.[idx] : null);
     const given = ind.styles?.lines || [];
     // 自建指标可能没有 figures（自己 draw 线），退化成展示 result 里的前几个数值
     // 用 {f, k} 保留原始下标：下面是“按值过滤”，颜色仍要按原始序号取，否则线色会串位
@@ -265,8 +265,7 @@ async function openIndSettings(name) {
 
 /** Pine 指标设置：脚本 input.* 全量参数 + 每条 plot 的线条样式 */
 async function openPineSettings(rec, ind) {
-  const stored = rec.id ? (await libList()).find(e => e.id === rec.id) : null;
-  const entry = stored || (rec.src ? { id: rec.id, name: rec.name, src: rec.src, inputs: rec.inputs || {} } : null);
+  const entry = rec.src ? rec : (rec.id ? (await libList()).find(e => e.id === rec.id) : null);
   const src = entry?.src || '';
   const declared = parseInputs(src);
   const cur = entry?.inputs || {};
@@ -351,25 +350,24 @@ function readPineInputs() {
 }
 
 async function applyPineSettings() {
-  const chart = state.app?.chart;
+  const pine = state.pine;
   const name = _indSetName;
-  if (!chart) return false;
-  const entryId = _indSetPineId || state.pine?.findByIndName?.(name)?.id;
-  const current = state.pine?.findByIndName?.(name);
+  if (!pine) return false;
+  const current = pine.findByIndName(name);
+  const entryId = current?.id || _indSetPineId;
+  const inputs = readPineInputs();
+  const lineStyles = readLines();
   const stored = entryId ? (await libList()).find(e => e.id === entryId) : null;
-  const entry = stored || (entryId === LUX_SMC_ID && current?.src
-    ? { id: entryId, name: current.name, src: current.src, overlay: true } : null);
+  const entry = current?.src ? { ...stored, id: current.id, name: current.name, src: current.src, overlay: current.overlay } : stored;
   if (!entry) { updateStatus('找不到这个 Pine 脚本（可能已被删除）', true); return false; }
 
-  const inputs = readPineInputs();
   entry.inputs = inputs;
-  entry.lineStyles = readLines();
-  if (entryId !== LUX_SMC_ID) await libSave(entry);
+  entry.lineStyles = lineStyles;
 
-  const bars = state.app?.bars?.allBars?.() || [];
-  const r = await state.pine.apply({ ...entry }, bars);
+  const r = await pine.apply(entry);
   if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return false; }
-  await (await import('./pineUi.js')).persistApplied();
+  if (stored) await libSave({ ...stored, inputs, lineStyles });
+  await (await import('./pineUi.js')).persistApplied(pine);
   updateIndBadge();
   refreshLegend();
   renderIndicatorPanel();
@@ -455,9 +453,10 @@ function wireIndSettings() {
   $('indSetInputs').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyIndSettings(); });
   $('indSetReset').onclick = async () => {
     const name = _indSetName;
+    const pine = state.pine;
     if (!name) return;
     // Pine：恢复 = 清掉保存的 inputs / 线条，回到脚本默认值
-    let pineRec = /^PINE_/.test(name) ? state.pine?.findByIndName?.(name) : null;
+    let pineRec = /^PINE_/.test(name) ? pine?.findByIndName?.(name) : null;
     if (!pineRec && /^PINE_/.test(name)) {
       const ind = indEntry(name);                 // 之前漏了这行：ind 未定义 → 点「恢复」直接 ReferenceError
       const m = state.pineMap?.[name];
@@ -472,14 +471,15 @@ function wireIndSettings() {
         };
       }
     }
-    if (pineRec) {
-      const entry = (await libList()).find(e => e.id === pineRec.id);
-      if (entry) {
-        entry.inputs = {}; entry.lineStyles = [];
-        await libSave(entry);
-        const r = await state.pine.apply({ ...entry }, state.app.bars.allBars());
-        if (!r.ok) updateStatus(`Pine 重算失败：${r.error}`, true);
-      }
+    if (pineRec && pine) {
+      const stored = (await libList()).find(e => e.id === pineRec.id);
+      const entry = pineRec.src ? { ...stored, id: pineRec.id, name: pineRec.name, src: pineRec.src, overlay: pineRec.overlay } : stored;
+      if (!entry) { updateStatus('找不到这个 Pine 脚本', true); return; }
+      const reset = { inputs: {}, lineStyles: [] };
+      const r = await pine.apply({ ...entry, ...reset });
+      if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return; }
+      if (stored) await libSave({ ...stored, ...reset });
+      await (await import('./pineUi.js')).persistApplied(pine);
       updateIndBadge(); refreshLegend(); renderIndicatorPanel(); closeIndSettings();
       updateStatus('Pine 指标已恢复脚本默认值');
       return;

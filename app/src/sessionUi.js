@@ -54,6 +54,7 @@ async function activateAccount(ses, { price = null } = {}) {
       state.trade = trade;
       state.onTradeInstanceChanged?.(trade);
     }
+    trade.readOnly = false;
     if (ses.account) trade.restoreAccount(ses.account);
     else {
       trade.resetAccount();
@@ -61,7 +62,9 @@ async function activateAccount(ses, { price = null } = {}) {
       trade.realized = trade.trades.reduce((sum, t) => sum + t.pnl, 0);
       trade.emit();
     }
+    trade.readOnly = ses.endedAt != null;
     if (price != null) trade.markPrice(price);
+    state.tradeUI?.sync?.();
     state._tradeSeen = trade.trades.length;
     state._tradeSessionId = ses.id;
     state.prevPos = trade.pos;
@@ -82,9 +85,10 @@ async function activateAccount(ses, { price = null } = {}) {
 
 /** Restore the latest event-time account at or before the target; quiet bars do not change orders. */
 async function branchSession(from, to) {
-  if (!(to < from) || !state?.session || !state.trade) return;
+  const ses = state?.session;
+  if (!(to < from) || !ses || !state.trade || ses.endedAt != null || state.trade.readOnly) return;
   await state._tradeSave;
-  const ses = state.session;
+  if (state.session !== ses || ses.endedAt != null || state.trade?.readOnly) return;
   const timeline = ses.accountTimeline || {};
   const at = Object.keys(timeline).map(Number).filter(ts => Number.isFinite(ts) && ts <= to)
     .sort((a, b) => b - a)[0];
@@ -197,11 +201,12 @@ async function renderSessionList() {
     const open = document.createElement('button');
     open.textContent = state.session?.id === s.id ? '当前' : '查看';
     open.onclick = async () => {
+      state.replay?.pause?.();
+      await state.replay?._currentStep;
+      await state._tradeSave;
       const full = await store.get(s.id);
       if (!full) return;
       if (full.profileId && full.profileId !== state.profile?.id) { const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return; }
-      await state._tradeSave;
-      state.replay?.pause();
       state._backtestReady = false;
       if (full.isolatedDrawings) $('chart').style.visibility = 'hidden';
       state.session = full;
@@ -252,16 +257,19 @@ function wireSession() {
   $('closeSession').onclick = () => { $('sessionPanel').hidden = true; $('btnSession').classList.remove('active'); };
 
   $('sessSaveName').onclick = async () => {
-    if (!state.session) return;
-    state.session.name = $('sessName').value.trim() || state.session.name;
-    state.session.note = $('sessNote').value;
-    await store.save(state.session);
+    const session = state.session;
+    if (!session) return;
+    session.name = $('sessName').value.trim() || session.name;
+    session.note = $('sessNote').value;
+    await store.updateMeta(session.id, { name: session.name, note: session.note });
     await renderSession();
   };
   $('sessNote').onblur = $('sessSaveName').onclick;
 
   $('sessNew').onclick = async () => {
     if (!state.profile) return;
+    state.replay?.pause?.();
+    await state.replay?._currentStep;
     await state._tradeSave;
     const name = ($('sessName').value || '').trim() || `场次 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`;
     state.session = await store.create({ symbol: state.profile.symbol, name, period: state.app?.periodKey || null, startTs: state.replay?.cursor || null });
@@ -272,9 +280,27 @@ function wireSession() {
   };
 
   $('sessEnd').onclick = async () => {
-    if (!state.session) return;
-    await store.end(state.session);
-    await renderSession();
+    const session = state.session, trade = state.trade;
+    if (!session || session.endedAt != null || $('sessEnd').disabled) return;
+    $('sessEnd').disabled = true;
+    state.replay?.pause?.();
+    if (trade) trade.readOnly = true;
+    try {
+      await state.replay?._currentStep;
+      await state._tradeSave;
+      await store.end(session);
+      if (session.endedAt == null) throw new Error('场次不存在');
+      if (state.session === session) {
+        state.tradeUI?.sync?.();
+        const status = $('stMsg');
+        if (status) status.textContent = '场次已归档，请新建场次后交易';
+        await renderSession();
+      }
+    } catch (error) {
+      if (trade && trade === state.trade && state.session === session) trade.readOnly = session.endedAt != null;
+      const status = $('stMsg');
+      if (status) status.textContent = `归档失败：${error.message}`;
+    } finally { $('sessEnd').disabled = false; }
   };
 
   $('sessExportJson').onclick = () => {

@@ -1,4 +1,4 @@
-import { TradeSim } from './trade.js';
+import { ARCHIVED_TRADE_REASON, TradeSim } from './trade.js';
 import { pfContractFor, pfSymbolSupported } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -15,6 +15,7 @@ export class FuturesTrade extends TradeSim {
   emit() { if (!this._batch) super.emit(); }
   setQty(q) { return this.setQtyMode('contracts', q); }
   setQtyMode(mode, q) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     if (mode !== 'contracts' || !Number.isSafeInteger(Number(q)) || Number(q) < 1) return { ok: false, reason: '期货手数必须是正整数' };
     this.qty = Number(q); this.emit(); return { ok: true };
   }

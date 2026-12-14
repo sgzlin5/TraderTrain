@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerNativeVelaIndicators, registerSmcVelaIndicators, registerSmcLayers, registerTradeMarksLayer, registerBtTradesLayer, wireSmcLayerTriggers, updateSmcLayers, repaintBtTrades } from '../app/src/vela-ind.js';
 import { flow, setTradeMarks, setBtTrades, setFlow } from '../app/src/layerBus.js';
+import { BarSource } from '../app/src/source.js';
+import { TTFeed } from '../app/src/vela-data.js';
 
 const registered = new Map();
 globalThis.window = { VelaSDK: { registerNativeIndicator: (definition) => registered.set(definition.type, definition) } };
@@ -12,6 +14,22 @@ const bars = [
   { time: 2000, open: 10, high: 12, low: 9, close: 9, volume: 12 },
   { time: 3000, open: 9, high: 12, low: 8, close: 11, volume: 7 },
 ];
+
+test('a 1m seek reserves history across a weekend and keeps a disconnected year out of the window', async () => {
+  const minute = 60_000;
+  const monday = Date.parse('2024-09-23T07:00:00Z');
+  const friday = Date.parse('2024-09-20T20:59:00Z');
+  const nextYear = Date.parse('2025-09-23T07:00:00Z');
+  const data = [friday - minute, friday, monday, monday + minute, nextYear, nextYear + minute]
+    .map(timestamp => ({ timestamp, open: 10, high: 11, low: 9, close: 10, volume: 1 }));
+  const source = Object.create(BarSource.prototype);
+  source.frame1m = async (to, cap) => data.filter(bar => bar.timestamp <= to).slice(-cap);
+  const feed = new TTFeed({ profile: { last: nextYear + minute } }, source);
+  const load = to => feed.load({ timeframe: '1m', bars: 10, visibleRange: { from: to - 3 * minute, to: to + minute - 1 } });
+  assert.deepEqual((await load(monday)).map(bar => bar.time), [friday - minute, friday, monday, monday + minute]);
+  assert.deepEqual((await load(nextYear)).map(bar => bar.time), [nextYear, nextYear + minute]);
+});
+
 function run(type, data = bars) {
   const emitted = [];
   registered.get(type).create().start({ bars: () => data, emit: value => emitted.push(value) }, {});

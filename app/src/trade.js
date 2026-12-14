@@ -1,5 +1,7 @@
 // 模拟撮合：市价 / 限价挂单 / TP-SL；每根 1m bar 先撮合挂单，再判 SL→TP（同根都触及时保守取 SL）
 // 仓位规模支持「%权益 / 盎司 / 美元」三种口径（对齐 TradingView 模拟账户的下单口径）。
+export const ARCHIVED_TRADE_REASON = '场次已归档，请新建场次后交易';
+
 export class TradeSim {
   constructor({ onChange } = {}) {
     this.equity = 100000;       // 账户权益（USD）
@@ -13,12 +15,17 @@ export class TradeSim {
     this.onChange = onChange || (() => {});
     this._seq = 0;
     this.tradeGuard = null;
+    this.readOnly = false;
   }
 
   // 抽屉里手填数量 = 明确指定盎司数，口径随之切到 oz（面板的 %权益 走 setQtyMode）
-  setQty(q) { this.qty = Math.max(0.01, Number(q) || 1); this.qtyMode = 'oz'; this.emit(); }
-  setEquity(v) { this.equity = Math.max(1, Number(v) || 1); this.emit(); }
+  setQty(q) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    this.qty = Math.max(0.01, Number(q) || 1); this.qtyMode = 'oz'; this.emit();
+  }
+  setEquity(v) { if (!this.readOnly) { this.equity = Math.max(1, Number(v) || 1); this.emit(); } }
   setQtyMode(mode, value) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     if (!['pct', 'oz', 'usd'].includes(mode)) return;
     this.qtyMode = mode;
     if (value != null) {
@@ -88,6 +95,7 @@ export class TradeSim {
   }
 
   resetAccount() {
+    if (this.readOnly) return;
     this.pos = null; this.orders = []; this.trades = []; this.realized = 0;
     this._lastPrice = null;
     this.emit();
@@ -113,6 +121,7 @@ export class TradeSim {
   }
 
   openMarket(side, price, bar, { sl, tp } = {}) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     if (this.pos) return { ok: false, reason: '已有持仓' };
     const qty = this.sizeFor(price);
     if (!(qty > 0)) return { ok: false, reason: '数量无效' };
@@ -132,6 +141,7 @@ export class TradeSim {
    * 括号单 = 入场单同时带 sl/tp（openMarket / placeOrder 都支持）。
    */
   placeOrder(side, type = 'limit', bar, { price, limit = null, sl = null, tp = null, qty } = {}) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     const kind = ['limit', 'stop', 'stopLimit'].includes(type) ? type : 'limit';
     const px = Number(price);
     if (!(px > 0)) return { ok: false, reason: '价格无效' };
@@ -166,11 +176,12 @@ export class TradeSim {
     return this.placeOrder(side, type, bar, { price, limit, sl, tp, qty });
   }
 
-  cancelOrder(id) { this.orders = this.orders.filter(o => o.id !== id); this.emit(); }
-  cancelOrders() { this.orders = this.orders.filter(o => o.done); this.emit(); }
+  cancelOrder(id) { if (!this.readOnly) { this.orders = this.orders.filter(o => o.id !== id); this.emit(); } }
+  cancelOrders() { if (!this.readOnly) { this.orders = this.orders.filter(o => o.done); this.emit(); } }
 
   /** 给「最近一笔未成交挂单，否则当前持仓」设/清 SL（price=null 清除） */
   setStop(price) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     const o = this._stopTarget();
     if (!o) return { ok: false, reason: '没有持仓或挂单' };
     const reason = this.tradeGuard?.({ action: 'stop', sim: this, target: o, price });
@@ -181,6 +192,7 @@ export class TradeSim {
   }
 
   setTarget(price) {
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     const o = this._stopTarget();
     if (!o) return { ok: false, reason: '没有持仓或挂单' };
     o.tp = price == null ? null : Number(price);
@@ -206,8 +218,9 @@ export class TradeSim {
   }
 
   closePos(price, bar, why = 'manual') {
-    if (!this.pos) return null;
+    if (this.readOnly || !this.pos) return null;
     const p = this.pos;
+    if (p.openTs != null && bar?.timestamp != null && bar.timestamp < p.openTs) return null;
     const pnl = this._pnl(price, p);
     this.realized += pnl;
     // 风险（R）保留入场时的止损；旧持仓或无初始止损时保持未知。
@@ -231,6 +244,8 @@ export class TradeSim {
 
   /** 每根 bar 调用 */
   onBar(bar) {
+    if (this.readOnly) return null;
+    if (this.pos?.openTs != null && bar.timestamp != null && bar.timestamp < this.pos.openTs) return null;
     this._lastPrice = bar.close;
     const sigBefore = this._sig();
     // 1) 限价撮合（成交时带上挂单里的 SL/TP）

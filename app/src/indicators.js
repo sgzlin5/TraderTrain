@@ -230,7 +230,8 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
       return false;
     }
     // 新建即默认：把上一个实例留下的「活跃参数个数 / 线色覆盖」清掉，否则恢复默认后仍被裁成 1 条线
-    forget(name);
+    const scope = chart.data;
+    forget(scope, name);
     const inputs = {};
     if (prefs && Array.isArray(prefs.calcParams) && prefs.calcParams.length) {
       prefs.calcParams.forEach((v, i) => { inputs['p' + i] = v; });
@@ -239,17 +240,17 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
       chart.addNativeIndicator(type, Object.keys(inputs).length ? { inputs } : undefined);
       // 偏好回填：参数个数决定线数，线色/线宽按图形 key 覆盖（内核 props 面不承载业务线色）
       if (prefs && Array.isArray(prefs.calcParams) && prefs.calcParams.length) {
-        setCalcLen(name, prefs.calcParams.length);
+        setCalcLen(scope, name, prefs.calcParams.length);
       }
       if (prefs && Array.isArray(prefs.lines) && prefs.lines.length) {
         const keys = figureKeys(name);
-        const bag = { ...(styles(name) || {}) };
+        const bag = { ...(styles(scope, name) || {}) };
         prefs.lines.forEach((l, i) => {
           const k = keys[i];
           if (!k || !l) return;
           bag[k] = { color: l.hidden ? 'rgba(0,0,0,0)' : l.color, size: l.size };
         });
-        setStyles(name, bag);
+        setStyles(scope, name, bag);
       }
       try { kick(chart); } catch {}
       return true;

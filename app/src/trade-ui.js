@@ -18,6 +18,7 @@ let panelDrag = null;
 let visible = false;
 
 const ourIds = new Map();   // tag → drawing id（删除事件只认得自己画的线）
+const boundCharts = new WeakSet();
 // Vela 的 toJSON 会丢弃自定义 props，只能用「标签文案 + 我们的固定样式」认线：
 // 形如 "SL 4,131.13" / "TP 4,119.13" 且颜色=dashed 我们的专用色，正常用户画图不会同时满足。
 const $id = (id) => document.getElementById(id);
@@ -119,7 +120,7 @@ function ourLine(tag) {
   const list = (() => { try { return chart.drawings.toJSON().drawings || []; } catch { return []; } })();
   const id = ourIds.get(tag);
   const byId = id ? list.find((d) => d.id === id) : null;
-  return byId || list.find((d) => isOurs(d, tag)) || null;
+  return byId || list.find(d => isOurs(d, tag)) || null;
 }
 
 function removeLine(tag) {
@@ -157,8 +158,9 @@ function upsertLine(tag, price, color, label, place = 'end') {
         text
       });
       if (made?.id) ourIds.set(tag, made.id);
-    } else if (Math.abs((d.anchors?.[0]?.price ?? 0) - price) > 1e-9) {
-      chart.drawings.update(d.id, { anchors: [{ time, price }], text });
+    } else {
+      ourIds.set(tag, d.id);
+      if (Math.abs((d.anchors?.[0]?.price ?? 0) - price) > 1e-9) chart.drawings.update(d.id, { anchors: [{ time, price }], text });
     }
   } catch (e) { console.warn('[tt-trade:line]', e?.message); }
 }
@@ -455,24 +457,27 @@ function syncLines() {
 /* ---------------- 面板渲染 ---------------- */
 
 export function syncTradeUI(snap) {
-  if (!snap && ctxRef?.sim && !ctxRef.sim.exam) {
+  if (!snap && ctxRef?.sim && !ctxRef.sim.exam && !ctxRef.sim.readOnly) {
     const p = lastPrice();
     if (p != null) ctxRef.sim._lastPrice = p;    // 浮动盈亏统一按图上最新价算
   }
   const s = snap || ctxRef?.sim?.snapshot?.();
   if (!s) return;
   if (panel && !panel.hidden) {
+    const readOnly = !!ctxRef?.sim?.readOnly;
     const eq = $id('ttEq');
-    if (eq) eq.disabled = !!s.exam;
+    if (eq) eq.disabled = readOnly || !!s.exam;
     if (eq && document.activeElement !== eq) eq.value = String(Math.round(s.equity));
     const q = $id('ttQty');
     const modeEl = $id('ttQtyMode');
     if (modeEl) {
-      modeEl.disabled = !!s.exam || !!s.futures;
+      modeEl.disabled = readOnly || !!s.exam || !!s.futures;
       const contracts = modeEl.querySelector('option[value="contracts"]');
       if (contracts) contracts.hidden = !s.exam && !s.futures;
     }
     if (modeEl && modeEl.value !== s.qtyMode) modeEl.value = s.qtyMode;
+    if (q) q.disabled = readOnly;
+    for (const id of ['ttBuy', 'ttSell']) $id(id).disabled = readOnly;
     if (q && document.activeElement !== q) q.value = String(s.qtyMode === 'pct' ? s.pct : s.qty);
     const fl = $id('ttFloat');
     if (fl) {
@@ -516,8 +521,13 @@ export function setTradeUISim(sim) {
 
 /** 换图表实例（考试里换品种会重建 cell）：交易面板的下单/平仓都读 ctxRef.app */
 export function setTradeUIApp(app) {
-  if (!ctxRef || !app) return;
+  if (!ctxRef || !app || ctxRef.app === app) return;
+  for (const tag of [TAG_SL, TAG_TP, TAG_ORDER]) removeLine(tag);
   ctxRef.app = app;
+  lastCross = null;
+  cal.samples.length = 0;
+  cal.k = cal.b = null;
+  bindTradeChart(app.chart);
   syncTradeUI();
 }
 
@@ -582,6 +592,7 @@ let lastCross = null;      // {price, at}
 function trackCrosshair(chart) {
   try {
     chart.renderer?.onCrosshairMove?.((e) => {
+      if (ctxRef?.app?.chart !== chart) return;
       if (e && e.price != null && (e.paneKind == null || e.paneKind === 'price')) {
         lastCross = { price: e.price, at: Date.now() };
         // 顺手喂一个价格↔像素样本（胶囊定位靠这个线性拟合）
@@ -622,15 +633,45 @@ export function cancelAllOrders() {
 /** 右键菜单里交易行的可用状态（main.js:openCtx 调用） */
 export function tradeMenuState() {
   const sim = ctxRef?.sim;
+  if (sim?.readOnly) return { hasSim: false, hasTrade: false, hasPos: false, pending: 0 };
   const t = sim?.activeTrade?.();
   return { hasSim: !!sim, hasTrade: !!t, hasPos: !!sim?.pos, pending: (sim?.orders || []).filter((o) => !o.done).length };
 }
 
 /* ---------------- 接线 ---------------- */
 
+function bindTradeChart(chart) {
+  if (!chart || boundCharts.has(chart)) return;
+  boundCharts.add(chart);
+  chart.on('drawing:edited', ({ id }) => {
+    if (ctxRef?.app?.chart !== chart) return;
+    const d = chart.drawings?.toJSON()?.drawings?.find(drawing => drawing.id === id);
+    if (!isOurs(d)) return;
+    const price = d.anchors?.[0]?.price;
+    const trade = ctxRef.sim?.activeTrade?.();
+    if (!trade || !Number.isFinite(price)) return;
+    if (lineTag(d) === TAG_SL && price !== trade.sl) ctxRef.sim.setStop(price);
+    else if (lineTag(d) === TAG_TP && price !== trade.tp) ctxRef.sim.setTarget(price);
+    syncTradeUI();
+  });
+  chart.on('drawing:removed', ({ id }) => {
+    if (ctxRef?.app?.chart !== chart) return;
+    for (const [tag, lid] of ourIds) {
+      if (lid !== id) continue;
+      ourIds.delete(tag);
+      if (tag === TAG_SL) ctxRef.sim?.setStop(null);
+      else if (tag === TAG_TP) ctxRef.sim?.setTarget(null);
+      syncTradeUI();
+      return;
+    }
+  });
+  trackCrosshair(chart);
+}
+
 export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   ctxRef = { app, sim, toast: toastFn };
   if (!app?.chart || !sim) return null;
+  ourIds.clear();
   panel = buildPanel();
   panelDrag = makeFloatingPanelDraggable({ panel, handle: panel.querySelector('.tt-tp-head'),
     host: document.getElementById('chart'), key: 'ui:float:trade' });
@@ -670,33 +711,7 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
     syncTradeUI();
   }).catch(() => {});
 
-  // 图上拖线 = 改 SL/TP；删线 = 清除
-  const chart = app.chart;
-  // 注：Vela 的 drawings.update() 是同步 emit 'drawing:edited'，用 busy 标志会把真实拖动也吞掉；
-  // 这里靠幂等（价格没变就不写）防环，不再加锁。
-  // 注：Vela 的 drawings.update() 是同步 emit 'drawing:edited'；靠幂等（价格没变就不写）防环
-  chart.on('drawing:edited', ({ id }) => {
-    const d = (() => { try { return chart.drawings.toJSON().drawings.find((x) => x.id === id); } catch { return null; } })();
-    if (!d) return;
-    const tag = lineTag(d);
-    if (tag !== TAG_SL && tag !== TAG_TP) return;
-    const price = d?.anchors?.[0]?.price;
-    if (!Number.isFinite(price)) return;
-    if (tag === TAG_SL) ctxRef?.sim?.setStop(price); else ctxRef?.sim?.setTarget(price);
-    syncTradeUI();
-  });
-  chart.on('drawing:removed', ({ id }) => {
-    for (const [tag, lid] of [...ourIds]) {
-      if (lid !== id) continue;
-      ourIds.delete(tag);
-      if (tag === TAG_SL) ctxRef?.sim?.setStop(null);
-      else if (tag === TAG_TP) ctxRef?.sim?.setTarget(null);
-      syncTradeUI();
-      return;
-    }
-  });
-
-  trackCrosshair(chart);
+  bindTradeChart(app.chart);
   buildChip();
   buildHit(TAG_SL);
   buildHit(TAG_TP);
