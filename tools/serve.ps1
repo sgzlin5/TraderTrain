@@ -11,6 +11,7 @@ $rootPath = (Resolve-Path $Root).Path
 $prefix = "http://127.0.0.1:$Port/"
 
 $mime = @{
+  ".webmanifest" = "application/manifest+json; charset=utf-8"
   ".html" = "text/html; charset=utf-8"
   ".js"   = "application/javascript; charset=utf-8"
   ".mjs"  = "application/javascript; charset=utf-8"
@@ -37,7 +38,14 @@ while ($listener.IsListening) {
     $req = $ctx.Request
     $res = $ctx.Response
     $path = [System.Uri]::UnescapeDataString($req.Url.AbsolutePath)
-    if ([string]::IsNullOrEmpty($path) -or $path -eq "/") { $path = "/app/index.html" }
+    if ($path -cin @("", "/", "/app", "/app/")) {
+      $res.StatusCode = 302
+      $res.RedirectLocation = "/app/dashboard.html" + $req.Url.Query
+      $res.Headers.Add("Cache-Control", "no-store")
+      $res.ContentLength64 = 0
+      $res.Close()
+      continue
+    }
 
     $rel = $path.TrimStart("/") -replace '/', '\'
     $full = [IO.Path]::Combine($rootPath, $rel)

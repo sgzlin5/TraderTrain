@@ -1,5 +1,7 @@
 // 控制台页的纯计算：把 IndexedDB 里的档案与挑战历史整理成卡片要显示的数字。
 // 不碰 DOM，方便单测。
+import { reportSummary, equityPoints } from './report.js';
+import { sessionCursor, sessionProfile } from './sessionLaunch.js';
 
 /** 2026/11/30 */
 export function fmtDay(ts) {
@@ -19,7 +21,7 @@ export function instrumentRows(profiles) {
 /** 每日一题卡：今日成绩（若有）+ 累计 R / 场均 R / 战绩 */
 export function dailyCard(history, todayKey) {
   const list = Array.isArray(history) ? history.filter(x => x && Number.isFinite(x.net)) : [];
-  const today = list.find(x => x.day === todayKey && x.mode === 'daily') || null;
+  const today = list.find(x => (x.issueDay ?? x.day) === todayKey && x.mode === 'daily') || null;
   const rs = list.map(x => x.r).filter(Number.isFinite);
   const wins = list.filter(x => (x.net || 0) > 0).length;
   return {
@@ -41,4 +43,48 @@ export function subtitle(history) {
 export function fmtR(r) {
   if (!Number.isFinite(r)) return '—';
   return `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`;
+}
+
+const MODE_NAMES = { continuous: '连续回放', session: '固定时段', random: '随机交易日' };
+
+export function sessionCapital(session) {
+  const value = session.initialCapital ?? session.account?.equity;
+  return Number.isFinite(value) && value > 0 ? value : 100000;
+}
+
+export function dashboardSession(session, profiles) {
+  if (!session?.id || session.account?.exam) return null;
+  const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
+  const cursor = sessionCursor(session);
+  const blankDefault = !session.name || /^场次 \d{2}-\d{2} \d{2}:\d{2}$/.test(session.name);
+  if (!session.isolatedDrawings && !session.endedAt && !trades.length && cursor == null && blankDefault && !session.note && !session.tags?.length) return null;
+  const profile = sessionProfile(session, profiles);
+  const initialCapital = sessionCapital(session);
+  const mode = session.replayCfg?.kind || 'continuous';
+  const activityAt = session.lastReviewedAt ?? session.endedAt ?? session.createdAt;
+  return { id: session.id, name: session.name || '未命名回测', symbol: session.symbol, period: session.period || '1m',
+    mode, modeLabel: MODE_NAMES[mode] ?? MODE_NAMES.continuous, tags: session.tags || [], cursor, activityAt,
+    endedAt: session.endedAt, canResume: !!profile && session.endedAt == null &&
+      (cursor == null || (cursor >= profile.first && cursor <= profile.last)), initialCapital, trades };
+}
+
+function dashboardStats(trades, initial) {
+  const stats = reportSummary(trades, initial);
+  let wins = 0, losses = 0, grossWin = 0, grossLoss = 0, best = null;
+  for (const { pnl } of trades) {
+    if (pnl > 0) { wins++; grossWin += pnl; }
+    else if (pnl < 0) { losses++; grossLoss -= pnl; }
+    best = best == null ? pnl : Math.max(best, pnl);
+  }
+  const payoffRatio = wins && losses ? (grossWin / wins) / (grossLoss / losses) : null;
+  return { ...stats, wins, losses, flat: stats.count - wins - losses, payoffRatio, best };
+}
+
+export function dashboardOverview(records) {
+  const rows = records.filter(Boolean).sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0));
+  const trades = rows.flatMap(session => session.trades);
+  const sessions = rows.map(({ trades, ...session }) => ({ ...session,
+    stats: dashboardStats(trades, session.initialCapital), points: equityPoints(trades, session.initialCapital) }));
+  return { sessions, recent: sessions.find(session => session.canResume) || sessions[0] || null,
+    totals: { stats: dashboardStats(trades, 0), points: equityPoints(trades, 0) } };
 }

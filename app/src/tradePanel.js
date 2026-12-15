@@ -11,6 +11,7 @@ import { fmtTs } from './fmt.js';
 import { captureChart } from './session.js';
 import { setReplayAccountNavigator } from './replayV.js';
 import { branchSession } from './sessionUi.js';
+import { requestOrderConfirmation } from './trade-ui.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -24,7 +25,7 @@ let renderShotList = async () => {};
 export function initTradePanel(deps) {
   state = deps.state;
   setReplayAccountNavigator((from, to, replay) => {
-    if (!state.replay?.primary || state.replay.primary === replay) return branchSession(from, to);
+    if (isBacktestAccount() && (!state.replay?.primary || state.replay.primary === replay)) return branchSession(from, to);
   });
   if (deps.$) $ = deps.$;
   if (deps.updateStatus) updateStatus = deps.updateStatus;
@@ -37,7 +38,7 @@ export function initTradePanel(deps) {
 /* ---- 对外接口：main.js 留同名薄壳 ---- */
 export {
   renderTradeMarks, refreshTradeFloating, renderTrade, detectVolume, updateAsOf,
-  lastPrice, onTradeChange, captureShot, wireTrade,
+  lastPrice, isBacktestAccount, onTradeChange, captureShot, wireTrade,
 };
 
 let _markSig = '';
@@ -194,12 +195,18 @@ function lastPrice() {
   return b ? b.close : null;
 }
 
+function isBacktestAccount() {
+  return !state._standalone && !state.pfController && !state._pfTransition && !state.trade?.exam &&
+    !state._challengeStarting && !state._challengeRestoring && !state.challenge?.active &&
+    (!state.challenge || state.trade !== state.challenge.account);
+}
+
 /** 交易状态变化 → 同步到场次（新平仓笔数 → 追加 + 截图） */
 function onTradeChange(snap) {
   renderTrade(snap);
   try { state.tradeUI?.sync?.(snap); } catch {}
   const ses = state.session;
-  if (ses && ses.endedAt == null && !state._restoringTrade) {
+  if (ses && ses.endedAt == null && !state._restoringTrade && isBacktestAccount()) {
     const seen = state._tradeSeen ?? ses.trades.length;
     const fresh = snap.trades.slice(seen);
     state._tradeSeen = snap.trades.length;
@@ -234,9 +241,9 @@ async function captureShot(session, phase, info) {
   try {
     // 等两帧再截：面板开合会改 #chart 宽度 → canvas 重置后要等重绘（用 setTimeout，后台标签页 rAF 会被节流）
     await new Promise(r => setTimeout(r, 200));
-    if (state.session !== session || session.endedAt != null) return;
+    if (state.session !== session || session.endedAt != null || !isBacktestAccount()) return;
     const blob = await captureChart($('chart'));
-    if (!blob || blob.size < 3000 || state.session !== session || session.endedAt != null) return;
+    if (!blob || blob.size < 3000 || state.session !== session || session.endedAt != null || !isBacktestAccount()) return;
     await store.addShot(session, blob, { phase, ts: state.replay?.cursor ?? null, side: info?.side ?? null });
     await store.save(session);
     await renderShotList();
@@ -255,25 +262,10 @@ function wireTrade() {
   };
   const num = (id) => { const el = $(id); const v = Number(el.value); return el.value !== '' && Number.isFinite(v) ? v : null; };
 
-  // 挑战期间每笔都要带止损（main.js 注册的守卫）
-  const chkChallenge = (side, price) => {
-    const g = window.__TT_CHALLENGE_GUARD__;
-    return typeof g === 'function' ? g({ sim: state.trade, side, price }) : null;
-  };
-  $('buy').onclick = () => {
-    if (!state.trade || !state.app) return;
-    const p = lastPrice(); if (p == null) return;
-    const blockedB = chkChallenge('long', p); if (blockedB) { updateStatus(blockedB); return; }
-    const r = state.trade.openMarket('long', p, tradeBar(), { sl: num('sl'), tp: num('tp') });
-    if (!r.ok) updateStatus(r.reason);
-  };
-  $('sell').onclick = () => {
-    if (!state.trade || !state.app) return;
-    const p = lastPrice(); if (p == null) return;
-    const blockedS = chkChallenge('short', p); if (blockedS) { updateStatus(blockedS); return; }
-    const r = state.trade.openMarket('short', p, tradeBar(), { sl: num('sl'), tp: num('tp') });
-    if (!r.ok) updateStatus(r.reason);
-  };
+  const levels = () => ({ sl: num('sl'), tp: num('tp') });
+  const market = side => requestOrderConfirmation({ side, options: levels(), readBar: tradeBar });
+  $('buy').onclick = () => market('long');
+  $('sell').onclick = () => market('short');
   $('flat').onclick = () => {
     if (!state.trade || !state.app) return;
     const p = lastPrice(); if (p == null) return;
@@ -281,18 +273,10 @@ function wireTrade() {
     if (rec) updateStatus(`平仓 ${rec.side} pnl ${rec.pnl}`);
   };
   const ordPlace = (side) => {
-    const p = num('limitPrice'); if (p == null || !state.trade) return;
-    const kind = $('ordKind')?.value || 'limit';
-    const limit = kind === 'stopLimit' ? num('ordLimit') : null;
-    if (kind === 'stopLimit' && limit == null) { updateStatus('止损限价单要填限价'); return; }
-    const blockedO = chkChallenge(side, limit ?? p); if (blockedO) { updateStatus(blockedO); return; }
-    const result = state.trade.placeOrder(side, kind, tradeBar(), {
-      price: p, limit, sl: num('sl'), tp: num('tp')
+    const type = $('ordKind')?.value || 'limit';
+    requestOrderConfirmation({ side, type, price: num('limitPrice'), limit: type === 'stopLimit' ? num('ordLimit') : null,
+      options: levels(), readBar: tradeBar
     });
-    const zh = side === 'long' ? '挂多' : '挂空';
-    if (result?.ok === false) { updateStatus(result.reason); return; }
-    const label = kind === 'stop' ? '止损' : kind === 'stopLimit' ? '止损限价' : '限价';
-    updateStatus(`${zh} ${label} @ ${p}${limit != null ? ` → ${limit}` : ''}`);
   };
   $('limitBuy').onclick = () => ordPlace('long');
   $('limitSell').onclick = () => ordPlace('short');

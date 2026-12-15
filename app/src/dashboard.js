@@ -1,45 +1,43 @@
 // 控制台（默认首页）：读本地档案与挑战历史，渲染卡片，不做任何网络请求。
 // 外壳由 vela-ui 组件渲染（?ui=legacy 回到自建样式）。
 import { getProfiles, kvGet } from './db.js';
-import { HISTORY_KEY } from './challenge.js';
-import { instrumentRows, dailyCard, subtitle, fmtDay, fmtR } from './dashboardModel.js';
+import { dayKeyNow, HISTORY_KEY } from './challenge.js';
+import { instrumentRows, dailyCard, dashboardOverview, dashboardSession, sessionCapital, fmtDay, fmtR } from './dashboardModel.js';
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
 import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
 import { createBacktestDialog } from './newBacktestUi.js';
+import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport } from './dataUi.js';
+import { dataSections } from './dataMarkup.js';
+import { loadManifest } from './loader.js';
+import { SessionStore } from './session.js';
+import { wireTransfer } from './transferUi.js';
+import { shortcutRows } from './helpContent.js';
+import { renderDashboardSessions } from './dashboardSessionsUi.js';
+import { drawEquity, equityPoints } from './report.js';
+import { renderSessionReport } from './reportUi.js';
+import { pfContractFor, pfSymbolSupported } from './propFirm.js';
+import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
+import { confirmWithKit } from './confirmKit.js';
 
 const $ = id => document.getElementById(id);
+const data = { profiles: [] };
+const sessions = new SessionStore();
+let newRun = null;
+let activeReport = null;
+let overviewRequest = 0;
+let clearingSessions = false;
 const money = v => {
   const n = Number(v) || 0;
   const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${n < 0 ? '-' : ''}$${s}`;
 };
 
-function todayKey() {
-  // 与挑战同一个口径：美东日期
-  const et = new Date(Date.now() - 4 * 3600e3);   // 东岸在 UTC-4/-5 之间，取日粒度足够
-  return et.toISOString().slice(0, 10);
-}
-
 /* ---------------- 内容 ---------------- */
 
 const startMarkup = () => `
-  <div class="db-start-head">
-    <div class="db-start-copy">
-      <p class="db-kicker">你的第一段回测</p>
-      <h2>从一段行情开始。</h2>
-      <p class="db-lead">选好合约与起点，在历史行情中练习下单。每一笔成交、每一条绘图，都留在自己的会话里。</p>
-      <div class="db-cta-holder" id="dbCta"></div>
-      <p class="db-warn" id="dbNoData" hidden>还没有导入行情：先用「数据」页导入本地 CSV / ZIP / bin。</p>
-    </div>
-    <ol class="db-steps">
-      <li><b>01</b><div><strong>选合约与起点</strong><p>从数据覆盖范围内的任意时刻开始，绘图和账户都归这一局。</p></div></li>
-      <li><b>02</b><div><strong>推进行情、下单</strong><p>逐根推进，在图上直接挂限价、止损、止盈，成交按真实规则撮合。</p></div></li>
-      <li><b>03</b><div><strong>回来看看统计</strong><p>权益曲线、交易日历、逐笔明细，看清每一笔亏在哪里。</p></div></li>
-    </ol>
-  </div>
-  <div class="db-instruments">
-    <h3>可回放的历史行情</h3>
-    <ul id="dbInstruments"><li class="db-empty">正在读取本地行情…</li></ul>
+  <div class="db-start-copy db-section"><h2>开始第一场回测</h2>
+    <p class="db-sub">选好合约与起点，即可回放历史行情并模拟下单。</p>
+    <p class="db-warn" id="dbNoData" hidden>请先到<a href="#data">数据</a>页导入行情。</p>
   </div>`;
 
 const dailyMarkup = () => `
@@ -50,19 +48,10 @@ const dailyMarkup = () => `
   </div>
   <div class="db-daily-foot" id="dbDailyFoot"></div>`;
 
-function buildStartCard(onNew) {
-  const holder = document.createElement('div');
-  holder.className = 'db-start';
-  holder.innerHTML = startMarkup();
-  const card = createCard({ variant: 'default', content: holder });
-  $('dbStartCard').replaceChildren(card.el);
-  const cta = createButton({
-    text: '＋ 新建回测 →', variant: 'default', size: 'lg',
-    onClick: onNew
-  });
-  cta.el.id = 'dbNewRun';
-  holder.querySelector('#dbCta').appendChild(cta.el);
-  return card;
+function launchSetup(file) {
+  const url = new URL(file, location.href);
+  url.search = location.search;
+  return url;
 }
 
 function buildDailyCard() {
@@ -73,7 +62,7 @@ function buildDailyCard() {
   $('dbDailyCard').replaceChildren(card.el);
   const go = createButton({
     text: '查看挑战 ›', variant: 'outline',
-    onClick: () => { location.href = 'index.html?panel=challenge'; }
+    onClick: () => { location.assign(launchSetup('challenge.html')); }
   });
   go.el.id = 'dbGoChallenge';
   holder.querySelector('#dbDailyFoot').appendChild(go.el);
@@ -98,15 +87,18 @@ function paintInstruments(profiles) {
     if ($('dbNoData')) $('dbNoData').hidden = false;
     return;
   }
-  box.innerHTML = rows.map(r => `<li>
-      <span class="sym">${r.symbol}</span>
-      <span class="span">${fmtDay(r.first)} 至 ${fmtDay(r.last)}</span>
-    </li>`).join('');
+  box.replaceChildren(...rows.map(r => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="sym"></span><span class="span"></span>';
+    li.querySelector('.sym').textContent = r.symbol;
+    li.querySelector('.span').textContent = `${fmtDay(r.first)} 至 ${fmtDay(r.last)}`;
+    return li;
+  }));
   if ($('dbNoData')) $('dbNoData').hidden = true;
 }
 
 function paintDaily(history) {
-  const card = dailyCard(history, todayKey());
+  const card = dailyCard(history, dayKeyNow());
   const slot = $('dbDailyTagSlot') || $('dbDailyTag');
   const body = $('dbDailyBody');
   const setTag = (text, done) => {
@@ -120,9 +112,14 @@ function paintDaily(history) {
   };
   if (card.today) {
     setTag('已结算', true);
-    body.innerHTML = `<p class="db-daily-r" style="color:${card.today.net >= 0 ? 'var(--up)' : 'var(--down)'}">
-        今天这局 ${fmtR(card.today.r)}</p>
-      <p class="db-daily-meta">${card.today.symbol || '—'} · ${card.today.day} · 成交 ${card.today.count ?? 0} 笔 · ${money(card.today.net)}</p>`;
+    const result = document.createElement('p');
+    result.className = 'db-daily-r';
+    result.style.color = card.today.net >= 0 ? 'var(--up)' : 'var(--down)';
+    result.textContent = `今天这局 ${fmtR(card.today.r)}`;
+    const meta = document.createElement('p');
+    meta.className = 'db-daily-meta';
+    meta.textContent = `${card.today.symbol || '—'} · ${card.today.day} · 成交 ${card.today.count ?? 0} 笔 · ${money(card.today.net)}`;
+    body.replaceChildren(result, meta);
     $('dbScale').style.opacity = '1';
   } else {
     setTag('未开始', false);
@@ -165,15 +162,9 @@ function paintMeta(build) {
   });
 }
 
-async function boot() {
-  applyThemeMode(await loadTheme());
-  let profiles = [];
-  let history = [];
-  try { profiles = await getProfiles(); } catch { profiles = []; }
-  try {
-    const h = await kvGet(HISTORY_KEY);
-    history = Array.isArray(h) ? h : [];
-  } catch { history = []; }
+async function loadDashboard() {
+  try { data.profiles = await getProfiles(); } catch { data.profiles = []; }
+  const history = await kvGet(HISTORY_KEY).catch(() => []);
 
   let build = '';
   try {
@@ -181,31 +172,202 @@ async function boot() {
     if (res.ok) build = (await res.text()).trim().split('+')[1] || '';
   } catch { /* BUILD 只是装饰 */ }
 
+  const openBacktest = () => {
+    newRun ??= createBacktestDialog(data.profiles);
+    newRun.show();
+  };
+  const primary = uiEnabled ? createButton({ text: '＋ 新建回测', onClick: openBacktest }).el : document.createElement('button');
+  if (!uiEnabled) {
+    primary.className = 'db-session-button primary';
+    primary.type = 'button';
+    primary.textContent = '＋ 新建回测';
+    primary.addEventListener('click', openBacktest);
+  }
+  primary.id = 'dbNewRun';
+  primary.setAttribute('aria-keyshortcuts', 'N');
+  $('dbNewRunSlot').replaceChildren(primary);
+  $('dbStartCard').innerHTML = startMarkup();
   if (uiEnabled) {
-    initUiKit(document.body);
-    const newRun = createBacktestDialog(profiles);
-    buildStartCard(() => newRun.show());
     buildDailyCard();
   } else {
-    // 旧界面：同样的容器，换回自建卡片与普通链接
-    const start = document.createElement('section');
-    start.className = 'db-card db-start';
-    start.innerHTML = startMarkup();
-    $('dbStartCard').replaceChildren(start);
-    const newRun = createBacktestDialog(profiles);
-    $('dbCta').innerHTML = '<button type="button" class="db-cta" id="dbNewRun">＋ 新建回测 <span aria-hidden="true">→</span></button>';
-    $('dbNewRun').onclick = () => newRun.show();
     const daily = document.createElement('aside');
     daily.className = 'db-card db-daily';
     daily.innerHTML = dailyMarkup().replace('id="dbDailyTagSlot"', 'id="dbDailyTag"');
     $('dbDailyCard').replaceChildren(daily);
     const foot = daily.querySelector('#dbDailyFoot');
-    foot.outerHTML = '<a class="db-cta ghost" href="index.html?panel=challenge" id="dbGoChallenge">查看挑战 <span aria-hidden="true">›</span></a>';
+    foot.outerHTML = '<a class="db-cta ghost" id="dbGoChallenge">查看挑战 <span aria-hidden="true">›</span></a>';
+    $('dbGoChallenge').href = launchSetup('challenge.html');
   }
   paintMeta(build);
-  paintInstruments(profiles);
+  paintInstruments(data.profiles);
   paintDaily(history);
-  $('dbSub').textContent = subtitle(history);
+  await refreshOverview();
+}
+
+async function refreshOverview() {
+  const request = ++overviewRequest;
+  const dataRows = [];
+  try {
+    for (const brief of await sessions.list()) {
+      const row = dashboardSession(await sessions.get(brief.id), data.profiles);
+      if (row) dataRows.push(row);
+    }
+  } catch (error) {
+    if (request === overviewRequest) showSessionError(`读取回测会话失败：${error.message}`);
+    return;
+  }
+  if (request !== overviewRequest) return;
+  const overview = dashboardOverview(dataRows);
+  const last = overview.sessions[0]?.activityAt;
+  $('dbSub').textContent = overview.sessions.length ? `${overview.sessions.length} 个回测会话${Number.isFinite(last)
+    ? ` · 最近复盘 ${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(last)}` : ''}` : '还没有回测会话';
+  renderDashboardSessions(overview, {
+    onNew: () => $('dbNewRun').click(),
+    onResume: id => location.assign(sessionChartUrl(id)),
+    onReport: id => { location.hash = `report/${encodeURIComponent(id)}`; },
+    onClear: clearBacktestSessions
+  });
+}
+
+async function clearBacktestSessions(ids, button) {
+  if (clearingSessions || !ids.length) return;
+  clearingSessions = true;
+  try {
+    const title = '清空回测会话？';
+    const desc = `将永久删除当前列表中的 ${ids.length} 个回测会话及其交易记录和截图。删除后无法恢复。`;
+    const confirmed = await (confirmWithKit({ title, desc, ok: '确认清空', destructive: true }) ?? window.confirm(`${title}\n${desc}`));
+    if (!confirmed) return;
+    button.disabled = true;
+    showSessionError('');
+    await sessions.removeMany(ids);
+    await refreshOverview();
+    $('dbNewRunBottom')?.focus();
+  } catch (error) {
+    showSessionError(`清空回测会话失败：${error.message}`);
+  } finally {
+    clearingSessions = false;
+    button.disabled = false;
+  }
+}
+
+function showSessionError(message) {
+  const el = $('dbSessionError');
+  el.hidden = !message;
+  el.textContent = message || '';
+}
+
+async function openSessionReport(id, hash) {
+  $('dbReportBody').hidden = true;
+  $('dbReportTitle').textContent = '会话报告';
+  $('dbReportStatus').textContent = '正在读取会话…';
+  activeReport = null;
+  try {
+    const session = await sessions.get(id);
+    if (location.hash !== hash) return;
+    if (!session) throw new Error('会话不存在');
+    const { symbol, account } = session;
+    const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
+    const initial = sessionCapital(session);
+    const isFutures = account?.kind === 'futures' && pfSymbolSupported(account.symbol || symbol);
+    const contract = isFutures ? pfContractFor(account.symbol || symbol, account.micro) : null;
+    activeReport = { initial, points: equityPoints(trades, initial) };
+    $('dbReportTitle').textContent = session.name || '会话报告';
+    $('dbReportStatus').textContent = `${symbol} · ${session.period || '1m'} · ${session.endedAt ? '已归档' : '回测报告'}`;
+    $('dbReportBody').hidden = false;
+    renderSessionReport($, { trades, initial, journal: { symbol, pointValue: contract?.pointValue ?? 1,
+      feePerSide: isFutures ? account.fee ?? contract.fee : 0 } });
+  } catch (error) {
+    if (location.hash === hash) {
+      activeReport = null;
+      $('dbReportBody').hidden = true;
+      $('dbReportStatus').textContent = `读取报告失败：${error.message}`;
+    }
+  }
+}
+
+async function mountData() {
+  $('dbData').innerHTML = dataSections;
+  const msg = (text, error = false) => {
+    $('importMsg').textContent = text;
+    $('importMsg').classList.toggle('bad', error);
+  };
+  const refresh = async () => {
+    data.profiles = await getProfiles();
+    newRun?.dialog.remove();
+    newRun = null;
+    if ($('dbInstruments')) paintInstruments(data.profiles);
+    if ($('dbNewRun')) await refreshOverview();
+    await renderProfiles();
+    await renderUsage();
+  };
+  initDataUi({ state: data, $, MB: value => +((Number(value) || 0) / 1048576).toFixed(1), msg, store: new SessionStore(), refresh });
+  wireCsvImport();
+  wireTransfer();
+  await Promise.all([
+    refresh().catch(error => msg(`读取本地存储失败：${error.message}`, true)),
+    loadManifest().then(manifest => { data.manifest = manifest; }).catch(() => {}).then(renderAvail)
+  ]);
+}
+
+async function boot() {
+  applyThemeMode(await loadTheme());
+  if (uiEnabled) initUiKit(document.body);
+  $('dbShortcuts').innerHTML = shortcutRows;
+  let view = 'home', dataReady = null;
+  const titles = { home: '控制台', data: '数据', help: '教程', report: '会话报告' };
+  const setupPages = { pf: 'propfirm.html', challenge: 'challenge.html' };
+  const showView = (focus = false) => {
+    const section = location.hash.slice(1);
+    if (Object.hasOwn(setupPages, section)) { location.replace(launchSetup(setupPages[section])); return; }
+    const reportId = section.startsWith('report/') ? section.slice(7) : '';
+    view = reportId ? 'report' : Object.hasOwn(titles, section) ? section : 'home';
+    for (const main of document.querySelectorAll('[data-view]')) main.hidden = main.dataset.view !== view;
+    for (const link of document.querySelectorAll('.db-nav a[href^="#"]')) {
+      const current = link.hash === '#' + view;
+      link.classList.toggle('on', current);
+      if (current) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    document.title = `${titles[view]} · TraderTrain`;
+    if (view === 'data') dataReady ??= mountData();
+    if (reportId) {
+      try { openSessionReport(decodeURIComponent(reportId), location.hash); }
+      catch { $('dbReportStatus').textContent = '会话地址无效'; }
+    }
+    if (focus) document.querySelector(`main[data-view="${view}"] h1`).focus();
+  };
+  for (const file of Object.values(setupPages)) document.querySelector(`.db-nav a[href="${file}"]`).href = launchSetup(file);
+  showView();
+  window.addEventListener('hashchange', () => showView(true));
+  document.addEventListener('keydown', event => {
+    if (view !== 'home' || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey ||
+        event.repeat || document.querySelector('dialog[open]') || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    $('dbNewRun')?.click();
+  });
+  window.addEventListener('resize', () => {
+    if (view === 'report' && activeReport) drawEquity($('reportEquity'), activeReport.points, { initial: activeReport.initial });
+  });
+  await loadDashboard();
+  const params = new URLSearchParams(location.search);
+  if (params.has('newReplay')) {
+    newRun ??= createBacktestDialog(data.profiles);
+    newRun.show({ kind: params.get('newReplay'), profileId: params.get('profile') });
+    params.delete('newReplay');
+    params.delete('profile');
+    globalThis.history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  }
+  window.addEventListener('pageshow', async event => {
+    if (!event.persisted) return;
+    const [profiles, history] = await Promise.all([getProfiles().catch(() => data.profiles), kvGet(HISTORY_KEY).catch(() => [])]);
+    data.profiles = profiles;
+    newRun?.dialog.remove();
+    newRun = null;
+    paintInstruments(profiles);
+    paintDaily(history);
+    await refreshOverview();
+  });
+  showSessionError(globalThis.sessionStorage.getItem(SESSION_LAUNCH_ERROR) || $('dbSessionError').textContent);
+  globalThis.sessionStorage.removeItem(SESSION_LAUNCH_ERROR);
   document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
 }
 

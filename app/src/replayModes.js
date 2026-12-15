@@ -88,6 +88,51 @@ export async function nextDayStart(cursor, cfg, source) {
   return snapForward(source, ts);
 }
 
+export function replayDayBounds(day, cfg) {
+  const { start, end } = normalizeReplayCfg(cfg);
+  const openTs = etAt(day, parseHM(start)), endTs = etAt(day, parseHM(end));
+  return Number.isFinite(openTs) && endTs > openTs ? { day, openTs, endTs } : null;
+}
+
+/** Sample a historical day with enough data to run the configured window. */
+export async function randomReplayDay(profile, cfg, source, random = Math.random) {
+  const first = profile?.first, last = profile?.last;
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) return null;
+  const firstDay = pfEasternTime(first).day, lastDay = pfEasternTime(last).day;
+  const days = 1 + Math.round((Date.parse(lastDay) - Date.parse(firstDay)) / 86_400_000);
+  const sampled = new Set();
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let day = addDays(firstDay, Math.floor(random() * days));
+    // A sample can hit a weekend or a data gap. Follow the next actual bar
+    // to retry without walking each missing calendar day.
+    for (let probe = 0; probe < 4 && day <= lastDay && !sampled.has(day); probe++) {
+      sampled.add(day);
+      const window = replayDayBounds(day, cfg);
+      if (!window || window.endTs - 60_000 > last) break;
+      const startTs = await snapForward(source, Math.max(first, window.openTs));
+      if (startTs == null || startTs > last) break;
+      if (startTs < window.endTs) {
+        const lastBar = await source.prevBar(window.endTs);
+        if (lastBar?.timestamp > startTs && lastBar.timestamp <= last) return { ...window, startTs, lastTs: lastBar.timestamp };
+      }
+      const nextDay = pfEasternTime(startTs).day;
+      day = nextDay > day ? nextDay : addDays(day, 1);
+    }
+  }
+  return null;
+}
+
+export function sessionReplayDay(session) {
+  if (!session || !['session', 'random'].includes(session.replayCfg?.kind)) return null;
+  if (session.replayWindow) return session.replayWindow;
+  // Older sessions already have a selected position and an account at it.
+  const cursor = session.cursor ?? session.startTs;
+  if (!Number.isFinite(cursor)) return null;
+  const bounds = replayDayBounds(pfEasternTime(cursor).day, session.replayCfg);
+  return bounds && { ...bounds, startTs: cursor, openTs: Math.min(bounds.openTs, cursor),
+    endTs: Math.max(bounds.endTs, cursor + 60_000) };
+}
+
 /**
  * 随机日：在 [first, last] 里挑一天，落在该日窗口起点。
  * 连续几次都落不到行情（周末/假期/数据空洞）就顺延，最多试 12 次。

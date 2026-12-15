@@ -75,6 +75,7 @@ export class Workspace {
     const el = this._mkEl(i);
     el.style.visibility = 'hidden';
     const app = new VelaChartApp(el, prof, { period, replayStart: this.opts.initialReplayAnchor });
+    app.replayEndTs = this.opts.replayEndTs;
     try {
     app.canLoadOlder = () => this.opts.canLoadOlder?.() !== false;
     app.isReplayPlaying = () => this.multi?.playing === true || this.multi?._stepBusy === true;
@@ -280,7 +281,7 @@ export class MultiReplay {
         const failed = results.find(result => result.status === 'rejected');
         if (failed) throw failed.reason;
       }
-      if (advanced) { this.onCursor(this.cursor, { enter: true }); this.emit(); }
+      if (advanced) { await this.onCursor(this.cursor, { enter: true, advanced: true }); this.emit(); }
       return advanced;
     } catch (error) {
       this._syncFailed = true;

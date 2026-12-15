@@ -10,8 +10,12 @@ let reportTable = null;
 
 export function initReport(deps) {
   ctx = deps;
-  const { $ } = deps;
+  const { $, openPfPreview } = deps;
   $('wsReport')?.addEventListener('click', () => openReport());
+  $('reportPfAccount')?.addEventListener('click', () => {
+    $('reportPanel').hidden = true;
+    openPfPreview();
+  });
   $('closeReport')?.addEventListener('click', () => { $('reportPanel').hidden = true; });
   window.addEventListener('resize', () => {
     if (!$('reportPanel')?.hidden) paint();
@@ -34,8 +38,27 @@ function money(v) {
 
 function paint() {
   const { state, $ } = ctx;
-  const trades = state.trade?.trades || [];
-  const initial = reportInitialCapital(state.trade);
+  const trade = state.pfController?.sim || state.trade;
+  $('reportPfAccount').hidden = !state.pfController;
+  let hint = '曲线按平仓时间排序；基准线是初始资金。';
+  if (trade?.exam) {
+    const sym = trade.exam.symbol;
+    const c = pfContractFor(sym, trade.micro);
+    const p = state.profile;
+    const span = p && Number.isFinite(p.first) && Number.isFinite(p.last)
+      ? `${new Date(p.first).toISOString().slice(0, 10)} → ${new Date(p.last).toISOString().slice(0, 10)}` : '—';
+    hint = `考试账户 · ${sym} · ${trade.micro ? 'Micro' : '标准'} $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
+      `规则 ${trade.exam.riskPolicy || 'v1'} · 数据 ${span}`;
+  } else if (state.challenge && trade === state.challenge.account) {
+    hint = `挑战账户 · ${state.challenge.symbol} · ${state.challenge.day} · 统计本局平仓成交`;
+  } else if (trade?.futures) {
+    hint = `回测账户 · ${trade.symbol} · ${trade.micro ? 'Micro' : '标准'} $${trade.contract.pointValue}/点 · 单边 $${trade.fee.toFixed(2)}`;
+  }
+  renderSessionReport($, { trades: trade?.trades || [], initial: reportInitialCapital(trade),
+    journal: journalReportSpec(trade, state.profile), mixedContracts: !!trade?.exam?.switches?.length, hint });
+}
+
+export function renderSessionReport($, { trades, initial, journal, mixedContracts = false, hint }) {
   const s = reportSummary(trades, initial);
   const pts = equityPoints(trades, initial);
 
@@ -69,9 +92,8 @@ function paint() {
   let journalText = null, journalCls = '';
   if (trades.length) {
     try {
-      const examSim = state.pfController?.sim || state.trade;
-      const rec = examSim?.exam?.switches?.length ? { ok: null, reason: 'mixed contracts' } : journalReconcile(trades, {
-        ...journalReportSpec(examSim, state.profile),
+      const rec = mixedContracts ? { ok: null, reason: 'mixed contracts' } : journalReconcile(trades, {
+        ...journal,
         initialBalance: initial
       });
       journalText = rec.reason === 'incomplete trades' ? `不可对账（${rec.incomplete} 笔资料不完整）`
@@ -96,22 +118,7 @@ function paint() {
     }
   }
 
-  // 成绩页口径标注：行情品种 / 合约规格 / 规则版本 / 数据范围（考试时才有意义）
-  const sim = state.pfController?.sim;
-  if (sim?.exam && $('reportHint')) {
-    const sym = sim.exam.symbol;
-    const c = pfContractFor(sym, sim.micro);
-    const p = state.profile;
-    const span = p && Number.isFinite(p.first) && Number.isFinite(p.last)
-      ? `${new Date(p.first).toISOString().slice(0, 10)} → ${new Date(p.last).toISOString().slice(0, 10)}` : '—';
-    $('reportHint').textContent = `考试账户 · ${sym} · ${sim.micro ? 'Micro' : '标准'} $${c.pointValue}/点 · 单边 $${c.fee.toFixed(2)} · ` +
-      `规则 ${sim.exam.riskPolicy || 'v1'} · 数据 ${span}`;
-  } else if ($('reportHint')) {
-    const trade = state.trade;
-    $('reportHint').textContent = trade?.futures
-      ? `回测账户 · ${trade.symbol} · ${trade.micro ? 'Micro' : '标准'} $${trade.contract.pointValue}/点 · 单边 $${trade.fee.toFixed(2)}`
-      : '曲线按平仓时间排序；基准线是初始资金。';
-  }
+  if ($('reportHint')) $('reportHint').textContent = hint || '曲线按平仓时间排序；基准线是初始资金。';
 
   const canvas = $('reportEquity');
   if (canvas) drawEquity(canvas, pts, { initial });

@@ -4,32 +4,85 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>控制台 · TraderTrain</title>
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
 <link rel="icon" href="assets/icon.ico">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 <header class="db-top">
-  <a class="db-brand" href="dashboard.html"><span class="db-mark">◧</span> TraderTrain</a>
+  <a class="db-brand" href="#home"><span class="db-mark">◧</span> TraderTrain</a>
   <nav class="db-nav" aria-label="主导航">
-    <a class="on" href="dashboard.html">控制台</a>
-    <a href="index.html?panel=challenge">挑战</a>
-    <a href="index.html?panel=pf">PF 考试</a>
-    <a href="index.html?panel=data">数据</a>
-    <a href="index.html?panel=help">教程</a>
+    <a class="on" href="#home" aria-current="page">控制台</a>
+    <a href="challenge.html">挑战</a>
+    <a href="propfirm.html">PF 考试</a>
+    <a href="#data">数据</a>
+    <a href="#help">教程</a>
   </nav>
   <div class="db-meta" id="dbMeta"></div>
 </header>
 
-<main class="db-main">
-  <h1>控制台</h1>
-  <p class="db-sub" id="dbSub">还没有回测会话</p>
+<main class="db-main" data-view="home">
+  <header class="db-page-head">
+    <div><h1 tabindex="-1">控制台</h1><p class="db-sub" id="dbSub">正在读取本地会话…</p></div>
+    <div id="dbNewRunSlot"></div>
+  </header>
 
   <div class="db-grid">
     <section id="dbStartCard" class="db-slot"></section>
     <aside id="dbDailyCard" class="db-slot"></aside>
   </div>
 
+  <section id="dbPortfolio" class="db-overview-section" aria-label="累计回测统计"></section>
+  <section id="dbSessions" class="db-overview-section" aria-label="回测会话"></section>
+  <p id="dbSessionError" role="alert" class="db-new-error" hidden></p>
+  <section class="db-instruments db-overview-section">
+    <h2>可回放的历史行情</h2>
+    <ul id="dbInstruments"><li class="db-empty">正在读取本地行情…</li></ul>
+  </section>
   <p class="db-foot">本地模式 · 回测、绘图与交易记录只保存在这台电脑</p>
+</main>
+
+<main class="db-main db-report" data-view="report" hidden>
+  <a class="db-report-back" href="#home">〈 返回控制台</a>
+  <h1 id="dbReportTitle" tabindex="-1">会话报告</h1>
+  <p class="db-sub" id="dbReportStatus" role="status"></p>
+  <div id="dbReportBody" hidden>
+    <section class="db-section">
+      <div id="reportStats" class="db-report-stats"></div>
+      <h2>会话权益曲线</h2>
+      <canvas id="reportEquity" aria-label="会话权益曲线"></canvas>
+      <p id="reportHint" class="db-sub"></p>
+    </section>
+    <section class="db-section"><h2>交易日历</h2><div id="reportCal" class="db-report-cal"></div></section>
+    <section class="db-section"><h2>逐笔成交 <small id="reportCount"></small></h2><div id="reportTrades" class="db-report-trades"></div></section>
+  </div>
+</main>
+
+<main class="db-main" data-view="data" hidden>
+  <h1 tabindex="-1">数据</h1>
+  <p class="db-sub">导入和管理用于回测的本地行情。</p>
+  <div class="db-data-grid" id="dbData"></div>
+</main>
+
+<main class="db-main" data-view="help" hidden>
+  <h1 tabindex="-1">教程</h1>
+  <p class="db-sub">从导入行情到完成一轮回测。</p>
+  <div class="db-help-grid">
+    <section class="db-section" aria-labelledby="dbGuideTitle">
+      <h2 id="dbGuideTitle">开始回测</h2>
+      <ol class="db-guide">
+        <li><strong>准备行情</strong><p>在<a href="#data">数据</a>页选择内置行情导入，也可上传自己的 1 分钟 CSV 或 ZIP。</p></li>
+        <li><strong>建立会话</strong><p>在<a href="#home">控制台</a>点「新建回测」，选择合约、回放方式和起点，再设置初始资金与手续费。</p></li>
+        <li><strong>回放与复盘</strong><p>进入图表后逐根推进、模拟下单。结束后可在报告查看逐笔成交与权益曲线。</p></li>
+      </ol>
+    </section>
+    <section class="db-section" aria-labelledby="dbShortcutsTitle">
+      <h2 id="dbShortcutsTitle">图表快捷键</h2>
+      <table class="db-shortcuts"><tbody id="dbShortcuts"></tbody></table>
+    </section>
+  </div>
 </main>
 
 <script type="module" src="src/dashboard.js"></script>

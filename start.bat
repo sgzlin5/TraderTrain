@@ -35,7 +35,7 @@ if errorlevel 1 (
   timeout /t 3 /nobreak >nul
 )
 
-set URL=http://127.0.0.1:%PORT%/app/index.html
+set URL=http://127.0.0.1:%PORT%/app/dashboard.html
 set "CHROME="
 if exist "%PF%\Google\Chrome\Application\chrome.exe" set "CHROME=%PF%\Google\Chrome\Application\chrome.exe"
 if not defined CHROME if exist "%PF86%\Google\Chrome\Application\chrome.exe" set "CHROME=%PF86%\Google\Chrome\Application\chrome.exe"

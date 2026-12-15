@@ -117,6 +117,20 @@ def request(base, path, method="GET"):
 
 
 class StaticSurfaceTests(unittest.TestCase):
+    def test_default_routes_open_the_dashboard(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Path(root) / "app"
+            app.mkdir()
+            (app / "dashboard.html").write_text("dashboard")
+            (app / "index.html").write_text("chart")
+            with local_server(root) as base:
+                for alias in ("/", "/app", "/app/"):
+                    with self.subTest(alias=alias):
+                        with urllib.request.urlopen(base + alias + "?ui=legacy", timeout=5) as response:
+                            self.assertEqual(response.geturl(), base + "/app/dashboard.html?ui=legacy")
+                            self.assertEqual(response.read(), b"dashboard")
+                self.assertEqual(request(base, "/app/index.html?session=example"), (200, b"chart"))
+
     def test_only_public_assets_and_fixture_are_served(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bins:
             for name in ("app/index.html", "app/src/main.js", "app/vendor/lib.js",
@@ -136,7 +150,7 @@ class StaticSurfaceTests(unittest.TestCase):
                         self.assertEqual(request(base, path)[0], 200)
                         self.assertEqual(request(base, path, "HEAD")[0], 200)
                 for path in ("/server.log", "/app/private.txt", "/data/private.txt", "/tools/serve.py",
-                             "/.cache/jobs/private.csv", "/.chrome-profile/secret", "/app/", "/",
+                             "/.cache/jobs/private.csv", "/.chrome-profile/secret", "/app/src/", "/data/",
                              "/app/src/../private.txt", "/app/%2e%2e/server.log",
                              "/data/bin/../manifest.json", "/data/bin/%2e%2e/%2e%2e/server.log",
                              "/data/bin/external.bin/../external.bin", "/app/src/main.js%00"):

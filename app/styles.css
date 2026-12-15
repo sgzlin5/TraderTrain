@@ -1372,6 +1372,17 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .tt-chip-x{width:16px;height:16px;padding:0;border:none;border-radius:3px;cursor:pointer;line-height:14px;
   background:transparent;color:var(--vela-fg-faint,#7a8b9a);font:11px var(--vela-font-family,inherit)}
 .tt-chip-x:hover{background:rgba(255,111,133,.2);color:#ff6f85}
+.tt-order-confirm{max-width:calc(100% - 80px);height:auto;min-height:30px;padding:3px 6px;flex-wrap:wrap;
+  gap:4px 7px;white-space:normal;font-size:12px;line-height:1.4}
+.tt-order-confirm .tt-chip-px{overflow-wrap:anywhere}
+.tt-order-confirm .tt-order-notice{flex:1 0 100%;color:var(--vela-fg-muted,#93a4b4);font-size:11px}
+.tt-order-confirm .tt-order-notice:empty{display:none}
+body[data-ui-kit="on"] #ttOrderSubmit,#ttOrderSubmit{height:24px;padding:0 7px;color:#fff;
+  background:var(--vela-accent,#2962ff);border-color:var(--vela-accent,#2962ff)}
+body[data-ui-kit="on"] #ttOrderSubmit:hover,#ttOrderSubmit:hover{background:#3b74ff}
+#ttOrderCancel{width:24px;height:24px;padding:0}
+.tt-order-confirm :focus-visible{outline:2px solid var(--vela-accent,#2962ff);outline-offset:1px}
+@media(max-width:620px){.tt-order-confirm{right:8px;max-width:calc(100% - 16px)}}
 
 /* 图上 SL/TP 拖拽热区：线太细点不中，铺一条透明条 */
 .tt-line-hit{position:absolute;left:0;right:68px;height:16px;z-index:21;cursor:ns-resize;
@@ -1435,6 +1446,7 @@ body.desk .ws-locate input[type=date]{background:var(--surface);border:1px solid
 body.desk .ws-mini{padding:3px 7px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:11px}
 body.desk .ws-mini:hover{color:var(--text);border-color:var(--accent-line)}
 body.desk .ws-menu{display:flex;gap:2px;flex:none}
+body.replay-on #topbar2 :is(#btnPfPreview,#btnData,#btnDataKit,#wsChallenge,#wsChallengeKit){display:none}
 body.desk .ws-chip{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;
   border:1px solid transparent;color:var(--muted);font-size:11px;flex:none}
 body.desk .ws-chip i{font-style:normal;color:var(--dimmer);font-size:9px;letter-spacing:.4px}
@@ -1475,10 +1487,24 @@ body.desk .replay-only{padding-top:2px;padding-bottom:2px}
 .jump-pop .jp-recent button{padding:2px 7px;border:1px solid var(--line);border-radius:4px;font-size:11px;color:var(--muted)}
 .jump-pop .jp-recent button:hover{color:var(--text);border-color:var(--accent-line)}
 .jump-pop p{margin:8px 0 0;font-size:10px}
-body.desk #rpSession{display:inline-flex;gap:4px;align-items:center}
-body.desk #rpSession[hidden]{display:none}
-body.desk #rpStartHM,body.desk #rpEndHM{background:var(--surface);border:1px solid var(--line);border-radius:4px;
-  color:var(--text);font-size:11px;padding:2px 4px}
+
+#replayDayBar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;flex:none;
+  min-height:36px;padding:5px 10px;border-bottom:1px solid var(--vela-border,var(--line));
+  background:var(--vela-surface-elev,var(--surface));color:var(--vela-fg-muted,var(--muted));font-size:11px}
+#replayDayBar[hidden]{display:none}
+#replayStartControls[hidden]{display:none}
+.replay-day-label,.replay-day-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
+.replay-day-label strong{padding:2px 6px;border-radius:4px;color:var(--vela-fg-bright,var(--text));background:var(--vela-hover,var(--hover))}
+.replay-day-actions{margin-inline-start:auto}
+#replayDayProgress{appearance:none;flex:1 1 100px;min-width:70px;height:5px;border:0;border-radius:3px;overflow:hidden;
+  background:var(--vela-border,var(--line));accent-color:var(--vela-accent,var(--accent))}
+#replayDayProgress::-webkit-progress-bar{background:var(--vela-border,var(--line))}
+#replayDayProgress::-webkit-progress-value{background:var(--vela-accent,var(--accent))}
+#replayDayProgress::-moz-progress-bar{background:var(--vela-accent,var(--accent))}
+#replayDayPnl[data-sign="up"]{color:var(--vela-up,var(--text))}
+#replayDayPnl[data-sign="down"]{color:var(--vela-down,var(--text))}
+#replayDayFinish:disabled{opacity:.5;cursor:default}
+@media(max-width:680px){#replayDayProgress{order:1;flex-basis:100%}}
 
 /* 会话报告 */
 .report .rep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}

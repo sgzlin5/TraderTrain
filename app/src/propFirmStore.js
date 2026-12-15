@@ -170,6 +170,7 @@ export async function saveExam(record, expectedRevision) {
       active.onsuccess = () => {
         if (active.result !== data.id) return fail(new ExamStoreError('CONFLICT', '当前考试已被其他窗口结束'));
         data.revision = expectedRevision + 1;
+        if (data.account.exam.status === 'passed') data.completedAt = Date.now();
         store.put(data, keyFor(data.id));
         if (data.account.exam.status !== 'active') store.delete(ACTIVE);
         done(data);

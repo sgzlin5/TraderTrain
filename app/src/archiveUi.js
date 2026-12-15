@@ -9,6 +9,8 @@ import { fmtTs, fmtDay, fmtLocalInput } from './fmt.js';
 import { fmtPrice } from './instruments.js';
 import { download, sessionToJson } from './session.js';
 import { activateAccount } from './sessionUi.js';
+import { sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
+import { sessionReplayDay } from './replayModes.js';
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[c]);
@@ -23,6 +25,7 @@ let renderPeriods = () => {};
 let renderTrade = () => {};
 let renderSession = async () => {};
 let exportSessionReport = async () => {};
+let goHome = null;
 
 export function initArchiveUi(deps) {
   state = deps.state;
@@ -34,6 +37,7 @@ export function initArchiveUi(deps) {
   if (deps.renderTrade) renderTrade = deps.renderTrade;
   if (deps.renderSession) renderSession = deps.renderSession;
   if (deps.exportSessionReport) exportSessionReport = deps.exportSessionReport;
+  if (deps.goHome) goHome = deps.goHome;
 }
 
 /* ---------------- 复盘档案 ---------------- */
@@ -203,6 +207,10 @@ async function openArchive(brief) {
   await state._tradeSave;
   const full = await store.get(brief.id);
   if (!full) { updateStatus('档案读不出来'); return false; }
+  if (goHome && (state._dayWindow || sessionReplayDay(full))) {
+    await goHome(full.endedAt == null ? sessionChartUrl(full.id) : sessionReportUrl(full.id));
+    return true;
+  }
   const symWarn = full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol;
   if (full.period && state.app && full.period !== state.app.periodKey) {
     await state.app.switchPeriod(full.period);

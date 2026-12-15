@@ -4,7 +4,7 @@ import { BarSource } from './source.js';
 import { FuturesTrade } from './futuresTrade.js';
 import { TradeSim } from './trade.js';
 import { pfContractFor, pfEasternTime, pfSymbolSupported } from './propFirm.js';
-import { etAt, normalizeReplayCfg, randomDayStart } from './replayModes.js';
+import { etAt, normalizeReplayCfg, randomReplayDay } from './replayModes.js';
 
 const wallTime = ts => {
   const p = pfEasternTime(ts);
@@ -26,6 +26,7 @@ export function createBacktestDialog(profiles) {
       <div class="db-new-grid" id="newRunHours" hidden><label>时段开始（ET）<input id="newRunHourStart" type="time" value="09:30"></label><label>时段结束（ET）<input id="newRunHourEnd" type="time" value="16:00"></label></div>
       <label class="db-new-micro"><input id="newRunMicro" type="checkbox"><span><strong>Micro 微型合约</strong><small id="newRunContractInfo"></small></span></label>
       <label id="newRunStartField">回放起点（纽约时间 ET）<input id="newRunStart" type="datetime-local" required><small id="newRunRange"></small></label>
+      <p id="newRunDayHint" class="db-sub" hidden>从本地行情抽取一个交易日，在所选时段结束时结算。</p>
       <div class="db-new-grid"><label>初始资金（美元）<input id="newRunCapital" type="number" min="0.01" step="0.01" value="100000" required></label>
       <label>手续费（美元 / 手 / 单边）<input id="newRunFee" type="number" min="0" step="0.01" value="0" required></label></div>
       <p id="newRunError" class="db-new-error" role="alert" hidden></p>
@@ -57,11 +58,16 @@ export function createBacktestDialog(profiles) {
     const p = current(), c = p && pfSymbolSupported(p.symbol) ? pfContractFor(p.symbol, get('newRunMicro').checked) : null;
     if (c) { get('newRunFee').value = String(c.fee); get('newRunContractInfo').textContent = `每点 $${c.pointValue} / 手；${p.symbol === 'XAUUSD' ? '使用现货价格作为黄金期货代理。' : '会话创建后不可切换。'}`; }
   });
-  get('newRunMode').addEventListener('change', () => {
+  const syncMode = () => {
+    const continuous = get('newRunMode').value === 'continuous';
     get('newRunHours').hidden = get('newRunMode').value !== 'session';
-    get('newRunStartField').hidden = get('newRunMode').value === 'random';
-    get('newRunStart').required = get('newRunMode').value !== 'random';
-  });
+    get('newRunStartField').hidden = !continuous;
+    get('newRunStart').required = continuous;
+    get('newRunDayHint').hidden = continuous;
+    get('newRunDayHint').textContent = continuous ? '' : get('newRunMode').value === 'session'
+      ? '随机抽取一个交易日，在设定的收盘时间结算。' : '随机抽取一个交易日，按纽约时间 09:30–16:00 回放。';
+  };
+  get('newRunMode').addEventListener('change', syncMode);
   for (const id of ['newRunClose', 'newRunCancel']) get(id).onclick = () => dialog.close();
   dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
   form.addEventListener('submit', async e => {
@@ -72,12 +78,17 @@ export function createBacktestDialog(profiles) {
       if (!p) throw new Error('请先导入行情数据');
       const equity = Number(get('newRunCapital').value), fee = Number(get('newRunFee').value);
       if (!(equity > 0) || !Number.isFinite(equity) || !Number.isFinite(fee) || fee < 0) throw new Error('请输入有效的初始资金和手续费');
-      const replayCfg = normalizeReplayCfg({ kind: get('newRunMode').value, start: get('newRunHourStart').value, end: get('newRunHourEnd').value });
+      const kind = get('newRunMode').value;
+      const replayCfg = normalizeReplayCfg(kind === 'session'
+        ? { kind, start: get('newRunHourStart').value, end: get('newRunHourEnd').value } : { kind });
       if (replayCfg.kind === 'session' && replayCfg.start >= replayCfg.end) throw new Error('固定时段的结束时间必须晚于开始时间');
       const source = new BarSource(p);
-      let ts;
-      if (replayCfg.kind === 'random') ts = await randomDayStart(p, replayCfg, source);
-      else {
+      let ts, replayWindow;
+      if (kind !== 'continuous') {
+        replayWindow = await randomReplayDay(p, replayCfg, source);
+        if (!replayWindow) throw new Error('没有找到覆盖该时段的交易日，请检查行情或缩短时段');
+        ts = replayWindow.startTs;
+      } else {
         const parts = get('newRunStart').value.split('T'), hm = parts[1]?.split(':').map(Number);
         ts = parts[0] && hm?.length === 2 ? etAt(parts[0], hm[0] * 60 + hm[1]) : null;
         if (!Number.isFinite(ts) || ts < p.first || ts > p.last) throw new Error('回放起点不在行情范围内，或该纽约时间不存在');
@@ -91,16 +102,20 @@ export function createBacktestDialog(profiles) {
       const store = new SessionStore(), name = get('newRunName').value.trim() || '未命名回测';
       const session = await store.create({ symbol: p.symbol, name, period: '1m', startTs: ts });
       session.profileId = p.id; session.initialCapital = equity; session.replayCfg = replayCfg; session.isolatedDrawings = true; session.cursor = ts;
+      if (replayWindow) session.replayWindow = replayWindow;
       session.tags = get('newRunTag').value.trim() ? [get('newRunTag').value.trim()] : [];
       session.account = sim.accountSnapshot();
       session.accountTimeline = { [ts]: sim.accountSnapshot() };
       await store.save(session);
       await kvSet('ui:replay', true);
-      await kvSet('ui:replayMode', replayCfg);
       globalThis.sessionStorage.setItem('tt:new-backtest', session.id);
       location.assign('index.html');
     } catch (err) { error.textContent = err?.message || String(err); error.hidden = false; submit.disabled = false; }
   });
   sync();
-  return { show() { dialog.showModal(); get('newRunName').focus(); }, dialog };
+  return { show({ kind, profileId } = {}) {
+    if (available.some(profile => profile.id === profileId)) { select.value = profileId; sync(); }
+    if (kind) { get('newRunMode').value = normalizeReplayCfg({ kind }).kind; syncMode(); }
+    dialog.showModal(); get('newRunName').focus();
+  }, dialog };
 }

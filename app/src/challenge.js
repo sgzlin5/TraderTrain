@@ -40,12 +40,12 @@ export const dayKeyNow = (ts = Date.now()) => pfEasternTime(ts).day;
  * 出题：在档案覆盖范围内按种子挑一天（同一 day+symbol 永远同一天），
  * 落到 09:30 ET；挑不到行情就往后顺延，最多 14 天。
  */
-export async function makeChallenge({ profile, source, day = dayKeyNow(), symbol = null } = {}) {
+export async function makeChallenge({ profile, source, day = dayKeyNow(), symbol = null, mode = 'daily', random = Math.random } = {}) {
   const first = Number(profile?.first), last = Number(profile?.last);
   if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) return null;
   const firstDay = pfEasternTime(first).day, lastDay = pfEasternTime(last).day;
   const span = Math.max(0, Math.round((Date.parse(`${lastDay}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / 86400000));
-  const rnd = rngFrom(seedFrom(`${day}|${symbol || profile?.symbol || ''}|${profile?.id || ''}`));
+  const rnd = mode === 'random' ? random : rngFrom(seedFrom(`${day}|${symbol || profile?.symbol || ''}|${profile?.id || ''}`));
   let cursorDay = addDays(firstDay, Math.floor(rnd() * (span + 1)));
   const openMin = parseHM(CHALLENGE_OPEN), closeMin = parseHM(CHALLENGE_CLOSE);
   for (let i = 0; i <= 14; i++) {
@@ -77,12 +77,10 @@ export async function challengeBoundary(source, cursor, endTs) {
 export function challengeTradeGuard({ action, sim, side, price, qty, sl, target } = {}) {
   if (!sim) return '挑战账户不可用';
   if (action === 'stop') {
-    if (!Number.isFinite(price) || price <= 0) return '挑战期间不能移除止损';
+    if (price == null) return '挑战期间不能移除止损';
     side = target?.side;
     qty = target?.qty;
     const entry = target?.entry ?? (target?.kind === 'stopLimit' ? target.limit : target?.price);
-    const market = target === sim?.pos ? sim?._lastPrice : entry;
-    if (!Number.isFinite(market) || (side === 'long' ? price >= market : price <= market)) return '止损价方向不对';
     const risk = Math.max(0, side === 'long' ? entry - price : price - entry) * qty;
     if (!Number.isFinite(risk) || risk > sim.balance) return '止损风险超过当前权益';
     return null;
@@ -135,7 +133,8 @@ export async function loadChallengeHistory(kvGet) {
 
 export async function saveChallengeResult(kvGet, kvSet, entry) {
   const list = await loadChallengeHistory(kvGet);
-  const next = [entry, ...list.filter(x => !(x.day === entry.day && x.mode === entry.mode))].slice(0, 60);
+  const scoreDay = item => item.mode === 'daily' ? item.issueDay ?? item.day : item.day;
+  const next = [entry, ...list.filter(x => !(x.mode === entry.mode && scoreDay(x) === scoreDay(entry)))].slice(0, 60);
   try { await kvSet(HISTORY_KEY, next); } catch {}
   return next;
 }

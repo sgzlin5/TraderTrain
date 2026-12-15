@@ -24,6 +24,13 @@ test('same day + symbol always yields the same challenge', async () => {
   assert.deepEqual(a, b);
 });
 
+test('random challenge samples a different historical date independently of the daily seed', async () => {
+  const early = await makeChallenge({ profile, source, mode: 'random', random: () => 0 });
+  const later = await makeChallenge({ profile, source, mode: 'random', random: () => .5 });
+  assert.ok(early.startTs < later.startTs);
+  assert.equal(pfEasternTime(later.startTs).minutes, 9 * 60 + 30);
+});
+
 test('challenge starts at 09:30 ET and ends at 16:00 ET', async () => {
   const c = await makeChallenge({ profile, source, day: '2026-06-01', symbol: 'GC' });
   assert.equal(pfEasternTime(c.startTs).minutes, 9 * 60 + 30);

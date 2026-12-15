@@ -55,6 +55,14 @@ export function pfClosingFloor(previousFloor, closingBalance) {
   return cents(Math.max(previousFloor, Math.min(50100, closingBalance - 2000)));
 }
 
+export function pfDailyProfits(exam, balance) {
+  const daily = { ...exam.daily };
+  if (exam.day) {
+    daily[exam.day] = cents((daily[exam.day] ?? 0) + balance - (exam.dayStartBalance ?? balance));
+  }
+  return daily;
+}
+
 export function pfTarget(dailyProfits) {
   if (!Array.isArray(dailyProfits) || !dailyProfits.every(Number.isFinite)) throw new RangeError('Invalid daily profits');
   // Round upwards: rounding to the nearest cent could admit a result that is
