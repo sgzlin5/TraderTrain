@@ -70,6 +70,7 @@ test('initial risk remains fixed after moving a stop and includes contract value
   assert.equal(sim.setStop(1999).ok, true);
   const next = bar('2026-01-05T15:01:00Z', 2010);
   sim.onBar(next);
+  assert.equal(sim.setStop(2005).ok, true);
   const trade = sim.closePos(2010, next);
   assert.equal(trade.risk, 1000);
   assert.equal(trade.pnl, 995.4);
@@ -412,11 +413,16 @@ test('symbol switching needs a flat book and keeps the ledger', () => {
   assert.equal(sim.setSymbol('GC').ok, false);                 // 有挂单
   sim.cancelOrder(sim.orders[0].id);
 
-  const r = sim.setSymbol('GC');
+  assert.equal(sim.setSymbol('GC', bar('2026-01-05T15:02:00Z', 1950)).ok, false);
+  assert.equal(sim.symbol, 'ES');
+  const gc = bar('2026-01-05T15:01:00Z', 1950);
+  const r = sim.setSymbol('GC', gc);
   assert.equal(r.ok, true);
   assert.equal(sim.symbol, 'GC');
   assert.equal(sim.contract.pointValue, 100);
   assert.equal(sim.realized, realized, '换品种不该动账本');
+  assert.equal(sim.accountSnapshot().lastPrice, 1950);
+  assert.deepEqual(sim.exam.lastBar, { timestamp: next.timestamp, close: 1950 });
   assert.deepEqual(sim.exam.switches.map(x => [x.ts, x.from, x.to]), [[next.timestamp, 'ES', 'GC']]);
   assert.equal(sim.accountSnapshot().exam.symbol, 'GC');
   assert.equal(sim.snapshot().symbol, 'GC');

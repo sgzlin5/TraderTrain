@@ -2,7 +2,7 @@
 // XAUUSD spot is still accepted as a price proxy for GC/MGC.
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
-import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
+import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfDailyProfits, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
@@ -55,13 +55,21 @@ export class PropFirmTrade extends TradeSim {
    * 换考核品种（同一个考试号）。只有空仓、无未成交挂单时才允许，
    * 余额/已实现/日终账本原样延续，只有点数价值与手续费换成本品种的。
    */
-  setSymbol(symbol) {
+  setSymbol(symbol, bar = null) {
     if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
     if (this.pos) return { ok: false, reason: '有持仓时不能换品种' };
     if ((this.orders || []).some(o => !o.done)) return { ok: false, reason: '有挂单时不能换品种' };
     const sym = String(symbol || '').toUpperCase();
     if (!pfSymbolSupported(sym)) return { ok: false, reason: `不支持的考试品种：${symbol}` };
-    if (sym === this.symbol) return { ok: true, unchanged: true, symbol: sym, contract: this.contract };
+    if (bar && (bar.timestamp !== this.exam.cursor || !validPrice(bar.close))) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
+    if (bar) {
+      this._lastPrice = bar.close;
+      this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
+    }
+    if (sym === this.symbol) {
+      if (bar) this.emit();
+      return { ok: true, unchanged: true, symbol: sym, contract: this.contract };
+    }
     const from = this.symbol;
     this.symbol = sym;
     this.contract = pfContractFor(sym, this.micro);
@@ -109,9 +117,8 @@ export class PropFirmTrade extends TradeSim {
     this.emit();
   }
   result() {
-    const daily = { ...this.exam.daily };
-    daily[this.exam.day] = money((daily[this.exam.day] || 0) + this.equity + this.realized - this.exam.dayStartBalance);
-    return pfResult({ balance: this.equity + this.realized, floor: this.exam.floor, dailyProfits: Object.values(daily) });
+    const balance = this.equity + this.realized;
+    return pfResult({ balance, floor: this.exam.floor, dailyProfits: Object.values(pfDailyProfits(this.exam, balance)) });
   }
   _canTrade(bar) {
     if (this.suspended) return '考试已暂停，请重新载入';

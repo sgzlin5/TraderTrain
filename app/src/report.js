@@ -115,19 +115,23 @@ export function reportSummary(trades, initial = 100000) {
 
 /** 在 canvas 上画权益曲线（含基准线、最大回撤标注）；返回绘制用的坐标范围 */
 export function drawEquity(canvas, points, opts = {}) {
-  const { initial = 100000, padLeft = 54, padRight = 10, padTop = 10, padBottom = 18 } = opts;
+  const { initial = 100000, compact = false, padLeft = compact ? 4 : 54, padRight = compact ? 4 : 10,
+    padTop = compact ? 4 : 10, padBottom = compact ? 4 : 18 } = opts;
   if (!canvas || !points?.length) return null;
   const dpr = (typeof globalThis.devicePixelRatio === 'number' ? globalThis.devicePixelRatio : 1) || 1;
   const rect = canvas.getBoundingClientRect();
   const W = Math.max(120, rect.width || canvas.clientWidth || 320);
-  const H = Math.max(80, rect.height || canvas.clientHeight || 160);
+  const H = Math.max(compact ? 24 : 80, rect.height || canvas.clientHeight || 160);
   canvas.width = W * dpr; canvas.height = H * dpr;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
 
-  const vals = points.map(p => p.equity);
-  let lo = Math.min(initial, ...vals), hi = Math.max(initial, ...vals);
+  let lo = initial, hi = initial;
+  for (const { equity } of points) {
+    lo = Math.min(lo, equity);
+    hi = Math.max(hi, equity);
+  }
   const pad = (hi - lo) * 0.12 || 1;
   lo -= pad; hi += pad;
   const plotW = W - padLeft - padRight, plotH = H - padTop - padBottom;
@@ -141,7 +145,7 @@ export function drawEquity(canvas, points, opts = {}) {
 
   // 纵轴刻度
   ctx.font = '10px "Segoe UI",sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  for (let i = 0; i <= 2; i++) {
+  for (let i = 0; !compact && i <= 2; i++) {
     const v = lo + (hi - lo) * (i / 2);
     const y = yOf(v);
     ctx.fillStyle = '#6b7480';
@@ -172,8 +176,8 @@ export function drawEquity(canvas, points, opts = {}) {
   // 首末时间
   ctx.fillStyle = '#6b7480'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   const fmt = ts => (Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 16).replace('T', ' ') : '');
-  ctx.fillText(fmt(points[0].ts), padLeft, H - 4);
-  if (points.length > 1) {
+  if (!compact) ctx.fillText(fmt(points[0].ts), padLeft, H - 4);
+  if (!compact && points.length > 1) {
     ctx.textAlign = 'right';
     ctx.fillText(fmt(last.ts), W - padRight, H - 4);
   }

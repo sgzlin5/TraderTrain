@@ -179,16 +179,28 @@ export class TradeSim {
   cancelOrder(id) { if (!this.readOnly) { this.orders = this.orders.filter(o => o.id !== id); this.emit(); } }
   cancelOrders() { if (!this.readOnly) { this.orders = this.orders.filter(o => o.done); this.emit(); } }
 
-  /** 给「最近一笔未成交挂单，否则当前持仓」设/清 SL（price=null 清除） */
+  /** 设置或清除当前持仓的止损，无持仓时作用于最近的未成交挂单。 */
   setStop(price) {
     if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
-    const o = this._stopTarget();
-    if (!o) return { ok: false, reason: '没有持仓或挂单' };
-    const reason = this.tradeGuard?.({ action: 'stop', sim: this, target: o, price });
+    const target = this._stopTarget();
+    if (!target) return { ok: false, reason: '没有持仓或挂单' };
+    const stop = price == null ? null : Number(price);
+    if (stop != null) {
+      if (!Number.isFinite(stop) || stop <= 0) return { ok: false, reason: '止损价格无效' };
+      const isPosition = target === this.pos;
+      const entry = target.kind === 'stopLimit' ? target.limit : target.price;
+      const reference = isPosition ? this._lastPrice : entry;
+      if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: '无法确定止损参考价' };
+      const isLong = target.side === 'long';
+      if (isLong ? stop >= reference : stop <= reference) {
+        return { ok: false, reason: `止损价必须${isLong ? '低于' : '高于'}${isPosition ? '当前价格' : '挂单入场价'}` };
+      }
+    }
+    const reason = this.tradeGuard?.({ action: 'stop', sim: this, target, price: stop });
     if (reason) return { ok: false, reason };
-    o.sl = price == null ? null : Number(price);
+    target.sl = stop;
     this.emit();
-    return { ok: true, target: o };
+    return { ok: true, target };
   }
 
   setTarget(price) {

@@ -1,0 +1,63 @@
+// 控制台与图表共用本地数据管理表单。
+export const dataSections = `
+  <section>
+    <h3>已导入</h3>
+    <ul id="profileList" class="list"><li class="muted">（空）</li></ul>
+  </section>
+
+  <section>
+    <h3>可导入 <small>随程序提供</small></h3>
+    <ul id="availList" class="list"><li class="muted">读取中…</li></ul>
+    <div id="progWrap" hidden>
+      <progress id="prog" value="0" max="100"></progress>
+      <div class="prog-line"><span id="progText"></span><button id="cancel" class="btn ghost">取消</button></div>
+    </div>
+    <p id="importMsg" class="msg" role="status"></p>
+  </section>
+
+  <section>
+    <h3>从 ZIP / CSV 导入 <small>本地文件</small></h3>
+    <div id="csvDrop" class="drop-zone">
+      <span class="dz-main">把 .zip（内含多个 csv）或 .csv 拖到这里</span>
+      <button id="csvPick" class="btn ghost">选择文件</button>
+      <input id="csvFile" type="file" accept=".zip,.csv,.txt,.tsv" multiple hidden>
+    </div>
+    <div class="csv-row">
+      <label>品种 <input id="csvSymbol" placeholder="自动识别" size="10" autocomplete="off"></label>
+      <button id="csvGo" class="btn">导入</button>
+    </div>
+    <div id="csvProgWrap" hidden>
+      <progress id="csvProg" value="0" max="100"></progress>
+      <div class="prog-line"><span id="csvText"></span><button id="csvCancel" class="btn ghost">取消</button></div>
+    </div>
+    <p id="csvMsg" class="msg" role="status"></p>
+    <p class="hint">只认 1 分钟基础数据；表头需含 open/high/low/close（时间列名 datetime/time/date 均可）；
+      同时间戳去重、按年切片、直接写 IndexedDB。</p>
+  </section>
+
+  <section>
+    <h3>换机迁移 <small>配置 / 行情</small></h3>
+    <div class="dl-row">
+      <button id="xferCfgExport" class="btn ghost" title="主题/版面/TAB/指标偏好/绘图/场次/档案 打包成一个 json">导出配置</button>
+      <button id="xferCfgImport" class="btn ghost" title="从另一台机器导出的 json 还原配置">导入配置</button>
+      <input id="xferCfgFile" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="dl-row">
+      <button id="xferDataExport" class="btn ghost" title="把已导入的 K 线打包成 .ttdata（28 B/根，不压缩）">导出行情</button>
+      <button id="xferDataImport" class="btn ghost" title="读取 .ttdata，把行情与清单一起装回本机">导行情包</button>
+      <input id="xferDataFile" type="file" accept=".ttdata,.bin,application/octet-stream" hidden>
+    </div>
+    <div id="xferProgWrap" hidden>
+      <progress id="xferProg" value="0" max="100"></progress>
+      <div class="prog-line"><span id="xferText"></span></div>
+    </div>
+    <p id="xferMsg" class="msg" role="status"></p>
+    <p class="hint">配置不含行情；行情包自带清单，导入后即可回放。换机顺序：先导配置 → 再导行情包 → 页面自动重载。</p>
+  </section>
+
+  <section>
+    <h3>存储占用</h3>
+    <p id="usage" class="meta-line">-</p>
+    <p class="hint">单次导入上限 1 GB；总容量取浏览器配额，超过 80% 会提示清理。</p>
+  </section>
+`;

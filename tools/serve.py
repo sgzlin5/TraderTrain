@@ -523,6 +523,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.close_connection = True
 
     server_version = "TraderTrain/1.0"
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".webmanifest": "application/manifest+json"}
 
     def log_message(self, fmt, *args):
         # 访问日志：默认静音；排查实时/下载卡住时设 TT_LOG_REQ=1
@@ -545,7 +546,8 @@ class Handler(SimpleHTTPRequestHandler):
             allowed = (
                 rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"],
                         ["app", "native-workspace.html"], ["app", "native-workspace.css"], ["app", "vela-skin.css"],
-                        ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"])
+                        ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"],
+                        ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "setup.css"])
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
                 or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))
@@ -574,6 +576,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_head(self):
         # Used by GET's SimpleHTTPRequestHandler path and inherited HEAD.
+        url = urllib.parse.urlsplit(self.path)
+        if url.path in ("/", "/app", "/app/"):
+            destination = urllib.parse.urlunsplit(("", "", "/app/dashboard.html", url.query, ""))
+            self.send_response(302)
+            self.send_header("Location", destination)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         target = self._static_file()
         if target is None:
             self.send_error(404, "Not found")

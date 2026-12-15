@@ -43,10 +43,11 @@ export async function kvGet(key) { const db = await openDB(); return reqp(tx(db,
 export async function kvSet(key, val) { const db = await openDB(); return reqp(tx(db, 'kv', 'readwrite').put(val, key)); }
 export async function kvDel(key) { const db = await openDB(); return reqp(tx(db, 'kv', 'readwrite').delete(key)); }
 
-export async function kvTransaction(work) {
+export async function kvTransaction(work, { withBlobs = false } = {}) {
   const db = await openDB();
-  const transaction = db.transaction('kv', 'readwrite');
+  const transaction = db.transaction(withBlobs ? ['kv', 'blobs'] : 'kv', 'readwrite');
   const kv = transaction.objectStore('kv');
+  const blobs = withBlobs ? transaction.objectStore('blobs') : null;
   const committed = new Promise((resolve, reject) => {
     transaction.oncomplete = resolve;
     transaction.onabort = () => reject(transaction.error || new Error('保存事务已中止'));
@@ -56,7 +57,12 @@ export async function kvTransaction(work) {
       get: key => reqp(kv.get(key)),
       set: (key, value) => reqp(kv.put(value, key)),
       remove: key => reqp(kv.delete(key)),
-      keys: () => reqp(kv.getAllKeys())
+      keys: () => reqp(kv.getAllKeys()),
+      blobs: blobs && {
+        set: (key, value) => reqp(blobs.put(value, key)),
+        remove: key => reqp(blobs.delete(key)),
+        keys: () => reqp(blobs.getAllKeys())
+      }
     }), committed]);
     return result;
   } catch (error) {

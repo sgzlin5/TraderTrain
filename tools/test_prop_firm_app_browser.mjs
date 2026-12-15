@@ -41,6 +41,7 @@ export async function prepareHomeNavigation() {
   document.getElementById('pfPreviewCreate').click();
   await waitFor(() => app.pfController?.sim, 'home test exam');
   document.getElementById('ttBuy').click();
+  document.getElementById('ttOrderSubmit').click();
   assert(app.trade.pos, 'home test position did not open');
   globalThis.sessionStorage.setItem('home-exam-id', app.pfController.writer.record.id);
   return 'exam active';
@@ -84,24 +85,37 @@ export async function run() {
   app.profile.first = Date.parse('2026-01-05T14:00:00Z');
   app.profile.last = Date.parse('2026-01-05T23:59:00Z');
   const oldPrice = app.app.lastBar().close;
+  const practice = app.trade;
+  practice.setQty(4);
   app.trade.openMarket('long', oldPrice, app.app.lastBar());
   document.getElementById('chStart').click();
   assert(!app.challenge?.active, 'challenge started with an existing position');
-  app.trade.closePos(oldPrice, app.app.lastBar()); app.trade.resetAccount();
+  practice.closePos(oldPrice + 3, app.app.lastBar());
+  await app._tradeSave;
+  const practiceCursor = app.replay.cursor;
+  const practicePnl = practice.realized;
+  assert(practicePnl === 12, 'ordinary trade fixture did not earn its expected P&L');
   document.getElementById('chStart').click();
   await waitFor(() => app.challenge?.active, 'start challenge');
+  assert(app.trade !== practice && app.trade.realized === 0 && app.trade.trades.length === 0, 'challenge inherited the ordinary account');
   app.profile.first = first; app.profile.last = last;
   const challengeCursor = app.replay.cursor;
   app.challenge.endTs = challengeCursor + 60000;
   const initialPrice = app.app.lastBar().close;
   document.getElementById('sl').value = String(initialPrice - 10);
   document.getElementById('ttBuy').click();
+  document.getElementById('ttOrderSubmit').click();
   assert(app.trade.pos?.sl === initialPrice - 10, 'chart order omitted its challenge stop');
   assert(app.trade.setStop(null).ok === false, 'challenge allowed removing its stop');
   assert(await app.replay.step(1) === 0, 'challenge disclosed the cutoff bar');
-  assert(!app.challenge.active && !app.trade.pos && app.replay.cursor === challengeCursor, 'challenge did not close at the last disclosed bar');
-  assert(app.trade.trades.at(-1)?.exit === initialPrice, 'challenge used a future price for settlement');
-  app.challenge = null; app.trade.resetAccount();
+  assert(!app.challenge.active && !app.challenge.account.pos && app.trade === practice && app.replay.cursor === practiceCursor,
+    'challenge failed to settle and restore the ordinary account and cursor');
+  assert(app.challenge.account.trades.at(-1)?.exit === initialPrice, 'challenge used a future price for settlement');
+  const { SessionStore } = await import('../app/src/session.js');
+  const practiceRecord = await new SessionStore().get(app.session.id);
+  assert(practice.realized === practicePnl && practice.trades.length === 1 && practiceRecord.trades.length === 1 &&
+    practiceRecord.account.realized === practicePnl, 'challenge settlement changed the ordinary ledger');
+  app.challenge = null;
   await app.replay.setStart(cursor, { enter: true });
   await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'restore cursor after challenge');
   document.getElementById('btnPfPreview').click();
@@ -115,7 +129,7 @@ export async function run() {
   document.getElementById('pfPreviewCreate').click();
   try { await waitFor(() => app.pfController?.sim, 'create exam'); }
   catch (error) { throw Error(`${error.message}: ${document.getElementById('pfPreviewStatus').textContent}`); }
-  assert(app.trade.micro && app.trade.equity === 50000, 'exam account is not active');
+  assert(app.trade.micro && app.trade.equity === 50000 && app.trade.realized === 0, 'exam account is missing or inherited ordinary P&L');
   period.click();
   await waitFor(() => [...document.querySelectorAll('[data-slot="select-item"]')].some(el => el.textContent.trim() === '5m'), 'exam timeframe menu');
   [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === '5m').click();
@@ -124,6 +138,7 @@ export async function run() {
   document.getElementById('ttQty').value = '2';
   document.getElementById('ttQty').dispatchEvent(new Event('change'));
   document.getElementById('ttBuy').click();
+  document.getElementById('ttOrderSubmit').click();
   assert(app.trade.pos?.qty === 2, 'order did not open with two contracts');
   assert(app.trade.realized === -1.92, 'entry commission incorrect');
   assert(await app.replay.setStart(cursor) === false, 'setting the current start must not modify the ordinary session');
@@ -153,7 +168,7 @@ export async function run() {
   assert(app.trade.exam.cursor === examCursor && examCursor > cursor, 'exam did not follow replay');
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave exam');
-  assert(!app.trade.exam, 'ordinary account was not restored');
+  assert(app.trade === practice && app.trade.realized === practicePnl, 'ordinary account or its P&L was not restored');
   assert(app.replay.cursor === cursor, 'ordinary replay cursor was not restored');
   await waitFor(() => !document.getElementById('pfResume').disabled, 'resume enabled');
   document.getElementById('pfResume').click();
@@ -477,5 +492,381 @@ export async function runDashboard() {
   button.click();
   await waitFor(() => root.dataset.mode === 'dark', 'dashboard dark theme');
   assert(getComputedStyle(body).getPropertyValue('--vela-bg').trim() === '#151619', 'dashboard Vela theme did not return to dark');
-  return 'PASS: dashboard follows the Vela dark and light themes';
+  const nav = hash => document.querySelector(`.db-nav a[href="${hash}"]`).click();
+  const $ = id => document.getElementById(id);
+  const dashboardOnly = () => location.pathname.endsWith('/dashboard.html') && !document.getElementById('chart');
+  nav('#help');
+  await waitFor(() => $('dbShortcuts').getBoundingClientRect().height > 0, 'tutorial appears without chart');
+  assert(dashboardOnly() && $('dbShortcuts').textContent.includes('播放 / 暂停回放'), 'tutorial left the dashboard');
+  nav('#data');
+  await waitFor(() => $('profileList')?.textContent.includes('XAUUSD'), 'data lists imported market profiles');
+  assert(dashboardOnly() && $('csvGo').getBoundingClientRect().height > 0, 'data manager left the dashboard');
+  const dt = new DataTransfer();
+  dt.items.add(new File(['datetime,open,high,low,close,volume\n2026-01-05T15:00:00Z,10,11,9,10,0\n2026-01-05T15:01:00Z,10,11,9,10,0\n'], 'DEMO.csv'));
+  $('csvSymbol').value = 'DEMO';
+  $('csvFile').files = dt.files;
+  $('csvFile').dispatchEvent(new Event('change'));
+  $('csvGo').click();
+  await waitFor(() => $('profileList').textContent.includes('DEMO'), 'CSV import updates the data page');
+  assert(dashboardOnly(), 'CSV import opened the chart');
+  nav('#home');
+  await waitFor(() => $('dbInstruments').getBoundingClientRect().height > 0 && $('dbInstruments').textContent.includes('DEMO'), 'console shows the new profile');
+  $('dbNewRun').click();
+  assert([...$('newRunSymbol').options].some(option => option.value === 'DEMO-1m'), 'new backtest did not pick up imported profiles');
+  $('newRunCancel').click();
+  const { SessionStore } = await import('../app/src/session.js');
+  const store = new SessionStore();
+  const newer = await store.create({ symbol: 'XAUUSD', name: '开盘结构', period: '5m', startTs: start });
+  const older = await store.create({ symbol: 'XAUUSD', name: '前日复盘', period: '1m', startTs: start });
+  for (const [session, net, offset] of [[newer, 120, 12], [older, -40, 5]]) {
+    const trade = { side: 'long', entry: 2000, exit: 2000 + net, qty: 1, pnl: net, openTs: start,
+      closeTs: start + offset * 60000, rMultiple: net / 100 };
+    Object.assign(session, { profileId: 'XAUUSD-1m', isolatedDrawings: true, initialCapital: 100000, trades: [trade],
+      lastReviewedAt: Date.now() + offset, cursor: start + (offset + 1) * 60000 });
+    await store.save(session);
+  }
+  await store.end(older);
+  await kvSet('ui:tabs', [{ id: 'ordinary-test', name: '普通图表', layout: '2v', periods: ['1m', '15m'] }]);
+  await kvSet('ui:profile', 'DEMO-1m');
+  globalThis.sessionStorage.setItem('dashboard-audit:ordinary', newer.id);
+  globalThis.sessionStorage.setItem('dashboard-audit:older', older.id);
+  return 'PASS: dashboard theme, tutorial, data import and new backtest setup';
+}
+
+export async function preparePfPage() {
+  const $ = id => document.getElementById(id);
+  const { getActiveExam } = await import('../app/src/propFirmStore.js');
+  assert(location.pathname.endsWith('/propfirm.html') && !$('dbPfForm').closest('dialog') && !$('chart') && $('dbPfRange').hidden,
+    'PF setup is not a separate page');
+  $('dbPfSymbol').value = 'XAUUSD-1m';
+  $('dbPfSymbol').dispatchEvent(new Event('change'));
+  $('dbPfForm').querySelector('[value="range"]').click();
+  assert(!$('dbPfRange').hidden, 'range mode does not ask for dates');
+  $('dbPfStart').value = '2026-01-05';
+  $('dbPfEnd').value = '2026-01-06';
+  $('dbPfSubmit').click();
+  await waitFor(() => $('dbPfStatus').textContent.includes('至少需要一年') && !$('dbPfSubmit').disabled, 'short range rejected');
+  assert(location.pathname.endsWith('/propfirm.html') && !(await getActiveExam()), 'invalid range entered the chart');
+  $('dbPfEnd').value = '2027-01-05';
+  $('dbPfMicro').click();
+  $('dbPfTag').value = '首页模拟考核';
+  $('dbPfSubmit').click();
+  assert($('dbPfRulesDialog').open && $('dbPfRulesConfirm').disabled && !await getActiveExam(), 'opening the rules created an account or allowed an unchecked confirmation');
+  const confirmRect = $('dbPfRulesConfirm').getBoundingClientRect();
+  assert(confirmRect.height > 0 && confirmRect.bottom <= innerHeight, 'the confirmation footer is clipped on a narrow screen');
+  $('dbPfRulesCancel').click();
+  assert(!$('dbPfRulesDialog').open && !await getActiveExam(), 'cancelling the rules created an account');
+  $('dbPfSubmit').click();
+  $('dbPfRulesAck').click();
+  assert(!$('dbPfRulesConfirm').disabled, 'agreeing to the rules did not enable claiming the account');
+  return 'PASS: standalone PF page validates settings and requires acknowledgement before claiming';
+}
+
+export async function seedPfSelectionProfiles() {
+  const { getProfile } = await import('../app/src/db.js');
+  const fixture = await getProfile('XAUUSD-1m');
+  await saveProfile({ ...fixture, id: 'ES-1m', symbol: 'ES' });
+}
+
+export async function assertPfAccountIssued() {
+  const $ = id => document.getElementById(id);
+  const { getActiveExam } = await import('../app/src/propFirmStore.js');
+  const saved = await getActiveExam();
+  assert(saved?.account.micro && $('dbPfSuccessDialog').open && !$('dbPfRulesDialog').open && !$('chart'),
+    'confirmed claim should open the account card without a chart');
+  assert(!$('dbPfActive').hidden && $('dbPfIssuedSize').textContent.includes('40'), 'the account card does not reflect the claimed contract');
+  assert(document.querySelector('[data-symbol="NQ"]').disabled && !document.querySelector('[data-symbol="ES"]').disabled,
+    'available and missing local contracts are not distinguished');
+  globalThis.sessionStorage.setItem('dashboard-audit:pf-issued', JSON.stringify({ id: saved.id, cursor: saved.account.exam.cursor }));
+  return 'PASS: account issued and symbol selection stays on the PF page';
+}
+
+export async function assertSessionOverview() {
+  const $ = id => document.getElementById(id);
+  const reportId = globalThis.sessionStorage.getItem('dashboard-audit:older');
+  assert($('dbSub').textContent.includes('2 个回测会话'), 'session count is incorrect');
+  assert($('dbStartCard').textContent.includes('开盘结构') && $('dbPortfolioNet').textContent.includes('80.00'), 'recent or cumulative P&L is incorrect');
+  assert($('dbSessions').textContent.includes('前日复盘') && !$('chart'), 'missing archived session or chart booted on home');
+  document.querySelector(`[data-report="${reportId}"]`).click();
+  await waitFor(() => !$('dbReportBody').hidden, 'archived session report renders');
+  assert($('dbReportTitle').textContent === '前日复盘' && $('reportTrades').textContent.includes('40.00') && !$('chart'), 'report did not show the selected local trade');
+  document.querySelector('.db-report-back').click();
+  await waitFor(() => $('dbResume').getBoundingClientRect().width > 0, 'back to overview');
+  return 'PASS: recent session, cumulative P&L and archived report on the dashboard';
+}
+
+export function assertDashboardResume() {
+  const app = window.__APP__;
+  assert(app.session.id === globalThis.sessionStorage.getItem('dashboard-audit:ordinary') && app.app.periodKey === '5m', 'resume opened a different session or period');
+  assert(app.replay.cursor === start + 13 * 60000 && app.trade.trades[0]?.pnl === 120, 'resume lost the saved minute or the account');
+  const follower = app.workspace.cells[1];
+  assert(follower.app.periodKey === '1m' && follower.app.lastBar()?.timestamp === app.replay.cursor,
+    'a follower at the first aggregate candle revealed data after the saved cursor');
+  return 'PASS: resume restores the selected account, 5m chart and exact minute cursor';
+}
+
+export async function assertDashboardExam(symbol) {
+  const app = window.__APP__;
+  const { kvGet } = await import('../app/src/db.js');
+  const { SessionStore } = await import('../app/src/session.js');
+  const record = app.pfController.writer.record;
+  const exam = app.pfController.sim.exam;
+  const issued = JSON.parse(globalThis.sessionStorage.getItem('dashboard-audit:pf-progress') || globalThis.sessionStorage.getItem('dashboard-audit:pf-issued'));
+  assert(record.id === issued.id && exam.cursor === issued.cursor && exam.symbol === symbol && app.profile.symbol === symbol,
+    'symbol selection changed the exam, advanced the cursor or opened the wrong chart');
+  if (issued.realized != null) assert(record.account.realized === issued.realized, 'continuing the exam changed its P&L');
+  assert(record.tag === '首页模拟考核' && app.pfController.sim.micro && exam.mode === 'range', 'the chosen PF settings were lost');
+  assert(app.workspace.cells.length === 1 && app.app.periodKey === '1m' && app.app.lastBar().timestamp === exam.cursor, 'PF chart did not open at the saved minute');
+  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'XAUUSD-1m', 'PF entry overwrote the ordinary chart preferences');
+  assert(await new SessionStore().activeId() === globalThis.sessionStorage.getItem('dashboard-audit:ordinary'), 'PF entry changed the ordinary session');
+  return record.id;
+}
+
+export async function bookDashboardExamTrade() {
+  const app = window.__APP__, controller = app.pfController;
+  const bar = app.app.lastBar();
+  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 10, tp: bar.close + 1 }).ok, 'PF test order failed');
+  assert(await app.replay.step(1) === 1, 'PF test order did not advance');
+  const record = await controller.writer.flush();
+  assert(record.account.trades.length === 1 && record.account.realized === 3.78, 'PF P&L did not include the contract and fee rules');
+  globalThis.sessionStorage.setItem('dashboard-audit:pf-progress', JSON.stringify({ id: record.id,
+    cursor: record.account.exam.cursor, realized: record.account.realized }));
+}
+
+export async function seedDashboardChallenge() {
+  const first = Date.parse('2026-02-03T05:00:00Z');
+  const bars = Array.from({ length: 1440 }, (_, i) => ({ timestamp: first + i * 60000,
+    open: 3000, high: 3001, low: 2999, close: 3000, volume: 1 }));
+  bars[9 * 60 + 31] = { ...bars[9 * 60 + 31], high: 3006, close: 3006 };
+  bars[9 * 60 + 32] = { ...bars[9 * 60 + 32], open: 3006, high: 3006 };
+  bars[9 * 60 + 37].high = 3999; // The narrow fixed-hours test closes at 09:37 ET.
+  const buffer = encode(bars), last = bars.at(-1).timestamp;
+  const chunk = { year: 2026, key: 'challenge-fixture/2026', first, last, bars: bars.length };
+  await putChunk(chunk.key, buffer);
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', first, last, bars: bars.length, priceScale: 1000, bytes: buffer.byteLength, chunks: [chunk] });
+}
+
+export function assertChallengeLayout(mobile) {
+  const $ = id => document.getElementById(id);
+  const rows = [...document.querySelectorAll('.db-challenge-row')];
+  assert(location.pathname.endsWith('/challenge.html') && !document.querySelector('dialog') && !$('chart'), 'challenge setup is not a separate page');
+  assert(rows.length === 2 && rows[0].getBoundingClientRect().bottom < rows[1].getBoundingClientRect().top,
+    'daily and random challenges do not have their own stacked rows');
+  assert(getComputedStyle(rows[0]).backgroundColor === getComputedStyle(rows[1]).backgroundColor &&
+    getComputedStyle(rows[0]).borderColor === getComputedStyle(rows[1]).borderColor, 'challenge cards use different colors');
+  assert(rows.every(row => row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().right <= innerWidth),
+    'challenge row overflows the viewport');
+  if (!mobile) {
+    for (const row of rows) {
+      const summary = row.querySelector('.db-challenge-summary').getBoundingClientRect();
+      const actions = row.querySelector('.db-challenge-actions').getBoundingClientRect();
+      assert(summary.right <= actions.left, 'desktop challenge actions did not stay beside the description');
+    }
+  }
+  const symbols = $('dbChallengeSymbols');
+  assert(symbols.querySelector(':checked')?.value === '' && symbols.querySelector('[value="GC"]') &&
+    symbols.querySelector('[value="XAUUSD"]') && !symbols.querySelector('[value="BTC"]'), 'random options do not reflect installed data');
+  return `PASS: distinct challenge rows and local contract options at ${innerWidth}px`;
+}
+
+export function prepareRandomChallenge() {
+  const gc = document.querySelector('#dbChallengeSymbols input[value="GC"]');
+  gc.click();
+  assert(gc.checked, 'the GC contract was not selected');
+}
+
+export async function assertDashboardDailyChallenge() {
+  const app = window.__APP__;
+  const { dayKeyNow } = await import('../app/src/challenge.js');
+  for (const id of ['btnPfPreview', 'btnData', 'btnDataKit', 'wsChallenge', 'wsChallengeKit']) {
+    const control = document.getElementById(id);
+    assert(!control?.getClientRects().length, `${id} is visible during the challenge`);
+  }
+  assert(app.challenge.mode === 'daily' && app.challenge.issueDay === dayKeyNow(), 'daily row opened the wrong challenge mode');
+  assert(app.workspace.cells.length === 1 && app.app.periodKey === '1m' && app.app.lastBar().timestamp === app.challenge.startTs,
+    'daily row did not open the chosen start candle');
+  const $ = id => document.getElementById(id);
+  assert(!$('replayDayBar').hidden && $('replayDayHours').textContent.includes('09:30–16:00'), 'missing daily progress strip');
+  assert($('date').value === app.challenge.day && $('wsSearchName').textContent === app.challenge.symbol,
+    'the chart toolbar disagrees with the drawn trading day or contract');
+  const initial = $('replayDayProgress').value;
+  await app.replay.step(2);
+  assert($('replayDayProgress').value > initial && $('replayDayRemaining').textContent.includes('28 分'), 'daily progress did not follow the replay clock');
+  return 'PASS: the daily action starts a challenge directly';
+}
+
+export function prepareDayBacktest(kind) {
+  const $ = id => document.getElementById(id);
+  $('dbNewRun').click();
+  $('newRunName').value = `${kind} 浏览器回测`;
+  $('newRunSymbol').value = 'GC-1m';
+  $('newRunSymbol').dispatchEvent(new Event('change'));
+  $('newRunMode').value = kind;
+  $('newRunMode').dispatchEvent(new Event('change'));
+  assert($('newRunStartField').hidden && !$('newRunStart').required, 'single-day mode still requires a manual date');
+  assert($('newRunHours').hidden === (kind === 'random'), 'fixed hours visibility is wrong');
+  if (kind === 'session') $('newRunHourEnd').value = '09:37';
+}
+
+async function assertOrderConfirmation(app) {
+  const $ = id => document.getElementById(id);
+  const sim = app.trade;
+  const priceText = () => $('ttOrderConfirm').querySelector('.tt-chip-px').textContent;
+  const confirm = () => $('ttOrderSubmit').click();
+  $('btnTrade').click();
+  $('limitPrice').value = '3020';
+  $('limitSell').click();
+  assert($('ttOrderConfirm').getClientRects().length && priceText() === '3,020.00', 'limit confirmation did not show the requested price');
+  assert(!sim.orders.length, 'limit order was submitted before confirmation');
+  $('ttOrderCancel').click();
+  assert($('ttOrderConfirm').hidden && !sim.orders.length, 'cancel submitted the draft limit order');
+  $('limitSell').click();
+  confirm();
+  confirm();
+  assert(sim.orders.length === 1 && sim.orders[0].price === 3020, 'limit confirmation did not submit exactly one order at the quoted price');
+  $('cancelOrders').click();
+
+  const { placeLimitAtPrice } = await import('../app/src/trade-ui.js');
+  placeLimitAtPrice('long', 2990);
+  assert(!$('ttOrderConfirm').hidden && !sim.orders.length, 'chart limit order did not wait for confirmation');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert($('ttOrderConfirm').hidden && !sim.orders.length, 'Escape did not dismiss the chart order draft');
+
+  $('buy').click();
+  assert(priceText() === '3,000.00' && !sim.pos, 'market order did not wait for confirmation');
+  await app.replay.step(1);
+  confirm();
+  assert(!sim.pos && priceText() === '3,006.00' && !$('ttOrderConfirm').hidden, 'changed market price was accepted without confirmation');
+  confirm();
+  assert(sim.pos?.entry === 3006 && $('ttOrderConfirm').hidden, 'market order did not execute at the reconfirmed price');
+  $('closeTrade').click();
+}
+
+export async function assertDayBacktest(kind) {
+  const $ = id => document.getElementById(id);
+  const { SessionStore } = await import('../app/src/session.js');
+  const app = window.__APP__, round = app.session.replayWindow;
+  assert(app.session.replayCfg.kind === kind && round.day === '2026-02-03' && app.replay.cursor === round.startTs,
+    'bounded backtest did not start at the sampled trading day');
+  assert(!$('replayDayBar').hidden && $('replayDayProgress').value === 0, 'single-day backtest starts without a progress strip');
+  if (kind === 'random') {
+    await assertOrderConfirmation(app);
+    await app.replay.step(1);
+  } else await app.replay.step(2);
+  assert($('replayDayProgress').value > 0, 'progress did not advance');
+  assert(await app.replay.setStart(round.endTs) === false, 'backtest accepted a jump past its cutoff');
+  if (kind === 'session') {
+    assert(app.trade.openMarket('long', app.app.lastBar().close, app.app.lastBar()).ok, 'test position was not opened');
+  }
+
+  if (kind === 'session') {
+    document.querySelector('.tt-period-picker [data-slot="select-trigger"]').click();
+    const choice = () => [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === '5m');
+    await waitFor(choice, '5m choice');
+    choice().click();
+    await waitFor(() => app.app.periodKey === '5m' && !app.replay._periodChange, '5m chart in fixed hours');
+    await app.replay.step(10);
+  } else $('replayDayFinish').click();
+
+  await waitFor(() => $('replayDayRemaining').textContent === '已结算' && app.session.endedAt != null, 'single-day settlement');
+  const saved = await new SessionStore().get(app.session.id);
+  assert(saved.endedAt && !saved.account.pos && saved.trades.at(-1)?.closeTs < round.endTs, 'position was not settled and archived in its own window');
+  assert(app.app.lastBar().timestamp < round.endTs && await app.replay.step(1) === 0, 'settled backtest revealed the next window');
+  if (kind === 'session') {
+    assert(app.app.lastBar().high === 3001 && saved.cursor === round.endTs - 60_000,
+      'the closing 5m candle included a minute from after the cutoff or saved the wrong cursor');
+  }
+  return `PASS: ${kind} samples a single day, shows progress and settles without revealing post-cutoff data`;
+}
+
+export async function assertDashboardChallenge() {
+  const app = window.__APP__;
+  const { kvGet } = await import('../app/src/db.js');
+  const { loadChallengeHistory } = await import('../app/src/challenge.js');
+  const { SessionStore } = await import('../app/src/session.js');
+  const { getActiveExam } = await import('../app/src/propFirmStore.js');
+  const sessions = new SessionStore();
+  const startTs = Date.parse('2026-02-03T14:30:00Z');
+  assert(app.challenge.mode === 'random' && app.challenge.symbol === 'GC', 'launch did not use the choice from the setup page');
+  assert(app.workspace.cells.length === 1 && app.app.periodKey === '1m' && app.app.lastBar().timestamp === startTs, 'challenge chart did not open at the selected market open');
+  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'XAUUSD-1m', 'challenge overwrote ordinary chart preferences');
+  const ordinaryId = globalThis.sessionStorage.getItem('dashboard-audit:ordinary');
+  assert(await sessions.activeId() === ordinaryId, 'challenge changed the ordinary session');
+  const exam = await getActiveExam();
+  assert(exam.account.realized === 3.78 && app.trade.realized === 0 && app.trade.trades.length === 0, 'challenge inherited the PF exam P&L');
+  app.trade.setQty(2);
+  const bar = app.app.lastBar();
+  assert(app.trade.openMarket('long', bar.close, bar, { sl: 2998 }).ok, 'challenge test order failed');
+  await app.replay.step(1);
+  const hit = document.getElementById('ttHitSL');
+  const host = document.getElementById('chart');
+  const projector = app.app.chart.renderer.renderer.drawingProjector();
+  const clientY = price => host.getBoundingClientRect().top + projector.yOf(price, 'price');
+  assert(!hit.hidden && hit.getClientRects().length, 'stop drag handle is missing');
+  const drag = (type, price) => hit.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientY: clientY(price) }));
+  drag('pointerdown', 2998);
+  drag('pointermove', 3000);
+  assert(app.trade.pos?.sl === 3000, 'dragging could not move the stop to the entry price');
+  drag('pointermove', 3005);
+  assert(app.trade.pos?.sl === 3005, 'dragging could not lock in a gain');
+  drag('pointerup', 3005);
+  await app.replay.step(1);
+  assert(app.trade.trades.at(-1)?.why === 'SL' && app.trade.trades.at(-1).risk === 4, 'moved stop did not fill or changed the entry risk');
+  assert(app.trade.realized === 10 && document.getElementById('replayDayPnl').textContent.includes('$10.00'),
+    'challenge progress did not show its own P&L');
+  document.getElementById('wsReport').click();
+  assert(document.getElementById('reportHint').textContent.includes('挑战账户') &&
+    document.getElementById('reportStats').textContent.includes('$10.00'), 'chart report did not use the challenge account');
+  document.getElementById('closeReport').click();
+  document.getElementById('replayDayFinish').click();
+  await waitFor(() => document.getElementById('chStatus').textContent.includes('已结束'), 'finish challenge');
+  assert((await loadChallengeHistory(kvGet)).some(row => row.mode === 'random' && row.symbol === 'GC' && row.net === 10), 'challenge result was not saved');
+  const retainedExam = await getActiveExam(), ordinary = await sessions.get(ordinaryId);
+  assert(retainedExam.id === exam.id && retainedExam.revision === exam.revision && retainedExam.account.realized === 3.78 &&
+    ordinary.trades.length === 1 && ordinary.trades[0].pnl === 120, 'challenge changed PF or ordinary P&L');
+  return 'PASS: challenge, PF exam, and ordinary backtest keep their own trade ledgers and P&L';
+}
+
+export async function assertDashboardClear() {
+  const { SessionStore } = await import('../app/src/session.js');
+  const { getActiveExam } = await import('../app/src/propFirmStore.js');
+  const { loadChallengeHistory } = await import('../app/src/challenge.js');
+  const { getBlob, getProfiles, kvGet } = await import('../app/src/db.js');
+  const store = new SessionStore();
+  const id = globalThis.sessionStorage.getItem('dashboard-audit:ordinary');
+  const archivedId = globalThis.sessionStorage.getItem('dashboard-audit:older');
+  const session = await store.get(id);
+  const shot = await store.addShot(session, new Blob(['test screenshot'], { type: 'image/png' }));
+  const examId = (await getActiveExam()).id;
+  const $ = id => document.getElementById(id);
+  const confirmButton = label => [...document.querySelectorAll('[data-slot="dialog-content"] button')]
+    .find(button => button.textContent.trim() === label && button.getBoundingClientRect().width > 0);
+  async function showClearConfirm() {
+    $('dbClearSessions').click();
+    await waitFor(() => confirmButton('确认清空'), 'clear backtest confirmation');
+  }
+
+  await showClearConfirm();
+  await waitFor(() => document.activeElement === confirmButton('取消'), 'confirmation focuses Cancel');
+  confirmButton('取消').click();
+  await waitFor(() => !confirmButton('确认清空'), 'close clear confirmation');
+  assert(await store.get(id) && await getBlob(shot.key), 'cancelling clear removed a session or screenshot');
+
+  await showClearConfirm();
+  const concurrent = await store.create({ symbol: 'XAUUSD', name: '确认期间新建' });
+  confirmButton('确认清空').click();
+  await waitFor(() => $('dbSessions').textContent.includes(concurrent.name) && !$('dbSessions').textContent.includes(session.name), 'refresh the cleared session list');
+  assert(await store.get(id) === null && await store.get(archivedId) === null && !await getBlob(shot.key), 'active and archived backtests or their screenshots were retained');
+  assert(await store.save(session) === null && !await store.addShot(session, new Blob(['late screenshot'])) && await store.setActive(id) === false, 'a stale chart could write a deleted backtest');
+  assert(await store.activeId() === concurrent.id, 'clear removed a backtest created during confirmation');
+  assert($('dbPortfolioNet').textContent === '—', 'cumulative P&L still included cleared trades');
+
+  await waitFor(() => !confirmButton('确认清空'), 'close completed confirmation');
+  await showClearConfirm();
+  confirmButton('确认清空').click();
+  await waitFor(() => $('dbClearSessions').disabled && $('dbSessions').textContent.includes('还没有回测会话'), 'dashboard empty state');
+  assert(!(await store.list()).length && !await store.activeId(), 'clear did not remove the active pointer');
+  assert((await getActiveExam()).id === examId && (await loadChallengeHistory(kvGet)).some(row => row.symbol === 'GC') &&
+    (await getProfiles()).some(profile => profile.id === 'XAUUSD-1m'), 'clearing backtests modified other feature data');
+  return 'PASS: cancel or clear backtests, refresh statistics, and preserve PF, challenge and market data';
 }

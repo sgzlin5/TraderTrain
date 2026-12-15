@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { pfEasternTime } from '../app/src/propFirm.js';
 import {
   DEFAULT_SESSION, normalizeReplayCfg, parseHM, fmtHM, addDays, etAt,
-  snapForward, sessionSkip, nextDayStart, randomDayStart
+  snapForward, sessionSkip, nextDayStart, randomDayStart, randomReplayDay, sessionReplayDay
 } from '../app/src/replayModes.js';
 
 const OPEN = 9 * 60 + 30, CLOSE = 16 * 60;
@@ -95,6 +95,28 @@ test('randomDayStart gives up on a source with no data in range', async () => {
   const first = Date.parse('2026-01-02T00:00:00Z'), last = Date.parse('2026-01-10T23:59:00Z');
   const empty = { async nextBars() { return []; } };
   assert.equal(await randomDayStart({ first, last }, cfg, empty, () => 0.5), null);
+});
+
+test('a sampled gap resolves to an actual trading day without crossing its cutoff', async () => {
+  const day = '2026-01-06';
+  const start = etAt(day, OPEN), end = etAt(day, OPEN + 7);
+  const timestamps = [start, start + 60_000, end - 60_000, end + 60_000];
+  const src = {
+    async nextBars(after) { return timestamps.filter(ts => ts > after).slice(0, 1).map(timestamp => ({ timestamp })); },
+    async prevBar(before) { const timestamp = timestamps.findLast(ts => ts < before); return timestamp && { timestamp }; }
+  };
+  const result = await randomReplayDay({ first: etAt('2026-01-05', OPEN), last: timestamps.at(-1) },
+    { kind: 'session', start: '09:30', end: '09:37' }, src, () => 0);
+  assert.deepEqual(result, { day, openTs: start, startTs: start, endTs: end, lastTs: end - 60_000 });
+  assert.equal(await randomReplayDay({ first: start, last: start + 60_000 },
+    { kind: 'random' }, src, () => 0), null);
+});
+
+test('legacy sessions keep their saved position even when it was already past their configured close', () => {
+  const day = '2026-01-06', cursor = etAt(day, 17 * 60);
+  assert.deepEqual(sessionReplayDay({ cursor, replayCfg: cfg }), {
+    day, openTs: etAt(day, OPEN), startTs: cursor, endTs: cursor + 60_000
+  });
 });
 
 test('snapForward returns null when the source runs dry', async () => {

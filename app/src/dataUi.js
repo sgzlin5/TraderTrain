@@ -26,12 +26,16 @@ async function renderProfiles() {
   if (!state.profiles.length) { ul.innerHTML = '<li class="muted">（空）先导入数据</li>'; return; }
   for (const p of state.profiles) {
     const li = document.createElement('li');
-    li.innerHTML = `<span><strong>${p.symbol}</strong> <span class="tag">1m</span>
+    li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
       <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.importedBytes || p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}</div></span>`;
+    li.querySelector('strong').textContent = p.symbol;
     const box = document.createElement('span');
-    const use = document.createElement('button');
-    use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
-    use.onclick = () => loadProfile(p);
+    if (loadProfile) {
+      const use = document.createElement('button');
+      use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
+      use.onclick = () => loadProfile(p);
+      box.append(use);
+    }
     const del = document.createElement('button');
     del.textContent = '删除';
     del.className = 'ghost';
@@ -47,7 +51,7 @@ async function renderProfiles() {
       if (state.profile?.id === p.id) { state.profile = null; state.workspace?.dispose(); state.workspace = null; }
       await refresh();
     };
-    box.append(use, del);
+    box.append(del);
     li.appendChild(box);
     ul.appendChild(li);
   }
@@ -56,13 +60,14 @@ async function renderProfiles() {
 async function renderAvail() {
   const ul = $('availList');
   ul.innerHTML = '';
-  if (!state.manifest) { ul.innerHTML = '<li class="muted">无 manifest</li>'; return; }
+  if (!state.manifest?.profiles?.length) { ul.innerHTML = '<li class="muted">没有随程序提供的行情，可导入本地文件。</li>'; return; }
   for (const p of state.manifest.profiles) {
     const li = document.createElement('li');
     const tooBig = p.bytes > MAX_IMPORT_BYTES;
-    li.innerHTML = `<span><strong>${p.symbol}</strong> <span class="tag">1m</span>
+    li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
       <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}
       ${p.zeroVolume ? ' · volume 全 0' : ''}</div></span>`;
+    li.querySelector('strong').textContent = p.symbol;
     const btn = document.createElement('button');
     btn.textContent = tooBig ? '超 1 GB' : '导入';
     btn.disabled = tooBig;
@@ -99,7 +104,7 @@ async function doImport(profile) {
     });
     msg(`导入完成：${saved.bars.toLocaleString()} 根 · ${MB(saved.importedBytes)} MB · 用时 ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     await refresh();
-    await loadProfile(saved);
+    await loadProfile?.(saved);
   } catch (err) {
     if (err.name === 'AbortError') msg('已取消导入，本次写入的分片已回滚');
     else msg(`导入失败：${err.message}（本次写入已回滚）`, true);
@@ -180,7 +185,7 @@ async function doCsvImport(fileList) {
       + (saved.dupeTimestamps ? ` · 去重 ${saved.dupeTimestamps} 行` : '')
       + (saved.skipped ? ` · 跳过 ${saved.skipped} 行` : ''));
     await refresh();
-    await loadProfile(saved);
+    await loadProfile?.(saved);
   } catch (err) {
     if (err.name === 'AbortError') csvMsg('已取消，本次写入的分片已回滚');
     else csvMsg(`导入失败：${err.message}`, true);

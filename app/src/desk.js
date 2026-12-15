@@ -59,7 +59,8 @@ export function initDesk({ state, $, logErr = () => {} }) {
   // 品种名跟随当前档案
   const name = $('wsSearchName');
   if (name) {
-    let last = '';
+    let last = state.profile?.symbol || '';
+    if (last) name.textContent = last;
     setInterval(() => {
       const sym = state.profile?.symbol;
       if (sym && sym !== last) { last = sym; name.textContent = sym; }

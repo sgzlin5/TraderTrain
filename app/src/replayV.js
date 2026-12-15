@@ -39,6 +39,11 @@ export class ReplayV {
   }
 
   get spanMs() { return periodSpanMs(this.app.periodKey); }
+  get revealedThrough() {
+    const span = this.spanMs, cursor = this.cursor;
+    if (this._completedBucket == null || this._completedBucket !== Math.floor(cursor / span) * span) return cursor;
+    return Math.min(this._completedBucket + span - 60_000, (this.app.replayEndTs ?? Infinity) - 60_000);
+  }
   msPerBar() { return Math.max(16, BASE_MS / this.speed); }
 
   state() {
@@ -89,6 +94,7 @@ export class ReplayV {
     c.on('replay:step', ({ cursorTime }) => {
       const b = this.app.feed ? this.app.feed.barAtOrBefore(cursorTime) : null;
       if (b) this._rendered = b;
+      if (!this._seeking) this._completedBucket = cursorTime;
     });
     // 1m（或无 ticks 时整根揭示）：'bar' 事件 = 一根新bar（回放揭示也走它）
     // 只在回放态消费：历史装载不触发（'bar' 只在 live tick / 揭示时发，但加载尾部也可能算
@@ -121,7 +127,7 @@ export class ReplayV {
     const tickMap = this._tickMap;
     r.setTicks(async (bar, { end, signal }) => {
       try {
-        end = Math.min(end, bar.time + span);
+        end = Math.min(end, bar.time + span, this.app.replayEndTs ?? Infinity);
         const bars = await this.source.nextBars(bar.time - 1, need);
         if (signal?.aborted) return [];
         const inSpan = bars.filter(b => b.timestamp >= bar.time && b.timestamp < end);
@@ -227,6 +233,7 @@ export class ReplayV {
     try {
       this.cursor = ts;
       this._startTs = ts;
+      this._completedBucket = null;
       this.bucket = null;
       const r = this.app.chart?.replay;
       // Vela 可能在切换行情后恢复回放。退出时用 parked 保留实时视图。
@@ -277,9 +284,8 @@ export class ReplayV {
         advanced++;
         continue;
       }
-      await this._ensureReplay();
-      if (!this.canAdvance()) break;
       if (this.beforeAdvance && await this.beforeAdvance(this.cursor) === false) break;
+      await this._ensureReplay();
       if (!this.canAdvance()) break;
       // 统一用「揭示下一根 bar」：>1m 时 stepUpdate 只推进一个 1m tick（一根 1D 要 1440 次），
       // 看起来就是按了没反应。step() 会把正在成形的桶直接收完，语义 = 旧版「前进一根」。

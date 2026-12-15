@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
 
 
-async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False):
+async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False, honors=False):
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
         if screenshot:
             await ws.send(json.dumps({'id': 999, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
@@ -58,16 +58,19 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             else: raise RuntimeError('precommit page reload timed out')
             print(await evaluate(4, "import('/tools/test_prop_firm_store_browser.mjs').then(m => m.afterPrecommitReload())"))
             return
-        if not app_test and not passing:
+        if not app_test and not passing and not honors:
             print(await evaluate(1, "import('/tools/test_prop_firm_store_browser.mjs').then(m => m.run())"))
             return
-        module = ('/tools/test_prop_firm_pass_browser.mjs' if passing
+        module = ('/tools/test_prop_firm_pass_browser.mjs' if passing or honors
                   else '/tools/test_offline_drill.mjs' if drill else '/tools/test_prop_firm_app_browser.mjs')
         setup_name = 'setupSymbols' if audit_symbol else 'setupSplit' if split or audit_split else 'setupGc' if gc else 'setup'
         run_name = 'runPeriodAudit' if audit_period else 'runSymbolAudit' if audit_symbol else 'runHealAudit' if audit_heal else 'runSplitAudit' if audit_split else 'runDashboard' if dashboard else 'runSplit' if split else 'runGapFailure' if gap_fail else 'runGap' if gap else 'runGc' if gc else 'run'
-        await evaluate(2, f"import('{module}').then(m => m.{setup_name}())")
-        await ws.send(json.dumps({'id': 3, 'method': 'Page.navigate', 'params': {'url':
-            await evaluate(4, "location.origin + '/app/dashboard.html'" if dashboard or new_backtest else "location.origin + '/app/index.html'")}}))
+        if honors:
+            url = await evaluate(2, f"import('{module}').then(m => m.setupHonors())")
+        else:
+            await evaluate(2, f"import('{module}').then(m => m.{setup_name}())")
+            url = await evaluate(4, "location.origin + '/app/dashboard.html'" if dashboard or new_backtest else "location.origin + '/app/index.html'")
+        await ws.send(json.dumps({'id': 3, 'method': 'Page.navigate', 'params': {'url': url}}))
         while True:
             if json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') == 3: break
         for request_id in range(200, 400):
@@ -247,7 +250,111 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 print('drawing floating pressed transform:', transform)
             print('PASS: drawing toolbar arrow stays centered and opens its menu')
             return
+        if honors:
+            await evaluate(5, f"import('{module}').then(m => m.passStandalone())")
+            await evaluate(6, "document.getElementById('pfLeave').click()")
+            for request_id in range(2000, 2240):
+                try:
+                    if await evaluate(request_id, "location.pathname.endsWith('/propfirm.html') && Boolean(document.body.dataset.ui)"):
+                        break
+                except (KeyError, RuntimeError): pass
+                await asyncio.sleep(0.1)
+            else: raise RuntimeError('PF page did not load')
+            print(await evaluate(7, f"import('{module}').then(m => m.assertHonors())"))
+            await ws.send(json.dumps({'id': 8, 'method': 'Page.printToPDF', 'params': {'preferCSSPageSize': True}}))
+            while True:
+                reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                if reply.get('id') == 8: break
+            pdf = base64.b64decode(reply['result']['data'])
+            if not pdf.startswith(b'%PDF-') or b'/Count 1\n' not in pdf:
+                raise RuntimeError('Certificate must print on one PDF page')
+            if not await evaluate(9, "window.dispatchEvent(new Event('afterprint')); !document.getElementById('pfCertificatePrint')"):
+                raise RuntimeError('Print view was not cleaned up')
+            print('PASS: a single-page certificate PDF printed from the PF page')
+            return
         print(await evaluate(5, f"import('{module}').then(m => m.{run_name}())"))
+        if dashboard:
+            async def wait_dashboard_flow(expression):
+                for request_id in range(2000, 2240):
+                    try:
+                        if await evaluate(request_id, expression): return
+                    except (KeyError, RuntimeError): pass
+                    await asyncio.sleep(.1)
+                context = await evaluate(2240, "({url:location.href,stage:window.__BOOT_STAGE__,status:document.getElementById('dbPfStatus')?.textContent || document.getElementById('dbSessionError')?.textContent})")
+                raise RuntimeError(f'Dashboard workflow did not finish: {context}')
+
+            async def click_and_wait(selector, expression):
+                await evaluate(198, f"setTimeout(() => document.querySelector({json.dumps(selector)}).click(), 100)")
+                await wait_dashboard_flow(expression)
+
+            home = "location.pathname.endsWith('/dashboard.html') && Boolean(document.body.dataset.ui)"
+            await evaluate(197, "setTimeout(() => location.reload(), 100)")
+            await wait_dashboard_flow(f"{home} && Boolean(document.getElementById('dbResume'))")
+            print(await evaluate(196, f"import('{module}').then(m => m.assertSessionOverview())"))
+            await click_and_wait('#dbResume', "Boolean(window.__APP__?.session && window.__UI_READY__ && document.getElementById('chart')?.style.visibility !== 'hidden')")
+            print(await evaluate(195, f"import('{module}').then(m => m.assertDashboardResume())"))
+            await click_and_wait('#wsHome', home)
+            await evaluate(193, f"import('{module}').then(m => m.seedPfSelectionProfiles())")
+            pf = "location.pathname.endsWith('/propfirm.html') && Boolean(document.getElementById('dbPfSubmit'))"
+            await click_and_wait('.db-nav a[href*="propfirm.html"]', pf)
+            await click_and_wait('#dbPfCancel', home)
+            await click_and_wait('.db-nav a[href*="propfirm.html"]', f"{pf} && !document.getElementById('dbPfSubmit').disabled")
+            await ws.send(json.dumps({'id': 199, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
+                'width': 360, 'height': 800, 'deviceScaleFactor': 1, 'mobile': True}}))
+            while json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') != 199: pass
+            if not await evaluate(200, """(() => {
+              const form = document.getElementById('dbPfForm');
+              const rect = form.getBoundingClientRect();
+              return !form.closest('dialog') && rect.left >= 0 && rect.right <= 360 && form.scrollWidth <= form.clientWidth;
+            })()"""):
+                raise RuntimeError('PF setup overflows a 360px screen')
+            print(await evaluate(194, f"import('{module}').then(m => m.preparePfPage())"))
+            await click_and_wait('#dbPfRulesConfirm', "document.getElementById('dbPfSuccessDialog')?.open === true")
+            print(await evaluate(201, f"import('{module}').then(m => m.assertPfAccountIssued())"))
+            await click_and_wait('#dbPfChoose', f"{pf} && !document.getElementById('dbPfSuccessDialog').open")
+            exam_ready = "Boolean(window.__APP__?.pfController?.sim && document.getElementById('chart')?.style.visibility !== 'hidden')"
+            await click_and_wait('#dbPfContracts [data-symbol="ES"]', exam_ready)
+            first = await evaluate(202, f"import('{module}').then(m => m.assertDashboardExam('ES'))")
+            await evaluate(2021, f"import('{module}').then(m => m.bookDashboardExamTrade())")
+            await click_and_wait('#wsReportKit', "document.getElementById('reportPfAccount')?.getBoundingClientRect().width > 0")
+            await click_and_wait('#reportPfAccount', "document.getElementById('pfLeave')?.getBoundingClientRect().width > 0")
+            await evaluate(204, "setTimeout(() => document.getElementById('pfLeave').click(), 100)")
+            await wait_dashboard_flow(f"{pf} && document.querySelector('#dbPfContracts [data-symbol=XAUUSD]')?.disabled === false")
+            await click_and_wait('#dbPfContracts [data-symbol="XAUUSD"]', exam_ready)
+            resumed = await evaluate(206, f"import('{module}').then(m => m.assertDashboardExam('XAUUSD'))")
+            if first != resumed: raise RuntimeError('Continuing the PF exam created a different exam')
+            print('PASS: confirm PF settings, open chart, leave, and resume the same exam')
+            await click_and_wait('#wsHome', home)
+            await evaluate(207, f"import('{module}').then(m => m.seedDashboardChallenge())")
+            challenge = "location.pathname.endsWith('/challenge.html') && document.getElementById('dbChallengeRandomStart')?.disabled === false"
+            await click_and_wait('.db-nav a[href*="challenge.html"]', challenge)
+            print(await evaluate(2081, f"import('{module}').then(m => m.assertChallengeLayout(true))"))
+            await ws.send(json.dumps({'id': 2082, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
+                'width': 1160, 'height': 800, 'deviceScaleFactor': 1, 'mobile': False}}))
+            while json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') != 2082: pass
+            await wait_dashboard_flow("innerWidth === 1160")
+            print(await evaluate(2083, f"import('{module}').then(m => m.assertChallengeLayout(false))"))
+            challenge_ready = "Boolean(window.__APP__?.challenge?.active && document.getElementById('chart')?.style.visibility !== 'hidden')"
+            await click_and_wait('#dbChallengeDailyStart', challenge_ready)
+            print(await evaluate(2084, f"import('{module}').then(m => m.assertDashboardDailyChallenge())"))
+            await click_and_wait('#wsHome', home)
+            await click_and_wait('#dbGoChallenge', challenge)
+            await click_and_wait('#dbChallengeCancel', home)
+            await click_and_wait('#dbGoChallenge', challenge)
+            await evaluate(208, f"import('{module}').then(m => m.prepareRandomChallenge())")
+            await click_and_wait('#dbChallengeRandomStart', challenge_ready)
+            print(await evaluate(210, f"import('{module}').then(m => m.assertDashboardChallenge())"))
+            await click_and_wait('#wsHome', home)
+            await click_and_wait('#dbGoChallenge', f"{challenge} && document.getElementById('dbChallengeHistoryList')?.textContent.includes('2026-02-03 · GC')")
+            print('PASS: the challenge result is visible on the standalone page')
+            await click_and_wait('#dbChallengeCancel', home)
+            print(await evaluate(211, f"import('{module}').then(m => m.assertDashboardClear())"))
+            for kind in ('session', 'random'):
+                await evaluate(212, f"import('{module}').then(m => m.prepareDayBacktest({json.dumps(kind)}))")
+                await click_and_wait('#newRunSubmit', 'Boolean(window.__UI_READY__ && window.__APP__?.session?.replayWindow && !document.getElementById("replayDayBar").hidden)')
+                print(await evaluate(213, f"import('{module}').then(m => m.assertDayBacktest({json.dumps(kind)}))"))
+                await click_and_wait('#wsHome', home)
+            return
         if passing or gc or gap or drill or split or gap_fail or dashboard or audit_split or audit_heal or audit_symbol or audit_period: return
         if screenshot:
             await ws.send(json.dumps({'id': 9, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
@@ -275,6 +382,7 @@ def main():
     parser.add_argument('--app', action='store_true')
     parser.add_argument('--screenshot', action='store_true')
     parser.add_argument('--passing', action='store_true')
+    parser.add_argument('--honors', action='store_true')
     parser.add_argument('--gc', action='store_true')
     parser.add_argument('--precommit', action='store_true')
     parser.add_argument('--gap', action='store_true')
@@ -327,7 +435,7 @@ def main():
             if page is None: raise RuntimeError('Chrome did not load the test origin')
             screenshot = cache / 'pf-browser-preview.png' if args.screenshot else None
             asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period or args.drawing_geometry or args.home_navigation or args.new_backtest, screenshot,
-                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period, args.drawing_geometry, args.home_navigation, args.new_backtest))
+                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period, args.drawing_geometry, args.home_navigation, args.new_backtest, honors=args.honors))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

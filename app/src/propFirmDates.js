@@ -1,4 +1,5 @@
 import { pfEasternTime } from './propFirm.js';
+import { scanPfCoverage } from './propFirmCoverage.js';
 
 const DAY = 86400000;
 
@@ -47,4 +48,28 @@ export async function pfChooseRandomStart(source, first, last, random = Math.ran
     if (next && next.timestamp <= last) return bar;
   }
   throw new RangeError('未找到可用的随机交易日，请检查行情范围');
+}
+
+export async function preparePfStart(source, profile, { mode, startDay, endDay, cursor, onScan } = {}) {
+  if (mode === 'random') {
+    const bar = await pfChooseRandomStart(source, profile.first, profile.last);
+    return { bar, endTs: null, coverage: null };
+  }
+  if (mode === 'range') {
+    const { startTs, endTs } = pfRange(startDay, endDay);
+    if (startTs < pfMidnight(pfEasternTime(profile.first).day) || endTs > profile.last) {
+      throw new Error('所选区间超出本地行情范围');
+    }
+    const [bar] = await source.nextBars(startTs - 1, 1);
+    const [endBar] = await source.nextBars(endTs - 1, 1);
+    if (!bar || bar.timestamp >= endTs || !endBar || endBar.timestamp > profile.last) {
+      throw new Error('所选区间缺少起点或结束后的行情');
+    }
+    onScan?.();
+    const coverage = await scanPfCoverage(source, startTs, endTs);
+    return { bar, endTs, coverage };
+  }
+  const bar = await source.prevBar(cursor + 1);
+  if (!bar || bar.timestamp !== cursor) throw new Error('当前回放位置没有精确的 1 分钟行情');
+  return { bar, endTs: null, coverage: null };
 }

@@ -1,5 +1,5 @@
 // 场次（session）+ 统计 + 截图 + 导出
-import { kvGet, kvSet, kvTransaction, putBlob, getBlob, delBlob, listBlobKeys, blobBytes } from './db.js';
+import { kvGet, kvTransaction, getBlob, listBlobKeys, blobBytes } from './db.js';
 
 const SESSIONS_KEY = 'sessions';
 const ACTIVE_KEY = 'session:active';
@@ -256,7 +256,13 @@ export class SessionStore {
   async get(id) { return kvGet(`session:${id}`); }
 
   async activeId() { return kvGet(ACTIVE_KEY); }
-  async setActive(id) { await kvSet(ACTIVE_KEY, id); }
+  async setActive(id) {
+    return kvTransaction(async kv => {
+      if ((await kv.get(`session:${id}`)) === null) return false;
+      await kv.set(ACTIVE_KEY, id);
+      return true;
+    });
+  }
 
   async create({ symbol, name, period = null, startTs = null }) {
     const id = `S${crypto.randomUUID()}`;
@@ -286,7 +292,7 @@ export class SessionStore {
     return kvTransaction(async kv => {
       const s = await kv.get(`session:${id}`);
       if (!s) return null;
-      const keys = ['name', 'note', 'tags', 'rating', 'conclusion', 'period', 'startTs'];
+      const keys = ['name', 'note', 'tags', 'rating', 'conclusion', 'period', 'startTs', 'cursor', 'lastReviewedAt', 'replayWindow'];
       for (const k of keys) {
         if (Object.hasOwn(patch, k)) s[k] = patch[k];
       }
@@ -310,20 +316,35 @@ export class SessionStore {
   }
 
   async remove(id) {
-    const s = await kvTransaction(async kv => {
-      const [session, list, active] = await Promise.all([kv.get(`session:${id}`), kv.get(SESSIONS_KEY), kv.get(ACTIVE_KEY)]);
-      await kv.set(`session:${id}`, null);
-      await kv.set(SESSIONS_KEY, (list || []).filter(row => row.id !== id));
-      if (active === id) await kv.remove(ACTIVE_KEY);
-      return session;
-    });
-    if (s) for (const k of s.shots || []) { try { await delBlob(k.key); } catch {} }
+    await this.removeMany([id]);
+  }
+
+  async removeMany(ids) {
+    const selected = new Set(ids);
+    if (!selected.size) return;
+    await kvTransaction(async kv => {
+      const [list, active, shots] = await Promise.all([kv.get(SESSIONS_KEY), kv.get(ACTIVE_KEY), kv.blobs.keys()]);
+      // Keep the tombstones so a chart in another tab cannot save a deleted session again.
+      for (const id of selected) await kv.set(`session:${id}`, null);
+      await kv.set(SESSIONS_KEY, (list || []).filter(row => !selected.has(row.id)));
+      if (selected.has(active)) await kv.remove(ACTIVE_KEY);
+      for (const key of shots) {
+        if (typeof key === 'string' && key.startsWith('shot:') && selected.has(key.slice(5, key.lastIndexOf(':')))) {
+          await kv.blobs.remove(key);
+        }
+      }
+    }, { withBlobs: true });
   }
 
   /** 保存截图并登记到 session.shots */
   async addShot(session, blob, meta = {}) {
     const key = `shot:${session.id}:${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-    await putBlob(key, blob);
+    const written = await kvTransaction(async kv => {
+      if ((await kv.get(`session:${session.id}`)) === null) return false;
+      await kv.blobs.set(key, blob);
+      return true;
+    }, { withBlobs: true });
+    if (!written) return null;
     const rec = { key, ...meta, at: Date.now(), bytes: blob.size };
     session.shots.push(rec);
     return rec;

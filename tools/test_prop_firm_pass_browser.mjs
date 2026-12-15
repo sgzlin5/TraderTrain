@@ -1,6 +1,7 @@
 import { encode } from '../app/src/record.js';
-import { putChunk, saveProfile, kvSet } from '../app/src/db.js';
+import { putChunk, saveProfile, kvSet, kvGet } from '../app/src/db.js';
 import { getActiveExam, listExams } from '../app/src/propFirmStore.js';
+import { PropFirmController } from '../app/src/propFirmController.js';
 
 const stamp = s => Date.parse(s);
 const assert = (ok, message) => { if (!ok) throw Error(message); };
@@ -33,22 +34,15 @@ export async function setup() {
   await kvSet('ui:live', false); await kvSet('ui:autogap', false); await kvSet('ui:replay', true);
 }
 
-export async function run() {
-  await waitFor(() => window.__UI_READY__, 'application boot');
-  const app = window.__APP__;
-  const start = stamp('2026-01-05T15:00:00Z');
-  await app.replay.setStart(start, { enter: true });
-  await waitFor(() => app.app.lastBar()?.timestamp === start, 'initial bar');
-  document.getElementById('btnPfPreview').click();
-  await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
-  document.getElementById('pfMode').value = 'current';
-  document.getElementById('pfPreviewCreate').click();
+async function tradeToPass(app) {
   await waitFor(() => app.pfController?.sim, 'exam start');
   assert(document.getElementById('tradeQtyLabel').textContent === '数量 (手)', 'order drawer unit is wrong');
   assert(document.getElementById('qty').value === '1', 'order drawer quantity is stale');
   for (const day of ['05', '06', '07']) {
     assert(app.replay.cursor === stamp(`2026-01-${day}T15:00:00Z`), `wrong day ${day}`);
     document.getElementById('ttBuy').click();
+    assert(!app.trade.pos && !document.getElementById('ttOrderConfirm').hidden, `day ${day}: buy skipped price confirmation`);
+    document.getElementById('ttOrderSubmit').click();
     assert(app.trade.pos?.qty === 1, `day ${day}: buy failed`);
     assert(await app.replay.step(1) === 1, `day ${day}: replay failed`);
     document.getElementById('flat').click();
@@ -65,6 +59,20 @@ export async function run() {
   assert(await getActiveExam() === null, 'completed exam remains active');
   const saved = (await listExams())[0];
   assert(saved.account.exam.status === 'passed' && saved.account.trades.length === 3, 'passed exam was not saved');
+  assert(Number.isFinite(saved.completedAt) && saved.completedAt >= saved.createdAt, 'local pass date was not saved');
+}
+
+export async function run() {
+  await waitFor(() => window.__UI_READY__, 'application boot');
+  const app = window.__APP__;
+  const start = stamp('2026-01-05T15:00:00Z');
+  await app.replay.setStart(start, { enter: true });
+  await waitFor(() => app.app.lastBar()?.timestamp === start, 'initial bar');
+  document.getElementById('btnPfPreview').click();
+  await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
+  document.getElementById('pfMode').value = 'current';
+  document.getElementById('pfPreviewCreate').click();
+  await tradeToPass(app);
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController && document.getElementById('pfStats').textContent.includes('通过 1'), 'passed history');
   document.getElementById('pfHistory').querySelector('button').click();
@@ -76,6 +84,7 @@ export async function run() {
   document.getElementById('pfPreviewCreate').click();
   await waitFor(() => app.pfController?.sim, 'second exam started');
   document.getElementById('ttBuy').click();
+  document.getElementById('ttOrderSubmit').click();
   assert(app.trade.pos?.qty === 1, 'second exam order failed');
   assert(await app.replay.step(1) === 1, 'loss bar did not replay');
   assert(app.trade.exam.status === 'failed' && app.trade.exam.reason === 'drawdown', 'loss did not fail exam');
@@ -117,4 +126,66 @@ export async function run() {
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController, 'leave range exam');
   return 'PASS: replay pass, drawdown failure, range expiry and saved local history';
+}
+
+export async function setupHonors() {
+  await setup();
+  const controller = new PropFirmController();
+  const profileId = 'XAUUSD-1m';
+  const lossTs = stamp('2026-01-07T15:02:00Z');
+  const sim = await controller.start({ id: 'pf-honors-failed', startTs: lossTs, startPrice: 2010.046, profileId });
+  sim.openMarket('long', 2010.046, { timestamp: lossTs });
+  sim.onBar({ timestamp: lossTs + 60000, open: 1970, high: 1970, low: 1970, close: 1970 });
+  assert(sim.exam.status === 'failed', 'failed exam fixture was not settled');
+  await controller.close();
+  const id = 'pf-honors-passed';
+  await controller.start({ id, startTs: stamp('2026-01-05T15:00:00Z'), startPrice: 2000, profileId });
+  await controller.close();
+  return `${location.origin}/app/index.html?exam=${id}&pfProfile=${profileId}`;
+}
+
+export async function passStandalone() {
+  await tradeToPass(window.__APP__);
+  for (const id of ['btnPfPreview', 'btnData', 'btnDataKit']) {
+    const control = document.getElementById(id);
+    assert(!control?.getClientRects().length, `${id} is visible during replay`);
+  }
+  const stats = document.getElementById('wsReportKit') ?? document.getElementById('wsReport');
+  stats.click();
+  const account = document.getElementById('reportPfAccount');
+  assert(account.getClientRects().length, 'PF account is missing from the report');
+  account.click();
+  const button = document.getElementById('pfLeave');
+  assert(button.getClientRects().length && button.textContent === '查看通过证书', 'standalone exam did not offer its certificate');
+}
+
+export async function assertHonors() {
+  const select = key => document.querySelector(`[data-honor="${key}"]`);
+  const cert = key => select('preview').querySelector(`[data-cert="${key}"]`).textContent;
+  await waitFor(() => !document.getElementById('dbPfHonors')?.hidden && select('list')?.children.length, 'PF honor wall');
+  assert(select('list').children.length === 1 && select('count').textContent === '1 张证书', 'failed exams appeared on the honor wall');
+  const card = select('list').querySelector('button');
+  await waitFor(() => select('dialog').open && !select('name').disabled, 'certificate opened from the passed exam');
+  assert(cert('pnl') === '+$3,000.00' && cert('balance') === '$53,000.00', 'certificate shows the wrong balances');
+  assert(cert('days') === '3 天' && cert('share') === '33.3%', 'certificate shows the wrong trading stats');
+  const saved = (await listExams()).find(record => record.account.exam.status === 'passed');
+  assert(cert('serial') === `TT-${saved.id.toUpperCase()}` && cert('dateLabel') === '通过日期', 'certificate identity or date is wrong');
+  const name = select('name');
+  name.value = '本地测试员';
+  name.dispatchEvent(new Event('input'));
+  name.dispatchEvent(new Event('change'));
+  select('close').click();
+  assert(!select('dialog').open, 'certificate did not close');
+  assert(await kvGet(`pf:certificate:name:${saved.id}`) === '本地测试员', 'certificate name was not saved');
+  card.click();
+  await waitFor(() => !name.disabled && cert('name') === '本地测试员', 'saved certificate name');
+  const originalPrint = window.print;
+  window.print = () => {};
+  try {
+    select('print').click();
+    const sheet = document.getElementById('pfCertificatePrint');
+    assert(sheet?.querySelector('[data-cert="name"]').textContent === name.value, 'print did not contain the selected certificate');
+    assert(document.body.classList.contains('pf-certificate-print'), 'print isolation was not applied');
+  } finally { window.print = originalPrint; }
+  return 'PASS: PF honor wall, real certificate stats, saved name and print preview';
 }

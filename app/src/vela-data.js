@@ -35,6 +35,7 @@ export class TTFeed {
 
   /** 从 BarSource 切 [from, to]（闭区间，anchor=to 结尾）、最多 limit 根的升序窗口 */
   async _slice(from, to, limit, span) {
+    if (Number.isFinite(this.app.replayEndTs)) to = Math.min(to, this.app.replayEndTs - 1);
     const cap = Math.min(limit ?? MAX_DEPTH, MAX_DEPTH);
     let bars;
     try {
@@ -75,11 +76,11 @@ export class TTFeed {
     if (vr && vr.to != null) {
       viewportBars = vr.from != null ? Math.ceil((vr.to - vr.from) / span) + 1 : 0;
       storeTo = vr.to + Math.max(depth - viewportBars, 0) * span;
-      storeFrom = storeTo - (depth - 1) * span;
     } else {
       storeTo = last;
-      storeFrom = storeTo - (depth - 1) * span;
     }
+    if (Number.isFinite(this.app.replayEndTs)) storeTo = Math.min(storeTo, this.app.replayEndTs - 1);
+    storeFrom = storeTo - (depth - 1) * span;
     let bars = await this._slice(storeFrom, storeTo, depth, span);
     if (span === 60_000 && viewportBars > 0 && depth > viewportBars) {
       const split = bars.findLastIndex(bar => bar.timestamp <= vr.to) + 1;

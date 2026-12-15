@@ -1,6 +1,35 @@
 // Local exam summaries use booked P&L only. Open-position price fluctuations
 // are intentionally excluded because a historical snapshot may be stale.
+import { pfDailyProfits, pfEasternTime, pfTradingDay } from './propFirm.js';
+
 const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
+
+export const pfAccountCode = id => `PF-${id.replace(/^PF-/i, '').slice(0, 8).toUpperCase()}`;
+
+export function pfPassDate(record) {
+  if (Number.isFinite(record.completedAt)) return { date: localDate.format(record.completedAt), dateLabel: '通过日期' };
+  const { finishedAt, cursor } = record.account.exam;
+  return { date: pfEasternTime(finishedAt ?? cursor).day, dateLabel: '回放通过日期（ET）' };
+}
+
+export function pfTradeDays(trades, pos) {
+  const timestamps = trades.flatMap(trade => [trade.openTs, trade.closeTs]);
+  if (pos) timestamps.push(pos.openTs);
+  return new Set([...new Set(timestamps.filter(Number.isFinite))].map(pfTradingDay)).size;
+}
+
+export function pfCertificate(record) {
+  const { exam, equity, realized, trades } = record.account;
+  if (exam.status !== 'passed') return null;
+  const balance = round(equity + realized);
+  const bestDay = Math.max(0, ...Object.values(pfDailyProfits(exam, balance)));
+  return {
+    id: record.id, accountCode: pfAccountCode(record.id), serial: `TT-${record.id.toUpperCase()}`,
+    ...pfPassDate(record), realized, balance, tradingDays: pfTradeDays(trades),
+    bestDayShare: realized > 0 && bestDay > 0 ? bestDay / realized : null
+  };
+}
 
 export function filterExams(records, { status = 'all', contract = 'all', tag = '' } = {}) {
   const query = String(tag).trim().toLocaleLowerCase();

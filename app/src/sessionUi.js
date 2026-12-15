@@ -11,12 +11,17 @@ import { fmtPrice } from './instruments.js';
 import { TradeSim } from './trade.js';
 import { PropFirmTrade } from './propFirmTrade.js';
 import { FuturesTrade } from './futuresTrade.js';
+import { backtestSetupUrl, sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
+import { sessionReplayDay } from './replayModes.js';
+import { cancelOrderConfirmation } from './trade-ui.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
 let $ = (id) => document.getElementById(id);
 let store = null;
 let enableReplay = null;
+let goHome = null;
+let finishDayBacktest = null;
 let MB = (n) => +(n / 1048576).toFixed(1);
 
 export function initSessionUi(deps) {
@@ -24,6 +29,8 @@ export function initSessionUi(deps) {
   if (deps.$) $ = deps.$;
   if (deps.store) store = deps.store;
   if (deps.applyReplayMode) enableReplay = deps.applyReplayMode;
+  if (deps.goHome) goHome = deps.goHome;
+  if (deps.finishDayBacktest) finishDayBacktest = deps.finishDayBacktest;
   if (deps.MB) MB = deps.MB;
 }
 
@@ -36,6 +43,7 @@ export {
 
 async function activateAccount(ses, { price = null } = {}) {
   await state._tradeSave;
+  cancelOrderConfirmation();
   let trade = state.trade;
   if (!trade) return;
   state._restoringTrade = true;
@@ -117,9 +125,9 @@ async function branchSession(from, to) {
   await renderSession();
 }
 
-async function ensureSession(symbol) {
-  const id = await store.activeId();
-  let ses = id ? await store.get(id) : null;
+async function ensureSession(symbol, selected = null) {
+  const id = selected ? null : await store.activeId();
+  let ses = selected ?? (id ? await store.get(id) : null);
   if (!ses || ses.symbol !== symbol) ses = await store.create({ symbol });
   state.session = ses;
   await activateAccount(ses);
@@ -206,6 +214,11 @@ async function renderSessionList() {
       await state._tradeSave;
       const full = await store.get(s.id);
       if (!full) return;
+      if (goHome && (state._dayWindow || sessionReplayDay(full))) {
+        if (full.endedAt != null) await goHome(sessionReportUrl(full.id));
+        else if (full.id !== state.session?.id) await goHome(sessionChartUrl(full.id));
+        return;
+      }
       if (full.profileId && full.profileId !== state.profile?.id) { const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return; }
       state._backtestReady = false;
       if (full.isolatedDrawings) $('chart').style.visibility = 'hidden';
@@ -268,6 +281,7 @@ function wireSession() {
 
   $('sessNew').onclick = async () => {
     if (!state.profile) return;
+    if (state._dayWindow && goHome) return goHome(backtestSetupUrl(state.replayCfg.kind, state.profile.id));
     state.replay?.pause?.();
     await state.replay?._currentStep;
     await state._tradeSave;
@@ -282,6 +296,11 @@ function wireSession() {
   $('sessEnd').onclick = async () => {
     const session = state.session, trade = state.trade;
     if (!session || session.endedAt != null || $('sessEnd').disabled) return;
+    if (state._dayWindow && finishDayBacktest) {
+      state.replay?.pause?.();
+      await state.replay?._currentStep;
+      return finishDayBacktest();
+    }
     $('sessEnd').disabled = true;
     state.replay?.pause?.();
     if (trade) trade.readOnly = true;
