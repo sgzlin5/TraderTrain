@@ -21,7 +21,7 @@
 <main class="reg-main">
   <header class="reg-head">
     <h1 id="regTitle">登录 · TraderTrain</h1>
-    <p class="reg-sub">登录或注册账号以使用本应用。同一账号可在多台设备登录。</p>
+    <p class="reg-sub">登录或注册账号以使用本应用；离线机器可用发码机注册码激活纯离线本地模式。</p>
   </header>
 
   <p id="regBanner" class="reg-banner" role="status" hidden></p>
@@ -55,10 +55,28 @@
     <p class="reg-hint">租约会在联网时自动续期；账号到期后需管理员延长有效期。</p>
   </section>
 
+  <section id="regOfflineLogged" class="reg-card reg-ok reg-offline" hidden>
+    <div class="reg-row-head">
+      <h2>纯离线本地模式</h2>
+      <button id="regOffLogout" type="button" class="reg-btn ghost sm">退出离线授权</button>
+    </div>
+    <dl class="reg-meta">
+      <div><dt>授权编号</dt><dd id="regOffSid">—</dd></div>
+      <div><dt>授权名称</dt><dd id="regOffName">—</dd></div>
+      <div><dt>授权有效期至</dt><dd id="regOffExp">—</dd></div>
+      <div><dt>本机申请码</dt><dd id="regOffDevice">—</dd></div>
+    </dl>
+    <p class="reg-hint">离线授权仅在本机有效：每日一题与每日排行榜不可用；回放、回测、PF 考试及其他本地功能正常使用。</p>
+    <div class="reg-actions">
+      <a id="regOffEnter" class="reg-btn primary" href="/app/dashboard.html">进入控制台</a>
+    </div>
+  </section>
+
   <section id="regAuth" class="reg-card">
-    <div class="reg-tabs" role="tablist" aria-label="登录或注册">
+    <div class="reg-tabs" role="tablist" aria-label="登录、注册或离线激活">
       <button type="button" id="tabLogin" class="reg-tab active" role="tab" aria-selected="true">登录</button>
       <button type="button" id="tabRegister" class="reg-tab" role="tab" aria-selected="false">注册</button>
+      <button type="button" id="tabOffline" class="reg-tab" role="tab" aria-selected="false">离线模式</button>
     </div>
 
     <form id="loginForm" class="reg-form" autocomplete="on">
@@ -110,6 +128,19 @@
         <button id="registerSubmit" type="submit" class="reg-btn primary">注册并登录</button>
       </div>
       <p id="registerMessage" class="reg-message" role="status" hidden></p>
+    </form>
+
+    <form id="offlineForm" class="reg-form" autocomplete="off" hidden>
+      <p class="reg-hint reg-offline-intro">纯离线本地模式：无需联网登录。复制本机申请码发给发码机，将生成的注册码粘贴到下方即可激活本机。</p>
+      <div class="reg-field">
+        <label for="offlineCode">离线注册码</label>
+        <input id="offlineCode" name="offlineCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="TT1.…">
+      </div>
+      <div class="reg-actions">
+        <button id="offlineSubmit" type="submit" class="reg-btn primary">激活离线模式</button>
+      </div>
+      <p id="offlineMessage" class="reg-message" role="status" hidden></p>
+      <p class="reg-hint">离线授权绑定本机申请码，只能在发码机验证过的这台电脑上使用。</p>
     </form>
   </section>
 

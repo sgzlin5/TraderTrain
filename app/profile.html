@@ -28,6 +28,22 @@
   <p class="db-sub" id="profSub">管理昵称、头像与账号信息。</p>
   <p id="profBanner" class="prof-banner" role="status" hidden></p>
 
+  <section id="profOfflineCard" class="prof-card" hidden>
+    <h2>纯离线本地模式</h2>
+    <p class="prof-hint">本机已通过发码机离线授权。每日一题与每日排行榜不可用，回放、回测、PF 考试及其他本地功能正常使用。</p>
+    <dl class="prof-meta">
+      <div><dt>授权编号</dt><dd id="profOffSid">—</dd></div>
+      <div><dt>授权名称</dt><dd id="profOffName">—</dd></div>
+      <div><dt>授权有效期至</dt><dd id="profOffExp">—</dd></div>
+      <div><dt>本机申请码</dt><dd id="profOffDevice">—</dd></div>
+    </dl>
+    <div class="prof-actions">
+      <a class="prof-btn primary" href="dashboard.html">进入控制台</a>
+      <button id="profOffLogout" class="prof-btn ghost" type="button">退出离线授权</button>
+    </div>
+    <p id="profOffMsg" class="prof-msg" role="status" hidden></p>
+  </section>
+
   <section id="profCard" class="prof-card" hidden>
     <div class="prof-head">
       <button id="profAvatarPreview" class="prof-avatar" type="button" title="更换头像" aria-label="更换头像">

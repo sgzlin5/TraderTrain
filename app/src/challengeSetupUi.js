@@ -6,6 +6,7 @@ import { getProfiles, kvGet } from './db.js';
 import { BarSource } from './source.js';
 import { createButton, uiEnabled } from './uiKit.js';
 import { fetchLeaderboard } from './leaderboard.js';
+import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 
 export const CHALLENGE_LAUNCH_KEY = 'tt:challenge-launch';
 export const CHALLENGE_LAUNCH_ERROR = 'tt:challenge-launch-error';
@@ -60,15 +61,33 @@ export function mountChallengeSetup(root) {
   const selectedSymbol = () => symbols.querySelector(':checked')?.value || '';
   let profiles = [], version = 0;
   let dailyPlayed = false;
+  let offlineMode = false;
 
   const dailyButton = actionButton('dbChallengeDailyStart', '开始今天这局', 'daily', $('dbChallengeDailyActions'));
   const randomButton = actionButton('dbChallengeRandomStart', '抽一题', 'random', $('dbChallengeRandomActions'));
   const isCurrent = attempt => attempt === version;
   const setEnabled = enabled => {
     symbols.disabled = randomButton.disabled = !enabled;
+    if (offlineMode) {
+      dailyButton.disabled = true;
+      dailyButton.textContent = '离线模式不可用';
+      return;
+    }
     dailyButton.disabled = !enabled || dailyPlayed;
     dailyButton.textContent = dailyPlayed ? '今日已挑战' : '开始今天这局';
   };
+
+  function applyOfflineUi() {
+    if (!offlineMode) return;
+    const dailyRow = root.querySelector('[aria-labelledby="dbChallengeDailyTitle"]');
+    dailyRow?.classList.add('offline-disabled');
+    const desc = dailyRow?.querySelector('p');
+    if (desc) desc.textContent = '纯离线本地模式不可用，联网登录账号后可用。';
+    dailyButton.disabled = true;
+    dailyButton.textContent = '离线模式不可用';
+    const board = $('dbLeaderboard');
+    if (board) board.hidden = true;
+  }
 
   function actionButton(id, text, mode, container) {
     const button = uiEnabled ? createButton({ text, size: 'sm', variant: 'default' }).el : document.createElement('button');
@@ -110,8 +129,12 @@ export function mountChallengeSetup(root) {
     $('dbChallengeNoData').hidden = true;
     say('正在读取本地行情…');
     try {
-      const [saved, history] = await Promise.all([getProfiles(), loadChallengeHistory(kvGet)]);
+      const [saved, history, lic] = await Promise.all([
+        getProfiles(), loadChallengeHistory(kvGet), fetchLicenseStatus().catch(() => null),
+      ]);
       if (!isCurrent(attempt)) return;
+      offlineMode = isOfflineStatus(lic);
+      applyOfflineUi();
       const today = dayKeyNow();
       dailyPlayed = history.some(entry => entry?.mode === 'daily' && (entry.issueDay || entry.day) === today);
       profiles = saved.filter(p => p?.symbol && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last > p.first)
@@ -133,8 +156,8 @@ export function mountChallengeSetup(root) {
       globalThis.sessionStorage.removeItem(CHALLENGE_LAUNCH_ERROR);
       say(error || '', !!error);
       setEnabled(profiles.length > 0);
-      // 服务端状态以服务端为准（解锁测试/跨设备时不受本地成绩限制）；离线才退回本地判断；不阻塞随机一题
-      void fetchDailyStatus().then(dailyStatus => {
+      // 服务端状态以服务端为准（解锁测试/跨设备时不受本地成绩限制）；纯离线模式不查询远端
+      if (!offlineMode) void fetchDailyStatus().then(dailyStatus => {
         if (!isCurrent(attempt)) return;
         dailyPlayed = Boolean(dailyStatus?.attempted);
         setEnabled(profiles.length > 0);
@@ -151,6 +174,12 @@ export function mountChallengeSetup(root) {
   let lbScope = 'day', lbAttempt = 0;
   const fmtSignedR = r => Number.isFinite(r) ? `${r >= 0 ? '+' : ''}${r.toFixed(2)}R` : '—';
   async function loadLeaderboard(scope = lbScope) {
+    if (offlineMode) {
+      lbStatus.hidden = false;
+      lbStatus.classList.remove('db-new-error');
+      lbStatus.textContent = '纯离线本地模式不可用每日排行榜。';
+      return;
+    }
     lbScope = scope;
     const attempt = ++lbAttempt;
     document.querySelectorAll('.db-lb-tab').forEach(btn => {
@@ -241,6 +270,7 @@ export function mountChallengeSetup(root) {
 
   async function launch(mode) {
     if (!profiles.length) return;
+    if (mode === 'daily' && offlineMode) { say('纯离线本地模式不可用每日一题，联网登录账号后可用。', true); return; }
     if (mode === 'daily') {
       if (dailyButton.disabled || dailyPlayed) { say('今日挑战已挑战过，明天再来。', true); return; }
       return launchDaily();
@@ -268,6 +298,5 @@ export function mountChallengeSetup(root) {
   }
   window.addEventListener('pagehide', () => { version++; });
   window.addEventListener('pageshow', event => { if (event.persisted) load(++version); });
-  load(++version);
-  void loadLeaderboard('day');
+  void load(++version).then(() => { if (!offlineMode) void loadLeaderboard('day'); });
 }

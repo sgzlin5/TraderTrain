@@ -196,13 +196,51 @@ class StaticGateTests(unittest.TestCase):
         st, _, b = self.request("GET", "/api/health")
         self.assertEqual(json.loads(b)["token"], "test-token-123")
 
-    def test_local_license_apply_removed(self):
-        st, _, b = self.request("POST", "/api/license/apply",
-                                headers={"Content-Type": "application/json",
-                                         "Origin": f"http://127.0.0.1:{self.port}"},
-                                body=b"{}")
-        self.assertEqual(st, 410)
-        self.assertEqual(json.loads(b)["error"], "local_license_removed")
+    def test_offline_local_mode_apply_and_limits(self):
+        seed, pub = lg.generate_keypair()
+        old_keys = lg.PUBLIC_KEYS
+        lg.PUBLIC_KEYS = {**old_keys, lg.OFFLINE_KID: pub}
+        origin = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
+        try:
+            fp = lg.fingerprint_code()
+            # 申请码不匹配的注册码必须拒绝
+            wrong_payload = lg.build_payload("off-wrong", "别机", lg.fingerprint_code(seed="other-machine"), kid=lg.OFFLINE_KID)
+            wrong_code = lg.encode_license(wrong_payload, seed)
+            st, _, b = self.request("POST", "/api/license/apply", headers=origin,
+                                    body=json.dumps({"code": wrong_code}).encode())
+            self.assertEqual(st, 400)
+            self.assertEqual(json.loads(b)["error"], "device")
+
+            payload = lg.build_payload("off-000001", "离线测试机", fp, kid=lg.OFFLINE_KID)
+            code = lg.encode_license(payload, seed)
+            st, _, b = self.request("POST", "/api/license/apply", headers=origin,
+                                    body=json.dumps({"code": code}).encode())
+            self.assertEqual(st, 200)
+            obj = json.loads(b)
+            self.assertTrue(obj["ok"])
+            self.assertTrue(obj["licensed"])
+            self.assertTrue(obj["offline"])
+            self.assertEqual(obj["mode"], "offline")
+            self.assertIsNone(obj["user"])
+            self.assertEqual(obj["license"]["sid"], "off-000001")
+
+            st, _, b = self.request("GET", "/api/license/status")
+            self.assertTrue(json.loads(b)["offline"])
+            # 纯离线本地模式只禁用每日题面与排行榜
+            for path in ("/api/cloud/daily-question", "/api/cloud/daily-status", "/api/leaderboard?scope=day"):
+                st, _, b = self.request("GET", path)
+                self.assertEqual(st, 403, path)
+                self.assertEqual(json.loads(b)["error"], "offline_unavailable", path)
+            for path in ("/api/cloud/daily-start", "/api/scores"):
+                st, _, b = self.request("POST", path, headers=origin, body=b"{}")
+                self.assertEqual(st, 403, path)
+                self.assertEqual(json.loads(b)["error"], "offline_unavailable", path)
+            # 本地行情接口仍可用
+            st, _, _ = self.request("GET", "/api/instruments")
+            self.assertEqual(st, 200)
+        finally:
+            lg.PUBLIC_KEYS = old_keys
+            lg.clear_license(self.srv.license_home)
 
     def test_auth_post_requires_origin(self):
         st, _, _ = self.request("POST", "/api/auth/login",

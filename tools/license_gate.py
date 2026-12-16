@@ -165,10 +165,23 @@ def generate_keypair():
 # ---------------------------------------------------------------- 公钥（按 kid）
 
 KID = "s1"
+OFFLINE_KID = "k1"
 # ECS 账号中心签发租约用的公钥（kid=s1）；私钥只在 ECS 上，绝不入库/进 exe。
+# 离线注册码由本机发码机（kid=k1）签发；私钥只在本机 %LOCALAPPDATA%\TraderTrain-issuer，不入库/进 exe。
 PUBLIC_KEYS = {
     "s1": "rYhnx7fCYt6vJHgi5N5f6JrrVnCS6CH22mTE1WgAAIY",
+    "k1": "JzeFXTFchgXF7wlpelTfuphq-tPPz_RfehdPc6s2HEU",
 }
+
+
+def is_offline_payload(payload):
+    """离线发码机签发的注册码（kid=k1）代表纯离线本地模式。"""
+    return isinstance(payload, dict) and payload.get("kid") == OFFLINE_KID
+
+
+def is_offline_code(code, expect_fp=None, now=None):
+    res = verify_code(code, expect_fp=expect_fp, now=now) if isinstance(code, str) and code else {"ok": False}
+    return bool(res.get("ok") and is_offline_payload(res.get("payload")))
 
 
 # ---------------------------------------------------------------- 编码 / 校验

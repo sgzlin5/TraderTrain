@@ -64,6 +64,21 @@ function paintAvatar(user) {
 function render(status) {
   const banner = $('profBanner');
   const card = $('profCard');
+  const offCard = $('profOfflineCard');
+  const isOffline = !!status.licensed && (status.offline === true || status.mode === 'offline' || String(status.license?.kid || '') === 'k1');
+  if (isOffline) {
+    const license = status.license || {};
+    banner.hidden = true;
+    card.hidden = true;
+    offCard.hidden = false;
+    $('profSub').textContent = '纯离线本地模式已激活。';
+    $('profOffSid').textContent = license.sid || '—';
+    $('profOffName').textContent = license.name || '—';
+    $('profOffExp').textContent = license.exp ? fmtExp(license.exp) : '永久';
+    $('profOffDevice').textContent = status.deviceCode || '—';
+    return;
+  }
+  offCard.hidden = true;
   if (!status.licensed || !status.user) {
     card.hidden = true;
     banner.hidden = false;
@@ -245,6 +260,17 @@ $('profLogout').addEventListener('click', async () => {
     $('profBanner').hidden = false;
     $('profBanner').className = 'prof-banner error';
     $('profBanner').textContent = `退出登录失败：${e.message || e}`;
+  }
+});
+
+$('profOffLogout').addEventListener('click', async () => {
+  const msg = $('profOffMsg');
+  setMessage(msg, '正在退出离线授权…');
+  try {
+    await postJson('/api/auth/logout', {});
+    location.assign('register.html');
+  } catch (e) {
+    setMessage(msg, e.message || String(e), 'error');
   }
 });
 
