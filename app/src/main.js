@@ -505,6 +505,25 @@ async function closeTab(id) {
   return true;
 }
 
+/** 顶栏标签 ✕：关闭当前图表 TAB；只有一个时关闭工作区回首页；挑战模式退出回挑战页。 */
+async function closeActiveChartTab() {
+  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation) {
+    updateStatus('请等待当前操作完成');
+    return false;
+  }
+  if (state.pfController) { updateStatus('请先退出考试画面'); return false; }
+  if (state._standalone?.kind === 'challenge') {
+    try { state.replay?.pause(); } catch {}
+    location.assign('challenge.html');
+    return true;
+  }
+  if (state.challenge?.active) { updateStatus('请先结束挑战'); return false; }
+  if (state.tabs.length > 1) return closeTab(state.activeTab);
+  if (!state.activeTab) return false;
+  await goHome('dashboard.html');
+  return true;
+}
+
 /** 关闭指标库（✕ / Esc / 再次点按钮都走这里） */
 function closeIndicatorPanel() {
   const el = $('indicatorPanel');
@@ -3171,7 +3190,7 @@ async function boot() {
   window.__TT_LOAD_PROFILE__ = (p) => loadProfile(p);   // 自检可切换档案
   window.__TT_RENDER_IND__ = () => renderIndicatorPanel();   // 调试/自检用
   startBuildWatch();
-  try { initDesk({ state, $, logErr }); } catch (e) { logErr('desk:init', e); }
+  try { initDesk({ state, $, logErr, closeActiveTab: closeActiveChartTab }); } catch (e) { logErr('desk:init', e); }
   try { wireReplayModes(); } catch (e) { logErr('replayModes:init', e); }
   try { wireJumpPop(); } catch (e) { logErr('jump:init', e); }
   try { initReport({ state, $, logErr, openPfPreview }); } catch (e) { logErr('report:init', e); }
