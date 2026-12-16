@@ -17,11 +17,16 @@ TraderTrain — third-party notices
 
 3. LuxAlgo 公开 Pine 指标源码（与本项目自有代码分开授权）
    CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
-   作者：LuxAlgo。保留脚本原始文件头与署名；本项目未修改下列源码。
+   作者：LuxAlgo。保留脚本原始文件头与署名；除下文标明的兼容性适配外，本项目未修改下列源码。
    - app/fixtures/luxalgo-smart-money-concepts.pine（Smart Money Concepts 原版）
      来源：https://www.luxalgo.com/library/indicator/smart-money-concepts-smc/
    - app/fixtures/luxalgo-structure-trend-dashboard.pine（Structure & Trend Dashboard）
      来源：https://www.luxalgo.com/library/indicator/structure-trend-dashboard/
+   - app/fixtures/luxalgo-ict-concepts.pine（ICT Concepts 原版）
+     来源：https://www.luxalgo.com/library/indicator/ict-concepts/
+   - app/fixtures/luxalgo-ict-unicorn-model.pine（ICT Unicorn Model 原版）
+     来源：https://www.luxalgo.com/library/indicator/ict-unicorn-model/
+     改动：仅将 UDT 字段历史引用（firstBl.active[1] / TsL[1] 等）改为上一根快照变量，以兼容 Vela/PineTS 运行时；其余逻辑保持原样。
    LuxAlgo 的代码许可说明：https://www.luxalgo.com/library/license/
    非商业自用与商业/付费产品嵌入并非同一授权；商用前需另行取得许可。
    修改脚本时应按原许可标注改动，并遵守相同方式共享条款。

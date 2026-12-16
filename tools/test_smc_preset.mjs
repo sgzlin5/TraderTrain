@@ -24,10 +24,29 @@ test('the official preset is fetched lazily as a separately licensed Pine script
   assert.deepEqual(entry, { id: LUX_SMC_ID, name: 'Smart Money Concepts (LuxAlgo 原版)', src: script, overlay: true });
 });
 
-test('SMC catalog presents only the official LuxAlgo Pine preset', () => {
+test('the two ICT presets are fetched with their own licensed Pine files', async () => {
+  const { loadSmcPreset } = await import('../app/src/smcPreset.js');
+  for (const [id, file, name] of [
+    ['LUX_ICT_CONCEPTS', 'luxalgo-ict-concepts.pine', 'ICT Concepts (LuxAlgo 原版)'],
+    ['LUX_ICT_UNICORN', 'luxalgo-ict-unicorn-model.pine', 'ICT Unicorn Model (LuxAlgo 原版)']
+  ]) {
+    const script = `// CC BY-NC-SA 4.0 © LuxAlgo\n//@version=6\nindicator(${JSON.stringify(name)})`;
+    let requested = '';
+    const entry = await loadSmcPreset(id, async url => {
+      requested = String(url);
+      return { ok: true, text: async () => script };
+    });
+    assert.match(requested, new RegExp(`fixtures/${file.replace('.', '\\.')}$`));
+    assert.deepEqual(entry, { id, name, src: script, overlay: true });
+  }
+});
+
+test('SMC catalog presents the official LuxAlgo Pine presets', () => {
   const smc = builtinList().filter(item => item.cat === 'smc');
-  assert.deepEqual(smc.map(item => item.name), ['LUX_SMC']);
-  assert.equal(smc[0].pine, true);
+  assert.deepEqual(smc.map(item => item.name), ['LUX_SMC', 'LUX_ICT_CONCEPTS', 'LUX_ICT_UNICORN']);
+  assert.ok(smc.every(item => item.pine === true));
+  assert.ok(smc.some(item => item.label.includes('ICT Concepts')));
+  assert.ok(smc.some(item => item.label.includes('ICT Unicorn Model')));
 });
 
 test('a mixed template restores the saved Pine source and parameters through the Pine manager', async () => {

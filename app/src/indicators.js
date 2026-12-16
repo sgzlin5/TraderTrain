@@ -1,5 +1,5 @@
 import { kvGet, kvSet } from './db.js';
-import { LUX_SMC_ID, loadLuxSmc } from './smcPreset.js';
+import { SMC_PRESETS, SMC_PRESET_BY_ID, loadSmcPreset } from './smcPreset.js';
 import { libList, loadPineApplied } from './pine.js';
 import { CUSTOM_META } from './customIndicators.js';
 import { OSC_META } from './oscIndicators.js';
@@ -106,9 +106,10 @@ export function builtinList() {
     list.push({ name, label: m.label, overlay: m.overlay !== false, cat: catMap[m.cat] || 'key',
       desc: m.desc, custom: true, rate: RATE[name] ?? 4 });
   }
-  list.push({ name: LUX_SMC_ID, label: 'Smart Money Concepts (LuxAlgo 原版)', overlay: true,
-    cat: 'smc', desc: 'LuxAlgo 官方公开的 Pine v6 脚本 · BOS / CHoCH / OB / FVG',
-    pine: true, rate: 4.5 });
+  for (const preset of SMC_PRESETS) {
+    list.push({ name: preset.id, label: preset.label, overlay: true,
+      cat: 'smc', desc: preset.desc, pine: true, rate: preset.rate });
+  }
   return list;
 }
 
@@ -156,9 +157,10 @@ export async function applyCombo(chart, combo, pine) {
     const candidates = new Map([...library, ...saved, ...pine.appliedRecords()].map(script => [`PINE_${script.id}`, script]));
     for (const name of legacy) {
       const entry = candidates.get(name);
+      const presetId = name.startsWith('PINE_') ? name.slice(5) : null;
       if (entry?.src) scripts.set(name, entry);
-      else if (name === `PINE_${LUX_SMC_ID}`) {
-        try { scripts.set(name, await loadLuxSmc()); } catch {}
+      else if (presetId && SMC_PRESET_BY_ID[presetId]) {
+        try { scripts.set(name, await loadSmcPreset(presetId)); } catch {}
       }
     }
   }
