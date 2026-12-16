@@ -24,21 +24,36 @@ export function mountPfSetup(root) {
           <div><dt>盈利一致性</dt><dd>40%</dd></div><div><dt>最大仓位</dt><dd id="dbPfSize">4 手</dd></div></dl>
       </section>
       <form class="db-new-fields db-pf-form db-section" id="dbPfForm" aria-labelledby="dbPfSetupTitle">
-        <h2 id="dbPfSetupTitle">考试设置</h2>
+        <header class="db-pf-form-head">
+          <div>
+            <span class="db-pf-eyebrow">EVALUATION SETUP</span>
+            <h2 id="dbPfSetupTitle">考试设置</h2>
+            <p>选择考核方式与起点参考行情，领取后立即生效。</p>
+          </div>
+        </header>
         <fieldset class="db-pf-fields" id="dbPfSettings" disabled>
           <fieldset class="db-pf-modes"><legend>考核方式</legend>
-            <label class="db-pf-option"><input type="radio" name="pfMode" value="random" checked><span><strong>随机模式</strong><small>随机选择一个有行情的交易日，从当天第一根可用 K 线起连续回放。</small></span></label>
-            <label class="db-pf-option"><input type="radio" name="pfMode" value="range"><span><strong>区间模式</strong><small>自行指定起止日期，区间至少一年。</small></span></label>
+            <div class="db-pf-mode-grid">
+              <label class="db-pf-option"><input type="radio" name="pfMode" value="random" checked><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>随机模式</strong><em>推荐</em></span><small>随机选择一个有行情的交易日，从当天第一根可用 K 线起连续回放。</small></span></label>
+              <label class="db-pf-option"><input type="radio" name="pfMode" value="range"><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>区间模式</strong></span><small>自行指定起止日期，区间至少一年。</small></span></label>
+            </div>
           </fieldset>
-          <label>起点参考行情<select id="dbPfSymbol" required></select><small id="dbPfCoverage"></small></label>
-          <div class="db-new-grid" id="dbPfRange" hidden>
+          <div class="db-pf-field">
+            <div class="db-pf-field-head">
+              <label for="dbPfSymbol">起点参考行情</label>
+              <small class="db-pf-coverage" id="dbPfCoverage"></small>
+            </div>
+            <select id="dbPfSymbol" required></select>
+          </div>
+          <div class="db-new-grid db-pf-range" id="dbPfRange" hidden>
             <label>开始日期（纽约时间 ET）<input id="dbPfStart" type="date"></label>
             <label>结束日期（纽约时间 ET）<input id="dbPfEnd" type="date"></label>
           </div>
           <label class="db-new-micro"><input id="dbPfMicro" type="checkbox"><span><strong>Micro 微型合约</strong><small id="dbPfContract"></small></span></label>
-          <label>策略标签（选填）<input id="dbPfTag" maxlength="80" placeholder="例如：开盘突破"></label>
+          <label class="db-pf-tag-field"><span>策略标签 <em>选填</em></span><input id="dbPfTag" maxlength="80" placeholder="例如：开盘突破"></label>
         </fieldset>
         <footer class="db-new-actions">
+          <p class="db-pf-footnote">领取后账户不可重置，请确认规则后继续。</p>
           <button type="submit" id="dbPfSubmit" disabled>领取考试号</button>
         </footer>
       </form>
