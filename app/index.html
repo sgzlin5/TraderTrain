@@ -591,9 +591,9 @@
     <p class="ind-set-hint" id="indSetParamsHint">多个参数用逗号分隔；均线填一个数就只画一条线。</p>
   </section>
   <section class="ind-set-body" id="indSetPineBox" hidden>
-    <h3>脚本参数 <small id="indSetPineSrc"></small></h3>
+    <h3><span id="indSetInputsTitle">脚本参数</span> <small id="indSetPineSrc"></small></h3>
     <div id="indSetInputs" class="ind-set-inputs"></div>
-    <p class="ind-set-hint">来自脚本里的 <code>input.*</code> 声明；改完点「应用」重算。留空表示用脚本默认值。</p>
+    <p class="ind-set-hint" id="indSetInputsHint">来自脚本里的 <code>input.*</code> 声明；改完点「应用」重算。留空表示用脚本默认值。</p>
   </section>
   <section class="ind-set-body">
     <h3>线条</h3>
@@ -621,32 +621,39 @@
     </div>
     <button id="closeIndicator" class="ind-x" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 2.6 L9.4 9.4 M9.4 2.6 L2.6 9.4"></path></svg></button>
   </header>
-  <div class="ind-body">
-    <div class="ind-search-row">
-      <label class="ind-find">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="M10.4 10.4 L14 14"></path></svg>
-        <input id="indSearch" placeholder="搜索全部内置指标，如 EMA、均线">
-      </label>
-      <button aria-label="刷新指标列表" id="indRefresh" class="ind-btn" title="刷新指标列表">刷新</button>
-    </div>
-    <div class="ind-meta">
-      <span class="ind-meta-txt">当前分类 · <b id="indTotal">0</b> 个指标</span>
-      <button id="indSaveCombo" class="ind-btn">保存当前组合</button>
-    </div>
-    <div id="indComboForm" class="ind-combo-form" hidden>
-      <input id="indComboName" placeholder="组合名称，如 日内关键位" maxlength="20">
-      <button id="indComboOk" class="ind-btn">保存</button>
-      <button id="indComboCancel" class="ind-btn ghost">取消</button>
-    </div>
-    <div class="ind-cats" id="indCats"></div>
-    <p class="ind-caption">当前目标：主盘 · <b id="indPeriod">1m</b> · 收藏保存在本机浏览器中。</p>
-    <button id="indNewPine" class="ind-wide" hidden>新建 Pine 指标</button>
-    <div id="indList" class="ind-list"></div>
-    <div id="indPineFoot" class="ind-foot" hidden>
-      <p class="ind-foot-note">从图表移除后仍保留在库中。Pine 脚本只存在本机浏览器里。</p>
-      <div class="ind-info">
-        <span class="ind-info-ico">i</span>
-        <span id="indInfoText">当前数据源没有成交量/逐笔：依赖它们的脚本只能部分显示。</span>
+  <div class="ind-shell">
+    <aside class="ind-side">
+      <div class="ind-side-cap">INDICATORS</div>
+      <nav class="ind-cats" id="indCats" aria-label="指标分类"></nav>
+    </aside>
+    <div class="ind-main">
+      <div class="ind-body">
+        <div class="ind-search-row">
+          <label class="ind-find">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="M10.4 10.4 L14 14"></path></svg>
+            <input id="indSearch" placeholder="搜索 Vela / 本地指标，如 RSI、均线、VWAP">
+          </label>
+          <button aria-label="刷新指标列表" id="indRefresh" class="ind-btn" title="刷新指标列表">刷新</button>
+        </div>
+        <div class="ind-meta">
+          <span class="ind-meta-txt">当前分类 · <b id="indTotal">0</b> 个指标</span>
+          <button id="indSaveCombo" class="ind-btn">保存当前组合</button>
+        </div>
+        <div id="indComboForm" class="ind-combo-form" hidden>
+          <input id="indComboName" placeholder="组合名称，如 日内关键位" maxlength="20">
+          <button id="indComboOk" class="ind-btn">保存</button>
+          <button id="indComboCancel" class="ind-btn ghost">取消</button>
+        </div>
+        <p class="ind-caption">当前目标：主盘 · <b id="indPeriod">1m</b> · 收藏保存在本机浏览器中。</p>
+        <button id="indNewPine" class="ind-wide" hidden>新建 Pine 指标</button>
+        <div id="indList" class="ind-list"></div>
+        <div id="indPineFoot" class="ind-foot" hidden>
+          <p class="ind-foot-note">从图表移除后仍保留在库中。Pine 脚本只存在本机浏览器里。</p>
+          <div class="ind-info">
+            <span class="ind-info-ico">i</span>
+            <span id="indInfoText">当前数据源没有成交量/逐笔：依赖它们的脚本只能部分显示。</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>

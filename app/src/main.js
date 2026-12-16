@@ -115,7 +115,7 @@ const state = {
   manifest: null, profiles: [], profile: null, importing: null, replayCfg: normalizeReplayCfg({}),
   trade: null, marks: [],
   session: null, sessions: [], pineEntry: null, prevPos: null,
-  layout: normalize(null), theme: 'dark', indCat: 'key', indQuery: '', layoutPanes: 1,
+  layout: normalize(null), theme: 'dark', indCat: 'vela-all', indQuery: '', layoutPanes: 1,
   tools: null, drawStyles: null, selOverlay: null, drawTemplates: null,
   arq: null, store: null, indPrefs: {},
   workspace: null, wsLayout: '1', wsPeriods: null,
@@ -3053,7 +3053,7 @@ async function boot() {
   state.pineMap = await loadPineMap();
   state.indFavs = await loadFavs();
   state.indCombos = await loadCombos();
-  state.indCat = IND_CATS.some(c => c.key === state.indCat) ? state.indCat : 'key';
+  state.indCat = IND_CATS.some(c => c.key === state.indCat) ? state.indCat : 'vela-all';
   bindModifierKeys();
   wireModifierNudge();
   try { state.manifest = await loadManifest(); }

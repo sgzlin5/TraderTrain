@@ -11,7 +11,8 @@
 import { kvSet } from './db.js';
 import { indicatorPalette } from './chart.js';
 import {
-  builtinList, activeNames, toggleBuiltin, IND_CATS, LABELS as IND_LABELS,
+  builtinList, activeNames, toggleBuiltin, toggleNativeIndicator, IND_CATS, LABELS as IND_LABELS,
+  nativeMeta, isNativeIndicator,
   CUSTOM_META, saveIndPrefs, saveFavs,
   loadCombos, saveComboFromChart, applyCombo, removeCombo, OVERLAY_INDS,
 } from './indicators.js';
@@ -47,7 +48,7 @@ let _indSetName = null;
 let _indSetPineId = null;
 
 function indEntry(name) {
-  return (state.app?.chart?.getIndicators() || []).find(i => i.name === name);
+  return (state.app?.chart?.getIndicators() || []).find(i => i.name === name || i.nativeType === name);
 }
 
 function indParams(name) {
@@ -194,10 +195,85 @@ const transparentColor = (c) => !c || /rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)|t
 
 function toHex(c) {
   if (!c) return '#8adeff';
-  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)) return c.slice(0, 7);
   const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(c);
   if (!m) return '#8adeff';
   return '#' + [1, 2, 3].map(i => Number(m[i]).toString(16).padStart(2, '0')).join('');
+}
+
+/** 原生 Vela 指标：按 descriptor 的 inputsSchema 渲染参数表单 */
+function renderNativeSettings(entry, ind) {
+  const raw = ind?.raw;
+  let cur = {};
+  try { cur = typeof raw?.inputValues === 'function' ? (raw.inputValues() || {}) : (raw?.values || {}); } catch {}
+  const vals = { ...(entry.defaultInputs || {}), ...cur };
+  const schema = Array.isArray(entry.inputsSchema) ? entry.inputsSchema : [];
+  const box = $('indSetInputs');
+  if (!schema.length) {
+    box.innerHTML = '<p class="ind-set-hint">这个 Vela 原生指标没有可调参数。</p>';
+  } else {
+    box.innerHTML = schema.map((d, i) => {
+      const key = d.id || d.key || `p${i}`;
+      const def = d.default ?? (entry.defaultInputs || {})[key];
+      const v = vals[key] ?? def ?? '';
+      const id = `ni_${i}`;
+      const type = String(d.type || 'string').toLowerCase();
+      const safeKey = escapeHtml(key);
+      let ctl = '';
+      if (type === 'bool' || type === 'boolean') {
+        ctl = `<input type="checkbox" data-piname="${safeKey}" data-pitype="bool" id="${id}" ${v ? 'checked' : ''}>`;
+      } else if (type === 'int' || type === 'int64') {
+        ctl = `<input type="number" step="1" data-piname="${safeKey}" data-pitype="int" id="${id}" value="${escapeHtml(v)}" placeholder="${escapeHtml(def ?? '')}">`;
+      } else if (type === 'float' || type === 'number' || type === 'double') {
+        ctl = `<input type="number" step="any" data-piname="${safeKey}" data-pitype="float" id="${id}" value="${escapeHtml(v)}" placeholder="${escapeHtml(def ?? '')}">`;
+      } else if (type === 'color') {
+        const orig = String(v || def || '#8adeff');
+        const alpha = /^#[0-9a-f]{8}$/i.test(orig) ? orig.slice(7) : '';
+        ctl = `<input type="color" data-piname="${safeKey}" data-pitype="color" id="${id}" ${alpha ? `data-alpha="${alpha}"` : ''} value="${toHex(orig)}">`;
+      } else {
+        ctl = `<input type="text" data-piname="${safeKey}" data-pitype="string" id="${id}" value="${escapeHtml(v)}" placeholder="${escapeHtml(def ?? '')}">`;
+      }
+      const title = escapeHtml(d.title || key);
+      return `<div class="ind-set-in"><span title="${title}">${title}</span>${ctl}</div>`;
+    }).join('');
+  }
+  $('indSetLines').innerHTML = '<p class="ind-set-hint">Vela 原生指标的线条与显示由指标自带样式控制。</p>';
+}
+
+async function applyNativeSettings(name) {
+  const chart = state.app?.chart;
+  if (!chart || !isNativeIndicator(name)) return false;
+  const before = indEntry(name);
+  let base = {};
+  try { base = typeof before?.raw?.inputValues === 'function' ? (before.raw.inputValues() || {}) : {}; } catch {}
+  const inputs = { ...base, ...readPineInputs() };
+  const visible = $('indSetVisible').checked;
+  try { chart.overrideIndicator({ name, inputs, visible }); } catch (e) {
+    updateStatus(`指标 ${name} 更新失败：${e?.message || e}`, true);
+    return false;
+  }
+  await new Promise(resolve => setTimeout(resolve, 80));
+  const after = indEntry(name);
+  if (!after) { updateStatus(`指标 ${name} 更新失败`, true); return false; }
+  let actual = {};
+  try { actual = typeof after.raw?.inputValues === 'function' ? (after.raw.inputValues() || {}) : {}; } catch {}
+  const bad = Object.entries(inputs).filter(([k, v]) => {
+    if (!(k in actual)) return false;
+    const av = actual[k];
+    if (typeof v === 'number') return Math.abs(Number(av) - v) > 1e-9;
+    return String(av) !== String(v);
+  });
+  if (bad.length) {
+    updateStatus(`指标 ${name} 参数未生效：${bad.map(([k]) => k).join(', ')}`, true);
+    return false;
+  }
+  state.indPrefs = { ...(state.indPrefs || {}), [name]: { inputs, visible } };
+  await saveIndPrefs(state.indPrefs);
+  updateStatus(`指标 ${indLabel(name)} 已更新 · ${Object.keys(inputs).length} 个参数`);
+  refreshLegend();
+  renderIndicatorPanel();
+  closeIndSettings();
+  return true;
 }
 
 async function openIndSettings(name) {
@@ -209,6 +285,23 @@ async function openIndSettings(name) {
   const params = Array.isArray(ind.calcParams) ? ind.calcParams : [];
   $('indSetParams').value = params.join(', ');
   $('indSetVisible').checked = ind.visible !== false;
+
+  // Vela 原生指标：走 inputsSchema 表单，不显示旧的 calcParams 行
+  const native = nativeMeta(name);
+  if (native) {
+    _indSetPineId = null;
+    if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = '原生参数';
+    if ($('indSetInputsHint')) $('indSetInputsHint').textContent = '来自 Vela 原生指标自带的 inputsSchema；改完点「应用」重算。';
+    $('indSetPineSrc').textContent = `(${native.title || native.name})`;
+    $('indSetPineBox').hidden = false;
+    $('indSetParamsRow').hidden = true;
+    $('indSetParamsHint').hidden = true;
+    renderNativeSettings(native, ind);
+    $('indSettingsPanel').hidden = false;
+    $('btnIndicator')?.classList.remove('on');
+    if (!$('indicatorPanel').hidden) { $('indicatorPanel').hidden = true; }
+    return;
+  }
 
   // Pine 自编指标：参数来自脚本 input.*，线条来自 plot 序列，走专门的面板
   let pineRec = /^PINE_/.test(name) ? state.pine?.findByIndName?.(name) : null;
@@ -271,6 +364,8 @@ async function openPineSettings(rec, ind) {
   const cur = entry?.inputs || {};
   const colorConstants = Object.fromEntries([...src.matchAll(/^\s*([A-Za-z_]\w*)\s*=\s*(#[0-9a-fA-F]{6})\b/gm)]
     .map(([, key, hex]) => [key, hex]));
+  if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = '脚本参数';
+  if ($('indSetInputsHint')) $('indSetInputsHint').innerHTML = '来自脚本里的 <code>input.*</code> 声明；改完点「应用」重算。留空表示用脚本默认值。';
   $('indSetPineSrc').textContent = entry ? `(${entry.name})` : '';
 
   const SOURCES = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'];
@@ -344,6 +439,11 @@ function readPineInputs() {
     else if (type === 'int') { const n = parseInt(el.value, 10); if (Number.isFinite(n)) out[name] = n; }
     else if (type === 'float') { const n = parseFloat(el.value); if (Number.isFinite(n)) out[name] = n; }
     else if (type === 'timeframe') { out[name] = String(el.value || '').trim(); }
+    else if (type === 'color') {
+      let v = String(el.value || '');
+      if (el.dataset.alpha && /^#[0-9a-f]{6}$/i.test(v)) v += el.dataset.alpha;
+      out[name] = v;
+    }
     else if (el.value !== '') out[name] = el.value;
   }
   return out;
@@ -415,6 +515,7 @@ async function applyIndSettings() {
   const chart = state.app?.chart;
   const name = _indSetName;
   if (!chart || !name) return false;
+  if (isNativeIndicator(name)) return applyNativeSettings(name);
   if (/^PINE_/.test(name) && state.pine?.findByIndName?.(name)) return applyPineSettings();
   const calcParams = readParams();
   const lines = readLines();
@@ -455,6 +556,15 @@ function wireIndSettings() {
     const name = _indSetName;
     const pine = state.pine;
     if (!name) return;
+    if (isNativeIndicator(name)) {
+      if (state.indPrefs) { delete state.indPrefs[name]; await saveIndPrefs(state.indPrefs); }
+      const chart = state.app?.chart;
+      try { chart.removeIndicator({ name }); } catch {}
+      toggleNativeIndicator(chart, name, null);
+      updateIndBadge(); renderIndicatorPanel(); refreshLegend(); closeIndSettings();
+      updateStatus(`指标 ${indLabel(name)} 已恢复默认`);
+      return;
+    }
     // Pine：恢复 = 清掉保存的 inputs / 线条，回到脚本默认值
     let pineRec = /^PINE_/.test(name) ? pine?.findByIndName?.(name) : null;
     if (!pineRec && /^PINE_/.test(name)) {
@@ -500,6 +610,8 @@ function indLabel(name) {
   if (IND_LABELS[name]) return IND_LABELS[name];
   const metaLabel = CUSTOM_META?.[name]?.label;
   if (metaLabel) return metaLabel;
+  const native = nativeMeta(name);
+  if (native) return native.label;
   if (/^PINE_/.test(name)) {
     const rec = state.pine?.findByIndName?.(name);
     if (rec?.name) return rec.name;
@@ -561,6 +673,12 @@ function updateIndBadge() {
   b.hidden = n === 0;
 }
 
+const IND_CAT_ICONS = {
+  fav: '★', combos: '▤', pine: '{ }', 'vela-all': '◈', 'vela-trend': '↗', 'vela-momentum': '∿',
+  'vela-volatility': '≈', 'vela-volume': '▮', 'vela-structure': '⌗', key: '◎', flow: '≡',
+  smc: '◆', ma: '〰', general: '⚙'
+};
+
 async function renderIndicatorPanel() {
   const chart = state.app?.chart;
   if (!chart) return;
@@ -587,13 +705,39 @@ async function renderIndicatorPanel() {
   });
   refreshLegend();
 
-  // 分类网格（4 列，选中格用琥珀底色）
   const q = (state.indQuery || '').trim();
   const ql = q.toLowerCase();
-  const cat = IND_CATS.some(c => c.key === state.indCat) ? state.indCat : 'key';
   const allItems = builtinList();
-  $('indCats').innerHTML = IND_CATS.map(c =>
-    `<button class="ind-cat ${(!q && cat === c.key) ? 'on' : ''}" data-cat="${c.key}">${c.label}</button>`).join('');
+  const nativeItems = allItems.filter(i => i.native);
+  if (!state.indCat || !IND_CATS.some(c => c.key === state.indCat)) state.indCat = 'vela-all';
+  const cat = state.indCat || 'vela-all';
+
+  // 分类计数（侧栏胶囊）
+  let pineLen = 0;
+  try { pineLen = (await libList()).length; } catch {}
+  const counts = {};
+  for (const c of IND_CATS) counts[c.key] = 0;
+  counts.fav = allItems.filter(i => (state.indFavs || []).includes(i.name)).length;
+  counts.combos = (state.indCombos || []).length;
+  counts.pine = pineLen;
+  counts['vela-all'] = nativeItems.length;
+  for (const it of allItems) { if (Object.prototype.hasOwnProperty.call(counts, it.cat)) counts[it.cat]++; }
+
+  const groups = [];
+  for (const c of IND_CATS) {
+    let g = groups.find(x => x.name === c.group);
+    if (!g) { g = { name: c.group || '', list: [] }; groups.push(g); }
+    g.list.push(c);
+  }
+  $('indCats').innerHTML = groups.map(g => `
+    <div class="ind-cat-group">
+      ${g.name ? `<div class="ind-cat-h">${escapeHtml(g.name)}</div>` : ''}
+      ${g.list.map(c => `<button type="button" class="ind-cat ${(!q && cat === c.key) ? 'on' : ''}" data-cat="${c.key}" title="${escapeHtml(c.label)}">
+        <span class="ind-cat-ico">${IND_CAT_ICONS[c.key] || '•'}</span>
+        <span class="ind-cat-label">${escapeHtml(c.label)}</span>
+        <b class="n">${counts[c.key] ?? 0}</b>
+      </button>`).join('')}
+    </div>`).join('');
   $('indCats').querySelectorAll('.ind-cat').forEach(b => {
     b.onclick = () => { state.indCat = b.dataset.cat; renderIndicatorPanel(); };
   });
@@ -611,7 +755,9 @@ async function renderIndicatorPanel() {
   $('indNewPine').hidden = cat !== 'pine' || !!q;
   $('indPineFoot').hidden = cat !== 'pine' || !!q;
   $('indSaveCombo').hidden = cat === 'pine';
-  if (cat !== 'pine' || q) $('indSearch').placeholder = '搜索全部内置指标，如 EMA、均线';
+  if (cat === 'pine') $('indSearch').placeholder = '搜索名称或账号';
+  else if (String(cat).startsWith('vela')) $('indSearch').placeholder = '搜索 Vela 指标，如 RSI、均线、VWAP';
+  else $('indSearch').placeholder = '搜索全部指标，如 EMA、均线、VWAP';
 
   const setMeta = (label, n, unit = '个指标') => {
     $('indTotal2').textContent = label;
@@ -639,7 +785,7 @@ async function renderIndicatorPanel() {
       const on = state.pine?.list().some(x => x.id === e.id);
       const row = document.createElement('div');
       row.className = 'ind-item ind-pine-row' + (on ? ' on' : '');
-      row.innerHTML = `<span class="rate">★★★★<span class="off">☆</span></span>
+      row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${IND_CAT_ICONS.pine}</span><span class="ind-tag">PINE</span><span class="rate">★★★★<span class="off">☆</span></span></div>
         <span class="nm"><b>${e.name}</b><small>${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符${e.savedAt ? ' · ' + new Date(e.savedAt).toLocaleDateString('zh-CN') : ''}</small></span>
         <span class="act">
           <button class="star" data-edit="${e.id}" title="在编辑器里打开">✎</button>
@@ -676,15 +822,15 @@ async function renderIndicatorPanel() {
   // 组合模板分类
   if (!q && cat === 'combos') {
     const combos = state.indCombos || [];
-    setMeta('当前分类', combos.length);
+    setMeta('组合模板', combos.length);
     if (!combos.length) {
-      box.innerHTML = '<div class="ind-empty">还没有组合。调好一套指标后点上面「保存当前组合」。</div>';
+      box.innerHTML = '<div class="ind-empty-card"><b>还没有组合</b><p>调好一套指标后点上面「保存当前组合」，以后可以一键应用。</p></div>';
       return;
     }
     for (const c of combos) {
       const row = document.createElement('div');
       row.className = 'ind-item combo-row';
-      row.innerHTML = `<span class="rate">★★★★<span class="off">☆</span></span>
+      row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">▤</span><span class="ind-tag">COMBO</span><span class="rate">★★★★<span class="off">☆</span></span></div>
         <span class="nm"><b>${c.name}</b><small>${c.items.map(indLabel).join(' · ')}</small></span>
         <span class="act"><button class="add" data-use="${c.id}">应用</button>
         <button class="add" data-del="${c.id}">删除</button></span>`;
@@ -702,17 +848,18 @@ async function renderIndicatorPanel() {
 
   // 指标列表（搜索时跨全部分类）
   let items;
-  if (q) items = allItems.filter(i => i.label.toLowerCase().includes(ql) || i.name.toLowerCase().includes(ql) || (i.desc || '').toLowerCase().includes(ql));
+  if (q) items = allItems.filter(i => i.label.toLowerCase().includes(ql) || i.name.toLowerCase().includes(ql) || (i.desc || '').toLowerCase().includes(ql) || (i.title || '').toLowerCase().includes(ql));
   else if (cat === 'fav') items = allItems.filter(i => (state.indFavs || []).includes(i.name));
+  else if (cat === 'vela-all') items = nativeItems;
   else items = allItems.filter(i => i.cat === cat);
 
-  setMeta(q ? `搜索「${q}」` : '当前分类', items.length);
+  const catLabel = IND_CATS.find(c => c.key === cat)?.label || '当前分类';
+  setMeta(q ? `搜索「${q}」` : catLabel, items.length);
 
   if (!items.length) {
     const emptyText = q ? '没有匹配的指标'
-      : cat === 'fav' ? '还没有收藏，点指标右边的 ☆ 收藏。'
+      : cat === 'fav' ? '还没有收藏，点指标卡片上的 ☆ 收藏。'
       : cat === 'flow' ? '订单流指标需要逐笔/成交量数据；当前数据源 volume 为 0，暂不可用。'
-      : cat === 'smc' ? 'SMC 结构类（订单块 / 结构突破 / 摆动点）下一批做'
       : '这一分类还没有指标';
     box.innerHTML = `<div class="ind-empty">${emptyText}</div>`;
     return;
@@ -721,12 +868,14 @@ async function renderIndicatorPanel() {
   for (const it of items) {
     const on = it.pine
       ? !!state.pine?.list().some(item => item.id === it.name)
-      : active.includes(it.name);
+      : (active.includes(it.name) || active.includes('TT_' + it.name));
     const fav = (state.indFavs || []).includes(it.name);
     const full = Math.floor(it.rate ?? 3.5);
+    const tag = it.native ? 'VELA 原生' : it.pine ? 'LUXALGO' : it.custom ? '本地' : '内置';
+    const icon = it.native ? (IND_CAT_ICONS[it.cat] || '◈') : it.pine ? (IND_CAT_ICONS.smc || '◆') : (IND_CAT_ICONS[it.cat] || '•');
     const row = document.createElement('div');
-    row.className = 'ind-item' + (on ? ' on' : '');
-    row.innerHTML = `<span class="rate">${'★'.repeat(full)}<span class="off">${'☆'.repeat(5 - full)}</span></span>
+    row.className = 'ind-item' + (on ? ' on' : '') + (it.native ? ' ind-native' : '');
+    row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${icon}</span><span class="ind-tag">${tag}</span><span class="rate">${'★'.repeat(full)}<span class="off">${'☆'.repeat(5 - full)}</span></span></div>
       <span class="nm"><b>${it.label}</b><small>${it.desc || it.name}</small></span>
       <span class="act">
         <button class="star ${fav ? 'on' : ''}" data-fav="${it.name}" title="${fav ? '取消收藏' : '收藏'}">${fav ? '★' : '☆'}</button>
@@ -742,7 +891,12 @@ async function renderIndicatorPanel() {
     };
     row.querySelector('[data-add]').onclick = () => {
       if (it.pine) { toggleSmcPreset(SMC_PRESET_BY_ID[it.name], row.querySelector('[data-add]')); return; }
-      toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
+      if (it.native) {
+        toggleNativeIndicator(chart, it.name, state.indPrefs?.[it.name]);
+        refreshLegend();
+      } else {
+        toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
+      }
       updateIndBadge();
       renderIndicatorPanel();
     };
