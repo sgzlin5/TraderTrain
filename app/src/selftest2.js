@@ -134,7 +134,7 @@ export async function run(state) {
     const tp = +(entry + 2).toFixed(2);        // 2 美元/oz 止盈
     const qty = 10;
     trade.setQty(qty);
-    trade.openMarket('long', entry, bar0, { sl: null, tp });
+    trade.openMarket('long', entry, bar0, { sl: entry / 2, tp });
     let closed = null;
     for (let i = 0; i < 4000 && !closed; i++) {
       const n = await rp.step(1);

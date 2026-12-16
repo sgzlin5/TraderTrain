@@ -6,7 +6,7 @@ const bar = (timestamp, open, high, low, close = open) => ({ timestamp, open, hi
 
 test('pending limit never fills on the placement bar or any earlier bar', () => {
   const sim = new TradeSim();
-  sim.placeLimit('long', 100, bar(120_000, 101, 102, 99));
+  sim.placeLimit('long', 100, bar(120_000, 101, 102, 99), { sl: 95 });
   sim.onBar(bar(60_000, 101, 102, 99));
   sim.onBar(bar(120_000, 101, 102, 99));
   assert.equal(sim.pos, null);
@@ -60,10 +60,41 @@ test('an unfilled stop-limit order still checks its stop against the limit price
   assert.equal(order.sl, 97);
 });
 
+test('every new entry rejects missing stops and market entries reject wrong-side stops', () => {
+  const sim = new TradeSim();
+  const first = bar(60_000, 100, 101, 99);
+  for (const side of ['long', 'short']) {
+    assert.match(sim.openMarket(side, 100, first).reason, /必须填写止损/);
+    assert.equal(sim.openMarket(side, 100, first, { sl: side === 'long' ? 101 : 99 }).ok, false);
+    for (const type of ['limit', 'stop', 'stopLimit']) {
+      assert.match(sim.placeOrder(side, type, first, { price: 100, limit: 100 }).reason, /必须填写止损/);
+    }
+  }
+  assert.equal(sim.pos, null);
+  assert.equal(sim.orders.length, 0);
+  assert.equal(sim.placeLimit('short', 100, first, { sl: 105 }).sl, 105);
+  assert.equal(sim.setStop(null).ok, false);
+});
+
+test('a restored unprotected order waits for a valid stop before it can fill', () => {
+  const sim = new TradeSim();
+  sim.placeLimit('long', 100, bar(60_000, 100, 101, 99), { sl: 95 });
+  const old = sim.accountSnapshot();
+  delete old.orders[0].sl;
+  sim.restoreAccount(old);
+  sim.onBar(bar(120_000, 100, 101, 99));
+  assert.equal(sim.pos, null);
+  assert.equal(sim.orders[0].done, false);
+  assert.equal(sim.setStop(95).ok, true);
+  sim.onBar(bar(180_000, 100, 101, 99));
+  assert.equal(sim.pos?.entry, 100);
+  assert.equal(sim.pos?.sl, 95);
+});
+
 test('account snapshot is detached and restores pending orders and position', () => {
   const sim = new TradeSim();
-  sim.placeLimit('long', 95, bar(60_000, 100, 100, 100));
-  sim.openMarket('long', 100, bar(60_000, 100, 100, 100));
+  sim.placeLimit('long', 95, bar(60_000, 100, 100, 100), { sl: 90 });
+  sim.openMarket('long', 100, bar(60_000, 100, 100, 100), { sl: 95 });
   const saved = sim.accountSnapshot();
   sim.cancelOrders(); sim.closePos(101, bar(120_000, 101, 101, 101));
   sim.restoreAccount(saved);

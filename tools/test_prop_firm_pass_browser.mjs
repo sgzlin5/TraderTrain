@@ -9,6 +9,13 @@ const waitFor = async (fn, label) => {
   for (let i = 0; i < 150; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 100)); }
   throw Error(`timeout: ${label}`);
 };
+function openProtectedBuy() {
+  // 止损/止盈由确认条默认线给出，或先在 03 下单面板预填再点击买入
+  document.getElementById('sl').value = '1900';
+  document.getElementById('tp').value = '2100';
+  document.getElementById('ttBuy').click();
+  document.getElementById('ttOrderSubmit').click();
+}
 
 export async function setup() {
   const start = stamp('2026-01-05T15:00:00Z');
@@ -40,6 +47,8 @@ async function tradeToPass(app) {
   assert(document.getElementById('qty').value === '1', 'order drawer quantity is stale');
   for (const day of ['05', '06', '07']) {
     assert(app.replay.cursor === stamp(`2026-01-${day}T15:00:00Z`), `wrong day ${day}`);
+    document.getElementById('sl').value = '1900';
+    document.getElementById('tp').value = '2100';
     document.getElementById('ttBuy').click();
     assert(!app.trade.pos && !document.getElementById('ttOrderConfirm').hidden, `day ${day}: buy skipped price confirmation`);
     document.getElementById('ttOrderSubmit').click();
@@ -83,8 +92,7 @@ export async function run() {
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'new exam available');
   document.getElementById('pfPreviewCreate').click();
   await waitFor(() => app.pfController?.sim, 'second exam started');
-  document.getElementById('ttBuy').click();
-  document.getElementById('ttOrderSubmit').click();
+  openProtectedBuy();
   assert(app.trade.pos?.qty === 1, 'second exam order failed');
   assert(await app.replay.step(1) === 1, 'loss bar did not replay');
   assert(app.trade.exam.status === 'failed' && app.trade.exam.reason === 'drawdown', 'loss did not fail exam');
@@ -134,7 +142,7 @@ export async function setupHonors() {
   const profileId = 'XAUUSD-1m';
   const lossTs = stamp('2026-01-07T15:02:00Z');
   const sim = await controller.start({ id: 'pf-honors-failed', startTs: lossTs, startPrice: 2010.046, profileId });
-  sim.openMarket('long', 2010.046, { timestamp: lossTs });
+  sim.openMarket('long', 2010.046, { timestamp: lossTs }, { sl: 1900 });
   sim.onBar({ timestamp: lossTs + 60000, open: 1970, high: 1970, low: 1970, close: 1970 });
   assert(sim.exam.status === 'failed', 'failed exam fixture was not settled');
   await controller.close();

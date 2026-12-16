@@ -8,8 +8,8 @@ const bar = timestamp => ({ timestamp, open: 100, high: 100, low: 100, close: 10
 
 test('opening an archive restores its position and pending orders, not only closed trades', async () => {
   const trade = new TradeSim();
-  trade.openMarket('long', 100, bar(60_000));
-  trade.placeLimit('short', 110, bar(60_000));
+  trade.openMarket('long', 100, bar(60_000), { sl: 90 });
+  trade.placeLimit('short', 110, bar(60_000), { sl: 120 });
   const account = trade.accountSnapshot();
   trade.resetAccount();
   const archived = { id: 'archive', name: 'archive', note: '', symbol: 'XAUUSD', period: '1m',

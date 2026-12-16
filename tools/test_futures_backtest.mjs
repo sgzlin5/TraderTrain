@@ -32,13 +32,28 @@ test('standard and micro backtests apply point values and both fees', () => {
   for (const [micro, point] of [[false, 50], [true, 5]]) {
     const t = new FuturesTrade({ symbol: 'ES', micro, fee: 1.75, equity: 25000 });
     t.setQty(2);
-    assert.equal(t.openMarket('long', 100, bar(1, 100)).ok, true);
+    assert.match(t.openMarket('long', 100, bar(1, 100)).reason, /必须填写止损/);
+    assert.equal(t.realized, 0);
+    assert.equal(t.openMarket('long', 100, bar(1, 100), { sl: 90 }).ok, true);
     assert.equal(t.realized, -3.5);
     const trade = t.closePos(102, bar(2, 102));
     assert.equal(trade.pnl, 4 * point - 7);
     assert.equal(trade.fees, 7);
     assert.equal(t.balance, 25000 + 4 * point - 7);
   }
+});
+
+test('CR FLEX 50K futures account fixes equity and caps lots', () => {
+  const s = new FuturesTrade({ symbol: 'ES', fee: 1.75 });
+  assert.equal(s.equity, 50000);
+  assert.equal(s.qtyMode, 'contracts');
+  assert.equal(s.setEquity(120000).ok, false);
+  assert.equal(s.setQty(4).ok, true);
+  assert.equal(s.setQty(5).ok, false);
+  assert.match(s.placeOrder('long', 'limit', bar(1, 100), { price: 100, sl: 90, qty: 5 }).reason, /上限/);
+  const m = new FuturesTrade({ symbol: 'ES', micro: true, fee: 0.61 });
+  assert.equal(m.setQty(40).ok, true);
+  assert.equal(m.setQty(41).ok, false);
 });
 
 test('limit entry fee and stop exit survive account restore', () => {
@@ -60,7 +75,7 @@ test('limit entry fee and stop exit survive account restore', () => {
 test('journal reconciliation uses the session point value and custom fee', () => {
   const t = new FuturesTrade({ symbol: 'ES', micro: true, fee: 0.5 });
   t.setQty(2);
-  t.openMarket('long', 100, bar(60000, 100));
+  t.openMarket('long', 100, bar(60000, 100), { sl: 90 });
   t.closePos(102, bar(120000, 102));
   const spec = journalReportSpec(t, { symbol: 'ES' });
   assert.equal(spec.pointValue, 5);

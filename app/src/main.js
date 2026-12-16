@@ -15,6 +15,8 @@ import { Workspace, LAYOUTS, layoutByKey } from './workspace.js';
 import { isMagnetOn, loadMagnet, toggleMagnet, bindModifierKeys } from './magnet.js';
 import { loadConfigSnapshot } from './config.js';
 import { TradeSim } from './trade.js';
+import { FuturesTrade } from './futuresTrade.js';
+import { PF_START_EQUITY, pfContractFor } from './propFirm.js';
 import { PropFirmController } from './propFirmController.js';
 import { PropFirmReplayGate } from './propFirmReplayGate.js';
 import { getActiveExam, listExams } from './propFirmStore.js';
@@ -2531,11 +2533,13 @@ async function startChallenge(mode = 'daily', prepared = null) {
     // 落位时才放行挑战自己的 seek。
     const ok = await replay.setStart(ch.startTs, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!prepared });
     if (ok === false || state.app.lastBar()?.timestamp !== ch.startTs) throw new Error('无法定位挑战起点');
-    const account = new TradeSim({ onChange: onTradeChange });
+    const contract = pfContractFor(ch.symbol, false);
+    const account = new FuturesTrade({ symbol: ch.symbol, micro: false, fee: contract.fee,
+      equity: PF_START_EQUITY, onChange: onTradeChange });
     account.tradeGuard = challengeTradeGuard;
     state._challengeReturn = state._standalone ? null : { trade, cursor: previousCursor, date: $('date').value };
     state.challenge = { ...ch, openTs: etAt(ch.day, ch.openMin), lastTs: closeBar.timestamp,
-      issueDay, mode, active: true, account, startEquity: account.equity };
+      issueDay: ch.issueDay || issueDay, mode, active: true, account, startEquity: account.equity };
     $('date').value = ch.day;
     bindTradeAccount(account);
     updateStatus(`挑战开始：${ch.day} ${ch.symbol}，09:30–16:00（纽约时间）`);
@@ -2591,7 +2595,14 @@ async function finishChallenge(auto = false) {
   }
 }
 
+function syncChallengeChrome() {
+  const on = state._standalone?.kind === 'challenge' || !!state.challenge?.active;
+  document.body.classList.toggle('challenge-mode', on);
+  if (on) { const pop = $('jumpPop'); if (pop) pop.hidden = true; }
+}
+
 function renderChallenge() {
+  syncChallengeChrome();
   const ch = state.challenge;
   const btnStart = $('chStart'), btnFinish = $('chFinish'), status = $('chStatus'), scoreBox = $('chScore');
   renderDayProgress();
@@ -2650,7 +2661,7 @@ function wireChallenge() {
     if (state._challengeStarting) return '挑战正在初始化，请稍候';
     if (!state.challenge?.active) return null;
     const hasSl = Number.isFinite(sl) && sl > 0;
-    if (!hasSl) return '挑战要求每笔都带止损：先在面板里填止损价再下单';
+    if (!hasSl) return '挑战要求每笔都带止损：先在图上拖动止损线再下单';
     if (!Number.isFinite(price) || price <= 0 || !['long', 'short'].includes(side)) return '无法确定下单方向和价格';
     if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
     const qty = sim?.sizeFor?.(price) ?? sim?.qty ?? 1;

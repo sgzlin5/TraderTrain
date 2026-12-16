@@ -4,6 +4,7 @@
 //   3) 入场后或挂单后，SL/TP 以图上虚线呈现，直接拖动线即改价；删除线 = 清除该保护
 // 全部走 Vela 的公开面：registerWidgetAction（原生右键菜单）+ chart.drawings（原生可拖拽横线）。
 import { makeFloatingPanelDraggable } from './floatingDrag.js';
+import { entryStopError } from './trade.js';
 
 const TAG_SL = 'tt-sl';
 const TAG_TP = 'tt-tp';
@@ -326,15 +327,40 @@ function buildChip() {
 /* 自绘拖拽热区：Vela 的 hline 命中区只有线宽那么点（1px 虚线上很难抓），
    这里在线上下各铺 16px 透明条，按下即进入拖动，价格用已标定的 y→价格 反算。 */
 const HIT_H = 16;
-const hits = { sl: null, tp: null };
+const hits = { sl: null, tp: null, entry: null };
+
+/* 下单确认中的草稿：市价/限价确认条打开时也要能在图上拖止损线设止损。
+   输入框有值时用输入值；为空时先画一条默认预览线（拖动后自动写入输入框）。 */
+function draftEntry(d) { return d.limit ?? d.price; }
+function draftStopState() {
+  if (!orderDraft) return null;
+  const value = Number.isFinite(orderDraft.sl) ? orderDraft.sl : defaultLevel(draftEntry(orderDraft), orderDraft.side, 'sl');
+  return { value, shown: value, entry: draftEntry(orderDraft) };
+}
+function draftTargetState() {
+  if (!orderDraft) return null;
+  const value = Number.isFinite(orderDraft.tp) ? orderDraft.tp : defaultLevel(draftEntry(orderDraft), orderDraft.side, 'tp');
+  return { value, shown: value, entry: draftEntry(orderDraft) };
+}
+function protectionTarget() {
+  if (orderDraft) {
+    const sl = draftStopState(), tp = draftTargetState();
+    return { kind: 'draft', side: orderDraft.side, entry: draftEntry(orderDraft),
+      sl: sl ? sl.shown : null, tp: tp ? tp.shown : null, ref: orderDraft };
+  }
+  return ctxRef?.sim?.activeTrade?.() || null;
+}
 let dragTag = null;
 let dragGrab = 0;      // 按下点相对线中心的偏移，拖动时保持，避免线跳到指针上
 
+function hitElementId(tag) {
+  return tag === TAG_SL ? 'ttHitSL' : tag === TAG_TP ? 'ttHitTP' : 'ttHitEntry';
+}
 function buildHit(tag) {
-  let el = $id(tag === TAG_SL ? 'ttHitSL' : 'ttHitTP');
+  let el = $id(hitElementId(tag));
   if (el) return el;
   el = document.createElement('div');
-  el.id = tag === TAG_SL ? 'ttHitSL' : 'ttHitTP';
+  el.id = hitElementId(tag);
   el.className = 'tt-line-hit';
   el.hidden = true;
   document.getElementById('chart').appendChild(el);
@@ -344,15 +370,23 @@ function buildHit(tag) {
 
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    const t = ctxRef?.sim?.activeTrade?.();
+    if (orderDraft) {
+      if (tag === TAG_ORDER) {
+        if (orderDraft.type === 'market') return;
+      } else if (tag !== TAG_SL && tag !== TAG_TP) return;
+    } else if (tag === TAG_ORDER) {
+      return;
+    }
+    const t = protectionTarget();
     if (!t) return;
     e.preventDefault();
     e.stopPropagation();
     dragTag = tag;
-    dragTarget = t.ref;
+    dragTarget = orderDraft ? orderDraft : t.ref;
     dragError = null;
     const hostTop = host.getBoundingClientRect().top;
-    const yLine = yForPrice(tag === TAG_SL ? t.sl : t.tp);
+    const linePrice = tag === TAG_SL ? t.sl : tag === TAG_TP ? t.tp : (orderDraft ? draftEntry(orderDraft) : null);
+    const yLine = yForPrice(linePrice);
     dragGrab = yLine == null ? 0 : (e.clientY - hostTop) - yLine;
     try { el.setPointerCapture?.(e.pointerId); } catch {}
     document.body.classList.add('tt-dragging');
@@ -367,6 +401,28 @@ function buildHit(tag) {
     if (p == null) return;
     let price = round2(p);
     if (!Number.isFinite(price)) return;
+    if (orderDraft && dragTarget === orderDraft) {
+      if (tag === TAG_ORDER) {
+        if (orderDraft.type === 'market') return;
+        orderDraft.price = price;
+        if (!orderDraft.slTouched) orderDraft.sl = defaultLevel(price, orderDraft.side, 'sl');
+        if (!orderDraft.tpTouched) orderDraft.tp = defaultLevel(price, orderDraft.side, 'tp');
+        renderOrderConfirmation();
+        dragError = null;
+        return;
+      }
+      if (tag === TAG_SL) {
+        orderDraft.sl = price;
+        orderDraft.slTouched = true;
+        dragError = orderStopError(orderDraft, price);
+      } else {
+        orderDraft.tp = price;
+        orderDraft.tpTouched = true;
+        dragError = orderTargetError(orderDraft, price);
+      }
+      renderOrderStopValidation();
+      return;
+    }
     const sim = ctxRef?.sim;
     const t = sim?.activeTrade?.();
     if (t?.ref !== dragTarget) return;
@@ -389,14 +445,14 @@ function buildHit(tag) {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
-  hits[tag === TAG_SL ? 'sl' : 'tp'] = el;
+  hits[tag === TAG_SL ? 'sl' : tag === TAG_TP ? 'tp' : 'entry'] = el;
   return el;
 }
 
 function positionHits() {
   const host = document.getElementById('chart');
   if (!host) return;
-  const t = ctxRef?.sim?.activeTrade?.();
+  const t = protectionTarget();
   const set = (el, price) => {
     if (!el) return;
     const y = t && price != null ? yForPrice(price) : null;
@@ -406,6 +462,8 @@ function positionHits() {
   };
   set(hits.sl, t ? t.sl : null);
   set(hits.tp, t ? t.tp : null);
+  const entryHit = t && t.kind === 'draft' && orderDraft?.type !== 'market' ? draftEntry(orderDraft) : null;
+  set(hits.entry, entryHit);
 }
 
 function positionChip() {
@@ -438,7 +496,9 @@ function updateChip() {
   const slB = el.querySelector('[data-k="sl"]');
   slB.textContent = t.sl == null ? '+SL' : money(t.sl);
   slB.classList.toggle('on', t.sl != null);
-  slB.title = t.sl == null ? '按可视区间设止损（可拖线微调）' : '点击清除止损';
+  slB.title = t.kind === 'order'
+    ? (t.sl == null ? '补齐止损后挂单才能成交' : '拖动图上的止损线调整价格')
+    : (t.sl == null ? '按可视区间设止损（可拖线微调）' : '点击清除止损');
   const tpB = el.querySelector('[data-k="tp"]');
   tpB.textContent = t.tp == null ? '+TP' : money(t.tp);
   tpB.classList.toggle('on', t.tp != null);
@@ -449,6 +509,10 @@ function updateChip() {
 
 /** 未成交挂单画一条灰虚线（TV 同款），成交后自动撤掉 */
 function syncOrderLine() {
+  if (orderDraft) {
+    upsertLine(TAG_ORDER, draftEntry(orderDraft), COLOR_ORDER, '');
+    return;
+  }
   const t = ctxRef?.sim?.activeTrade?.();
   if (!t || t.kind !== 'order') { removeLine(TAG_ORDER); return; }
   upsertLine(TAG_ORDER, t.entry, COLOR_ORDER, '');
@@ -461,11 +525,38 @@ function isOrderLine(d) {
   return !String(d?.text?.value ?? '').trim();   // 订单线不带文字（信息和胶囊重复）
 }
 
+function rMultipleFor(t, price) {
+  if (!t || price == null || !Number.isFinite(price)) return null;
+  const entry = t.entry;
+  if (!Number.isFinite(entry)) return null;
+  const dir = t.side === 'long' ? 1 : -1;
+  let riskUnit = null;
+  const ref = t.ref;
+  if (t.kind === 'position' && Number.isFinite(ref?.initialRisk) && ref.initialRisk > 0) {
+    const sim = ctxRef?.sim;
+    const pointValue = Number.isFinite(sim?._pointValue?.()) ? sim._pointValue() : 1;
+    const qty = Number(t.qty) || 0;
+    if (qty > 0 && pointValue > 0) riskUnit = ref.initialRisk / (qty * pointValue);
+  }
+  if (!(riskUnit > 0) && Number.isFinite(t.sl)) riskUnit = Math.abs(entry - t.sl);
+  if (!(riskUnit > 0)) return null;
+  return dir * (price - entry) / riskUnit;
+}
+
+function rLabelFor(t, price) {
+  const r = rMultipleFor(t, price);
+  return Number.isFinite(r) ? `${r >= 0 ? '+' : ''}${r.toFixed(1)}R` : '';
+}
+
 function syncLines() {
-  const t = ctxRef?.sim?.activeTrade?.();
+  const t = protectionTarget();
   if (!t) { removeLine(TAG_SL); removeLine(TAG_TP); return; }
-  upsertLine(TAG_SL, t.sl, COLOR_SL, `SL ${t.sl != null ? money(t.sl) : ''}`.trim());
-  upsertLine(TAG_TP, t.tp, COLOR_TP, `TP ${t.tp != null ? money(t.tp) : ''}`.trim());
+  const slR = rLabelFor(t, t.sl), tpR = rLabelFor(t, t.tp);
+  const slLabel = `SL ${t.sl != null ? money(t.sl) : ''}${slR ? ` · ${slR}` : ''}`.trim();
+  const tpLabel = `TP ${t.tp != null ? money(t.tp) : ''}${tpR ? ` · ${tpR}` : ''}`.trim();
+
+  upsertLine(TAG_SL, t.sl, COLOR_SL, slLabel);
+  upsertLine(TAG_TP, t.tp, COLOR_TP, tpLabel);
 }
 
 /* ---------------- 面板渲染 ---------------- */
@@ -477,10 +568,10 @@ export function syncTradeUI(snap) {
   }
   const s = snap || ctxRef?.sim?.snapshot?.();
   if (!s) return;
-  if (panel && !panel.hidden) {
+  if (panel) {
     const readOnly = !!ctxRef?.sim?.readOnly;
     const eq = $id('ttEq');
-    if (eq) eq.disabled = readOnly || !!s.exam;
+    if (eq) eq.disabled = readOnly || !!s.exam || !!s.futures;
     if (eq && document.activeElement !== eq) eq.value = String(Math.round(s.equity));
     const q = $id('ttQty');
     const modeEl = $id('ttQtyMode');
@@ -490,7 +581,10 @@ export function syncTradeUI(snap) {
       if (contracts) contracts.hidden = !s.exam && !s.futures;
     }
     if (modeEl && modeEl.value !== s.qtyMode) modeEl.value = s.qtyMode;
-    if (q) q.disabled = readOnly;
+    if (q) {
+      q.disabled = readOnly;
+      if (s.futures) q.max = String(s.micro ? 40 : 4); else q.removeAttribute?.('max');
+    }
     for (const id of ['ttBuy', 'ttSell']) $id(id).disabled = readOnly;
     if (q && document.activeElement !== q) q.value = String(s.qtyMode === 'pct' ? s.pct : s.qty);
     const fl = $id('ttFloat');
@@ -520,11 +614,13 @@ export function syncTradeUI(snap) {
 }
 
 export function setTradeUIVisible(on) {
-  visible = !!on;
-  if (!visible) cancelOrderConfirmation();
+  // 悬浮「模拟账户」面板已移除：下单改用顶部「03 下单面板」（#tradePanel）。
+  // 面板 DOM 仍保留为隐藏节点，兼容现有下单确认/自动化选择器。
+  visible = false;
+  if (!on) cancelOrderConfirmation();
   if (!panel) return;
-  panel.hidden = !visible;
-  if (visible) { panelDrag?.clamp(); adoptNativeChrome(panel); dropOrphanLines(); syncTradeUI(); }
+  panel.hidden = true;
+  if (on) { dropOrphanLines(); syncTradeUI(); }
 }
 
 /** Keep the chart panel bound to the account selected by the session. */
@@ -552,19 +648,15 @@ export function setTradeUIApp(app) {
 
 function barNow() { try { return ctxRef?.app?.lastBar?.() ?? null; } catch { return null; } }
 
-function challengeBlock({ sim, side, price, options, limit }) {
+function challengeBlock({ sim, side, price, limit }, sl) {
   const g = window.__TT_CHALLENGE_GUARD__;
-  return typeof g === 'function' ? g({ sim, side, price: limit ?? price, sl: options.sl }) : null;
+  return typeof g === 'function' ? g({ sim, side, price: limit ?? price, sl }) : null;
 }
 
-// The challenge guard reads the order panel's stop; pass those exact levels to
-// chart-originated orders as well, so passing the guard actually protects them.
-function challengeOrderOptions() {
-  if (!window.__TT_CHALLENGE__?.()?.active) return {};
+export function orderPanelProtectionOptions() {
   const read = id => {
-    const input = document.getElementById(id);
-    const value = Number(input?.value);
-    return input?.value !== '' && Number.isFinite(value) ? value : null;
+    const input = $id(id);
+    return Number.isFinite(input?.valueAsNumber) ? input.valueAsNumber : null;
   };
   return { sl: read('sl'), tp: read('tp') };
 }
@@ -578,16 +670,79 @@ function buildOrderConfirmation() {
   el.tabIndex = -1;
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', '确认下单');
-  el.innerHTML = `<span class="tt-chip-side"></span><span class="tt-chip-qty"></span><strong class="tt-chip-px"></strong>
-    <button type="button" class="tt-chip-btn" id="ttOrderSubmit">确认下单</button>
+  el.innerHTML = `<span class="tt-chip-side"></span><span class="tt-chip-qty" role="button" tabindex="0" title="点击修改手数" aria-label="点击修改手数"></span><strong class="tt-chip-px"></strong>
+    <button type="button" class="tt-chip-btn tt-order-ok" id="ttOrderSubmit">确定</button>
     <button type="button" class="tt-chip-x" id="ttOrderCancel" aria-label="取消下单" title="取消下单">✕</button>
-    <span class="tt-order-notice" role="status"></span>`;
+    <span class="tt-order-notice" id="ttOrderNotice" role="status"></span>`;
   el.addEventListener('pointerdown', event => event.stopPropagation());
+  const qtyEl = el.querySelector('.tt-chip-qty');
+  qtyEl.addEventListener('click', editDraftQty);
+  qtyEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); editDraftQty(); }
+  });
   el.querySelector('#ttOrderSubmit').addEventListener('click', confirmOrder);
   el.querySelector('#ttOrderCancel').addEventListener('click', cancelOrderConfirmation);
   document.getElementById('chart').append(el);
   orderConfirmation = el;
   return el;
+}
+
+function draftQtyError(sim, value) {
+  if (!Number.isFinite(value) || value <= 0) return '手数无效';
+  const contracts = sim?.futures || sim?.exam || sim?.qtyMode === 'contracts';
+  if (contracts && !Number.isInteger(value)) return '手数必须是正整数';
+  if (contracts && value < 1) return '手数至少为 1 手';
+  if (sim?.exam) {
+    const max = sim.micro ? 40 : 4;
+    if (value > max) return `手数超出上限（最多 ${max} 手）`;
+  }
+  if (Number.isFinite(sim?.qty) && contracts && value > sim.qty && sim.exam) return '手数超出上限';
+  return null;
+}
+
+function editDraftQty() {
+  if (!orderDraft) return;
+  const el = orderConfirmation?.querySelector('.tt-chip-qty');
+  if (!el || el.querySelector('input')) return;
+  const current = orderDraft.qty;
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.className = 'tt-chip-qty-input';
+  input.id = 'ttOrderQtyInput';
+  input.min = orderDraft.sim?.qtyMode === 'oz' ? '0.01' : '1';
+  input.step = orderDraft.sim?.futures || orderDraft.sim?.exam ? '1' : 'any';
+  input.value = String(current);
+  input.setAttribute('aria-label', '手数');
+  el.textContent = '';
+  el.appendChild(input);
+  input.focus({ preventScroll: true });
+  input.select();
+  let done = false;
+  const finish = commit => {
+    if (done) return;
+    done = true;
+    if (!orderDraft || !el.isConnected) return;
+    if (commit) {
+      const value = Number(input.value);
+      const err = draftQtyError(orderDraft.sim, value);
+      if (err) { toast(err, 'error'); el.textContent = String(orderDraft.qty); el.focus({ preventScroll: true }); return; }
+      orderDraft.qty = orderDraft.sim?.futures || orderDraft.sim?.exam || orderDraft.sim?.qtyMode === 'contracts'
+        ? Math.round(value) : value;
+      orderDraft.qtyTouched = true;
+    } else {
+      el.textContent = String(orderDraft.qty);
+    }
+    el.textContent = String(orderDraft.qty);
+    renderOrderConfirmation();
+    el.focus({ preventScroll: true });
+  };
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', e => e.stopPropagation());
 }
 
 function renderOrderConfirmation(message = '') {
@@ -596,10 +751,44 @@ function renderOrderConfirmation(message = '') {
   el.classList.toggle('buy', side === 'long');
   el.classList.toggle('sell', side === 'short');
   el.querySelector('.tt-chip-side').textContent = `${ORDER_LABELS[type]}${side === 'long' ? '买入' : '卖出'}`;
-  el.querySelector('.tt-chip-qty').textContent = String(qty);
+  const qtyEl = el.querySelector('.tt-chip-qty');
+  if (!qtyEl.querySelector('input')) qtyEl.textContent = String(qty);
   el.querySelector('.tt-chip-px').textContent = limit == null ? orderPriceText.format(price) :
     `${orderPriceText.format(price)} → ${orderPriceText.format(limit)}`;
-  el.querySelector('.tt-order-notice').textContent = message;
+  renderOrderStopValidation(message);
+}
+
+function orderStopPrice() {
+  return orderDraft && Number.isFinite(orderDraft.sl) ? orderDraft.sl : null;
+}
+
+function orderStopError(draft, stop) {
+  return entryStopError(draft.side, draft.limit ?? draft.price, stop) || challengeBlock(draft, stop);
+}
+
+function orderTargetPrice() {
+  return orderDraft && Number.isFinite(orderDraft.tp) ? orderDraft.tp : null;
+}
+
+function orderTargetError(draft, target) {
+  if (target == null) return null;
+  if (!Number.isFinite(target) || target <= 0) return '止盈价无效';
+  const entry = draft.limit ?? draft.price;
+  if (draft.side === 'long' ? !(target > entry) : !(target < entry)) return '止盈价方向不对';
+  return null;
+}
+
+function renderOrderStopValidation(message = '') {
+  if (!orderDraft) return;
+  const stop = orderStopPrice();
+  const target = orderTargetPrice();
+  const stopErr = orderStopError(orderDraft, stop);
+  const targetErr = orderTargetError(orderDraft, target);
+  const error = stopErr || targetErr;
+  $id('ttOrderSubmit').disabled = !!error;
+  $id('ttOrderNotice').textContent = [message, error].filter(Boolean).join('。');
+  syncLines();
+  syncOrderLine();
   positionChip();
 }
 
@@ -607,6 +796,7 @@ export function cancelOrderConfirmation() {
   if (!orderDraft) return;
   const { focus } = orderDraft;
   orderDraft = null;
+  if (ctxRef) { try { syncLines(); syncOrderLine(); } catch {} }
   if (orderConfirmation?.contains(document.activeElement)) focus?.focus({ preventScroll: true });
   positionChip();
 }
@@ -622,12 +812,18 @@ export function requestOrderConfirmation({ side, type = 'market', price, limit =
   if (!Number.isFinite(quote) || quote <= 0) { toast('请输入有效的下单价格', 'error'); return; }
   if (type === 'stopLimit' && (!Number.isFinite(limit) || limit <= 0)) { toast('请输入有效的限价', 'error'); return; }
   const draft = { app, chart: app.chart, sim, side, type, price: quote, limit, options: { ...options }, readBar,
-    qty: sim.sizeFor(quote), focus: document.activeElement };
-  const blocked = challengeBlock(draft);
-  if (blocked) { toast(blocked, 'error'); return; }
+    qty: sim.sizeFor(quote), qtyTouched: false, focus: document.activeElement };
+  const entryForLevels = limit ?? quote;
+  const optSl = Number.isFinite(Number(options.sl)) && Number(options.sl) > 0 ? Number(options.sl) : null;
+  const optTp = Number.isFinite(Number(options.tp)) && Number(options.tp) > 0 ? Number(options.tp) : null;
+  draft.sl = optSl ?? defaultLevel(entryForLevels, side, 'sl');
+  draft.tp = optTp ?? defaultLevel(entryForLevels, side, 'tp');
+  draft.slTouched = optSl != null;
+  draft.tpTouched = optTp != null;
   orderDraft = draft;
+  const el = buildOrderConfirmation();
   renderOrderConfirmation();
-  orderConfirmation.focus({ preventScroll: true });
+  el.querySelector('#ttOrderSubmit')?.focus({ preventScroll: true });
 }
 
 function confirmOrder() {
@@ -643,17 +839,22 @@ function confirmOrder() {
   const market = type === 'market';
   const price = market ? bar?.close : draft.price;
   if (!bar || !Number.isFinite(price) || price <= 0) { renderOrderConfirmation('当前行情不可用'); return; }
-  const qty = sim.sizeFor(price);
-  if (price !== draft.price || qty !== draft.qty) {
+  const autoQty = sim.sizeFor(price);
+  if (price !== draft.price || (!draft.qtyTouched && autoQty !== draft.qty)) {
     draft.price = price;
-    draft.qty = qty;
+    if (!draft.qtyTouched) draft.qty = autoQty;
+    if (!draft.slTouched) draft.sl = defaultLevel(draft.limit ?? price, draft.side, 'sl');
+    if (!draft.tpTouched) draft.tp = defaultLevel(draft.limit ?? price, draft.side, 'tp');
     renderOrderConfirmation('价格或数量已更新，请重新确认');
     return;
   }
-  const blocked = challengeBlock(draft);
-  if (blocked) { renderOrderConfirmation(blocked); return; }
+  const qty = draft.qty;
+  const sl = orderStopPrice();
+  const tp = orderTargetPrice();
+  if (orderStopError(draft, sl) || orderTargetError(draft, tp)) { renderOrderStopValidation(); return; }
   cancelOrderConfirmation();
-  const result = market ? sim.openMarket(side, price, bar, options) : sim.placeOrder(side, type, bar, { ...options, price, limit });
+  const result = market ? sim.openMarket(side, price, bar, { ...options, sl, tp, qty }) :
+    sim.placeOrder(side, type, bar, { ...options, price, limit, sl, tp, qty });
   if (result?.ok === false) { toast(`下单失败：${result.reason}`, 'error'); return; }
   syncTradeUI();
   toast(`${ORDER_LABELS[type]}${side === 'long' ? '买入' : '卖出'} ${qty} @ ${orderPriceText.format(price)}`, 'success');
@@ -693,7 +894,7 @@ export function priceUnderPointer() {
 }
 
 export function placeLimitAtPrice(side, price) {
-  requestOrderConfirmation({ side, type: 'limit', price, options: challengeOrderOptions() });
+  requestOrderConfirmation({ side, type: 'limit', price, options: orderPanelProtectionOptions() });
 }
 
 export function applyStopAtPrice(which, price) { setStopAt(price, which); }
@@ -788,8 +989,8 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
     if (!current.exam) import('./db.js').then(({ kvSet }) => kvSet(KV_QTY, { mode: current.qtyMode, value: current.qtyMode === 'pct' ? current.pct : current.qty })).catch(() => {});
     syncTradeUI();
   };
-  $id('ttBuy').onclick = () => requestOrderConfirmation({ side: 'long', options: challengeOrderOptions() });
-  $id('ttSell').onclick = () => requestOrderConfirmation({ side: 'short', options: challengeOrderOptions() });
+  $id('ttBuy').onclick = () => requestOrderConfirmation({ side: 'long', options: orderPanelProtectionOptions() });
+  $id('ttSell').onclick = () => requestOrderConfirmation({ side: 'short', options: orderPanelProtectionOptions() });
 
   // 恢复上次的权益 / 数量口径
   import('./db.js').then(async ({ kvGet }) => {
@@ -804,6 +1005,7 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   buildChip();
   buildHit(TAG_SL);
   buildHit(TAG_TP);
+  buildHit(TAG_ORDER);
   const host = document.getElementById('chart');
   host?.addEventListener('pointermove', (e) => {
     lastPointerY = e.clientY;

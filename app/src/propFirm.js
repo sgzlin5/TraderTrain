@@ -19,6 +19,10 @@ const PF_SPECS = Object.freeze({
 });
 export const PF_SYMBOLS = Object.freeze(Object.keys(PF_SPECS));
 export const PF_TRADABLE = Object.freeze(['ES', 'NQ', 'GC']);
+export const PF_START_EQUITY = 50000;
+export const PF_TRAILING_DRAWDOWN = 2000;
+export const PF_MAX_STANDARD_QTY = 4;
+export const PF_MAX_MICRO_QTY = 40;
 
 export const pfSymbolSupported = symbol => !!PF_SPECS[String(symbol || '').toUpperCase()];
 
@@ -30,7 +34,7 @@ export function pfContractFor(symbol, micro = false) {
 }
 
 /** 考试持仓上限：标准 4 手 / Micro 40 手 */
-export const pfMaxQty = micro => (micro ? 40 : 4);
+export const pfMaxQty = micro => (micro ? PF_MAX_MICRO_QTY : PF_MAX_STANDARD_QTY);
 
 export function pfContractLabel(symbol, micro = false) {
   const spec = PF_SPECS[String(symbol || '').toUpperCase()];

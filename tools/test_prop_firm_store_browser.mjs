@@ -34,7 +34,7 @@ export async function run() {
   try { await secondController.resume(); throw Error('second controller acquired lease'); }
   catch (e) { assert(/其他窗口/.test(e.message), 'second controller must not edit concurrently'); }
   sim.setQtyMode('contracts', 2);
-  sim.openMarket('long', 2000, { timestamp: startTs });
+  sim.openMarket('long', 2000, { timestamp: startTs }, { sl: 1900 });
   await controller.close();
   const resumed = await secondController.resume();
   assert(resumed.sim.pos?.qty === 2 && resumed.sim.realized === -4.6, 'position and fees must survive controller restart');
@@ -55,7 +55,7 @@ export async function setupPrecommitReload() {
   const controller = new PropFirmController();
   const sim = await controller.start({ id: 'precommit-reload', startTs, startPrice: 2000, profileId: 'fixture' });
   const start = { timestamp: startTs, open: 2000, high: 2000, low: 2000, close: 2000 };
-  const placed = sim.placeLimit('long', 1999, start);
+  const placed = sim.placeLimit('long', 1999, start, { sl: 1900 });
   assert(placed.id, 'limit order was not placed');
   const next = { timestamp: startTs + 60000, open: 2000, high: 2000, low: 1998, close: 1998 };
   await controller.prepareBar(next);
