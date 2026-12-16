@@ -1691,3 +1691,48 @@ body.desk .replay-only{padding-top:2px;padding-bottom:2px}
   .ind-list{grid-template-columns:1fr}
   .ind-side .ind-cat{padding:0 7px;gap:5px;font-size:var(--fs-xs)}
 }
+
+/* ---------- 图表加载动画（Vela 应用风格：居中粒子 + 加载中文案） ---------- */
+.vela-loading{display:none !important}
+#chart>.chart-loading{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;
+  pointer-events:none;background:rgba(21,22,25,.92);backdrop-filter:blur(2px);
+  transition:opacity .16s ease;opacity:1}
+#chart>.chart-loading[hidden]{display:none}
+.chart-loading .cl-stage{display:flex;flex-direction:column;align-items:center;gap:12px;transform:translateY(-2px);
+  animation:cl-stage-in .22s ease-out both}
+.chart-loading .cl-orb{position:relative;width:68px;height:68px;animation:cl-orb-spin 2.6s linear infinite;will-change:transform}
+.chart-loading .cl-orb::before{content:'';position:absolute;inset:19px;border-radius:50%;
+  background:radial-gradient(circle at 50% 46%,rgba(180,185,196,.7) 0%,rgba(128,134,146,.42) 46%,rgba(128,134,146,0) 72%);
+  filter:blur(4px);animation:cl-orb-core 1.5s ease-in-out infinite}
+.chart-loading .cl-orb i{position:absolute;left:50%;top:50%;width:var(--s,4px);height:var(--s,4px);border-radius:50%;
+  background:#9aa1ae;filter:blur(.45px);opacity:.28;
+  transform:translate(-50%,-50%) rotate(var(--a,0deg)) translateX(var(--r,24px));
+  animation:cl-orb-dot 1.35s ease-in-out var(--d,0s) infinite alternate}
+.chart-loading .cl-orb i:nth-child(1){--r:27px;--a:4deg;--s:4px;--d:-.1s}
+.chart-loading .cl-orb i:nth-child(2){--r:15px;--a:42deg;--s:3px;--d:-.55s}
+.chart-loading .cl-orb i:nth-child(3){--r:29px;--a:79deg;--s:5px;--d:-.95s}
+.chart-loading .cl-orb i:nth-child(4){--r:13px;--a:123deg;--s:2.5px;--d:-.35s}
+.chart-loading .cl-orb i:nth-child(5){--r:24px;--a:161deg;--s:4px;--d:-.75s}
+.chart-loading .cl-orb i:nth-child(6){--r:18px;--a:201deg;--s:2.5px;--d:-1.15s}
+.chart-loading .cl-orb i:nth-child(7){--r:28px;--a:241deg;--s:4px;--d:-.2s}
+.chart-loading .cl-orb i:nth-child(8){--r:16px;--a:279deg;--s:3.5px;--d:-.6s}
+.chart-loading .cl-orb i:nth-child(9){--r:25px;--a:318deg;--s:3px;--d:-1s}
+.chart-loading .cl-orb i:nth-child(10){--r:21px;--a:347deg;--s:2.5px;--d:-.45s}
+.chart-loading .cl-text{font:400 12px/1.4 var(--sans);color:var(--faint,#6f7785);letter-spacing:.2px;
+  white-space:nowrap;animation:cl-text-pulse 1.8s ease-in-out infinite}
+@keyframes cl-orb-spin{to{transform:rotate(360deg)}}
+@keyframes cl-orb-core{0%,100%{opacity:.62;transform:scale(.92)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes cl-orb-dot{from{opacity:.14}to{opacity:.78}}
+@keyframes cl-text-pulse{0%,100%{opacity:.65}50%{opacity:1}}
+@keyframes cl-stage-in{from{opacity:0;transform:translateY(2px) scale(.98)}to{opacity:1;transform:translateY(-2px) scale(1)}}
+
+/* ---------- 图例指标加载三点（Vela 原生图例行） ---------- */
+.tt-legend-loading > .tt-leg-dots{display:inline-flex;align-items:center;gap:3px;flex:none;margin-left:8px;
+  line-height:0;transform:translateY(1px)}
+.tt-leg-dots{display:none}
+.tt-leg-dots i{display:block;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.15;flex:none;
+  animation:tt-leg-dot .8s ease-in-out infinite alternate}
+.tt-leg-dots i:nth-child(2){animation-delay:-.26s}
+.tt-leg-dots i:nth-child(3){animation-delay:-.52s}
+.tt-legend-loading > .tt-leg-values,.tt-legend-loading > .tt-leg-ctrls{display:none !important}
+@keyframes tt-leg-dot{from{opacity:.12}to{opacity:.55}}

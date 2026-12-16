@@ -653,6 +653,7 @@ async function toggleSmcPreset(preset, button) {
       const result = await pine.apply(entry);
       if (!result.ok) throw new Error(result.error || '脚本执行失败');
       await persistApplied(pine);
+      state.app?.flashIndicatorLoading?.(320);
       updateStatus(`已添加 ${preset.label}`);
     }
     renderPineApplied();
@@ -891,12 +892,14 @@ async function renderIndicatorPanel() {
     };
     row.querySelector('[data-add]').onclick = () => {
       if (it.pine) { toggleSmcPreset(SMC_PRESET_BY_ID[it.name], row.querySelector('[data-add]')); return; }
+      let added = false;
       if (it.native) {
-        toggleNativeIndicator(chart, it.name, state.indPrefs?.[it.name]);
+        added = toggleNativeIndicator(chart, it.name, state.indPrefs?.[it.name]);
         refreshLegend();
       } else {
-        toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
+        added = toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
       }
+      if (added) state.app?.flashIndicatorLoading?.(260);
       updateIndBadge();
       renderIndicatorPanel();
     };
