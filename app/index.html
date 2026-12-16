@@ -55,11 +55,11 @@
 
 <aside id="pfPreview" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">PF / LOCAL</span><strong>XAUUSD 考核</strong></div>
+    <div><span class="no">PF / LOCAL</span><strong>PF 考核</strong></div>
     <button id="closePfPreview" class="icon" aria-label="关闭">✕</button>
   </header>
   <section>
-    <p>用本地 ES / NQ / GC 行情练习；XAUUSD 现货只能当 GC 的价格代理，与期货会背离。</p>
+    <p>用本地 ES / NQ / GC 行情练习；普通回放/每日挑战与 PF 考试统一采用 CR FLEX 50K 账户规则。</p>
     <p>参考规则：初始资金 $50,000，盈利目标 $3,000，日终移动回撤 $2,000，盈利一致性 40%。</p>
     <p>标准：ES $50/点、NQ $20/点、GC $100/点，最多 4 手；Micro：MES $5、MNQ $2、MGC $10，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
     <label>考核方式
@@ -219,45 +219,40 @@
       <div><span class="no">03 / ORDER</span><strong>模拟交易</strong></div>
       <button aria-label="关闭" id="closeTrade" class="icon" title="关闭">✕</button>
     </div>
-    <section>
-      <div class="row"><label class="fld"><span id="tradeQtyLabel">数量 (oz)</span><input id="qty" type="number" value="10" min="0.01" step="1"></label></div>
-      <div class="row">
-        <label class="fld"><span>止损</span><input id="sl" type="number" step="0.01" placeholder="价格"></label>
-        <label class="fld"><span>止盈</span><input id="tp" type="number" step="0.01" placeholder="价格"></label>
+    <section class="trade-account">
+      <div class="ta-badge"><span class="ta-tag">模拟</span><span>模拟账户，非真实资金</span></div>
+      <div class="ta-grid">
+        <div class="ta-stat"><span>余额</span><b id="tpBalance">US$0.00</b></div>
+        <div class="ta-stat"><span>权益</span><b id="tpEquity">US$0.00</b></div>
+        <div class="ta-stat ta-wide"><span>浮动盈亏</span><b id="tpFloat">US$0.00</b></div>
       </div>
+    </section>
+    <section class="trade-actions">
+      <div class="row"><label class="fld trade-qty-fld"><span id="tradeQtyLabel">数量 (手)</span><input id="qty" type="number" value="1" min="1" step="1"></label></div>
       <div class="row">
         <button id="buy" class="btn ok">市价买</button>
         <button id="sell" class="btn bad">市价卖</button>
+      </div>
+      <div class="row">
+        <button id="limitBuy" class="btn">限价买</button>
+        <button id="limitSell" class="btn">限价卖</button>
+      </div>
+      <div class="row">
         <button id="flat" class="btn">平仓</button>
-      </div>
-    </section>
-    <section>
-      <h3>挂单</h3>
-      <div class="row">
-        <label class="fld"><span>类型</span>
-          <select id="ordKind" title="限价：回踩成交；止损：突破触发；止损限价：先触发再等回踩">
-            <option value="limit">限价</option>
-            <option value="stop">止损（突破）</option>
-            <option value="stopLimit">止损限价</option>
-          </select>
-        </label>
-        <label class="fld"><span id="ordPriceLabel">价格</span><input id="limitPrice" type="number" step="0.01" placeholder="价格"></label>
-      </div>
-      <div class="row" id="ordLimitRow" hidden>
-        <label class="fld"><span>限价</span><input id="ordLimit" type="number" step="0.01" placeholder="触发后的限价"></label>
-      </div>
-      <div class="row">
-        <button id="limitBuy" class="btn">挂多</button>
-        <button id="limitSell" class="btn">挂空</button>
         <button id="cancelOrders" class="btn ghost">撤单</button>
       </div>
-      <p class="muted" id="ordHint">带止损/止盈的挂单就是括号单（成交后自动挂上）。</p>
+      <p class="muted">点击后在图上拖动入场、止损、止盈线，再点「确定」。</p>
     </section>
-    <div id="posBox" class="box">无持仓</div>
-    <section>
-      <h3>成交 <small id="tradeStats" class="muted"></small></h3>
-      <div id="tradeList" class="trades"></div>
-    </section>
+    <div hidden>
+      <input id="sl" type="number" step="0.01">
+      <input id="tp" type="number" step="0.01">
+      <select id="ordKind"><option value="limit">限价</option><option value="stop">止损</option><option value="stopLimit">止损限价</option></select>
+      <input id="limitPrice" type="number" step="0.01">
+      <input id="ordLimit" type="number" step="0.01">
+      <div id="posBox"></div>
+      <small id="tradeStats"></small>
+      <div id="tradeList"></div>
+    </div>
   </aside>
 </div>
 
@@ -325,7 +320,7 @@
     <button id="closeChallenge" class="icon" aria-label="关闭">✕</button>
   </header>
   <section>
-    <p class="muted">美东 09:30 开局、16:00 自动平仓结算；每笔必须带止损，单笔风险不超过权益；R = 净盈亏 ÷ 各笔风险之和。</p>
+    <p class="muted">CR FLEX 50K 账户：本金 $50,000，ES / NQ / GC 合约手数（最多 4 手）；美东 09:30 开局、16:00 自动平仓结算；每笔必须带止损，单笔风险不超过权益；R = 净盈亏 ÷ 各笔风险之和。</p>
     <div class="row">
       <button id="chStart" class="btn">开始今日挑战</button>
       <button id="chRandom" class="btn ghost">随机一题</button>
@@ -521,7 +516,7 @@
     <h3>历史数据下载 <small>已停用</small></h3>
     <p class="muted">在线下载已停用：目前没有稳定可用的数据源。行情请用上面的「导入本地 CSV / ZIP」，或把 <code>data\bin</code> 放到 exe 同级（会自动出现在「可导入」列表）。</p>
     <div class="dl-search">
-      <input id="dlSearch" placeholder="搜索标的：XAUUSD / 黄金 / 外汇" autocomplete="off">
+      <input id="dlSearch" placeholder="搜索标的：ES / NQ / GC / 期货" autocomplete="off">
       <div id="dlResults" class="dl-results" hidden></div>
     </div>
     <div class="dl-picked">已选 <b id="dlSymbol">—</b><span id="dlName" class="muted"></span></div>

@@ -1,11 +1,11 @@
 import { ARCHIVED_TRADE_REASON, TradeSim } from './trade.js';
-import { pfContractFor, pfSymbolSupported } from './propFirm.js';
+import { PF_START_EQUITY, pfContractFor, pfMaxQty, pfSymbolSupported } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
-// An ordinary backtest account with futures contract values, without PF rules.
+// CR FLEX 50K 普通/挑战账户：期货合约规格 + 资金固定 $50,000 + 手数上限（标准 4 / Micro 40）+ 双边手续费。
 export class FuturesTrade extends TradeSim {
-  constructor({ symbol, micro = false, fee = 0, equity = 100000, onChange } = {}) {
+  constructor({ symbol, micro = false, fee = 0, equity = PF_START_EQUITY, onChange } = {}) {
     super({ onChange });
     if (!pfSymbolSupported(symbol) || !Number.isFinite(fee) || fee < 0 || !Number.isFinite(equity) || equity <= 0) throw new RangeError('无效的回测合约或资金');
     this.symbol = symbol; this.micro = !!micro; this.fee = fee; this.futures = true;
@@ -13,10 +13,12 @@ export class FuturesTrade extends TradeSim {
     this.equity = equity; this.qtyMode = 'contracts'; this.qty = 1; this._batch = 0;
   }
   emit() { if (!this._batch) super.emit(); }
+  setEquity() { return { ok: false, reason: 'CR FLEX 50K 账户本金固定为 $50,000' }; }
   setQty(q) { return this.setQtyMode('contracts', q); }
   setQtyMode(mode, q) {
     if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     if (mode !== 'contracts' || !Number.isSafeInteger(Number(q)) || Number(q) < 1) return { ok: false, reason: '期货手数必须是正整数' };
+    if (Number(q) > pfMaxQty(this.micro)) return { ok: false, reason: `手数超出 CR FLEX 50K 上限（最多 ${pfMaxQty(this.micro)} 手）` };
     this.qty = Number(q); this.emit(); return { ok: true };
   }
   sizeFor() { return this.qty; }
@@ -29,10 +31,16 @@ export class FuturesTrade extends TradeSim {
     this.symbol = saved.symbol; this.micro = !!saved.micro; this.fee = saved.fee; this.contract = pfContractFor(this.symbol, this.micro);
     super.restoreAccount(saved);
   }
-  openMarket(side, price, bar, options) {
+  openMarket(side, price, bar, options = {}) {
+    const qty = options.qty == null ? this.qty : Number(options.qty);
+    if (!Number.isSafeInteger(qty) || qty < 1) return { ok: false, reason: '期货手数必须是正整数' };
+    if (qty > pfMaxQty(this.micro)) return { ok: false, reason: `手数超出 CR FLEX 50K 上限（最多 ${pfMaxQty(this.micro)} 手）` };
     this._batch++;
     let result;
-    try { result = super.openMarket(side, price, bar, options); if (result.ok) this.realized = money(this.realized - this.qty * this.fee); }
+    try {
+      result = super.openMarket(side, price, bar, { ...options, qty });
+      if (result.ok) this.realized = money(this.realized - result.pos.qty * this.fee);
+    }
     finally { this._batch--; }
     if (result?.ok) this.emit();
     return result;
@@ -40,6 +48,7 @@ export class FuturesTrade extends TradeSim {
   placeOrder(side, type, bar, options = {}) {
     const qty = options.qty == null ? this.qty : Number(options.qty);
     if (!Number.isSafeInteger(qty) || qty < 1) return { ok: false, reason: '期货手数必须是正整数' };
+    if (qty > pfMaxQty(this.micro)) return { ok: false, reason: `手数超出 CR FLEX 50K 上限（最多 ${pfMaxQty(this.micro)} 手）` };
     return super.placeOrder(side, type, bar, { ...options, qty });
   }
   onLimitFill(order) { this.realized = money(this.realized - order.qty * this.fee); }

@@ -11,6 +11,7 @@ import { fmtPrice } from './instruments.js';
 import { TradeSim } from './trade.js';
 import { PropFirmTrade } from './propFirmTrade.js';
 import { FuturesTrade } from './futuresTrade.js';
+import { PF_START_EQUITY, PF_TRADABLE, pfContractFor } from './propFirm.js';
 import { backtestSetupUrl, sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
 import { sessionReplayDay } from './replayModes.js';
 import { cancelOrderConfirmation } from './trade-ui.js';
@@ -49,15 +50,31 @@ async function activateAccount(ses, { price = null } = {}) {
   state._restoringTrade = true;
   try {
     const exam = ses.account?.exam;
-    if (exam && !(trade instanceof PropFirmTrade)) {
-      trade = new PropFirmTrade({ startTs: exam.startTs, micro: !!ses.account.micro, onChange: trade.onChange });
-      state.trade = trade;
-      state.onTradeInstanceChanged?.(trade);
-    } else if (!exam && ses.account?.kind === 'futures' && !(trade instanceof FuturesTrade)) {
-      trade = new FuturesTrade({ symbol: ses.account.symbol, micro: ses.account.micro, fee: ses.account.fee, equity: ses.account.equity, onChange: trade.onChange });
-      state.trade = trade;
-      state.onTradeInstanceChanged?.(trade);
-    } else if (!exam && ses.account?.kind !== 'futures' && (trade instanceof PropFirmTrade || trade instanceof FuturesTrade)) {
+    const sesSymbol = ses.symbol || state.profile?.symbol || '';
+    if (exam) {
+      if (!(trade instanceof PropFirmTrade)) {
+        trade = new PropFirmTrade({ startTs: exam.startTs, micro: !!ses.account.micro, onChange: trade.onChange });
+        state.trade = trade;
+        state.onTradeInstanceChanged?.(trade);
+      }
+    } else if (ses.account?.kind === 'futures') {
+      if (!(trade instanceof FuturesTrade && trade.symbol === ses.account.symbol && !!trade.micro === !!ses.account.micro &&
+            trade.fee === ses.account.fee)) {
+        trade = new FuturesTrade({ symbol: ses.account.symbol, micro: ses.account.micro, fee: ses.account.fee,
+          equity: ses.account.equity, onChange: trade.onChange });
+        state.trade = trade;
+        state.onTradeInstanceChanged?.(trade);
+      }
+    } else if (!ses.account && PF_TRADABLE.includes(sesSymbol)) {
+      // 普通回放与每日挑战统一使用 CR FLEX 50K 账户（本金 $50,000、标准 4 手 / Micro 40 手）
+      if (!(trade instanceof FuturesTrade && trade.symbol === sesSymbol && !trade.micro)) {
+        const contract = pfContractFor(sesSymbol, false);
+        trade = new FuturesTrade({ symbol: sesSymbol, micro: false, fee: contract.fee,
+          equity: PF_START_EQUITY, onChange: trade.onChange });
+        state.trade = trade;
+        state.onTradeInstanceChanged?.(trade);
+      }
+    } else if ((!ses.account || ses.account.kind !== 'futures') && (trade instanceof PropFirmTrade || trade instanceof FuturesTrade)) {
       trade = new TradeSim({ onChange: trade.onChange });
       state.trade = trade;
       state.onTradeInstanceChanged?.(trade);

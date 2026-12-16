@@ -15,7 +15,7 @@ test('exam contracts and both sides of GC fees are applied to settled P&L', () =
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
   assert.equal(sim.setQtyMode('contracts', 5).ok, false);
   assert.equal(sim.setEquity(100000).ok, false);
-  assert.equal(sim.openMarket('long', 2000, start).ok, true);
+  assert.equal(sim.openMarket('long', 2000, start, { sl: 1900 }).ok, true);
   assert.equal(sim.realized, -2.3);
   const next = bar('2026-01-05T15:01:00Z', 2010);
   sim.onBar(next);
@@ -31,11 +31,13 @@ test('invalid order and stop prices cannot corrupt an exam account', () => {
   assert.equal(sim.openMarket('other', 2000, start).ok, false);
   assert.equal(sim.placeLimit('long', -1, start).ok, false);
   assert.equal(sim.openMarket('long', 2000, start, { sl: Infinity }).ok, false);
+  assert.match(sim.openMarket('long', 2000, start).reason, /必须填写止损/);
+  assert.match(sim.placeLimit('long', 1999, start).reason, /必须填写止损/);
   assert.equal(sim.realized, 0);
-  assert.equal(sim.openMarket('long', 2000, start).ok, true);
+  assert.equal(sim.openMarket('long', 2000, start, { sl: 1900 }).ok, true);
   assert.equal(sim.setStop(NaN).ok, false);
   assert.equal(sim.setTarget(-5).ok, false);
-  assert.equal(sim.pos.sl, null);
+  assert.equal(sim.pos.sl, 1900);
   assert.equal(sim.closePos(Infinity, start), null);
   assert.ok(Number.isFinite(sim.balance));
 });
@@ -44,7 +46,7 @@ test('all exam order types enforce the same account, session and quantity limits
   const start = bar('2026-01-05T15:00:00Z');
   for (const type of ['limit', 'stop', 'stopLimit']) {
     const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
-    const opts = { price: 2000, limit: 2000 };
+    const opts = { price: 2000, limit: 2000, sl: 1900 };
     assert.equal(sim.placeOrder('long', type, start, { ...opts, qty: 5 }).ok, false);
     assert.equal(sim.placeOrder('long', type, start, { ...opts, qty: 1.5 }).ok, false);
     assert.equal(sim.placeOrder('long', type, bar('2026-01-05T15:01:00Z'), opts).ok, false);
@@ -131,7 +133,11 @@ test('a legacy position without initial risk does not invent risk from its curre
   const start = bar('2026-01-05T15:00:00Z');
   const sim = new TradeSim();
   sim.setQty(1);
-  sim.openMarket('long', 2000, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
+  const old = sim.accountSnapshot();
+  delete old.pos.initialRisk;
+  old.pos.sl = null;
+  sim.restoreAccount(old);
   sim.setStop(1990);
   const trade = sim.closePos(2010, start);
   assert.equal(trade.risk, null);
@@ -141,7 +147,7 @@ test('a legacy position without initial risk does not invent risk from its curre
 test('limit fills and closes in the same bar charge both sides once', () => {
   const start = bar('2026-01-05T15:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
-  sim.placeLimit('long', 1999, start, { tp: 2001 });
+  sim.placeLimit('long', 1999, start, { sl: 1900, tp: 2001 });
   sim.onBar(bar('2026-01-05T15:01:00Z', 2000, 2002, 1998, 2001));
   assert.equal(sim.trades.length, 1);
   assert.equal(sim.trades[0].pnl, 18.08);
@@ -151,7 +157,7 @@ test('limit fills and closes in the same bar charge both sides once', () => {
 test('daily cutoff force closes once and updates the floor after fees', () => {
   const start = bar('2026-01-05T21:44:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
-  sim.openMarket('long', 2000, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
   sim.onBar(bar('2026-01-05T21:45:00Z', 2010));
   assert.equal(sim.pos, null);
   assert.equal(sim.trades[0].why, '强平');
@@ -164,7 +170,7 @@ test('daily cutoff force closes once and updates the floor after fees', () => {
 test('missing cutoff uses last observed close and attributes P&L to the prior trading day', () => {
   const start = bar('2026-01-05T21:44:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
-  sim.openMarket('long', 2000, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
   sim.onBar(bar('2026-01-05T23:01:00Z', 2050));
   assert.equal(sim.trades[0].exit, 2000);
   assert.equal(sim.exam.daily['2026-01-05'], -4.6);
@@ -175,7 +181,7 @@ test('one large profitable day raises the required target and does not pass at 3
   const start = bar('2026-07-06T14:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
   sim.setQtyMode('contracts', 4);
-  sim.openMarket('long', 2000, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
   const end = bar('2026-07-06T14:01:00Z', 2008);
   sim.onBar(end);
   sim.closePos(2008, end);
@@ -190,7 +196,7 @@ test('three balanced profitable days pass after closing the final trade', () => 
     const date = `2026-01-0${day}`;
     const open = bar(`${date}T15:00:00Z`);
     if (day !== 5) sim.onBar(open);
-    assert.equal(sim.openMarket('long', 2000, open).ok, true);
+    assert.equal(sim.openMarket('long', 2000, open, { sl: 1900 }).ok, true);
     const close = bar(`${date}T15:01:00Z`, 2010.046);
     sim.onBar(close);
     sim.closePos(close.close, close);
@@ -210,8 +216,8 @@ test('interval expiry closes at the last known price and does not fill a later b
   const start = bar('2026-07-06T14:00:00Z');
   const endTs = ts('2026-07-06T14:02:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, mode: 'range', endTs });
-  sim.openMarket('long', 2000, start);
-  sim.placeLimit('short', 2200, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
+  sim.placeLimit('short', 2200, start, { sl: 2300 });
   sim.onBar(bar('2026-07-06T14:01:00Z', 2002, 2003, 2001, 2002));
   sim.onBar(bar('2026-07-06T14:05:00Z', 2200, 2250, 1900, 2100));
   assert.equal(sim.exam.status, 'failed');
@@ -225,7 +231,7 @@ test('interval expiry closes at the last known price and does not fill a later b
 test('an adverse minute extreme triggers failure and stays failed on subsequent bars', () => {
   const start = bar('2026-07-06T14:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
-  sim.openMarket('long', 2000, start);
+  sim.openMarket('long', 2000, start, { sl: 1900 });
   sim.onBar(bar('2026-07-06T14:01:00Z', 2000, 2001, 1979, 2000));
   assert.equal(sim.exam.status, 'failed');
   assert.equal(sim.pos, null);
@@ -237,7 +243,7 @@ test('exam account snapshot restores mode, orders and cursor', () => {
   const start = bar('2026-07-06T14:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
   sim.setQtyMode('contracts', 7);
-  sim.placeLimit('long', 1999, start);
+  sim.placeLimit('long', 1999, start, { sl: 1900 });
   const saved = sim.accountSnapshot();
   const restored = new PropFirmTrade({ startTs: start.timestamp });
   restored.restoreAccount(saved);
@@ -251,7 +257,7 @@ test('session activation swaps simulator and restores the exam without affecting
   const start = bar('2026-07-06T14:00:00Z');
   const exam = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
   exam.setQtyMode('contracts', 7);
-  exam.openMarket('long', 2000, start);
+  exam.openMarket('long', 2000, start, { sl: 1900 });
   const saved = exam.accountSnapshot();
   const ordinary = new TradeSim();
   ordinary.setEquity(120000);
@@ -375,7 +381,7 @@ test('exam symbol decides the contract and survives a restore', () => {
   const es = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES' });
   assert.equal(es.contract.pointValue, 50);
   assert.equal(es.setQtyMode('contracts', 5).ok, false);
-  assert.equal(es.openMarket('long', 5000, start).ok, true);
+  assert.equal(es.openMarket('long', 5000, start, { sl: 4900 }).ok, true);
   const next = bar('2026-01-05T15:01:00Z', 5002);
   es.onBar(next);
   assert.equal(es.closePos(5002, next).pnl, 96.5);   // 2 点 × $50 − 双边 2×$1.75
@@ -403,13 +409,13 @@ test('exam symbol decides the contract and survives a restore', () => {
 test('symbol switching needs a flat book and keeps the ledger', () => {
   const start = bar('2026-01-05T15:00:00Z', 5000);
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES' });
-  sim.openMarket('long', 5000, start);
+  sim.openMarket('long', 5000, start, { sl: 4900 });
   assert.equal(sim.setSymbol('GC').ok, false);                 // 有持仓
   const next = bar('2026-01-05T15:01:00Z', 5010);
   sim.onBar(next);
   sim.closePos(5010, next);
   const realized = sim.realized;
-  sim.placeLimit('long', 4000, next);
+  sim.placeLimit('long', 4000, next, { sl: 3900 });
   assert.equal(sim.setSymbol('GC').ok, false);                 // 有挂单
   sim.cancelOrder(sim.orders[0].id);
 

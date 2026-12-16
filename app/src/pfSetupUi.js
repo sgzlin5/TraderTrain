@@ -85,7 +85,7 @@ export function mountPfSetup(root) {
             <div><dt id="dbPfRuleSize"></dt><dd>所有持仓和同向挂单合计计算手数。</dd></div>
             <div><dt>16:45 ET 强平</dt><dd>强平后撤下未成交挂单，18:00 ET 重新开放交易。</dd></div>
           </dl>
-          <p class="db-pf-rule-notice">考试账户领取后无法重置。</p>
+          <p class="db-pf-rule-notice">每笔开仓必须设置止损。考试账户领取后无法重置。</p>
           <label class="db-pf-ack"><input id="dbPfRulesAck" type="checkbox" required>我已阅读并接受本次考试规则</label>
           <p id="dbPfClaimStatus" role="status" hidden></p>
         </div>
@@ -181,7 +181,7 @@ export function mountPfSetup(root) {
     $('dbPfPosition').textContent = `${pos?.qty ?? 0} / ${pfMaxQty(isMicro)} 手`;
     const locked = !!pos || orders.some(order => !order.done);
     $('dbPfChooseHint').textContent = locked ? '有持仓或挂单，请继续当前品种。' : '所有品种共用这个账户和已保存的回放时间。';
-    const symbols = profiles.some(p => p.symbol === 'XAUUSD') || exam.symbol === 'XAUUSD' ? [...PF_TRADABLE, 'XAUUSD'] : PF_TRADABLE;
+    const symbols = PF_TRADABLE;
     let available = false;
     contracts.replaceChildren(...symbols.map(symbol => {
       const covering = profiles.filter(profile => profile.symbol === symbol && profile.first <= exam.cursor && profile.last >= exam.cursor);
@@ -215,7 +215,7 @@ export function mountPfSetup(root) {
       const [saved, existing] = await Promise.all([getProfiles(), getActiveExam()]);
       const history = await listExams();
       if (sequence !== readSequence || version !== pageVersion) return;
-      profiles = saved.filter(p => pfSymbolSupported(p.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last >= p.first);
+      profiles = saved.filter(p => PF_TRADABLE.includes(p.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last >= p.first);
       active = existing;
       const selected = select.value;
       const option = (text, value) => {
