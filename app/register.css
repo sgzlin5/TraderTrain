@@ -68,3 +68,9 @@ body{min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
 .reg-code-input .reg-input { flex: 1; min-width: 0; }
 .reg-code-input .reg-btn { white-space: nowrap; }
 .reg-code-input .reg-btn:disabled { opacity: .55; cursor: default; }
+
+/* 纯离线本地模式 */
+.reg-offline{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 42%,var(--line));background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 5%,var(--panel))}
+.reg-offline .reg-meta{margin-top:12px}
+.reg-offline-intro{margin:0 0 2px;font-size:12px;line-height:1.6;color:var(--muted)}
+.reg-offline .reg-hint{line-height:1.6;margin-bottom:10px}

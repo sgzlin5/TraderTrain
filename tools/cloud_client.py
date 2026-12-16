@@ -208,6 +208,8 @@ def maybe_refresh_lease(home, now=None, force=False, cfg=None, fp=None):
     res = lg.verify_code(code, expect_fp=fp, now=now, check_exp=False)
     if not res["ok"]:
         return False
+    if lg.is_offline_payload(res["payload"]):
+        return True  # 纯离线本地模式不联网续期
     exp = int(res["payload"].get("exp") or 0)
     if not force:
         if exp - now > REFRESH_WINDOW_SECONDS:

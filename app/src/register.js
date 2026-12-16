@@ -38,27 +38,32 @@ function fmtExp(epoch) {
 }
 
 function showTab(name) {
-  const login = name === 'login';
+  const login = name === 'login', register = name === 'register', offline = name === 'offline';
   $('tabLogin').classList.toggle('active', login);
-  $('tabRegister').classList.toggle('active', !login);
+  $('tabRegister').classList.toggle('active', register);
+  $('tabOffline').classList.toggle('active', offline);
   $('tabLogin').setAttribute('aria-selected', String(login));
-  $('tabRegister').setAttribute('aria-selected', String(!login));
+  $('tabRegister').setAttribute('aria-selected', String(register));
+  $('tabOffline').setAttribute('aria-selected', String(offline));
   $('loginForm').hidden = !login;
-  $('registerForm').hidden = login;
+  $('registerForm').hidden = !register;
+  $('offlineForm').hidden = !offline;
   setMessage($('loginMessage'), '');
   setMessage($('registerMessage'), '');
+  setMessage($('offlineMessage'), '');
 }
 
 $('tabLogin').addEventListener('click', () => showTab('login'));
 $('tabRegister').addEventListener('click', () => showTab('register'));
+$('tabOffline').addEventListener('click', () => showTab('offline'));
 $('toRegister').addEventListener('click', () => showTab('register'));
 
 function reasonText(status) {
   const map = {
-    expired: '登录已过期，请重新登录。',
-    missing: '请先登录或注册账号。',
-    device: '本机租约与设备不匹配，请重新登录。',
-    signature: '本机登录信息无效，请重新登录。',
+    expired: '授权已过期，请重新登录或重新激活离线模式。',
+    missing: '请先登录、注册账号，或激活纯离线本地模式。',
+    device: '本机授权与设备不匹配，请重新登录或重新激活离线模式。',
+    signature: '本机登录/离线授权信息无效，请重新登录或重新激活离线模式。',
   };
   return map[status.reason] || (status.message && status.reason ? `当前状态：${status.message}` : '');
 }
@@ -69,8 +74,28 @@ function render(status) {
   const enforced = !!status.enforced;
   const banner = $('regBanner');
 
+  $('regOfflineLogged').hidden = true;
   $('regLogged').hidden = !licensed;
   $('regAuth').hidden = licensed;
+
+  const isOffline = licensed && (status.offline === true || status.mode === 'offline' || String(status.license?.kid || '') === 'k1');
+  if (isOffline) {
+    $('regLogged').hidden = true;
+    $('regAuth').hidden = true;
+    $('regOfflineLogged').hidden = false;
+    const license = status.license || {};
+    $('regOffSid').textContent = license.sid || '—';
+    $('regOffName').textContent = license.name || '—';
+    $('regOffExp').textContent = license.exp ? fmtExp(license.exp) : '永久';
+    $('regOffDevice').textContent = status.deviceCode || '—';
+    banner.hidden = true;
+    setMessage($('loginMessage'), '');
+    setMessage($('registerMessage'), '');
+    setMessage($('offlineMessage'), '');
+    $('loginSubmit').disabled = false;
+    $('registerSubmit').disabled = false;
+    return;
+  }
 
   if (licensed) {
     const license = status.license || {};
@@ -316,6 +341,45 @@ $('regLogout').addEventListener('click', async () => {
   }
   showTab('login');
   await loadStatus();
+});
+
+$('regOffLogout').addEventListener('click', async () => {
+  try {
+    await postJson('/api/auth/logout', {});
+  } catch (e) {
+    const banner = $('regBanner');
+    banner.hidden = false;
+    banner.className = 'reg-banner error';
+    banner.textContent = `退出离线授权失败：${e.message || e}`;
+    return;
+  }
+  $('offlineCode').value = '';
+  showTab('offline');
+  await loadStatus();
+});
+
+$('offlineForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = $('offlineSubmit');
+  const msg = $('offlineMessage');
+  const code = $('offlineCode').value.trim();
+  if (!code) {
+    setMessage(msg, '请填写发码机生成的离线注册码。', 'error');
+    $('offlineCode').focus();
+    return;
+  }
+  btn.disabled = true;
+  setMessage(msg, '正在校验离线注册码…');
+  try {
+    const data = await postJson('/api/license/apply', { code });
+    $('offlineCode').value = '';
+    render(data);
+    setMessage(msg, '离线模式已激活，正在进入控制台…', 'ok');
+    setTimeout(() => location.assign('/app/dashboard.html'), 500);
+  } catch (e) {
+    setMessage(msg, e.message || String(e), 'error');
+    btn.disabled = false;
+  }
 });
 
 loadStatus();

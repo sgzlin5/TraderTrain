@@ -629,6 +629,10 @@ class Handler(SimpleHTTPRequestHandler):
     def _license_required(self):
         return self._license_enforced() and not license_gate.is_licensed(self._license_home())
 
+    def _offline_license(self):
+        st = license_gate.current_status(self._license_home())
+        return bool(st.get("licensed") and license_gate.is_offline_payload(st.get("payload")))
+
     def _license_status_payload(self):
         st = license_gate.current_status(self._license_home())
         st["enforced"] = self._license_enforced()
@@ -641,6 +645,7 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None and license_gate.load_license_code(self._license_home()):
             # 租约存在但无效（过期/指纹不符）：把原因对应的 payload 省去，仅返回原因
             payload = None
+        offline = bool(st["licensed"] and license_gate.is_offline_payload(payload))
         aexp = int(payload.get("aexp") or 0) if payload else 0
         return {
             "ok": True,
@@ -648,12 +653,14 @@ class Handler(SimpleHTTPRequestHandler):
             "licensed": st["licensed"],
             "reason": st["reason"],
             "message": st["message"],
+            "mode": "offline" if offline else ("online" if st["licensed"] and payload else "none"),
+            "offline": offline,
             "license": payload,
             "user": ({"sid": payload.get("sid"), "username": payload.get("name"),
                       "nickname": payload.get("nick") or "",
                       "avatar": payload.get("avatar") or "",
                       "accountExpiresAt": payload.get("aexp"),
-                      "permanent": aexp >= 253402300799} if payload else None),
+                      "permanent": aexp >= 253402300799} if payload and not offline else None),
             "deviceCode": st["deviceCode"],
             "cloudConfigured": cloud_configured,
         }
@@ -761,6 +768,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/") and self._license_required():
             return self._json({"ok": False, "error": "unlicensed", "needLicense": True,
                                "message": "尚未注册"}, 403)
+
+        if path in ("/api/cloud/daily-question", "/api/cloud/daily-status", "/api/leaderboard") and self._offline_license():
+            return self._json({"ok": False, "error": "offline_unavailable",
+                               "message": "纯离线本地模式下每日一题与排行榜不可用，请联网登录账号后使用"}, 403)
 
         if path == "/api/cloud/daily-question":
             lease = license_gate.load_license_code(self._license_home())
@@ -893,8 +904,23 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
 
         if path == "/api/license/apply":
-            return self._json({"ok": False, "error": "local_license_removed",
-                               "message": "本地注册码模式已停用，请使用账号注册或登录"}, 410)
+            try:
+                body = self._read_json_body(limit=16 * 1024)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            code = str(body.get("code") or "").strip()
+            if not code:
+                return self._json({"ok": False, "error": "missing_code", "message": "请填写离线注册码"}, 400)
+            device = license_gate.fingerprint_code()
+            res = license_gate.verify_code(code, expect_fp=device)
+            if not res["ok"]:
+                return self._json({"ok": False, "error": res["reason"] or "invalid",
+                                   "message": res["message"] or "离线注册码无效"}, 400)
+            if not license_gate.is_offline_payload(res["payload"]):
+                return self._json({"ok": False, "error": "not_offline_code",
+                                   "message": "请使用发码机签发的离线注册码"}, 400)
+            license_gate.save_license_code(self._license_home(), "".join(code.split()))
+            return self._json(self._license_status_payload())
 
         if path == "/api/auth/email/send-code":
             try:
@@ -998,6 +1024,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(out)
             threading.Timer(1.0, lambda: os._exit(0)).start()
             return
+
+        if path in ("/api/cloud/daily-start", "/api/scores") and self._offline_license():
+            return self._json({"ok": False, "error": "offline_unavailable",
+                               "message": "纯离线本地模式下每日一题与排行榜不可用，请联网登录账号后使用"}, 403)
 
         if path == "/api/cloud/daily-start":
             lease = license_gate.load_license_code(self._license_home())

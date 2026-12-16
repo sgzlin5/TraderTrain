@@ -51,6 +51,7 @@ import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveCha
 import { CHALLENGE_LAUNCH_ERROR, CHALLENGE_LAUNCH_KEY } from './challengeSetupUi.js';
 import { fetchDailyQuestion, validateDailyQuestion, claimDailyAttempt } from './dailyChallenge.js';
 import { submitDailyScore } from './leaderboard.js';
+import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 import { PF_LAUNCH_ERROR, SESSION_LAUNCH_ERROR, backtestSetupUrl, sessionCursor, sessionProfile } from './sessionLaunch.js';
 import { normalizeReplayCfg, parseHM, fmtHM, addDays, etAt, snapForward, sessionReplayDay } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
@@ -2510,6 +2511,10 @@ async function loadProfile(profile, { replayStart, selectedSession = null } = {}
 /* ---------------- 每日挑战 ---------------- */
 async function startChallenge(mode = 'daily', prepared = null) {
   const refuse = message => { $('chStatus').textContent = message; updateStatus(message); return false; };
+  if (mode === 'daily') {
+    const lic = await fetchLicenseStatus().catch(() => null);
+    if (isOfflineStatus(lic)) return refuse('纯离线本地模式不可用每日一题，联网登录账号后可用');
+  }
   if (state.pfController || state._pfTransition) return refuse('先在考试里退出，再开挑战');
   if (state._dayWindow) return refuse('请从控制台的挑战页面开始新挑战');
   if (state._standalone?.kind === 'challenge' && state.challenge?.score) return refuse('请返回挑战页面抽取新题');
@@ -2593,7 +2598,10 @@ async function finishChallenge(auto = false) {
     ch.score = score;
     let uploaded = false;
     let submitNote = '';
-    if (ch.mode === 'daily') {
+    const offline = isOfflineStatus(await fetchLicenseStatus().catch(() => null));
+    if (ch.mode === 'daily' && offline) {
+      submitNote = '（离线模式不上榜）';
+    } else if (ch.mode === 'daily') {
       if (score.rankable) {
         try {
           const res = await submitDailyScore({

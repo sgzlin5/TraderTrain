@@ -19,9 +19,11 @@ import { pfContractFor, pfSymbolSupported } from './propFirm.js';
 import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
 import { confirmWithKit } from './confirmKit.js';
 import { promptUpdateIfAvailable } from './updater.js';
+import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
+let licStatus = null;
 const sessions = new SessionStore();
 let newRun = null;
 let activeReport = null;
@@ -98,7 +100,7 @@ function paintInstruments(profiles) {
   if ($('dbNoData')) $('dbNoData').hidden = true;
 }
 
-function paintDaily(history) {
+function paintDaily(history, offline = false) {
   const card = dailyCard(history, dayKeyNow());
   const slot = $('dbDailyTagSlot') || $('dbDailyTag');
   const body = $('dbDailyBody');
@@ -111,6 +113,17 @@ function paintDaily(history) {
       slot.classList.toggle('done', !!done);
     }
   };
+  const go = $('dbGoChallenge');
+  const scale = $('dbScale');
+  if (offline) {
+    setTag('离线不可用', false);
+    body.innerHTML = '<p class="db-empty">纯离线本地模式不提供每日一题，联网登录账号后可用。</p>';
+    if (scale) { scale.style.display = 'none'; scale.style.opacity = '0'; }
+    if (go) { go.hidden = true; go.style.display = 'none'; }
+    return;
+  }
+  if (scale) scale.style.display = '';
+  if (go) { go.hidden = false; go.style.display = ''; }
   if (card.today) {
     setTag('已结算', true);
     const result = document.createElement('p');
@@ -160,13 +173,12 @@ function createAvatarLink() {
   return a;
 }
 
-async function paintAvatar() {
+async function paintAvatar(statusArg) {
   const link = $('dbAvatar');
   if (!link) return;
   try {
-    const res = await fetch('/api/license/status', { cache: 'no-store' });
-    const status = await res.json();
-    if (!res.ok || !status.ok || !status.licensed || !status.user) {
+    const status = statusArg || await fetchLicenseStatus();
+    if (!status || !status.ok || !status.licensed || status.offline || !status.user) {
       link.hidden = true;
       return;
     }
@@ -193,9 +205,10 @@ async function paintAvatar() {
   }
 }
 
-function paintMeta(build) {
+function paintMeta(build, offline = false) {
   const box = $('dbMeta');
   if (!box) return;
+  const modeText = offline ? '离线模式' : '本地模式';
   const toggleTheme = async button => {
     const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
     applyThemeMode(next);
@@ -203,24 +216,24 @@ function paintMeta(build) {
     await saveTheme(next);
   };
   if (!uiEnabled) {
-    box.innerHTML = `<span class="db-badge">本地模式</span>
+    box.innerHTML = `<span class="db-badge">${modeText}</span>
       <button class="db-icon" id="dbTheme" title="切换明暗">☾</button>
       <span class="db-build" id="dbBuild">${build}</span>`;
     box.appendChild(createAvatarLink());
     $('dbTheme')?.addEventListener('click', () => {
       toggleTheme($('dbTheme'));
     });
-    void paintAvatar();
+    void paintAvatar(licStatus);
     return;
   }
-  const mode = createBadge({ text: '本地模式', variant: 'outline' });
+  const mode = createBadge({ text: modeText, variant: 'outline' });
   const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
   const kbd = build ? createKbd({ text: build }) : null;
   box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []), createAvatarLink());
   themeBtn.el.addEventListener('click', () => {
     toggleTheme(themeBtn.el);
   });
-  void paintAvatar();
+  void paintAvatar(licStatus);
 }
 
 async function loadDashboard() {
@@ -259,9 +272,11 @@ async function loadDashboard() {
     foot.outerHTML = '<a class="db-cta ghost" id="dbGoChallenge">查看挑战 <span aria-hidden="true">›</span></a>';
     $('dbGoChallenge').href = launchSetup('challenge.html');
   }
-  paintMeta(build);
+  try { licStatus = await fetchLicenseStatus({ force: true }); } catch { licStatus = null; }
+  const offlineMode = isOfflineStatus(licStatus);
+  paintMeta(build, offlineMode);
   paintInstruments(data.profiles);
-  paintDaily(history);
+  paintDaily(history, offlineMode);
   await refreshOverview();
 }
 
@@ -409,8 +424,8 @@ async function boot() {
     if (view === 'report' && activeReport) drawEquity($('reportEquity'), activeReport.points, { initial: activeReport.initial });
   });
   await loadDashboard();
-  // 登录后检查在线升级（仅打包版且已登录时服务端才返回可用更新）
-  void promptUpdateIfAvailable({ interactive: false }).catch(() => {});
+  // 登录后检查在线升级（离线本地模式不联网检查）
+  if (!isOfflineStatus(licStatus)) void promptUpdateIfAvailable({ interactive: false }).catch(() => {});
   const params = new URLSearchParams(location.search);
   if (params.has('newReplay')) {
     newRun ??= createBacktestDialog(data.profiles);
@@ -426,9 +441,9 @@ async function boot() {
     newRun?.dialog.remove();
     newRun = null;
     paintInstruments(profiles);
-    paintDaily(history);
+    paintDaily(history, isOfflineStatus(licStatus));
     await refreshOverview();
-    void paintAvatar();
+    void paintAvatar(licStatus);
   });
   showSessionError(globalThis.sessionStorage.getItem(SESSION_LAUNCH_ERROR) || $('dbSessionError').textContent);
   globalThis.sessionStorage.removeItem(SESSION_LAUNCH_ERROR);
