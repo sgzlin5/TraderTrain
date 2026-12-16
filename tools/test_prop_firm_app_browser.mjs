@@ -145,8 +145,14 @@ export async function run() {
   period.click();
   await waitFor(() => [...document.querySelectorAll('[data-slot="select-item"]')].some(el => el.textContent.trim() === '5m'), 'exam timeframe menu');
   [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === '5m').click();
-  await Promise.resolve();
-  assert(app.app.periodKey === '1m' && period.textContent.trim() === '1m', 'rejected exam timeframe change was not reflected in the selector');
+  await waitFor(() => app.app.periodKey === '5m' && app.draw.periodKey === '5m' && period.textContent.trim() === '5m', 'exam timeframe change to 5m');
+  assert(app.replay.cursor === cursor && app.app.lastBar()?.timestamp === cursor && app.app.lastBar()?.close === 2001,
+    'exam timeframe switch lost the cursor or the forming bar');
+  period.click();
+  await waitFor(() => [...document.querySelectorAll('[data-slot="select-item"]')].some(el => el.textContent.trim() === '1m'), 'exam timeframe menu back');
+  [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === '1m').click();
+  await waitFor(() => app.app.periodKey === '1m' && app.draw.periodKey === '1m' && period.textContent.trim() === '1m', 'exam timeframe change back to 1m');
+  assert(app.replay.cursor === cursor && app.app.lastBar()?.timestamp === cursor, 'exam timeframe switch back lost the cursor');
   document.getElementById('ttQty').value = '2';
   document.getElementById('ttQty').dispatchEvent(new Event('change'));
   document.getElementById('ttBuy').click();

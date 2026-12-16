@@ -230,20 +230,25 @@ function wsOptions(tabId = null) {
       if (!controller) return null;
       return (async () => {
         const sim = controller.sim, chart = replay.app.chart, source = replay.source;
+        const is1m = replay.spanMs === 60000;
         const validate = () => state.pfController === controller && state.trade === sim &&
           state.replay?.primary === replay && replay.app.chart === chart && replay.source === source &&
-          replay.spanMs === 60000 && state.workspace?.layoutKey === '1' &&
+          replay.spanMs > 0 && state.workspace?.layoutKey === '1' &&
           !state._pfTransition && !state._pfSwitching && !replay.app._olderBusy;
+        const revealGuard = bar => validate() && !controller._closing &&
+          controller.sim === sim && sim.suspended && controller._pendingReveal?.bar?.timestamp === bar.timestamp &&
+          controller.writer?.record.account.exam.cursor === bar.timestamp;
         try {
           const gate = new PropFirmReplayGate({ controller, source, validate,
             peek: () => {
+              if (!is1m) return null;
               const rs = chart.replay.state;
               if (!rs.active || !Number.isFinite(rs.nextTime)) return null;
               return replay.app.feed.barAt(rs.nextTime);
             },
-            revealAfterReload: bar => replay.revealCommittedByReload(bar, () => validate() && !controller._closing &&
-              controller.sim === sim && sim.suspended && controller._pendingReveal?.bar?.timestamp === bar.timestamp &&
-              controller.writer?.record.account.exam.cursor === bar.timestamp),
+            revealAfterReload: async bar => is1m
+              ? replay.revealCommittedByReload(bar, () => revealGuard(bar))
+              : replay.revealCommittedHigher(bar, () => revealGuard(bar)),
             reveal: () => {
               replay._lastBarEvent = null;
               if (!chart.replay.step()) throw new Error('图表未能揭示已保存的行情');
@@ -738,7 +743,7 @@ function renderPeriods() {
     b.dataset.key = p.key;
     b.className = p.key === state.app?.periodKey ? 'active' : '';
     b.onclick = async () => {
-      if (state.pfController || state._pfTransition) { updateStatus('考试期间不能切换周期'); return; }
+      if (state._pfTransition || state._pfSwitching) { updateStatus('考试切换中，请稍候'); return; }
       const ws = state.workspace, cell = ws?.active, replay = ws?.multi;
       if (!cell || !replay) return;
       [...nav.children].forEach(x => x.classList.remove('active'));
@@ -748,7 +753,7 @@ function renderPeriods() {
       try {
         await replay.changePeriod(async () => {
           if (ws !== state.workspace || replay !== ws.multi || !ws.cells.includes(cell) ||
-              state.pfController || state._pfTransition || cell.app.periodKey === p.key) return;
+              state._pfTransition || state._pfSwitching || cell.app.periodKey === p.key) return;
           if (state.replayMode && replay.cursor != null) {
             const cursor = state._dayWindow ? state.session.cursor ?? replay.cursor : replay.cursor;
             if (state._dayWindow && p.spanMs > 60_000 &&
@@ -766,19 +771,23 @@ function renderPeriods() {
           cell.draw.periodKey = p.key;
           await cell.draw.load();
           cell.el.querySelector('.cell-tag').textContent = `${cell.profile.symbol} · ${p.key.toUpperCase()}`;
-          const t = state.tabs.find(x => x.ws === ws);
-          if (t) {
-            t.periods = ws.cells.map(c => c.app.periodKey);
-            t.period = t.periods[0];
-            await saveTabs();
+          if (!state.pfController) {
+            const t = state.tabs.find(x => x.ws === ws);
+            if (t) {
+              t.periods = ws.cells.map(c => c.app.periodKey);
+              t.period = t.periods[0];
+              await saveTabs();
+            }
           }
           renderTabs();
           if (ws !== state.workspace) return;
-          if (cell === ws.cells[0] && state.session && state.session.endedAt == null && state.replayMode && state._backtestReady) {
+          if (!state.pfController && cell === ws.cells[0] && state.session && state.session.endedAt == null && state.replayMode && state._backtestReady) {
             saveReplayProgress(state.session, replay.cursor, p.key);
           }
-          state.wsPeriods = ws.cells.map(c => c.app.periodKey);
-          kvSet('ui:split', { key: state.wsLayout, periods: state.wsPeriods });
+          if (!state.pfController) {
+            state.wsPeriods = ws.cells.map(c => c.app.periodKey);
+            kvSet('ui:split', { key: state.wsLayout, periods: state.wsPeriods });
+          }
           updateStatus(`切周期 ${p.label} · ${Math.round(performance.now() - t0)} ms`);
           markDirty();
           schedulePineRefresh();
@@ -1603,7 +1612,7 @@ async function pfSwitchSymbol(profileId) {
 
 function lockPfUi(locked) {
   const ids = ['btnSession', 'btnArchive', 'btnData', 'btnLatest', 'btnReplay', 'btnLayout',
-    'periods', 'date', 'goto', 'tabBar', 'drawer', 'sessionPanel', 'archivePanel', 'layoutMenu',
+    'date', 'goto', 'tabBar', 'drawer', 'sessionPanel', 'archivePanel', 'layoutMenu',
     'startAt', 'setStart', 'randomStart', 'back'];
   if (locked) {
     state._pfInert = ids.map(id => [$(id), !!$(id)?.inert]).filter(([el]) => el);
