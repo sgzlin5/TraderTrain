@@ -5,6 +5,19 @@
 // - 持久化直接存 Vela 的 DrawingsDocument（旧 klinecharts items 格式读入时迁移）。
 import { kvGet, kvSet } from './db.js';
 import { overlayStyles, fibExtendData } from './drawStyles.js';
+import { isTradeDrawing } from './trade-ui.js';
+
+/** Drop ephemeral SL/TP/order marker lines before saving or restoring user drawings. */
+function userDrawingDoc(doc) {
+  const source = doc && typeof doc === 'object' ? doc : { version: 1, drawings: [] };
+  const drawings = (Array.isArray(source.drawings) ? source.drawings : []).filter(d => !isTradeDrawing(d));
+  const keep = new Set(drawings.map(d => d.id));
+  const out = { ...source, drawings };
+  if (source.__tt && typeof source.__tt === 'object') {
+    out.__tt = Object.fromEntries(Object.entries(source.__tt).filter(([id]) => keep.has(id)));
+  }
+  return out;
+}
 
 /** 我们的工具名 → Vela DrawingTypeKey */
 export const TOOL_MAP = {
@@ -84,6 +97,10 @@ export class DrawLayerV {
     this.chart.on('drawing:edited', () => {
       clearTimeout(this._persistTimer);
       this._persistTimer = setTimeout(() => { this.capture(); this.persist(); this.onChange(); }, 250);
+    });
+    this.chart.on('drawing:removed', () => {
+      clearTimeout(this._persistTimer);
+      this.capture(); this.persist(); this.onChange();
     });
     this.chart.on('drawing:tool', ({ type }) => {
       this.activeTool = type ? (Object.keys(TOOL_MAP).find(k => TOOL_MAP[k] === type) || null) : null;
@@ -186,7 +203,7 @@ export class DrawLayerV {
   /** 图上的绘图 → 旧 item 形状（面板/自检兼容） */
   capture() {
     const d = this.chart?.drawings;
-    const list = d ? (d.toJSON().drawings || []) : [];
+    const list = d ? userDrawingDoc(d.toJSON()).drawings : [];
     this.items = list
       .map(x => ({
         name: this.ttNames[x.id] || x.props?.tt || REV_MAP[x.type] || x.type,
@@ -224,23 +241,29 @@ export class DrawLayerV {
 
   /** 持久化 = Vela 文档原样落盘（含 id/style/props，恢复零重排） */
   async persist() {
-    try {
-      const d = this.chart?.drawings;
-      const doc = d ? d.toJSON() : { version: 1, drawings: [] };
-      doc.__tt = this.ttNames || {};
-      await kvSet(this.key(), doc);
-    } catch (e) { console.warn('[vela-draw] persist', e?.message); }
+    const write = (async () => {
+      try {
+        const d = this.chart?.drawings;
+        const doc = userDrawingDoc(d ? d.toJSON() : { version: 1, drawings: [] });
+        const keep = new Set(doc.drawings.map(item => item.id));
+        doc.__tt = Object.fromEntries(Object.entries(this.ttNames || {}).filter(([id]) => keep.has(id)));
+        await kvSet(this.key(), doc);
+      } catch (e) { console.warn('[vela-draw] persist', e?.message); }
+    })();
+    this._persistPromise = write;
+    return write;
   }
 
   /** 读档：老格式（klinecharts items 数组）迁移成 Vela 文档后 fromJSON */
   async load() {
     const d = this.chart?.drawings;
     if (!d) return 0;
+    if (this._persistPromise) await this._persistPromise;
     const saved = await kvGet(this.key());
     if (Array.isArray(saved)) {
       // 旧格式迁移：{name, points, lineStyle} → SerializedDrawing
       const now = Date.now();
-      const doc = {
+      const doc = userDrawingDoc({
         version: 1,
         drawings: saved.map((it, i) => {
           const type = TOOL_MAP[it.name] || 'trendline';
@@ -253,12 +276,13 @@ export class DrawLayerV {
             props: { tt: it.name }
           };
         })
-      };
+      });
       try { d.fromJSON(doc); } catch (e) { console.warn('[vela-draw] 迁移失败', e?.message); }
     } else if (saved && Array.isArray(saved.drawings)) {
-      this.ttNames = saved.__tt || {};
+      const doc = userDrawingDoc(saved);
+      this.ttNames = doc.__tt || {};
       window.__TT_DRAW_NAMES__ = this.ttNames;
-      try { d.fromJSON(saved); } catch (e) { console.warn('[vela-draw] 读档失败', e?.message); }
+      try { d.fromJSON(doc); } catch (e) { console.warn('[vela-draw] 读档失败', e?.message); }
     }
     const n = this.capture();
     this.onChange();

@@ -1038,3 +1038,4 @@ function repositionSoon() {
 }
 
 export { TAG_SL, TAG_TP };
+export const isTradeDrawing = (d) => isOurs(d) || isOrderLine(d);
