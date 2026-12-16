@@ -7,6 +7,7 @@ import { decimalsFor } from './instruments.js';
 import { registerVelaZhHans } from './vela-locale-zh.js';
 import { buildVelaTheme, currentThemeMode } from './chart.js';
 import { ChartCompat } from './vela-compat.js';
+import { beginChartLoad, endChartLoad, flashIndicatorLoading as pulseIndicatorLoading } from './loadingUi.js';
 
 const VELA = () => window.VelaSDK;
 
@@ -146,6 +147,7 @@ export class VelaChartApp extends ChartCompat {
     const { Vela } = VELA();
     registerVelaZhHans(VELA());       // [P5] zh-Hans 语言包（绘图工作流可见文本，未覆盖键回退英文）
     this.feed = new TTFeed(this, this.source);
+    beginChartLoad({ symbol: this.profile?.symbol, timeframe: this.periodKey }, this);
     this.chart = new Vela(this.container, {
       theme: velaTheme(),
       locale: 'zh-Hans',
@@ -154,10 +156,17 @@ export class VelaChartApp extends ChartCompat {
       live: true,                       // [R15] Pine 首跑依赖 feed 的合成首 tick
       ...this._marketWindow(this.anchor)
     }, { dataFeed: this.feed });
+    // Vela 的 load:start / load:end 驱动加载遮罩与图例三点动画（切周期/定位/重灌窗口都会触发）
+    try {
+      this._offLoadStart = this.chart.on?.('load:start', (info) => beginChartLoad(info || {}, this));
+      this._offLoadEnd = this.chart.on?.('load:end', (info) => endChartLoad(info || {}, this));
+    } catch (e) { console.warn('[vela:loading-hooks]', e?.message || e); }
     this._theme = buildVelaTheme(velaTheme());     // 主题对象基线：setStyles 在它上面盖用户改的涨跌色/网格
     installChartCompat(this.chart, this);
-    await this.chart.historyComplete();
-    this._recordWindow(this.anchor);
+    try { await this.chart.historyComplete(); } finally {
+      this._recordWindow(this.anchor);
+      endChartLoad({}, this);
+    }
     // 容器尺寸变化兜底（Vela 自带观察，这里只防面板开合的极端情况）
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => { try { this.chart.resize(); } catch {} });
@@ -464,8 +473,15 @@ export class VelaChartApp extends ChartCompat {
     for (const fn of waiters) fn(n);
   }
 
+  /** 图例三点加载动画（添加/重算指标时短暂展示） */
+  flashIndicatorLoading(ms = 260) { pulseIndicatorLoading(this, ms); }
+
   dispose() {
     this.stopOlderWatch();
+    try { this._offLoadStart?.(); } catch {}
+    try { this._offLoadEnd?.(); } catch {}
+    this._offLoadStart = null; this._offLoadEnd = null;
+    endChartLoad({}, this);
     try { this._ro?.disconnect(); } catch {}
     try { this.chart?.destroy(); } catch {}
     this.chart = null;

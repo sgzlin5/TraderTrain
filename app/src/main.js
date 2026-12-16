@@ -12,6 +12,7 @@ import {
   defaultTemplateOf, resolveToolStyles
 } from './drawStyles.js';
 import { Workspace, LAYOUTS, layoutByKey } from './workspace.js';
+import { hideChartLoading } from './loadingUi.js';
 import { isMagnetOn, loadMagnet, toggleMagnet, bindModifierKeys } from './magnet.js';
 import { loadConfigSnapshot } from './config.js';
 import { TradeSim } from './trade.js';
@@ -2909,6 +2910,7 @@ function showBootError(err) {
   const msg = String((err && (err.stack || err.message)) || err);
   window.__BOOT_ERR__ = msg;
   console.error('[boot]', err);
+  try { hideChartLoading(); } catch {}
   try {
     let box = document.getElementById('bootErr');
     if (!box) {
@@ -3067,6 +3069,7 @@ async function boot() {
   const ce = $('chartEmpty');
   if (ce) {
     ce.hidden = state.profiles.length > 0;
+    if (!state.profiles.length) hideChartLoading();
     $('ceGoData') && ($('ceGoData').onclick = () => { ce.hidden = true; $('btnData')?.click(); });
   }
 

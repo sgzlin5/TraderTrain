@@ -216,7 +216,16 @@
 
 <div id="main">
   <aside id="tools" class="toolbar" aria-label="绘图工具"></aside>
-    <main id="chart"></main>
+    <main id="chart">
+      <div id="chartLoading" class="chart-loading" role="status" aria-live="polite" aria-busy="true">
+        <div class="cl-stage">
+          <div class="cl-orb" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="cl-text">加载中<span id="chartLoadingMeta"></span></div>
+        </div>
+      </div>
+    </main>
     <div id="chartEmpty" hidden>
       <div class="ce-card">
         <b>还没有行情数据</b>
