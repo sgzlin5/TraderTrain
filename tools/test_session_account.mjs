@@ -49,8 +49,8 @@ const setup = async () => {
 
 test('switching sessions restores account orders, position, trades and realized; new session is empty', async () => {
   const { state, store, first } = await setup();
-  state.trade.placeLimit('long', 95, { timestamp: 60_000 });
-  state.trade.openMarket('long', 100, { timestamp: 60_000 });
+  state.trade.placeLimit('long', 95, { timestamp: 60_000 }, { sl: 90 });
+  state.trade.openMarket('long', 100, { timestamp: 60_000 }, { sl: 90 });
   first.account = state.trade.accountSnapshot();
   await store.save(first);
   const second = await store.create({ symbol: 'XAUUSD', name: 'second' });
@@ -87,7 +87,7 @@ test('account changes persist an exact replay-time snapshot for a reversible see
   const { state, first } = await setup();
   state.trade.onChange = onTradeChange;
   state.replayMode = true;
-  state.trade.placeLimit('long', 95, { timestamp: 120_000 });
+  state.trade.placeLimit('long', 95, { timestamp: 120_000 }, { sl: 90 });
   await state._tradeSave;
   assert.equal(first.accountTimeline[120_000].orders[0].price, 95);
   state.trade.orders[0].price = 50;
@@ -99,7 +99,7 @@ test('delayed trade screenshot cannot capture the chart after session switch', a
   let reads = 0;
   el('chart').getBoundingClientRect = () => { reads++; return { width: 0 }; };
   state.trade.onChange = onTradeChange;
-  state.trade.openMarket('long', 100, { timestamp: 60_000 });
+  state.trade.openMarket('long', 100, { timestamp: 60_000 }, { sl: 90 });
   await state._tradeSave;
   const second = await store.create({ symbol: 'XAUUSD', name: 'second' });
   state.session = second;

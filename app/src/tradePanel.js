@@ -11,7 +11,7 @@ import { fmtTs } from './fmt.js';
 import { captureChart } from './session.js';
 import { setReplayAccountNavigator } from './replayV.js';
 import { branchSession } from './sessionUi.js';
-import { requestOrderConfirmation } from './trade-ui.js';
+import { orderPanelProtectionOptions, requestOrderConfirmation } from './trade-ui.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -93,6 +93,27 @@ function renderTradeMarks(s) {
   } catch (e) { logErr('trade:标记', e); }
 }
 
+function fmtUsd(value, signed = false) {
+  const v = Number(value) || 0;
+  const body = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sign = v < 0 ? '-' : (signed && v > 0 ? '+' : '');
+  return `${sign}US$${body}`;
+}
+
+function updateAccountStats(s) {
+  if (!s) return;
+  const fl = Number.isFinite(s.floating) ? s.floating : 0;
+  const cash = (Number(s.balance) || 0) - fl;
+  const equity = Number(s.balance) || 0;
+  const set = (id, text, cls = '') => {
+    const el = $(id); if (!el) return;
+    el.textContent = text; el.className = cls;
+  };
+  set('tpBalance', fmtUsd(cash));
+  set('tpEquity', fmtUsd(equity));
+  set('tpFloat', fmtUsd(fl, fl !== 0), fl > 0 ? 'pos' : fl < 0 ? 'neg' : '');
+}
+
 /** 只刷浮动盈亏那几个字符：每根 bar 都调 renderTrade 会重建成交表 innerHTML（白费且会闪） */
 let _lastFloatAt = 0;
 function refreshTradeFloating() {
@@ -105,6 +126,7 @@ function refreshTradeFloating() {
   try { snap = t.snapshot(); } catch { return; }
   if (!snap) return;
   try { state.tradeUI?.sync?.(snap); } catch {}
+  updateAccountStats(snap);
   const b = $('posBox')?.querySelector('b');
   if (b && snap.floating != null) {
     b.textContent = snap.floating.toFixed(2);
@@ -116,14 +138,16 @@ function refreshTradeFloating() {
 function renderTrade(snap) {
   const s = snap || (state.trade ? state.trade.snapshot() : null);
   if (!s) return;
+  updateAccountStats(s);
   const label = $('tradeQtyLabel'), qty = $('qty');
   if (label) label.textContent = s.exam || s.futures ? '数量 (手)' : '数量 (oz)';
   if (qty) {
     qty.min = s.exam || s.futures ? '1' : '0.01';
-    if (s.exam) {
-      qty.max = s.micro ? '40' : '4';
-      if (document.activeElement !== qty) qty.value = String(s.qty);
-    } else qty.removeAttribute?.('max');
+    qty.step = s.exam || s.futures ? '1' : 'any';
+    if (s.exam) qty.max = s.micro ? '40' : '4';
+    else if (s.futures) qty.max = s.micro ? '40' : '4';
+    else qty.removeAttribute?.('max');
+    if (document.activeElement !== qty) qty.value = String(s.qty);
   }
   const pos = s.pos;
   const box = $('posBox');
@@ -262,8 +286,7 @@ function wireTrade() {
   };
   const num = (id) => { const el = $(id); const v = Number(el.value); return el.value !== '' && Number.isFinite(v) ? v : null; };
 
-  const levels = () => ({ sl: num('sl'), tp: num('tp') });
-  const market = side => requestOrderConfirmation({ side, options: levels(), readBar: tradeBar });
+  const market = side => requestOrderConfirmation({ side, options: orderPanelProtectionOptions(), readBar: tradeBar });
   $('buy').onclick = () => market('long');
   $('sell').onclick = () => market('short');
   $('flat').onclick = () => {
@@ -274,16 +297,18 @@ function wireTrade() {
   };
   const ordPlace = (side) => {
     const type = $('ordKind')?.value || 'limit';
-    requestOrderConfirmation({ side, type, price: num('limitPrice'), limit: type === 'stopLimit' ? num('ordLimit') : null,
-      options: levels(), readBar: tradeBar
+    const price = num('limitPrice') ?? lastPrice();
+    if (price == null) { updateStatus('暂无可下单价位'); return; }
+    requestOrderConfirmation({ side, type, price, limit: type === 'stopLimit' ? (num('ordLimit') ?? price) : null,
+      options: orderPanelProtectionOptions(), readBar: tradeBar
     });
   };
   $('limitBuy').onclick = () => ordPlace('long');
   $('limitSell').onclick = () => ordPlace('short');
   $('ordKind')?.addEventListener('change', () => {
     const k = $('ordKind').value;
-    $('ordLimitRow').hidden = k !== 'stopLimit';
-    $('ordPriceLabel').textContent = k === 'stop' || k === 'stopLimit' ? '触发价' : '价格';
+    const row = $('ordLimitRow'); if (row) row.hidden = k !== 'stopLimit';
+    const lbl = $('ordPriceLabel'); if (lbl) lbl.textContent = k === 'stop' || k === 'stopLimit' ? '触发价' : '价格';
   });
   $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus('已撤未成交挂单'); };
 }

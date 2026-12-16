@@ -20,7 +20,7 @@ test('create, save, close and resume restore the same contract position', async 
   const first = new PropFirmController({ store, acquire });
   const sim = await first.start({ id: 'exam', startTs, startPrice: 2000, micro: true, profileId: 'XAUUSD-1m' });
   sim.setQtyMode('contracts', 3);
-  sim.openMarket('long', 2000, startBar);
+  sim.openMarket('long', 2000, startBar, { sl: 1900 });
   await first.close();
   assert.equal(leases, 0);
   assert.equal(store.current.account.pos.qty, 3);
@@ -41,7 +41,7 @@ test('save failure suspends trading and reports the error', async () => {
   sim.setQtyMode('contracts', 2);
   await assert.rejects(controller.writer.flush(), /disk failed/);
   assert.equal(reported.message, 'disk failed');
-  assert.equal(sim.openMarket('long', 2000, startBar).ok, false);
+  assert.equal(sim.openMarket('long', 2000, startBar, { sl: 1900 }).ok, false);
   await assert.rejects(controller.close(), /disk failed/);
 });
 
@@ -52,7 +52,7 @@ test('terminal result is persisted before releasing the editing lease', async ()
     released = true;
   } });
   const sim = await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
-  sim.openMarket('long', 2000, startBar);
+  sim.openMarket('long', 2000, startBar, { sl: 1900 });
   sim.onBar({ timestamp: startTs + 60000, open: 2000, high: 2001, low: 1979, close: 2000 });
   await controller.writer.flush();
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -73,7 +73,7 @@ test('a prepared bar is saved before it is acknowledged and blocks concurrent tr
   const prepared = controller.prepareBar(next);
   await started;
   assert.equal(sim.exam.cursor, startTs);
-  assert.equal(sim.openMarket('long', 2000, startBar).ok, false);
+  assert.equal(sim.openMarket('long', 2000, startBar, { sl: 1900 }).ok, false);
   assert.equal(sim.resetAccount().ok, false);
   assert.equal(sim.markPrice(1000).ok, false);
   await assert.rejects(controller.prepareBar(next), /不能推进/);
@@ -109,7 +109,7 @@ test('a committed but undisclosed bar is restored without being matched twice', 
   const acquire = async () => async () => {};
   const first = new PropFirmController({ store, acquire });
   const sim = await first.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
-  sim.openMarket('long', 2000, startBar);
+  sim.openMarket('long', 2000, startBar, { sl: 1900 });
   const next = { timestamp: startTs + 60000, open: 2000, high: 2001, low: 1999, close: 2000 };
   await first.prepareBar(next);
   await first.close();
@@ -127,7 +127,7 @@ test('a terminal prepared bar retains the lease until the committed reveal is ac
   const store = memoryStore(); let released = false;
   const controller = new PropFirmController({ store, acquire: async () => async () => { released = true; } });
   const sim = await controller.start({ id: 'exam', startTs, startPrice: 2000, profileId: 'XAUUSD-1m' });
-  sim.openMarket('long', 2000, startBar);
+  sim.openMarket('long', 2000, startBar, { sl: 1900 });
   const next = { timestamp: startTs + 60000, open: 2000, high: 2001, low: 1979, close: 2000 };
   const result = await controller.prepareBar(next);
   assert.equal(result.status, 'failed');

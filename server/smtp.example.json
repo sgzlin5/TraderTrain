@@ -1,0 +1,8 @@
+{
+  "provider": "qq",
+  "username": "你的QQ邮箱@qq.com",
+  "password": "QQ邮箱授权码（不是QQ登录密码）",
+  "from": "你的QQ邮箱@qq.com",
+  "fromName": "TraderTrain"
+}
+

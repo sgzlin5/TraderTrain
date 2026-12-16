@@ -26,7 +26,7 @@ async function setup(options = {}) {
 
 test('gate reveals only after persisted state contains the same bar', async () => {
   const { store, controller, sim } = await setup();
-  sim.placeLimit('long', 1999, first);
+  sim.placeLimit('long', 1999, first, { sl: 1900 });
   let revealed = 0;
   const gate = new PropFirmReplayGate({ controller, source: { nextBars: async () => [next] }, peek: async () => next,
     reveal: () => { revealed++; assert.equal(store.current.account.exam.cursor, next.timestamp); return next; } });
@@ -132,7 +132,7 @@ test('closing waits for an in-flight post-commit rebuild to stop', async () => {
 
 test('range expiry settles and saves without disclosing the boundary bar', async () => {
   const { store, controller, sim } = await setup({ mode: 'range', endTs: next.timestamp });
-  sim.openMarket('long', 2000, first);
+  sim.openMarket('long', 2000, first, { sl: 1900 });
   let revealed = false;
   const gate = new PropFirmReplayGate({ controller, source: { nextBars: async () => [next] }, peek: async () => next,
     reveal: () => { revealed = true; return next; } });
@@ -147,7 +147,7 @@ test('range expiry settles and saves without disclosing the boundary bar', async
 
 test('a failed exam is committed before its terminal candle is revealed', async () => {
   const { store, controller, sim } = await setup();
-  sim.openMarket('long', 2000, first);
+  sim.openMarket('long', 2000, first, { sl: 1900 });
   const adverse = { ...next, low: 1900, close: 1950 };
   let revealed = 0;
   const gate = new PropFirmReplayGate({ controller, source: { nextBars: async () => [adverse] }, peek: () => adverse,

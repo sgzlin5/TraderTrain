@@ -107,7 +107,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             await evaluate(692, """(() => {
               document.getElementById('newRunName').value='浏览器回测';
               document.getElementById('newRunTag').value='测试策略';
-              document.getElementById('newRunCapital').value='25000';
+              document.getElementById('newRunCapital').value='50000';
               document.getElementById('newRunMicro').click();
               document.getElementById('newRunFee').value='0.50';
               document.getElementById('newRunForm').requestSubmit();
@@ -129,7 +129,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 windowLoads:s.app.stats.loads, marketLoads:s.app.feed.calls.filter(c => !c.fn).map(c=>c.tf),
                 futureVisible:s.app.bars.allBars().some(bar=>bar.timestamp>s.replay.cursor)}; })()""")
             if not (state.get('name') == '浏览器回测' and state.get('tag') == '测试策略' and state.get('isolated') and
-                    state.get('capital') == 25000 and state.get('kind') == 'futures' and state.get('micro') and
+                    state.get('capital') == 50000 and state.get('kind') == 'futures' and state.get('micro') and
                     state.get('fee') == 0.5 and state.get('point') == 10 and state.get('cursor') == state.get('start') and
                     state.get('period') == '1m' and state.get('replay') and state.get('drawingKey', '').startswith('draw-session:') and
                     state.get('windowLoads') == 1 and state.get('marketLoads') == ['1m'] and not state.get('futureVisible')):
@@ -148,7 +148,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             if isolation.get('otherCount') != 0 or isolation.get('restoredCount') != 1:
                 raise AssertionError('drawings are not isolated across sessions: ' + json.dumps(isolation))
             before_reload = await evaluate(1103, """(async () => { const s=window.__APP__, t=s.trade, b=s.app.lastBar();
-              t.setQty(2); if (!t.openMarket('long', b.close, b).ok) throw Error('cannot open futures position');
+              t.setQty(2); if (!t.openMarket('long', b.close, b, { sl: b.close - 100 }).ok) throw Error('cannot open futures position');
               if (await s.replay.step(2) !== 2) throw Error('backtest did not advance');
               await s._tradeSave;
               return {cursor:s.replay.cursor, realized:t.realized, qty:t.pos?.qty}; })()""")
@@ -167,7 +167,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 qty:t.pos?.qty, capital:t.equity, point:t.contract?.pointValue, chartVisible:document.getElementById('chart').style.visibility}; })()""")
             if not (restored.get('cursor') == before_reload.get('cursor') == restored.get('visible') and
                     restored.get('qty') == before_reload.get('qty') == 2 and restored.get('realized') == before_reload.get('realized') == -1 and
-                    restored.get('capital') == 25000 and restored.get('point') == 10 and restored.get('chartVisible') != 'hidden'):
+                    restored.get('capital') == 50000 and restored.get('point') == 10 and restored.get('chartVisible') != 'hidden'):
                 raise AssertionError('new backtest did not restore account and cursor: ' + json.dumps(restored))
             print('PASS: new backtest creates and restores its isolated micro account and replay cursor')
             return
@@ -319,9 +319,9 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             await click_and_wait('#wsReportKit', "document.getElementById('reportPfAccount')?.getBoundingClientRect().width > 0")
             await click_and_wait('#reportPfAccount', "document.getElementById('pfLeave')?.getBoundingClientRect().width > 0")
             await evaluate(204, "setTimeout(() => document.getElementById('pfLeave').click(), 100)")
-            await wait_dashboard_flow(f"{pf} && document.querySelector('#dbPfContracts [data-symbol=XAUUSD]')?.disabled === false")
-            await click_and_wait('#dbPfContracts [data-symbol="XAUUSD"]', exam_ready)
-            resumed = await evaluate(206, f"import('{module}').then(m => m.assertDashboardExam('XAUUSD'))")
+            await wait_dashboard_flow(f"{pf} && document.querySelector('#dbPfContracts [data-symbol=ES]')?.disabled === false")
+            await click_and_wait('#dbPfContracts [data-symbol="ES"]', exam_ready)
+            resumed = await evaluate(206, f"import('{module}').then(m => m.assertDashboardExam('ES'))")
             if first != resumed: raise RuntimeError('Continuing the PF exam created a different exam')
             print('PASS: confirm PF settings, open chart, leave, and resume the same exam')
             await click_and_wait('#wsHome', home)
@@ -334,6 +334,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             while json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') != 2082: pass
             await wait_dashboard_flow("innerWidth === 1160")
             print(await evaluate(2083, f"import('{module}').then(m => m.assertChallengeLayout(false))"))
+            await evaluate(20825, f"import('{module}').then(m => m.mockDailyServer())")
             challenge_ready = "Boolean(window.__APP__?.challenge?.active && document.getElementById('chart')?.style.visibility !== 'hidden')"
             await click_and_wait('#dbChallengeDailyStart', challenge_ready)
             print(await evaluate(2084, f"import('{module}').then(m => m.assertDashboardDailyChallenge())"))

@@ -1,0 +1,5 @@
+{
+  "baseUrl": "https://47.98.129.178:8743",
+  "caFile": "cloud_ca.pem",
+  "timeout": 5
+}

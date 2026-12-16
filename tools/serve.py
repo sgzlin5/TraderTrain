@@ -26,6 +26,7 @@ import lzma
 import os
 import random
 import re
+import secrets
 import struct
 import sys
 import threading
@@ -42,6 +43,22 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+try:
+    import license_gate
+except ImportError:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import license_gate
+try:
+    import cloud_client
+except ImportError:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cloud_client
+try:
+    import update_gate
+except ImportError:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import update_gate
 
 REC = struct.Struct("!IIIIIf")          # time_offset, open, close, low, high, volume
 BASE = "https://datafeed.dukascopy.com/datafeed"
@@ -547,7 +564,9 @@ class Handler(SimpleHTTPRequestHandler):
                 rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"],
                         ["app", "native-workspace.html"], ["app", "native-workspace.css"], ["app", "vela-skin.css"],
                         ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"],
-                        ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "setup.css"])
+                        ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "setup.css"],
+                        ["app", "register.html"], ["app", "register.css"],
+                        ["app", "profile.html"], ["app", "profile.css"])
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
                 or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))
@@ -577,8 +596,12 @@ class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
         # Used by GET's SimpleHTTPRequestHandler path and inherited HEAD.
         url = urllib.parse.urlsplit(self.path)
+        blocked = self._license_gate_static(url.path)
+        if blocked:
+            return blocked
         if url.path in ("/", "/app", "/app/"):
-            destination = urllib.parse.urlunsplit(("", "", "/app/dashboard.html", url.query, ""))
+            page = "register.html" if self._license_required() else "dashboard.html"
+            destination = urllib.parse.urlunsplit(("", "", "/app/" + page, url.query, ""))
             self.send_response(302)
             self.send_header("Location", destination)
             self.send_header("Cache-Control", "no-store")
@@ -592,6 +615,103 @@ class Handler(SimpleHTTPRequestHandler):
         # Reuse the standard MIME, length and Last-Modified handling, but only
         # after validation; never let its path translator choose a directory.
         return super().send_head()
+
+    # ------------------------------------------------------------ 注册门控
+    def _license_home(self):
+        return getattr(self.server, "license_home", None) or getattr(self.server, "root", ".")
+
+    def _license_enforced(self):
+        forced = getattr(self.server, "license_enforced", None)
+        if forced is not None:
+            return bool(forced)
+        return license_gate.enforcement_enabled()
+
+    def _license_required(self):
+        return self._license_enforced() and not license_gate.is_licensed(self._license_home())
+
+    def _license_status_payload(self):
+        st = license_gate.current_status(self._license_home())
+        st["enforced"] = self._license_enforced()
+        try:
+            cloud_cfg = cloud_client.load_config()
+            cloud_configured = bool(str(cloud_cfg.get("baseUrl") or "").strip())
+        except Exception:
+            cloud_configured = False
+        payload = st["payload"]
+        if payload is None and license_gate.load_license_code(self._license_home()):
+            # 租约存在但无效（过期/指纹不符）：把原因对应的 payload 省去，仅返回原因
+            payload = None
+        aexp = int(payload.get("aexp") or 0) if payload else 0
+        return {
+            "ok": True,
+            "enforced": st["enforced"],
+            "licensed": st["licensed"],
+            "reason": st["reason"],
+            "message": st["message"],
+            "license": payload,
+            "user": ({"sid": payload.get("sid"), "username": payload.get("name"),
+                      "nickname": payload.get("nick") or "",
+                      "avatar": payload.get("avatar") or "",
+                      "accountExpiresAt": payload.get("aexp"),
+                      "permanent": aexp >= 253402300799} if payload else None),
+            "deviceCode": st["deviceCode"],
+            "cloudConfigured": cloud_configured,
+        }
+
+    def _license_gate_static(self, path):
+        """未注册：HTML 页面 302 到注册页；data/ 静态资源 403；其余静态（js/css/图片）放行。"""
+        if path in ("/", "/app", "/app/"):
+            return None
+        if path == "/app/register.html":
+            return None
+        if not self._license_required():
+            return None
+        if path.startswith("/app/") and path.endswith(".html"):
+            if path == "/app/register.html":
+                return None
+            self.send_response(302)
+            self.send_header("Location", "/app/register.html")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        if path.startswith("/data/"):
+            self._json({"ok": False, "error": "unlicensed", "needLicense": True, "message": "尚未注册"}, 403)
+            return None
+        return None
+
+    def _origin_allowed(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        try:
+            port = self.server.server_address[1]
+        except Exception:
+            port = 8733
+        allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        return origin in allowed
+
+    def _read_json_body(self, limit=16 * 1024):
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            raise ValueError("Content-Length 不合法")
+        if length < 0 or length > limit:
+            raise ValueError("请求体过大")
+        raw = self.rfile.read(length) if length else b""
+        try:
+            obj = json.loads(raw.decode("utf-8")) if raw else {}
+        except Exception:
+            raise ValueError("请求体不是 JSON")
+        if not isinstance(obj, dict):
+            raise ValueError("请求体需为 JSON 对象")
+        return obj
+
+    def _build_stamp(self):
+        root = getattr(self.server, "root", None)
+        try:
+            with open(os.path.join(root, "app", "BUILD"), encoding="utf-8") as f:
+                return f.read().strip()
+        except Exception:
+            return ""
 
     def translate_path(self, path):
         target = self._static_file()
@@ -627,6 +747,69 @@ class Handler(SimpleHTTPRequestHandler):
                 if "=" in kv:
                     k, v = kv.split("=", 1)
                     query[k] = urllib.parse.unquote(v)
+
+        if path == "/api/health":
+            return self._json({
+                "ok": True, "app": "TraderTrain",
+                "token": getattr(self.server, "server_token", ""),
+                "build": self._build_stamp(),
+            })
+
+        if path == "/api/license/status":
+            return self._json(self._license_status_payload())
+
+        if path.startswith("/api/") and self._license_required():
+            return self._json({"ok": False, "error": "unlicensed", "needLicense": True,
+                               "message": "尚未注册"}, 403)
+
+        if path == "/api/cloud/daily-question":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "本机还没有登录记录，请先登录"}, 400)
+            try:
+                out = cloud_client.get_daily_question(lease)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            return self._json(out)
+
+        if path == "/api/cloud/daily-status":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "本机还没有登录记录，请先登录"}, 400)
+            try:
+                out = cloud_client.get_daily_status(lease)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            return self._json(out)
+
+        if path == "/api/leaderboard":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "本机还没有登录记录，请先登录"}, 400)
+            scope = query.get("scope") or "day"
+            day = query.get("day") or None
+            try:
+                out = cloud_client.get_leaderboard(lease, scope, day)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            return self._json(out)
+
+        if path == "/api/update/check":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "请先登录后再检查更新"}, 400)
+            try:
+                out = update_gate.check_update(getattr(self.server, "root", None) or self._license_home())
+            except update_gate.UpdateError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "update_failed",
+                                   "message": "检查更新失败，请稍后重试"}, 500)
+            return self._json(out)
 
         if path == "/api/live/stream":
             code = (query.get("symbol") or "").upper()
@@ -704,6 +887,147 @@ class Handler(SimpleHTTPRequestHandler):
 
         return super().do_GET()
 
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if not self._origin_allowed():
+            return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
+
+        if path == "/api/license/apply":
+            return self._json({"ok": False, "error": "local_license_removed",
+                               "message": "本地注册码模式已停用，请使用账号注册或登录"}, 410)
+
+        if path == "/api/auth/email/send-code":
+            try:
+                body = self._read_json_body(limit=16 * 1024)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            try:
+                out = cloud_client.send_email_code(str(body.get("email") or body.get("username") or "").strip())
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "auth_failed",
+                                   "message": "验证码发送失败，请稍后重试"}, 500)
+            return self._json(out)
+
+        if path in ("/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/nickname",
+                    "/api/auth/avatar"):
+            try:
+                body = self._read_json_body(limit=256 * 1024)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            device = license_gate.fingerprint_code()
+            home = self._license_home()
+            try:
+                if path == "/api/auth/register":
+                    out = cloud_client.register(
+                        str(body.get("username") or "").strip(),
+                        str(body.get("password") or ""),
+                        str(body.get("inviteCode") or "").strip(),
+                        device,
+                        nickname=str(body.get("nickname") or "").strip(),
+                        email_code=str(body.get("emailCode") or "").strip())
+                elif path == "/api/auth/login":
+                    out = cloud_client.login(
+                        str(body.get("username") or "").strip(),
+                        str(body.get("password") or ""),
+                        device)
+                elif path == "/api/auth/nickname":
+                    lease = license_gate.load_license_code(home)
+                    if not lease:
+                        return self._json({"ok": False, "error": "not_logged_in",
+                                           "message": "本机还没有登录记录，请先登录"}, 400)
+                    out = cloud_client.set_nickname(lease, str(body.get("nickname") or ""), device)
+                elif path == "/api/auth/avatar":
+                    lease = license_gate.load_license_code(home)
+                    if not lease:
+                        return self._json({"ok": False, "error": "not_logged_in",
+                                           "message": "本机还没有登录记录，请先登录"}, 400)
+                    out = cloud_client.set_avatar(lease, str(body.get("avatar") or ""), device)
+                else:
+                    lease = license_gate.load_license_code(home)
+                    if not lease:
+                        return self._json({"ok": False, "error": "not_logged_in",
+                                           "message": "本机还没有登录记录，请先登录"}, 400)
+                    out = cloud_client.refresh(lease, device)
+                code = out.get("lease") if isinstance(out, dict) else None
+                if not isinstance(code, str) or not code.strip():
+                    raise cloud_client.CloudError(502, "bad_response", "认证服务器未返回租约")
+                cloud_client.accept_lease(home, code, fp=device)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "auth_failed", "message": "登录/注册失败，请稍后重试"}, 500)
+            payload = self._license_status_payload()
+            payload["userResult"] = out.get("user") if isinstance(out, dict) else None
+            return self._json(payload)
+
+        if path == "/api/auth/logout":
+            license_gate.clear_license(self._license_home())
+            return self._json(self._license_status_payload())
+
+        if path == "/api/update/download":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "请先登录后再更新"}, 400)
+            try:
+                out = update_gate.download_update(self._license_home(),
+                                                  getattr(self.server, "root", None) or self._license_home())
+            except update_gate.UpdateError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "update_download_failed",
+                                   "message": "下载更新失败，请稍后重试"}, 500)
+            return self._json(out)
+
+        if path == "/api/update/install":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "请先登录后再更新"}, 400)
+            try:
+                out = update_gate.install_update(self._license_home(),
+                                                 getattr(self.server, "root", None) or self._license_home(),
+                                                 exit_delay=None)
+            except update_gate.UpdateError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "update_install_failed",
+                                   "message": "安装更新失败，请稍后重试"}, 500)
+            self._json(out)
+            threading.Timer(1.0, lambda: os._exit(0)).start()
+            return
+
+        if path == "/api/cloud/daily-start":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "本机还没有登录记录，请先登录"}, 400)
+            try:
+                out = cloud_client.claim_daily_attempt(lease)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            return self._json(out)
+
+        if path == "/api/scores":
+            try:
+                body = self._read_json_body(limit=16 * 1024)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "本机还没有登录记录，请先登录"}, 400)
+            device = license_gate.fingerprint_code()
+            try:
+                out = cloud_client.submit_score(lease, device, body)
+            except cloud_client.CloudError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            return self._json(out)
+
+        return self._json({"ok": False, "error": "not_found", "message": "未知接口"}, 404)
+
     def do_DELETE(self):
         m = re.match(r"^/api/(?:duka/)?job/([0-9a-f]+)$", self.path.split("?")[0])
         if not m:
@@ -769,7 +1093,12 @@ def main():
 
     srv = Server(("127.0.0.1", args.port), Handler)
     srv.root = root
+    srv.license_home = os.environ.get("TT_LICENSE_HOME") or os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TraderTrain")
+    srv.license_enforced = license_gate.enforcement_enabled()
+    srv.server_token = secrets.token_hex(16)
     print(f"TraderTrain server on http://127.0.0.1:{args.port}  root={root}")
+    print(f"license enforced={srv.license_enforced} home={srv.license_home}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

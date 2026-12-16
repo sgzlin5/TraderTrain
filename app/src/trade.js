@@ -2,6 +2,14 @@
 // 仓位规模支持「%权益 / 盎司 / 美元」三种口径（对齐 TradingView 模拟账户的下单口径）。
 export const ARCHIVED_TRADE_REASON = '场次已归档，请新建场次后交易';
 
+export function entryStopError(side, entry, stop) {
+  if (stop == null) return '下单必须填写止损价';
+  if (!Number.isFinite(stop) || stop <= 0) return '请输入有效的止损价';
+  if (side === 'long' && stop >= entry) return '买入止损价必须低于入场价';
+  if (side === 'short' && stop <= entry) return '卖出止损价必须高于入场价';
+  return null;
+}
+
 export class TradeSim {
   constructor({ onChange } = {}) {
     this.equity = 100000;       // 账户权益（USD）
@@ -120,14 +128,18 @@ export class TradeSim {
     return Math.abs(entry - stop) * qty * this._pointValue();
   }
 
-  openMarket(side, price, bar, { sl, tp } = {}) {
+  openMarket(side, price, bar, { sl, tp, qty } = {}) {
     if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     if (this.pos) return { ok: false, reason: '已有持仓' };
-    const qty = this.sizeFor(price);
-    if (!(qty > 0)) return { ok: false, reason: '数量无效' };
-    const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price, qty, sl });
+    if (!['long', 'short'].includes(side) || !Number.isFinite(price) || price <= 0) return { ok: false, reason: '方向或价格无效' };
+    const stop = sl == null || sl === '' ? null : Number(sl);
+    const stopError = entryStopError(side, price, stop);
+    if (stopError) return { ok: false, reason: stopError };
+    const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(price);
+    if (!(q > 0)) return { ok: false, reason: '数量无效' };
+    const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price, qty: q, sl: stop });
     if (reason) return { ok: false, reason };
-    this.pos = { side, entry: price, qty, sl: sl ?? null, tp: tp ?? null, initialRisk: this._initialRisk(side, price, sl, qty), openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
+    this.pos = { side, entry: price, qty: q, sl: stop, tp: tp ?? null, initialRisk: this._initialRisk(side, price, stop, q), openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
     this._lastPrice = price;
     this.emit();
     return { ok: true, pos: this.pos };
@@ -144,17 +156,17 @@ export class TradeSim {
     if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
     const kind = ['limit', 'stop', 'stopLimit'].includes(type) ? type : 'limit';
     const px = Number(price);
-    if (!(px > 0)) return { ok: false, reason: '价格无效' };
+    if (!['long', 'short'].includes(side) || !Number.isFinite(px) || px <= 0) return { ok: false, reason: '方向或价格无效' };
     const lim = kind === 'stopLimit' ? Number(limit) : null;
-    if (kind === 'stopLimit' && !(lim > 0)) return { ok: false, reason: '止损限价单缺少限价' };
+    if (kind === 'stopLimit' && (!Number.isFinite(lim) || lim <= 0)) return { ok: false, reason: '止损限价单缺少限价' };
     const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(px);
     if (!(q > 0)) return { ok: false, reason: '数量无效' };
     const slN = sl == null || sl === '' ? null : Number(sl);
     const tpN = tp == null || tp === '' ? null : Number(tp);
-    if (slN != null && !(slN > 0)) return { ok: false, reason: '止损价无效' };
-    if (tpN != null && !(tpN > 0)) return { ok: false, reason: '止盈价无效' };
     const ref = kind === 'stopLimit' ? lim : px;      // 方向以「真正成交的那条价」为准
-    if (slN != null && (side === 'long' ? !(slN < ref) : !(slN > ref))) return { ok: false, reason: '止损价方向不对' };
+    const stopError = entryStopError(side, ref, slN);
+    if (stopError) return { ok: false, reason: stopError };
+    if (tpN != null && !(tpN > 0)) return { ok: false, reason: '止盈价无效' };
     if (tpN != null && (side === 'long' ? !(tpN > ref) : !(tpN < ref))) return { ok: false, reason: '止盈价方向不对' };
     const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price: ref, qty: q, sl: slN });
     if (reason) return { ok: false, reason };
@@ -171,7 +183,7 @@ export class TradeSim {
     return this.placeOrder(side, 'limit', bar, { ...opts, price });
   }
 
-  /** 括号单：入场单 + 止损 + 止盈（缺一个就按普通单处理） */
+  /** 括号单：入场单 + 止损 + 可选止盈。 */
   placeBracket(side, type, bar, { price, limit, sl, tp, qty } = {}) {
     return this.placeOrder(side, type, bar, { price, limit, sl, tp, qty });
   }
@@ -185,9 +197,10 @@ export class TradeSim {
     const target = this._stopTarget();
     if (!target) return { ok: false, reason: '没有持仓或挂单' };
     const stop = price == null ? null : Number(price);
+    const isPosition = target === this.pos;
+    if (!isPosition && stop == null) return { ok: false, reason: '未成交挂单必须保留止损' };
     if (stop != null) {
       if (!Number.isFinite(stop) || stop <= 0) return { ok: false, reason: '止损价格无效' };
-      const isPosition = target === this.pos;
       const entry = target.kind === 'stopLimit' ? target.limit : target.price;
       const reference = isPosition ? this._lastPrice : entry;
       if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: '无法确定止损参考价' };
@@ -266,6 +279,9 @@ export class TradeSim {
       if (o.ts != null && bar.timestamp != null && bar.timestamp <= o.ts) continue;
       if (this.pos) continue;            // 已有持仓：挂单继续挂着（标 done 会让这笔单凭空消失）
       const kind = o.kind || 'limit';
+      const reference = kind === 'stopLimit' ? o.limit : o.price;
+      // 旧存档的无止损挂单可继续编辑，补齐止损前不触发或成交。
+      if (entryStopError(o.side, reference, o.sl)) continue;
       const open = bar.open ?? o.price;
 
       if (kind === 'stop') {
@@ -287,10 +303,9 @@ export class TradeSim {
         continue;
       }
 
-      const px = kind === 'stopLimit' ? o.limit : o.price;
-      const hit = o.side === 'long' ? bar.low <= px : bar.high >= px;
+      const hit = o.side === 'long' ? bar.low <= reference : bar.high >= reference;
       if (!hit) continue;
-      const fill = o.side === 'long' ? Math.min(px, open) : Math.max(px, open);
+      const fill = o.side === 'long' ? Math.min(reference, open) : Math.max(reference, open);
       if (!this._allowFill(o, fill)) continue;
       o.done = true;
       this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };

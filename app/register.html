@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · TraderTrain</title>
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="icon" href="assets/icon.ico">
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="register.css">
+</head>
+<body>
+<header class="db-top">
+  <a class="db-brand" href="dashboard.html"><span class="db-mark">◧</span> TraderTrain</a>
+  <div class="db-meta">
+    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗">☾</button>
+  </div>
+</header>
+
+<main class="reg-main">
+  <header class="reg-head">
+    <h1 id="regTitle">登录 · TraderTrain</h1>
+    <p class="reg-sub">登录或注册账号以使用本应用。同一账号可在多台设备登录。</p>
+  </header>
+
+  <p id="regBanner" class="reg-banner" role="status" hidden></p>
+
+  <section id="regLogged" class="reg-card reg-ok" hidden>
+    <div class="reg-row-head">
+      <h2>已登录</h2>
+      <button id="regLogout" type="button" class="reg-btn ghost sm">退出登录</button>
+    </div>
+    <dl class="reg-meta">
+      <div><dt>用户名</dt><dd id="regName">—</dd></div>
+      <div><dt>昵称</dt><dd id="regNick">未设置</dd></div>
+      <div><dt>用户编号</dt><dd id="regSid">—</dd></div>
+      <div><dt>账号有效期至</dt><dd id="regAccountExp">—</dd></div>
+      <div><dt>本机租约有效期至</dt><dd id="regLeaseExp">—</dd></div>
+    </dl>
+    <form id="nickForm" class="reg-form" autocomplete="off">
+      <div class="reg-field">
+        <label for="regNickInput">昵称（1–24 个字符，可随时修改）</label>
+        <input id="regNickInput" class="reg-input" maxlength="24" placeholder="设置显示昵称">
+      </div>
+      <div class="reg-actions">
+        <button id="regNickSave" type="submit" class="reg-btn sm">保存昵称</button>
+      </div>
+      <p id="regNickMessage" class="reg-message" role="status" hidden></p>
+    </form>
+    <div class="reg-actions">
+      <a id="regEnter" class="reg-btn primary" href="/app/dashboard.html">进入控制台</a>
+      <a class="reg-btn" href="/app/profile.html">个人信息 / 头像</a>
+    </div>
+    <p class="reg-hint">租约会在联网时自动续期；账号到期后需管理员延长有效期。</p>
+  </section>
+
+  <section id="regAuth" class="reg-card">
+    <div class="reg-tabs" role="tablist" aria-label="登录或注册">
+      <button type="button" id="tabLogin" class="reg-tab active" role="tab" aria-selected="true">登录</button>
+      <button type="button" id="tabRegister" class="reg-tab" role="tab" aria-selected="false">注册</button>
+    </div>
+
+    <form id="loginForm" class="reg-form" autocomplete="on">
+      <div class="reg-field">
+        <label for="loginUser">邮箱</label>
+        <input id="loginUser" name="username" type="email" class="reg-input" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
+      </div>
+      <div class="reg-field">
+        <label for="loginPass">密码</label>
+        <input id="loginPass" name="password" type="password" class="reg-input" autocomplete="current-password" maxlength="128" required>
+      </div>
+      <div class="reg-actions">
+        <button id="loginSubmit" type="submit" class="reg-btn primary">登录</button>
+      </div>
+      <p id="loginMessage" class="reg-message" role="status" hidden></p>
+      <p class="reg-hint">没有账号？<button type="button" class="reg-link" id="toRegister">去注册</button></p>
+    </form>
+
+    <form id="registerForm" class="reg-form" autocomplete="off" hidden>
+      <div class="reg-field">
+        <label for="regUser">邮箱（用于登录）</label>
+        <input id="regUser" name="username" type="email" class="reg-input" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
+      </div>
+      <div class="reg-field">
+        <label for="regEmailCode">邮箱验证码（用于验证邮箱归属）</label>
+        <div class="reg-code-input">
+          <input id="regEmailCode" name="emailCode" class="reg-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位验证码" required>
+          <button id="regSendCode" type="button" class="reg-btn sm">获取验证码</button>
+        </div>
+        <p id="regCodeHint" class="reg-hint" role="status" hidden></p>
+      </div>
+      <div class="reg-field">
+        <label for="regNickname">昵称（选填，1–24 个字符，注册后可修改）</label>
+        <input id="regNickname" name="nickname" class="reg-input" maxlength="24" placeholder="显示昵称">
+      </div>
+      <div class="reg-field">
+        <label for="regPass">密码（至少 8 位）</label>
+        <input id="regPass" name="password" type="password" class="reg-input" autocomplete="new-password" maxlength="128" required>
+      </div>
+      <div class="reg-field">
+        <label for="regPass2">确认密码</label>
+        <input id="regPass2" name="password2" type="password" class="reg-input" autocomplete="new-password" maxlength="128" required>
+      </div>
+      <div class="reg-field">
+        <label for="regInvite">邀请码（选填；不填默认 30 天）</label>
+        <input id="regInvite" name="inviteCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="如 ABCD-EFGH">
+      </div>
+      <div class="reg-actions">
+        <button id="registerSubmit" type="submit" class="reg-btn primary">注册并登录</button>
+      </div>
+      <p id="registerMessage" class="reg-message" role="status" hidden></p>
+    </form>
+  </section>
+
+  <section class="reg-card reg-device">
+    <div class="reg-code-row">
+      <span class="reg-device-label">本机申请码（注册/登录时自动附带）</span>
+      <code id="regDeviceCode" class="reg-device-code" aria-live="polite">读取中…</code>
+      <button id="regCopy" type="button" class="reg-btn ghost sm">复制</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="src/register.js"></script>
+</body>
+</html>

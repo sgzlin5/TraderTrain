@@ -7,7 +7,6 @@ const waitFor = async (fn, label) => {
   for (let i = 0; i < 150; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 100)); }
   throw Error(`timeout: ${label}`);
 };
-
 export async function setup() {
   const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
     open: 2000 + i / 100, high: 2001 + i / 100, low: 1999 + i / 100, close: 2000 + i / 100, volume: 0 }));
@@ -21,6 +20,9 @@ export async function setup() {
   await putChunk(chunk.key, buffer);
   await putChunk(later.key, laterBuffer);
   await saveProfile({ id: 'XAUUSD-1m', symbol: 'XAUUSD', period: { span: 1, type: 'minute' },
+    recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length, bytes: buffer.byteLength + laterBuffer.byteLength,
+    first: chunk.first, last: later.last, chunks: [chunk, later] });
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' },
     recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length, bytes: buffer.byteLength + laterBuffer.byteLength,
     first: chunk.first, last: later.last, chunks: [chunk, later] });
   await kvSet('ui:live', false); await kvSet('ui:autogap', false); await kvSet('ui:replay', true);
@@ -68,6 +70,16 @@ export async function run() {
   };
   await choosePeriod('5m');
   await choosePeriod('1m');
+  {
+    const fav = document.querySelector('.tt-period-picker .tf-fav[data-key="5m"]');
+    assert(fav?.getClientRects().length, 'favorited timeframe is not kept inline in the toolbar');
+    const star = document.querySelector('.tt-period-picker .tf-menu .tf-star[data-star="1d"]');
+    assert(star, 'timeframe menu has no favorite star');
+    star.click();
+    assert(document.querySelector('.tt-period-picker .tf-fav[data-key="1d"]'), 'favoriting a timeframe did not pin it inline');
+    star.click();
+    assert(!document.querySelector('.tt-period-picker .tf-fav[data-key="1d"]'), 'unfavoriting did not unpin it');
+  }
   assert(app.profile?.symbol === 'XAUUSD', 'fixture profile not loaded');
   const cursor = start + 100 * 60000;
   await app.replay.setStart(cursor, { enter: true });
@@ -87,7 +99,7 @@ export async function run() {
   const oldPrice = app.app.lastBar().close;
   const practice = app.trade;
   practice.setQty(4);
-  app.trade.openMarket('long', oldPrice, app.app.lastBar());
+  app.trade.openMarket('long', oldPrice, app.app.lastBar(), { sl: oldPrice * 0.9 });
   document.getElementById('chStart').click();
   assert(!app.challenge?.active, 'challenge started with an existing position');
   practice.closePos(oldPrice + 3, app.app.lastBar());
@@ -308,7 +320,7 @@ export async function runGc() {
   assert(app.trade.setQtyMode('contracts', 5).ok === false, 'standard GC cap must be 4 lots');
   assert(app.trade.setQtyMode('contracts', 2).ok === true, 'two GC lots were rejected');
   const bar = app.app.lastBar();
-  assert(app.trade.openMarket('long', bar.close, bar).ok === true, 'GC order rejected');
+  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close * 0.9 }).ok === true, 'GC order rejected');
   assert(Math.abs(app.trade.realized + 4.6) < 1e-9, 'GC entry commission is wrong');
   assert(document.getElementById('pfPreviewStatus').textContent.includes('GC 标准'), 'status line omits the contract');
   const played = [];
@@ -437,7 +449,7 @@ export async function runSymbolAudit() {
   await app.replay.setStart(cursor, { enter: true });
   await waitFor(() => app.app.lastBar()?.timestamp === cursor, 'symbol audit cursor');
   const account = app.trade, oldBar = app.app.lastBar();
-  const opened = account.openMarket('long', oldBar.close, oldBar);
+  const opened = account.openMarket('long', oldBar.close, oldBar, { sl: oldBar.close * 0.9 });
   assert(opened.ok, 'ordinary position did not open');
   const switched = await window.__TT_PICK_PROFILE__('GC-1m');
   assert(switched === false && app.profile.id === 'XAUUSD-1m' && app.trade === account && app.trade.pos, 'switching symbols with a position was not blocked');
@@ -512,7 +524,8 @@ export async function runDashboard() {
   nav('#home');
   await waitFor(() => $('dbInstruments').getBoundingClientRect().height > 0 && $('dbInstruments').textContent.includes('DEMO'), 'console shows the new profile');
   $('dbNewRun').click();
-  assert([...$('newRunSymbol').options].some(option => option.value === 'DEMO-1m'), 'new backtest did not pick up imported profiles');
+  assert(![...$('newRunSymbol').options].some(option => option.value === 'DEMO-1m'),
+    'new backtest offered a non-prop symbol');
   $('newRunCancel').click();
   const { SessionStore } = await import('../app/src/session.js');
   const store = new SessionStore();
@@ -538,7 +551,7 @@ export async function preparePfPage() {
   const { getActiveExam } = await import('../app/src/propFirmStore.js');
   assert(location.pathname.endsWith('/propfirm.html') && !$('dbPfForm').closest('dialog') && !$('chart') && $('dbPfRange').hidden,
     'PF setup is not a separate page');
-  $('dbPfSymbol').value = 'XAUUSD-1m';
+  $('dbPfSymbol').value = 'GC-1m';
   $('dbPfSymbol').dispatchEvent(new Event('change'));
   $('dbPfForm').querySelector('[value="range"]').click();
   assert(!$('dbPfRange').hidden, 'range mode does not ask for dates');
@@ -566,6 +579,7 @@ export async function seedPfSelectionProfiles() {
   const { getProfile } = await import('../app/src/db.js');
   const fixture = await getProfile('XAUUSD-1m');
   await saveProfile({ ...fixture, id: 'ES-1m', symbol: 'ES' });
+  await saveProfile({ ...fixture, id: 'GC-1m', symbol: 'GC' });
 }
 
 export async function assertPfAccountIssued() {
@@ -644,6 +658,60 @@ export async function seedDashboardChallenge() {
   const chunk = { year: 2026, key: 'challenge-fixture/2026', first, last, bars: bars.length };
   await putChunk(chunk.key, buffer);
   await saveProfile({ id: 'GC-1m', symbol: 'GC', first, last, bars: bars.length, priceScale: 1000, bytes: buffer.byteLength, chunks: [chunk] });
+  // 每日挑战现在由服务端下发题面：这里为浏览器自动化准备当日题面 mock
+  const manifest = await (await fetch('/data/manifest.json')).json();
+  const { canonicalSnapshotId } = await import('../app/src/dailyChallenge.js');
+  const { dayKeyNow } = await import('../app/src/challenge.js');
+  const { etAt } = await import('../app/src/replayModes.js');
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  const dataSha = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const tradeDay = '2026-02-03', openMin = 570, closeMin = 960;
+  const question = {
+    issueDay: dayKeyNow(), questionVersion: 1, symbol: 'GC', profileId: 'GC-1m', tradeDay, day: tradeDay,
+    startTs: etAt(tradeDay, openMin), endTs: etAt(tradeDay, closeMin),
+    year: '2026', dataSha, snapshotId: await canonicalSnapshotId(manifest), openMin, closeMin,
+  };
+  globalThis.sessionStorage.setItem('tt-test-daily-question', JSON.stringify(question));
+}
+
+/** 在 challenge.html 页面安装 fetch mock：提供每日题面与空榜单（其余请求走真实静态服务）。 */
+export function mockDailyServer() {
+  const q = JSON.parse(globalThis.sessionStorage.getItem('tt-test-daily-question') || 'null');
+  if (!q) throw Error('missing tt-test-daily-question mock');
+  const original = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : (input?.url || '');
+    if (url.startsWith('/api/cloud/daily-question')) {
+      return new Response(JSON.stringify({ ok: true, question: q, serverTime: Math.floor(Date.now() / 1000) }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('/api/cloud/daily-status')) {
+      const attempted = globalThis.sessionStorage.getItem('tt-test-daily-attempted') === '1';
+      return new Response(JSON.stringify({ ok: true, issueDay: q.issueDay, questionVersion: 1, attempted }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('/api/cloud/daily-start')) {
+      if (globalThis.sessionStorage.getItem('tt-test-daily-attempted') === '1') {
+        return new Response(JSON.stringify({ ok: false, error: 'daily_already_played', message: '今日挑战已挑战过，明天再来' }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } });
+      }
+      globalThis.sessionStorage.setItem('tt-test-daily-attempted', '1');
+      return new Response(JSON.stringify({ ok: true, issueDay: q.issueDay, questionVersion: 1, attempted: true, startedAt: Date.now() }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('/api/leaderboard')) {
+      const parsed = new URL(url, location.origin);
+      const scope = parsed.searchParams.get('scope') || 'day';
+      return new Response(JSON.stringify({ ok: true, scope, issueDay: q.issueDay, questionVersion: 1, minGames: 3, entries: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('/api/scores')) {
+      return new Response(JSON.stringify({ ok: true, duplicate: false, score: { rankable: true } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return original(input, init);
+  };
+  return 'daily server mocked';
 }
 
 export function assertChallengeLayout(mobile) {
@@ -678,7 +746,8 @@ export function prepareRandomChallenge() {
 export async function assertDashboardDailyChallenge() {
   const app = window.__APP__;
   const { dayKeyNow } = await import('../app/src/challenge.js');
-  for (const id of ['btnPfPreview', 'btnData', 'btnDataKit', 'wsChallenge', 'wsChallengeKit']) {
+  for (const id of ['btnPfPreview', 'btnData', 'btnDataKit', 'wsChallenge', 'wsChallengeKit',
+    'btnSession', 'btnSessionKit', 'btnArchive', 'btnArchiveKit', 'wsReport', 'wsReportKit', 'wsJump', 'wsJumpKit']) {
     const control = document.getElementById(id);
     assert(!control?.getClientRects().length, `${id} is visible during the challenge`);
   }
@@ -714,16 +783,32 @@ async function assertOrderConfirmation(app) {
   const priceText = () => $('ttOrderConfirm').querySelector('.tt-chip-px').textContent;
   const confirm = () => $('ttOrderSubmit').click();
   $('btnTrade').click();
+  assert($('tpBalance').textContent.startsWith('US$') && $('tpEquity').textContent.startsWith('US$') &&
+    $('tpFloat').textContent === 'US$0.00', 'account stats (balance/equity/floating) are missing or wrong');
+  assert($('qty')?.getClientRects().length, 'quantity input is not visible in the trade panel');
+  $('qty').value = '3';
+  $('qty').dispatchEvent(new Event('change', { bubbles: true }));
   $('limitPrice').value = '3020';
   $('limitSell').click();
+  assert(document.querySelector('#ttOrderConfirm .tt-chip-qty').textContent.trim() === '3',
+    'panel quantity input did not drive the order draft quantity');
   assert($('ttOrderConfirm').getClientRects().length && priceText() === '3,020.00', 'limit confirmation did not show the requested price');
-  assert(!sim.orders.length, 'limit order was submitted before confirmation');
+  assert(!$('ttOrderStop') && !$('ttOrderTarget'), 'order confirmation still shows stop/target inputs');
+  assert(!$('ttOrderSubmit').disabled, 'order confirmation should be enabled with default lines');
+  assert(!$('ttHitEntry').hidden && !$('ttHitSL').hidden && !$('ttHitTP').hidden,
+    'limit draft did not show draggable entry/SL/TP lines');
+  {
+    const labels = (app.app.chart.drawings.toJSON().drawings || []).map(d => String(d.text?.value || ''));
+    assert(labels.some(v => /^SL .+-1\.0R$/.test(v)) && labels.some(v => /^TP .+\+\d+\.\dR$/.test(v)),
+      'SL/TP lines do not show R multiples: ' + labels.filter(v => /^(SL|TP) /.test(v)).join(' | '));
+  }
   $('ttOrderCancel').click();
   assert($('ttOrderConfirm').hidden && !sim.orders.length, 'cancel submitted the draft limit order');
   $('limitSell').click();
   confirm();
-  confirm();
-  assert(sim.orders.length === 1 && sim.orders[0].price === 3020, 'limit confirmation did not submit exactly one order at the quoted price');
+  assert(sim.orders.length === 1 && sim.orders[0].price === 3020 && sim.orders[0].sl > 3020 && sim.orders[0].tp < 3020,
+    'limit confirmation did not submit exactly one protected order at the quoted price');
+  assert(sim.orders[0].sl !== undefined && sim.orders[0].tp !== undefined, 'limit order missing default stop/target');
   $('cancelOrders').click();
 
   const { placeLimitAtPrice } = await import('../app/src/trade-ui.js');
@@ -732,13 +817,63 @@ async function assertOrderConfirmation(app) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   assert($('ttOrderConfirm').hidden && !sim.orders.length, 'Escape did not dismiss the chart order draft');
 
-  $('buy').click();
+  {
+    // 限价草稿：入场线 + 止损 + 止盈三条线都可拖动
+    $('limitPrice').value = '3020';
+    $('limitSell').click();
+    const entryHit = $('ttHitEntry');
+    assert(!entryHit.hidden && entryHit.getClientRects().length, 'limit draft entry drag handle is missing');
+    const host = $('chart'), projector = app.app.chart.renderer.renderer.drawingProjector();
+    const yOf = price => host.getBoundingClientRect().top + projector.yOf(price, 'price');
+    const drag = (type, price) => entryHit.dispatchEvent(new PointerEvent(type, { pointerId: 2, button: 0, clientY: yOf(price) }));
+    drag('pointerdown', 3020);
+    drag('pointermove', 3026);
+    drag('pointerup', 3026);
+    assert(priceText() !== '3,020.00' && Number.isFinite(Number(priceText().replace(/[^0-9.]/g, ''))) &&
+      $('ttOrderConfirm').getClientRects().length, 'dragging the limit entry line did not update the draft price');
+    $('ttOrderCancel').click();
+  }
+
+  $('sell').click();
   assert(priceText() === '3,000.00' && !sim.pos, 'market order did not wait for confirmation');
+  assert(!$('ttOrderSubmit').disabled, 'market confirmation should be enabled with default lines');
+  const host = $('chart'), projector = app.app.chart.renderer.renderer.drawingProjector();
+  const clientY = price => host.getBoundingClientRect().top + projector.yOf(price, 'price');
+  const dragHit = (hit, id, price, fpId = 1) => hit.dispatchEvent(
+    new PointerEvent(id, { pointerId: fpId, button: 0, clientY: clientY(price) }));
+  {
+    const hit = $('ttHitSL');
+    assert(!hit.hidden && hit.getClientRects().length, 'market draft stop drag handle is missing');
+    dragHit(hit, 'pointerdown', 3002, 1);
+    dragHit(hit, 'pointermove', 3003, 1);
+    dragHit(hit, 'pointerup', 3003, 1);
+    const tpHit = $('ttHitTP');
+    assert(!tpHit.hidden && tpHit.getClientRects().length, 'market draft take-profit drag handle is missing');
+    dragHit(tpHit, 'pointerdown', 2996, 3);
+    dragHit(tpHit, 'pointermove', 2990, 3);
+    dragHit(tpHit, 'pointerup', 2990, 3);
+  }
   await app.replay.step(1);
   confirm();
-  assert(!sim.pos && priceText() === '3,006.00' && !$('ttOrderConfirm').hidden, 'changed market price was accepted without confirmation');
+  assert(!sim.pos && priceText() === '3,006.00' && !$('ttOrderConfirm').hidden,
+    'the updated market price did not re-quote the draft');
+  dragHit($('ttHitSL'), 'pointerdown', 3006, 4);
+  dragHit($('ttHitSL'), 'pointermove', 3014, 4);
+  dragHit($('ttHitSL'), 'pointerup', 3014, 4);
+  {
+    const qtySpan = document.querySelector('#ttOrderConfirm .tt-chip-qty');
+    assert(qtySpan?.getAttribute('role') === 'button', 'order chip quantity is not clickable');
+    qtySpan.click();
+    const input = $('ttOrderQtyInput');
+    assert(input, 'clicking quantity did not open the quantity editor');
+    input.value = '2';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert(!$('ttOrderQtyInput') && document.querySelector('#ttOrderConfirm .tt-chip-qty').textContent.trim() === '2',
+      'editing quantity did not commit');
+  }
   confirm();
-  assert(sim.pos?.entry === 3006 && $('ttOrderConfirm').hidden, 'market order did not execute at the reconfirmed price');
+  assert(sim.pos?.entry === 3006 && sim.pos?.sl > 3006 && sim.pos?.tp < 3006 && sim.pos?.qty === 2 && $('ttOrderConfirm').hidden,
+    'market order did not execute with the reconfirmed price, dragged stop and edited quantity');
   $('closeTrade').click();
 }
 
@@ -756,7 +891,7 @@ export async function assertDayBacktest(kind) {
   assert($('replayDayProgress').value > 0, 'progress did not advance');
   assert(await app.replay.setStart(round.endTs) === false, 'backtest accepted a jump past its cutoff');
   if (kind === 'session') {
-    assert(app.trade.openMarket('long', app.app.lastBar().close, app.app.lastBar()).ok, 'test position was not opened');
+    assert(app.trade.openMarket('long', app.app.lastBar().close, app.app.lastBar(), { sl: 2990 }).ok, 'test position was not opened');
   }
 
   if (kind === 'session') {
@@ -811,16 +946,16 @@ export async function assertDashboardChallenge() {
   assert(app.trade.pos?.sl === 3005, 'dragging could not lock in a gain');
   drag('pointerup', 3005);
   await app.replay.step(1);
-  assert(app.trade.trades.at(-1)?.why === 'SL' && app.trade.trades.at(-1).risk === 4, 'moved stop did not fill or changed the entry risk');
-  assert(app.trade.realized === 10 && document.getElementById('replayDayPnl').textContent.includes('$10.00'),
+  assert(app.trade.trades.at(-1)?.why === 'SL' && app.trade.trades.at(-1).risk === 400, 'moved stop did not fill or changed the entry risk');
+  assert(Math.abs(app.trade.realized - 990.8) < 0.01 && document.getElementById('replayDayPnl').textContent.includes('$990.80'),
     'challenge progress did not show its own P&L');
   document.getElementById('wsReport').click();
   assert(document.getElementById('reportHint').textContent.includes('挑战账户') &&
-    document.getElementById('reportStats').textContent.includes('$10.00'), 'chart report did not use the challenge account');
+    document.getElementById('reportStats').textContent.includes('$990.80'), 'chart report did not use the challenge account');
   document.getElementById('closeReport').click();
   document.getElementById('replayDayFinish').click();
   await waitFor(() => document.getElementById('chStatus').textContent.includes('已结束'), 'finish challenge');
-  assert((await loadChallengeHistory(kvGet)).some(row => row.mode === 'random' && row.symbol === 'GC' && row.net === 10), 'challenge result was not saved');
+  assert((await loadChallengeHistory(kvGet)).some(row => row.mode === 'random' && row.symbol === 'GC' && row.net === 990.8), 'challenge result was not saved');
   const retainedExam = await getActiveExam(), ordinary = await sessions.get(ordinaryId);
   assert(retainedExam.id === exam.id && retainedExam.revision === exam.revision && retainedExam.account.realized === 3.78 &&
     ordinary.trades.length === 1 && ordinary.trades[0].pnl === 120, 'challenge changed PF or ordinary P&L');

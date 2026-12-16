@@ -127,16 +127,18 @@ export class PropFirmTrade extends TradeSim {
     if (!pfTradingAllowed(bar.timestamp)) return '当前为考试休市时间';
     return null;
   }
-  openMarket(side, price, bar, options) {
+  openMarket(side, price, bar, options = {}) {
     const reason = this._canTrade(bar);
     if (reason) return { ok: false, reason };
     if (!['long', 'short'].includes(side) || !validPrice(price) ||
         !validOptionalPrice(options?.sl) || !validOptionalPrice(options?.tp)) return { ok: false, reason: '方向或价格无效' };
+    const qty = options.qty == null ? this.qty : Number(options.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
     this._batch++;
     let result;
     try {
-      result = super.openMarket(side, price, bar, options);
-      if (result.ok) this.realized = money(this.realized - this.qty * this.contract.fee);
+      result = super.openMarket(side, price, bar, { ...options, qty });
+      if (result.ok) this.realized = money(this.realized - result.pos.qty * this.contract.fee);
       this._evaluate(bar.timestamp);
     } finally { this._batch--; }
     this.emit(); return result;

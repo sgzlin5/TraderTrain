@@ -43,7 +43,7 @@ test('rewinding with no at-time account snapshot forks an empty session before s
     }
   };
   initSessionUi({ state, store, $: () => ({ value: '', appendChild() {}, innerHTML: '', textContent: '' }) });
-  t.placeLimit('long', 95, bar(120_000));
+  t.placeLimit('long', 95, bar(120_000), { sl: 90 });
   const app = { profile: { last: 180_000 }, periodKey: '1m', chart: chart(),
     async seek() { seeks++; assert.equal(t.orders.length, 0); assert.equal(state.session.id, 'new1'); } };
   const replay = new ReplayV(app);
@@ -73,7 +73,7 @@ test('exact account snapshot restores in place and drops all later snapshots', a
   const t = new TradeSim();
   const old = { id: 'old', symbol: 'XAUUSD', trades: [], shots: [], name: 'old' };
   const state = { session: old, profile: { symbol: 'XAUUSD' }, trade: t };
-  t.placeLimit('long', 95, bar(60_000));
+  t.placeLimit('long', 95, bar(60_000), { sl: 90 });
   const atTime = t.accountSnapshot();
   old.accountTimeline = { 60_000: atTime, 120_000: { ...atTime } };
   t.cancelOrders();
@@ -111,14 +111,14 @@ test('rewind through quiet bars keeps the earlier position and order but drops a
   initSessionUi({ state, store, $: el });
   initTradePanel({ state, store, $: el });
   t.onChange = onTradeChange;
-  t.openMarket('long', 100, bar(60_000));
-  t.placeLimit('long', 95, bar(60_000));
+  t.openMarket('long', 100, bar(60_000), { sl: 90 });
+  t.placeLimit('long', 95, bar(60_000), { sl: 90 });
   for (const ts of [120_000, 180_000, 240_000]) {
     state.replay.cursor = ts;
     t.onBar(bar(ts));
   }
   state.replay.cursor = 300_000;
-  t.placeLimit('short', 110, bar(300_000));
+  t.placeLimit('short', 110, bar(300_000), { sl: 120 });
   await state._tradeSave;
   await branchSession(300_000, 240_000);
   assert.equal(state.session.id, 'old');
@@ -150,8 +150,8 @@ test('account activation restores saved orders and session/trade HTML escapes im
   };
   globalThis.document = { createElement: () => ({ innerHTML: '', children: [], appendChild() {}, append() {} }) };
   const trade = new TradeSim();
-  trade.openMarket('long', 100, bar(60_000));
-  trade.placeLimit('long', 95, bar(60_000));
+  trade.openMarket('long', 100, bar(60_000), { sl: 90 });
+  trade.placeLimit('long', 95, bar(60_000), { sl: 90 });
   const account = trade.accountSnapshot();
   const why = '<img src=x onerror=alert(1)>';
   const rec = { side: 'long', entry: 100, exit: 101, qty: 1, pnl: 1, why, closeTs: 60_000 };
