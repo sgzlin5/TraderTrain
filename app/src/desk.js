@@ -4,7 +4,7 @@
  * 布局本身在 styles.css 的 `body.desk` 段，去掉 body 上的 desk 类即可回到旧界面。
  */
 
-export function initDesk({ state, $, logErr = () => {} }) {
+export function initDesk({ state, $, logErr = () => {}, closeActiveTab = null }) {
   // 品牌区：＋ 新增图表、? 快捷键
   $('wsPlus')?.addEventListener('click', () => $('tabNew')?.click());
   $('wsHelp')?.addEventListener('click', () => {
@@ -52,9 +52,15 @@ export function initDesk({ state, $, logErr = () => {} }) {
     };
     setTimeout(() => document.addEventListener('mousedown', close, true), 0);
   };
-  for (const id of ['wsTab', 'wsTabX', 'wsSearch']) {
+  for (const id of ['wsTab', 'wsSearch']) {
     $(id)?.addEventListener('click', (e) => { e.stopPropagation(); openPicker($(id)); });
   }
+  // 顶栏标签的 ✕ 是关闭当前图表（最后一个图表则返回首页），不是切换品种
+  $('wsTabX')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof closeActiveTab === 'function') await closeActiveTab();
+  });
 
   // 品种名跟随当前档案
   const name = $('wsSearchName');
