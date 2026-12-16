@@ -345,6 +345,43 @@ export class ReplayV {
     return true;
   }
 
+  /** Reveal one committed 1m exam bar on a >1m chart without disclosing later bars.
+   * Fast path steps exactly one forming-bucket tick when the buffered tick is
+   * provably the committed bar; otherwise rebuilds the window at that minute. */
+  async revealCommittedHigher(bar, validate) {
+    if (this.spanMs === 60_000 || !bar || typeof validate !== 'function' || !validate()) throw new Error('无法安全揭示考试行情');
+    const app = this.app, chartReplay = app.chart?.replay;
+    const finish = async () => {
+      if (!validate()) throw new Error('考试状态已变化');
+      const shown = app.lastBar();
+      if (this.cursor !== bar.timestamp || !shown || Math.abs(shown.close - bar.close) > 1e-9) {
+        throw new Error('图表未显示已保存的行情');
+      }
+      return { ...bar };
+    };
+    if (chartReplay?.state?.active) {
+      const bucketTs = chartReplay.state.nextTime;
+      const arr = bucketTs != null ? this._tickMap?.get(bucketTs) : null;
+      if (arr?.length) {
+        const idx = arr.findIndex(b => b.timestamp === this.cursor);
+        const sameBucket = this._rendered?.timestamp === bucketTs;
+        const next = arr[idx + 1];
+        if ((sameBucket ? idx >= 0 : idx === -1) && next?.timestamp === bar.timestamp) {
+          chartReplay.stepUpdate();
+          if (this.cursor !== bar.timestamp) {
+            const deadline = performance.now() + 1200;
+            while (this.cursor !== bar.timestamp && performance.now() < deadline) {
+              await new Promise(resolve => setTimeout(resolve, 10));
+            }
+          }
+          if (this.cursor === bar.timestamp) return await finish();
+        }
+      }
+    }
+    await this.setStart(bar.timestamp, { skipAccountNavigation: true, period: app.periodKey });
+    return await finish();
+  }
+
   /** Rebuild a depleted 1m window only after its target bar is committed.
    * The caller owns the account lock and validates that commit throughout. */
   async revealCommittedByReload(bar, validate) {
