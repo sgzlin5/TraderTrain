@@ -16,7 +16,7 @@ import {
   loadCombos, saveComboFromChart, applyCombo, removeCombo, OVERLAY_INDS,
 } from './indicators.js';
 import { libList, libSave, parseInputs, SAMPLE_PINE } from './pine.js';
-import { LUX_SMC_ID, loadLuxSmc } from './smcPreset.js';
+import { SMC_PRESET_BY_ID, loadSmcPreset } from './smcPreset.js';
 import { fmtDay } from './fmt.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
@@ -521,32 +521,33 @@ async function removeChartIndicator(chart, name) {
   }
 }
 
-async function toggleLuxSmc(button) {
+async function toggleSmcPreset(preset, button) {
   const pine = state.pine;
   if (!state.app || !pine) { updateStatus('先加载行情数据'); return; }
+  if (!preset) { updateStatus('未知的 SMC 指标', true); return; }
   button.disabled = true;
   try {
     const { persistApplied, removeAppliedPine } = await import('./pineUi.js');
-    const mounted = pine.list().some(item => item.id === LUX_SMC_ID);
+    const mounted = pine.list().some(item => item.id === preset.id);
     if (mounted) {
-      if (!await removeAppliedPine(LUX_SMC_ID, pine)) throw new Error('指标移除失败');
-      updateStatus('已移除 LuxAlgo Smart Money Concepts');
+      if (!await removeAppliedPine(preset.id, pine)) throw new Error('指标移除失败');
+      updateStatus(`已移除 ${preset.label}`);
     } else {
       button.textContent = '加载中…';
-      updateStatus('正在加载 LuxAlgo Smart Money Concepts（首次可能较慢）');
+      updateStatus(`正在加载 ${preset.label}（首次可能较慢）`);
       // Paint the busy state before the Pine engine starts heavy synchronous work.
       await new Promise(resolve => requestAnimationFrame(resolve));
-      const entry = await loadLuxSmc();
+      const entry = await loadSmcPreset(preset.id);
       const result = await pine.apply(entry);
       if (!result.ok) throw new Error(result.error || '脚本执行失败');
       await persistApplied(pine);
-      updateStatus('已添加 LuxAlgo Smart Money Concepts');
+      updateStatus(`已添加 ${preset.label}`);
     }
     renderPineApplied();
     updateIndBadge();
     refreshLegend();
   } catch (err) {
-    updateStatus(`LuxAlgo SMC 失败：${err?.message || err}`, true);
+    updateStatus(`${preset.label} 失败：${err?.message || err}`, true);
   } finally {
     button.disabled = false;
     renderIndicatorPanel();
@@ -719,7 +720,7 @@ async function renderIndicatorPanel() {
 
   for (const it of items) {
     const on = it.pine
-      ? !!state.pine?.list().some(item => item.id === LUX_SMC_ID)
+      ? !!state.pine?.list().some(item => item.id === it.name)
       : active.includes(it.name);
     const fav = (state.indFavs || []).includes(it.name);
     const full = Math.floor(it.rate ?? 3.5);
@@ -740,7 +741,7 @@ async function renderIndicatorPanel() {
       renderIndicatorPanel();
     };
     row.querySelector('[data-add]').onclick = () => {
-      if (it.pine) { toggleLuxSmc(row.querySelector('[data-add]')); return; }
+      if (it.pine) { toggleSmcPreset(SMC_PRESET_BY_ID[it.name], row.querySelector('[data-add]')); return; }
       toggleBuiltin(chart, it.name, it.overlay, state.indPrefs?.[it.name]);
       updateIndBadge();
       renderIndicatorPanel();

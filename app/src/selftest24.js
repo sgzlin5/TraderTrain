@@ -38,8 +38,9 @@ export async function run(state) {
     for (let i = 0; i < 40 && mounted(); i++) await wait(150);
     log('removed', !mounted());
     R.pass = legacy.every(n => R.checks.legacyRegistered.includes(n))
-      && rows.length === 1 && rows[0].id === LUX_SMC_ID
-      && rows[0].title.includes('LuxAlgo 原版')
+      && rows.length === 3 && rows.some(r => r.id === LUX_SMC_ID && r.title.includes('LuxAlgo 原版'))
+      && rows.some(r => r.id === 'LUX_ICT_CONCEPTS' && r.title.includes('ICT Concepts'))
+      && rows.some(r => r.id === 'LUX_ICT_UNICORN' && r.title.includes('ICT Unicorn Model'))
       && R.checks.mounted && R.checks.onChart.some(n => n === `PINE_${LUX_SMC_ID}`)
       && R.checks.legend.includes('Smart Money Concepts')
       && R.checks.removed;
