@@ -273,7 +273,7 @@ export class ChartCompat {
         }
         kick(this.chart);
       }
-      if (!cfg.calcParams && !cfg.styles) return true;
+      if (!cfg.calcParams && !cfg.styles && !cfg.inputs) return true;
     }
     let inputs = cfg.inputs || null;
     if (!inputs && Array.isArray(cfg.calcParams)) {
