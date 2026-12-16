@@ -15,6 +15,8 @@ import { Workspace, LAYOUTS, layoutByKey } from './workspace.js';
 import { isMagnetOn, loadMagnet, toggleMagnet, bindModifierKeys } from './magnet.js';
 import { loadConfigSnapshot } from './config.js';
 import { TradeSim } from './trade.js';
+import { FuturesTrade } from './futuresTrade.js';
+import { PF_START_EQUITY, pfContractFor } from './propFirm.js';
 import { PropFirmController } from './propFirmController.js';
 import { PropFirmReplayGate } from './propFirmReplayGate.js';
 import { getActiveExam, listExams } from './propFirmStore.js';
@@ -47,6 +49,8 @@ import { mountPeriodToggle, syncPeriodToggle } from './periodKit.js';
 import { initReport, openReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { CHALLENGE_LAUNCH_ERROR, CHALLENGE_LAUNCH_KEY } from './challengeSetupUi.js';
+import { fetchDailyQuestion, validateDailyQuestion, claimDailyAttempt } from './dailyChallenge.js';
+import { submitDailyScore } from './leaderboard.js';
 import { PF_LAUNCH_ERROR, SESSION_LAUNCH_ERROR, backtestSetupUrl, sessionCursor, sessionProfile } from './sessionLaunch.js';
 import { normalizeReplayCfg, parseHM, fmtHM, addDays, etAt, snapForward, sessionReplayDay } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
@@ -2513,7 +2517,8 @@ async function startChallenge(mode = 'daily', prepared = null) {
   if (!state.replayMode || state.app?.periodKey !== '1m' || state.workspace?.cells?.length !== 1) return refuse('请先在单图 1 分钟模式打开回放');
   if (state.trade?.readOnly || state.trade?.pos || state.trade?.orders?.some(o => !o.done)) return refuse('请使用未归档的空仓账户开始挑战');
   const profile = state.profile, replay = state.replay, trade = state.trade;
-  const issueDay = dayKeyNow();
+  const today = dayKeyNow();
+  const issueDay = prepared?.issueDay || today;
   state._challengeStarting = true;
   lockPfUi(true);
   replay.pause();
@@ -2522,20 +2527,37 @@ async function startChallenge(mode = 'daily', prepared = null) {
     await replay._currentStep;
     await state._tradeSave;
     previousCursor = replay.cursor;
-    const ch = prepared || await makeChallenge({ profile, source: replay?.source, day: issueDay, mode });
+    let ch = prepared;
+    if (!ch && mode === 'daily') {
+      const question = await fetchDailyQuestion();
+      if (question.issueDay !== today) throw new Error('服务端题目日期与本地不一致，请检查系统时间');
+      const manifest = state.manifest || await loadManifest();
+      const checked = await validateDailyQuestion(question, { manifest, profiles: state.profiles, issueDay: today });
+      if (checked.profile.id !== profile.id) throw new Error(`今日题目为 ${question.symbol}，请在挑战页面开始`);
+      ch = checked.challenge;
+    }
+    if (!ch) {
+      ch = await makeChallenge({ profile, source: replay?.source, day: issueDay, mode });
+    }
     if (!ch) return refuse('这个档案没有可用的挑战行情');
     const closeBar = await replay.source.prevBar(ch.endTs);
     if (!closeBar || closeBar.timestamp < ch.startTs) return refuse('这个档案没有可用于结算的行情');
+    if (mode === 'daily' && !prepared?.attemptClaimed && !ch.attemptClaimed) {
+      const claim = await claimDailyAttempt();
+      ch = { ...ch, attemptClaimed: true, attemptStartedAt: claim.startedAt ?? null };
+    }
     if (state.pfController || state._pfTransition || state.profile !== profile || state.replay !== replay || state.trade !== trade ||
         trade?.pos || trade?.orders?.some(o => !o.done)) return refuse('账户或行情已变化，请重新开始挑战');
     // 落位时才放行挑战自己的 seek。
     const ok = await replay.setStart(ch.startTs, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!prepared });
     if (ok === false || state.app.lastBar()?.timestamp !== ch.startTs) throw new Error('无法定位挑战起点');
-    const account = new TradeSim({ onChange: onTradeChange });
+    const contract = pfContractFor(ch.symbol, false);
+    const account = new FuturesTrade({ symbol: ch.symbol, micro: false, fee: contract.fee,
+      equity: PF_START_EQUITY, onChange: onTradeChange });
     account.tradeGuard = challengeTradeGuard;
     state._challengeReturn = state._standalone ? null : { trade, cursor: previousCursor, date: $('date').value };
     state.challenge = { ...ch, openTs: etAt(ch.day, ch.openMin), lastTs: closeBar.timestamp,
-      issueDay, mode, active: true, account, startEquity: account.equity };
+      issueDay: ch.issueDay || issueDay, mode, active: true, account, startEquity: account.equity };
     $('date').value = ch.day;
     bindTradeAccount(account);
     updateStatus(`挑战开始：${ch.day} ${ch.symbol}，09:30–16:00（纽约时间）`);
@@ -2569,9 +2591,35 @@ async function finishChallenge(auto = false) {
     const score = scoreChallenge(sim.trades, { initial: ch.startEquity });
     ch.active = false;
     ch.score = score;
+    let uploaded = false;
+    let submitNote = '';
+    if (ch.mode === 'daily') {
+      if (score.rankable) {
+        try {
+          const res = await submitDailyScore({
+            issueDay: ch.issueDay, questionVersion: ch.questionVersion ?? 1, symbol: ch.symbol,
+            tradeDay: ch.day, net: score.net, riskSum: score.riskSum, count: score.count,
+            r: score.r, rankable: score.rankable,
+          });
+          uploaded = true;
+          submitNote = res?.duplicate ? '（已上榜：当日首次成绩为准）' : '（已上榜）';
+        } catch (error) {
+          uploaded = false;
+          submitNote = `（未上榜：${error.message || '结算时未连接服务器'}）`;
+        }
+      } else {
+        submitNote = '（不上榜：不合规或风险合计不足 $100）';
+      }
+    } else {
+      submitNote = '（随机练习不上榜）';
+    }
+    ch.uploaded = uploaded;
+    ch.submitNote = submitNote;
     await saveChallengeResult(kvGet, kvSet, {
-      day: ch.day, issueDay: ch.issueDay, symbol: ch.symbol, mode: ch.mode, net: score.net, r: score.r,
-      count: score.count, riskSum: score.riskSum, at: Date.now()
+      day: ch.day, issueDay: ch.issueDay, questionVersion: ch.questionVersion ?? 1, symbol: ch.symbol,
+      mode: ch.mode, net: score.net, r: score.r, count: score.count, riskSum: score.riskSum,
+      rankable: score.rankable, uploaded, submitError: uploaded ? null : (ch.mode === 'daily' && score.rankable ? submitNote : null),
+      at: Date.now()
     });
     if (previous) {
       const restored = await state.replay.setStart(previous.cursor, { enter: true, skipAccountNavigation: true });
@@ -2579,7 +2627,7 @@ async function finishChallenge(auto = false) {
       $('date').value = previous.date;
       bindTradeAccount(previous.trade);
     }
-    updateStatus(`挑战结束：${score.net >= 0 ? '+' : ''}${score.net.toFixed(2)} · R ${score.r ?? '—'}${score.rankable ? '' : '（风险合计不足 $100，不上榜）'}`);
+    updateStatus(`挑战结束：${score.net >= 0 ? '+' : ''}${score.net.toFixed(2)} · R ${score.r ?? '—'}${submitNote}`);
   } catch (error) {
     updateStatus(error.message);
   } finally {
@@ -2591,7 +2639,14 @@ async function finishChallenge(auto = false) {
   }
 }
 
+function syncChallengeChrome() {
+  const on = state._standalone?.kind === 'challenge' || !!state.challenge?.active;
+  document.body.classList.toggle('challenge-mode', on);
+  if (on) { const pop = $('jumpPop'); if (pop) pop.hidden = true; }
+}
+
 function renderChallenge() {
+  syncChallengeChrome();
   const ch = state.challenge;
   const btnStart = $('chStart'), btnFinish = $('chFinish'), status = $('chStatus'), scoreBox = $('chScore');
   renderDayProgress();
@@ -2618,7 +2673,7 @@ function renderChallenge() {
       ['R', s.r == null ? '—' : `${s.r}`],
       ['Σ风险', s.riskSum.toFixed(2)],
       ['笔数', String(s.count)],
-      ['上榜', s.rankable ? '是' : '否']
+      ['上榜', ch.mode === 'daily' && s.rankable && ch.uploaded ? '是' : '否']
     ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
     return;
   }
@@ -2650,7 +2705,7 @@ function wireChallenge() {
     if (state._challengeStarting) return '挑战正在初始化，请稍候';
     if (!state.challenge?.active) return null;
     const hasSl = Number.isFinite(sl) && sl > 0;
-    if (!hasSl) return '挑战要求每笔都带止损：先在面板里填止损价再下单';
+    if (!hasSl) return '挑战要求每笔都带止损：先在图上拖动止损线再下单';
     if (!Number.isFinite(price) || price <= 0 || !['long', 'short'].includes(side)) return '无法确定下单方向和价格';
     if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
     const qty = sim?.sizeFor?.(price) ?? sim?.qty ?? 1;

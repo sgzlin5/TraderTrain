@@ -244,6 +244,33 @@ progress::-webkit-progress-value{background:var(--ice)}
 .panel{background:linear-gradient(180deg,var(--surface),var(--surface-2));border-left:1px solid var(--line-strong)}
 .panel[hidden]{display:none}
 #tradePanel{width:300px;flex:none;padding:16px;overflow:auto}
+#tradePanel .trade-actions .row .btn{flex:1;justify-content:center}
+#tradePanel .trade-actions #buy,#tradePanel .trade-actions #limitBuy{font-weight:600}
+#tradePanel .trade-actions #buy{color:#fff;background:#0f8a6d;border-color:#17a680}
+#tradePanel .trade-actions #buy:hover{background:#13a07f;border-color:#24c39a;color:#fff}
+#tradePanel .trade-actions #limitBuy{color:#5fe3c0;background:rgba(15,138,109,.16);border-color:rgba(22,163,127,.55)}
+#tradePanel .trade-actions #limitBuy:hover{background:rgba(15,138,109,.28);border-color:rgba(34,195,154,.8);color:#7cf0d2}
+#tradePanel .trade-actions #sell,#tradePanel .trade-actions #limitSell{font-weight:600}
+#tradePanel .trade-actions #sell{color:#ff6f85;background:rgba(255,111,133,.15);border-color:rgba(255,111,133,.5)}
+#tradePanel .trade-actions #sell:hover{background:rgba(255,111,133,.26);border-color:rgba(255,111,133,.85);color:#ff9aab}
+#tradePanel .trade-actions #limitSell{color:#ff8a9d;background:rgba(255,111,133,.08);border-color:rgba(255,111,133,.34)}
+#tradePanel .trade-actions #limitSell:hover{background:rgba(255,111,133,.17);border-color:rgba(255,111,133,.62);color:#ffa3b1}
+#tradePanel .trade-actions .muted{line-height:1.5}
+#tradePanel .trade-account{padding:2px 0 12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+#tradePanel .ta-badge{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-bottom:12px}
+#tradePanel .ta-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:4px;
+  font-size:11px;color:#5fe3a8;background:rgba(95,227,168,.12);border:1px solid rgba(95,227,168,.22)}
+#tradePanel .ta-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+#tradePanel .ta-stat{display:flex;flex-direction:column;gap:4px;min-width:0}
+#tradePanel .ta-stat.ta-wide{grid-column:1/-1}
+#tradePanel .ta-stat span{font-size:11px;color:var(--muted)}
+#tradePanel .ta-stat b{font-size:15px;font-weight:700;letter-spacing:.2px;color:var(--fg,#e6edf5);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+#tradePanel .ta-stat b.pos{color:#43d6a4}
+#tradePanel .ta-stat b.neg{color:#ff6f85}
+#tradePanel .trade-qty-fld{flex:1;display:flex;flex-direction:column;gap:5px;width:100%}
+#tradePanel .trade-qty-fld input{width:100%;box-sizing:border-box}
+#tradePanel .trade-qty-fld span{font-size:11px;color:var(--muted)}
 .panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
   padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 .panel-head .no{display:block;margin-bottom:7px}
@@ -573,6 +600,39 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .pane-rows{display:flex;gap:6px;padding:2px 8px 4px}
 
 /* ---------- 图上图例（让开 Vela 左工具栏与顶部收藏条） ---------- */
+.chart-legend{display:none !important}
+[data-vela-pane]{display:none !important}
+/* 周期选择：收藏项留在顶部，不收起 */
+.tt-period-picker{display:flex;align-items:center;gap:4px;position:relative}
+.tt-period-picker .tf-favs{display:flex;align-items:center;gap:3px}
+.tt-period-picker .tf-fav,.tt-period-picker .tf-trigger{height:26px;padding:0 9px;border-radius:5px;cursor:pointer;
+  font:600 12px var(--mono,ui-monospace,monospace);color:var(--muted,#93a4b4);
+  background:transparent;border:1px solid transparent;font-variant-numeric:tabular-nums}
+.tt-period-picker .tf-fav:hover,.tt-period-picker .tf-trigger:hover{color:var(--fg,#e6edf5);background:rgba(255,255,255,.06);
+  border-color:var(--line,rgba(255,255,255,.1))}
+.tt-period-picker .tf-fav.active{color:var(--fg,#e6edf5);background:rgba(255,255,255,.13);
+  border-color:rgba(255,255,255,.18)}
+.tt-period-picker .tf-trigger{display:inline-flex;align-items:center;gap:4px;border-color:var(--line,rgba(255,255,255,.12));
+  background:rgba(255,255,255,.04)}
+.tt-period-picker .tf-trigger.in-fav{padding:0 6px}
+.tt-period-picker .tf-trigger.in-fav .tf-current-text{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap}
+.tt-period-picker .tf-caret{opacity:.7;flex:none}
+.tt-period-picker .tf-menu{position:absolute;top:34px;left:0;z-index:80;width:308px;padding:10px 12px 12px;
+  border-radius:8px;border:1px solid var(--line,rgba(255,255,255,.14));
+  background:var(--surface,#1b1d22);box-shadow:0 16px 40px var(--shadow,rgba(0,0,0,.5))}
+.tt-period-picker .tf-group-title{font-size:11px;color:var(--muted,#93a4b4);margin:8px 0 6px}
+.tt-period-picker .tf-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tt-period-picker .tf-opt{position:relative;min-width:0}
+.tt-period-picker .tf-item{width:100%;height:30px;padding:0 16px 0 6px;border-radius:5px;cursor:pointer;
+  font:600 12px var(--mono,ui-monospace,monospace);color:var(--fg,#e6edf5);
+  background:rgba(255,255,255,.04);border:1px solid var(--line,rgba(255,255,255,.12))}
+.tt-period-picker .tf-item:hover{background:rgba(255,255,255,.1)}
+.tt-period-picker .tf-item.active{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28)}
+.tt-period-picker .tf-star{position:absolute;top:-5px;right:-3px;width:18px;height:18px;padding:0;border:0;
+  background:transparent;cursor:pointer;font-size:12px;line-height:18px;color:var(--muted,#7a828e)}
+.tt-period-picker .tf-star:hover{color:#e2c15a}
+.tt-period-picker .tf-star.on{color:#e2c15a}
 .chart-legend{position:absolute;left:52px;top:52px;z-index:12;display:flex;flex-direction:column;gap:2px;
   align-items:flex-start;pointer-events:none;max-width:min(720px,calc(100% - 120px))}
 .chart-legend .lg-head{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;height:22px;
@@ -1361,7 +1421,12 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .tt-chip-side{font-weight:600}
 .tt-chip.buy .tt-chip-side{color:#5fe3c0}
 .tt-chip.sell .tt-chip-side{color:#ff6f85}
-.tt-chip-qty{color:var(--vela-fg-muted,#93a4b4);font-variant-numeric:tabular-nums}
+.tt-chip-qty{color:var(--vela-fg-muted,#93a4b4);font-variant-numeric:tabular-nums;cursor:pointer;
+  border-bottom:1px dashed rgba(255,255,255,.28);padding:0 1px}
+.tt-chip-qty:hover,.tt-chip-qty:focus{color:var(--vela-fg,#cddae6);border-bottom-color:var(--vela-fg-muted,#93a4b4);outline:none}
+.tt-chip-qty-input{width:46px;height:16px;padding:0 3px;border-radius:3px;font:10.5px var(--vela-font-family,inherit);
+  color:var(--vela-fg,#cddae6);background:rgba(255,255,255,.08);border:1px solid var(--vela-border,rgba(255,255,255,.28));
+  font-variant-numeric:tabular-nums}
 .tt-chip-px{color:var(--vela-fg,#cddae6);font-variant-numeric:tabular-nums}
 .tt-chip-btn{height:16px;padding:0 4px;border-radius:3px;cursor:pointer;font:10.5px var(--vela-font-family,inherit);
   color:var(--vela-fg-muted,#93a4b4);background:rgba(255,255,255,.06);
@@ -1375,6 +1440,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .tt-order-confirm{max-width:calc(100% - 80px);height:auto;min-height:30px;padding:3px 6px;flex-wrap:wrap;
   gap:4px 7px;white-space:normal;font-size:12px;line-height:1.4}
 .tt-order-confirm .tt-chip-px{overflow-wrap:anywhere}
+.tt-order-stop{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;color:var(--vela-fg-muted,#93a4b4)}
+#ttOrderStop{width:96px;max-width:100%;height:24px;padding:0 6px;font-variant-numeric:tabular-nums}
+.tt-order-confirm #ttOrderSubmit:disabled{opacity:.48;cursor:not-allowed}
 .tt-order-confirm .tt-order-notice{flex:1 0 100%;color:var(--vela-fg-muted,#93a4b4);font-size:11px}
 .tt-order-confirm .tt-order-notice:empty{display:none}
 body[data-ui-kit="on"] #ttOrderSubmit,#ttOrderSubmit{height:24px;padding:0 7px;color:#fff;
@@ -1447,6 +1515,7 @@ body.desk .ws-mini{padding:3px 7px;border:1px solid var(--line);border-radius:4p
 body.desk .ws-mini:hover{color:var(--text);border-color:var(--accent-line)}
 body.desk .ws-menu{display:flex;gap:2px;flex:none}
 body.replay-on #topbar2 :is(#btnPfPreview,#btnData,#btnDataKit,#wsChallenge,#wsChallengeKit){display:none}
+body.challenge-mode :is(#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit,#wsReport,#wsReportKit,#wsJump,#wsJumpKit,#jumpPop){display:none !important}
 body.desk .ws-chip{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;
   border:1px solid transparent;color:var(--muted);font-size:11px;flex:none}
 body.desk .ws-chip i{font-style:normal;color:var(--dimmer);font-size:9px;letter-spacing:.4px}

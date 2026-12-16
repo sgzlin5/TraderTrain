@@ -14,6 +14,7 @@
 import ctypes
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -191,32 +192,99 @@ def port_busy(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def http_ok(port, host="127.0.0.1"):
+def http_ok(port, host="127.0.0.1", token=None):
+    """确认本地服务是 TraderTrain 且（给了 token 时）token 匹配。
+
+    只探 /api/health，不取页面：未注册时页面会 302 到注册页，但服务本身是健康的。
+    """
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/app/dashboard.html", timeout=0.8) as r:
-            return r.status == 200
+        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=0.8) as r:
+            if r.status != 200:
+                return False
+            obj = json.loads(r.read().decode("utf-8"))
+        if not isinstance(obj, dict) or obj.get("app") != "TraderTrain":
+            return False
+        if token is not None and obj.get("token") != token:
+            return False
+        return True
     except Exception:
         return False
+
+
+def _server_token_path(home):
+    return os.path.join(home, "server.token")
+
+
+def read_server_token(home):
+    try:
+        with open(_server_token_path(home), encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def write_server_token(home, token):
+    try:
+        with open(_server_token_path(home), "w", encoding="utf-8") as f:
+            f.write(token)
+    except Exception as e:
+        log("写 server.token 失败:", repr(e))
+
+
+def existing_server_ok(home, port=PORT):
+    """端口已有监听时，确认它确实是本程序起的服务（旧版本/陌生程序一律不认）。"""
+    token = read_server_token(home)
+    if not token:
+        return False
+    return http_ok(port, token=token)
 
 
 def start_server(home):
     sys.path.insert(0, os.path.join(resource_root(), "tools"))
     import serve as tt_serve            # tools/serve.py：静态站 + 下载/导入 API
+    import license_gate
 
     os.chdir(home)                      # Handler 用 cwd 提供静态文件；缓存放 <home>/.cache
 
     class Server(tt_serve.ThreadingHTTPServer):
         daemon_threads = True
 
+    token = secrets.token_hex(16)
+    write_server_token(home, token)
     srv = Server(("127.0.0.1", PORT), tt_serve.Handler)
     srv.root = home
+    srv.bin_dir = None
+    srv.license_home = home
+    srv.license_enforced = license_gate.enforcement_enabled()
+    srv.server_token = token
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     for _ in range(80):
-        if http_ok(PORT):
+        if http_ok(PORT, token=token):
             log("server ready on", PORT)
             return srv
         time.sleep(0.1)
     raise RuntimeError(f"本地服务没起来（端口 {PORT}）")
+
+
+def entry_page(home):
+    """未注册（且门控生效）先开注册页，注册后由页面跳到控制台。"""
+    try:
+        sys.path.insert(0, os.path.join(resource_root(), "tools"))
+        import license_gate
+        if not license_gate.enforcement_enabled():
+            return "dashboard.html"
+        if not license_gate.is_licensed(home):
+            # 租约过期/临近到期时尝试联网续期（失败则回登录页）
+            try:
+                import cloud_client
+                cloud_client.maybe_refresh_lease(home)
+            except Exception as e:
+                log("lease refresh failed:", repr(e))
+        if not license_gate.is_licensed(home):
+            return "register.html"
+    except Exception as e:
+        log("license check failed:", repr(e))
+    return "dashboard.html"
 
 
 # ---------------------------------------------------------------- 窗口：防“起来就最小化”
@@ -259,9 +327,9 @@ def watch_window(seconds=9.0):
 
 # ---------------------------------------------------------------- --chrome：沿用 Chrome 数据
 
-def launch_chrome_mode():
+def launch_chrome_mode(home):
     """用 Chrome --app 打开（跟 start.bat 同一条路），数据在 .chrome-profile 里。"""
-    url = f"http://127.0.0.1:{PORT}/app/dashboard.html"
+    url = f"http://127.0.0.1:{PORT}/app/{entry_page(home)}"
     profile = os.path.join(data_home(), "chrome-profile")
     cands = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -316,11 +384,15 @@ def main():
         ensure_app(resource_root(), home)
         bin_dir = prepare_data(home)
         srv = None
-        if not port_busy(PORT):
+        if port_busy(PORT):
+            if not existing_server_ok(home):
+                raise SystemExit(f"端口 {PORT} 已被其他程序占用，请先关掉它再启动。")
+            log("端口已在服务中（已校验服务身份）")
+        else:
             srv = start_server(home)
         if srv is not None and bin_dir:
             srv.bin_dir = bin_dir
-        ok = launch_chrome_mode()
+        ok = launch_chrome_mode(home)
         log("chrome mode:", "ok" if ok else "chrome 未找到")
         time.sleep(1.2)
         return
@@ -329,8 +401,8 @@ def main():
     bin_dir = prepare_data(home)
 
     if port_busy(PORT):
-        if not http_ok(PORT):
-            raise SystemExit(f"端口 {PORT} 被别的程序占用，请先关掉它再启动。")
+        if not existing_server_ok(home):
+            raise SystemExit(f"端口 {PORT} 被别的程序占用（服务身份校验未通过），请先关掉它再启动。")
         log("端口已在服务中，直接开窗")
     else:
         srv = start_server(home)
@@ -339,7 +411,7 @@ def main():
 
     import webview
 
-    url = f"http://127.0.0.1:{PORT}/app/dashboard.html"
+    url = f"http://127.0.0.1:{PORT}/app/{entry_page(home)}"
     webview.create_window(
         f"{APP_NAME} v{VERSION}", url,
         width=1520, height=940, min_size=(1100, 700),

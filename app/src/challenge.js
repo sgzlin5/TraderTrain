@@ -1,8 +1,9 @@
 /**
  * 每日挑战（本地版，复刻 Charts Replay 的挑战规则）
  *
- * 规则：美东 09:30 开局、16:00 收盘自动平仓结算；开仓必须带止损；
- * 单笔风险不超过当前权益；R = 净盈亏 ÷ 各笔风险之和。
+ * 规则：CR FLEX 50K 账户（本金 $50,000，ES/NQ/GC 合约手数，最多 4 手）；
+ * 美东 09:30 开局、16:00 收盘自动平仓结算；开仓必须带止损；单笔风险不超过权益；
+ * R = 净盈亏 ÷ 各笔风险之和。
  * 没有后端，题目按「ET 日期」种子生成，同一天打开就是同一题（可复现）。
  */
 import { pfEasternTime } from './propFirm.js';
@@ -81,7 +82,8 @@ export function challengeTradeGuard({ action, sim, side, price, qty, sl, target 
     side = target?.side;
     qty = target?.qty;
     const entry = target?.entry ?? (target?.kind === 'stopLimit' ? target.limit : target?.price);
-    const risk = Math.max(0, side === 'long' ? entry - price : price - entry) * qty;
+    const pv = Number(sim._pointValue?.()) || 1;
+    const risk = Math.max(0, side === 'long' ? entry - price : price - entry) * qty * pv;
     if (!Number.isFinite(risk) || risk > sim.balance) return '止损风险超过当前权益';
     return null;
   }
@@ -89,13 +91,14 @@ export function challengeTradeGuard({ action, sim, side, price, qty, sl, target 
   if (!['long', 'short'].includes(side) || !Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0) return '无法确定下单方向、价格或数量';
   if (!Number.isFinite(sl) || sl <= 0) return '挑战要求每笔都带止损';
   if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
-  const risk = Math.abs(price - sl) * qty;
+  const pv = Number(sim._pointValue?.()) || 1;
+  const risk = Math.abs(price - sl) * qty * pv;
   if (risk > sim.balance) return `这笔风险 ${risk.toFixed(2)} 超过权益 ${sim.balance.toFixed(2)}`;
   return null;
 }
 
 /** 一局是否合规：每笔都要带止损，且风险不超过当时权益 */
-export function validateChallengeTrades(trades, { initial = 100000 } = {}) {
+export function validateChallengeTrades(trades, { initial = 50000 } = {}) {
   let equity = initial;
   const problems = [];
   for (const [i, t] of (trades || []).entries()) {
@@ -107,7 +110,7 @@ export function validateChallengeTrades(trades, { initial = 100000 } = {}) {
 }
 
 /** 计分：R = 净盈亏 ÷ Σ风险；风险合计不足 $100 不计入排行 */
-export function scoreChallenge(trades, { initial = 100000, minRisk = 100 } = {}) {
+export function scoreChallenge(trades, { initial = 50000, minRisk = 100 } = {}) {
   const list = trades || [];
   const net = list.reduce((s, t) => s + (t.pnl || 0), 0);
   const riskSum = list.reduce((s, t) => s + (Number.isFinite(t.risk) ? t.risk : 0), 0);

@@ -59,7 +59,7 @@ export async function runSwitch() {
 
   // ① 有持仓时不许换
   const bar0 = app.app.lastBar();
-  assert(sim.openMarket('long', bar0.close, bar0).ok === true, 'ES order rejected');
+  assert(sim.openMarket('long', bar0.close, bar0, { sl: bar0.close * 0.9 }).ok === true, 'ES order rejected');
   sel.value = 'GC-1m';
   sel.dispatchEvent(new Event('change'));
   await new Promise(r => setTimeout(r, 600));
@@ -91,7 +91,7 @@ export async function runSwitch() {
   // ③ 新品种按 $100/点结算
   assert(sim.setQtyMode('contracts', 1).ok === true, 'GC qty failed');
   const g0 = app.app.lastBar();
-  assert(sim.openMarket('long', g0.close, g0).ok === true, 'GC order rejected');
+  assert(sim.openMarket('long', g0.close, g0, { sl: g0.close * 0.9 }).ok === true, 'GC order rejected');
   await app.replay.step(1);
   await waitFor(() => app.app.lastBar().timestamp > g0.timestamp, 'GC next bar');
   const g1 = app.app.lastBar();

@@ -1,0 +1,5 @@
+{
+  "baseUrl": "",
+  "caFile": "cloud_ca.pem",
+  "timeout": 5
+}

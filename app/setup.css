@@ -184,3 +184,26 @@
   .db-challenge-symbols{margin-inline-end:auto}
   .db-challenge-symbols span{padding-inline:7px}
 }
+
+/* 每日挑战 R 排行榜 */
+.db-leaderboard-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.db-lb-tab{appearance:none;height:28px;padding:0 11px;border:1px solid var(--line);border-radius:5px;
+  background:transparent;color:var(--muted);font:600 12px/1 system-ui,sans-serif;cursor:pointer}
+.db-lb-tab:hover{color:var(--text);background:var(--vela-hover,rgba(255,255,255,.04))}
+.db-lb-tab.on{background:var(--vela-accent,var(--cyan));border-color:var(--vela-accent,var(--cyan));color:#fff}
+.db-lb-tab:focus-visible{outline:2px solid var(--vela-accent,var(--cyan));outline-offset:2px}
+.db-leaderboard-note{margin:8px 0 6px;color:var(--muted);font-size:12px}
+.db-leaderboard-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.db-lb-row{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 150px;gap:10px;align-items:center;
+  padding:8px 10px;border:1px solid var(--line-2);border-radius:5px;background:var(--panel-2);font-size:12.5px}
+.db-lb-row.me{border-color:var(--vela-accent,var(--cyan));background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 10%,var(--panel-2))}
+.db-lb-row>span:first-child{color:var(--faint);font:600 12px/1 var(--mono)}
+.db-lb-row>span:nth-child(2){font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-lb-row>span:nth-child(3){font:650 12.5px/1 var(--mono);text-align:right}
+.db-lb-row>span:nth-child(4){color:var(--muted);font-size:11.5px;text-align:right}
+.db-lb-row>span.up{color:var(--up)}
+.db-lb-row>span.down{color:var(--down)}
+@media (max-width:620px){
+  .db-lb-row{grid-template-columns:36px minmax(0,1fr) 76px;}
+  .db-lb-row>span:nth-child(4){grid-column:2 / -1;text-align:left}
+}

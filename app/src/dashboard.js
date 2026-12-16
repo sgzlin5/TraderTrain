@@ -18,6 +18,7 @@ import { renderSessionReport } from './reportUi.js';
 import { pfContractFor, pfSymbolSupported } from './propFirm.js';
 import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
 import { confirmWithKit } from './confirmKit.js';
+import { promptUpdateIfAvailable } from './updater.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
@@ -135,6 +136,63 @@ function paintDaily(history) {
   body.appendChild(stats);
 }
 
+function avatarHue(text) {
+  let h = 0;
+  for (const ch of String(text || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h % 360;
+}
+
+function createAvatarLink() {
+  const a = document.createElement('a');
+  a.className = 'db-avatar';
+  a.id = 'dbAvatar';
+  a.href = 'profile.html';
+  a.title = '个人信息';
+  a.setAttribute('aria-label', '个人信息');
+  a.hidden = true;
+  const img = document.createElement('img');
+  img.alt = '';
+  img.hidden = true;
+  const fallback = document.createElement('span');
+  fallback.className = 'db-avatar-fallback';
+  fallback.setAttribute('aria-hidden', 'true');
+  a.append(img, fallback);
+  return a;
+}
+
+async function paintAvatar() {
+  const link = $('dbAvatar');
+  if (!link) return;
+  try {
+    const res = await fetch('/api/license/status', { cache: 'no-store' });
+    const status = await res.json();
+    if (!res.ok || !status.ok || !status.licensed || !status.user) {
+      link.hidden = true;
+      return;
+    }
+    const user = status.user;
+    const label = user.nickname || user.username || '?';
+    link.title = `${label} · 个人信息`;
+    link.setAttribute('aria-label', `${label} 的个人信息`);
+    const img = link.querySelector('img');
+    const fallback = link.querySelector('.db-avatar-fallback');
+    if (user.avatar) {
+      img.src = user.avatar;
+      img.hidden = false;
+      fallback.hidden = true;
+    } else {
+      img.hidden = true;
+      img.removeAttribute('src');
+      fallback.hidden = false;
+      fallback.textContent = Array.from(label.trim())[0]?.toUpperCase() || '?';
+      fallback.style.background = `hsl(${avatarHue(label)} 55% 38%)`;
+    }
+    link.hidden = false;
+  } catch {
+    link.hidden = true;
+  }
+}
+
 function paintMeta(build) {
   const box = $('dbMeta');
   if (!box) return;
@@ -148,18 +206,21 @@ function paintMeta(build) {
     box.innerHTML = `<span class="db-badge">本地模式</span>
       <button class="db-icon" id="dbTheme" title="切换明暗">☾</button>
       <span class="db-build" id="dbBuild">${build}</span>`;
+    box.appendChild(createAvatarLink());
     $('dbTheme')?.addEventListener('click', () => {
       toggleTheme($('dbTheme'));
     });
+    void paintAvatar();
     return;
   }
   const mode = createBadge({ text: '本地模式', variant: 'outline' });
   const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
   const kbd = build ? createKbd({ text: build }) : null;
-  box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []));
+  box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []), createAvatarLink());
   themeBtn.el.addEventListener('click', () => {
     toggleTheme(themeBtn.el);
   });
+  void paintAvatar();
 }
 
 async function loadDashboard() {
@@ -348,6 +409,8 @@ async function boot() {
     if (view === 'report' && activeReport) drawEquity($('reportEquity'), activeReport.points, { initial: activeReport.initial });
   });
   await loadDashboard();
+  // 登录后检查在线升级（仅打包版且已登录时服务端才返回可用更新）
+  void promptUpdateIfAvailable({ interactive: false }).catch(() => {});
   const params = new URLSearchParams(location.search);
   if (params.has('newReplay')) {
     newRun ??= createBacktestDialog(data.profiles);
@@ -365,6 +428,7 @@ async function boot() {
     paintInstruments(profiles);
     paintDaily(history);
     await refreshOverview();
+    void paintAvatar();
   });
   showSessionError(globalThis.sessionStorage.getItem(SESSION_LAUNCH_ERROR) || $('dbSessionError').textContent);
   globalThis.sessionStorage.removeItem(SESSION_LAUNCH_ERROR);
