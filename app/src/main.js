@@ -770,6 +770,7 @@ function renderPeriods() {
           if (!ws.cells.includes(cell)) return;
           cell.draw.periodKey = p.key;
           await cell.draw.load();
+          try { if (cell === ws.cells[0]) state.tradeUI?.sync?.(); } catch {}
           cell.el.querySelector('.cell-tag').textContent = `${cell.profile.symbol} · ${p.key.toUpperCase()}`;
           if (!state.pfController) {
             const t = state.tabs.find(x => x.ws === ws);
