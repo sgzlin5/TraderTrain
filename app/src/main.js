@@ -3016,6 +3016,17 @@ async function boot() {
   });
   transferUi.initTransferUi({ $ });
   dataUi.initDataUi({ state, $, MB, msg, store, refresh, loadProfile });
+  // Vela UI host + 顶栏入口必须在异步加载行情之前生效，否则回测启动时会先闪旧深蓝皮肤。
+  state.theme = await loadTheme();
+  applyThemeMode(state.theme);
+  updateThemeButton();
+  initUiKit(document.body);
+  try {
+    if (uiEnabled) {
+      const missed = kitifyByIds(['wsReport', 'wsChallenge', 'wsJump', 'wsHelp', 'btnSession', 'btnArchive', 'btnData'], { variant: 'outline', size: 'sm' });
+      if (missed.length) console.warn('[ui:kitify]', missed);
+    }
+  } catch (e) { logErr('ui:kit', e); }
   // 看门狗：20 秒还没 ready 就把当前阶段报出来，避免"白屏转圈、点啥都没反应"
   setTimeout(() => {
     if (!window.__UI_READY__) showBootError('启动超时，卡在阶段：' + (window.__BOOT_STAGE__ || 'boot:start'));
@@ -3044,9 +3055,6 @@ async function boot() {
   state.indCat = IND_CATS.some(c => c.key === state.indCat) ? state.indCat : 'key';
   bindModifierKeys();
   wireModifierNudge();
-  state.theme = await loadTheme();
-  applyThemeMode(state.theme);
-  updateThemeButton();
   try { state.manifest = await loadManifest(); }
   catch (err) { msg(`manifest 读取失败：${err.message}`, true); }
   await renderAvail();
@@ -3240,10 +3248,7 @@ async function boot() {
   // vela-ui：把顶栏入口换成 kit 按钮（原按钮留在 DOM 里只做转发，行为不变）
   try {
     if (uiEnabled) {
-      initUiKit(document.body);
       applyThemePaneLayout();
-      const missed = kitifyByIds(['wsReport', 'wsChallenge', 'wsJump', 'wsHelp', 'btnSession', 'btnArchive', 'btnData'], { variant: 'outline', size: 'sm' });
-      if (missed.length) console.warn('[ui:kitify]', missed);
       // 下单面板是懒创建的：最多重试 12 次补齐 ttQty 之类晚出现的输入
       let tries = 0;
       const tryForm = () => {
