@@ -57,6 +57,7 @@ export function applyThemeMode(key) {
   const meta = themeMeta(key);
   document.documentElement.dataset.theme = meta.key;
   document.documentElement.dataset.mode = meta.mode;      // 亮暗底子（CSS/图表共用）
+  try { localStorage.setItem('tt:theme', meta.key); } catch {}
   setUiTheme();
   return meta.key;
 }

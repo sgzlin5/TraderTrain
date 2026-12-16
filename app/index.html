@@ -23,6 +23,18 @@
 <link rel="stylesheet" href="vela-skin.css">
 </head>
 <body class="desk">
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('ui') === 'legacy') return;
+  document.documentElement.dataset.uiKit = 'on';
+  document.body.dataset.uiKit = 'on';
+  try {
+    const theme = localStorage.getItem('tt:theme') || 'dark';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.mode = ['light', 'sky', 'amber'].includes(theme) ? 'light' : 'dark';
+  } catch {}
+})();
+</script>
 
 <div id="reportRoot" aria-hidden="true"></div>
 
