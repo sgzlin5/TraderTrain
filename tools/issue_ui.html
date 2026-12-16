@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraderTrain 注册码签发</title>
+<style>
+:root{--bg:#03070d;--panel:#0a1220;--panel2:#0e1a2b;--line:#1d2c42;--line2:#162337;--text:#e7eef7;--muted:#8b9bb0;--accent:#2962ff;--up:#22c55e;--down:#ef4444;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:26px 18px;background:radial-gradient(900px 500px at 50% -10%,#12213c 0%,var(--bg) 62%);color:var(--text);font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.shell{max-width:980px;margin:0 auto;display:grid;gap:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:19px}
+.sub{color:var(--muted);font-size:12px}
+.card{padding:16px 18px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.card h2{margin:0 0 12px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.field{display:grid;gap:5px;min-width:0}
+.field.full{grid-column:1/-1}
+label{color:var(--muted);font-size:12px}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line2);border-radius:7px;background:var(--panel2);color:var(--text);font:13px/1.5 system-ui,sans-serif;outline:none}
+textarea{font:12px/1.6 var(--mono);resize:vertical;word-break:break-all}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row input[type=number]{width:110px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:600 13px/1 system-ui,sans-serif;cursor:pointer}
+.btn:hover{border-color:#2d4462}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{min-height:28px;padding:0 10px;font-size:12px}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.msg{margin:10px 0 0;font-size:12px;color:var(--muted);word-break:break-word}
+.msg.error{color:var(--down)}.msg.ok{color:var(--up)}
+.result{margin-top:12px;padding:12px;border:1px solid #1f4d33;border-radius:8px;background:color-mix(in srgb,#22c55e 6%,var(--panel))}
+.result[hidden]{display:none}
+.result textarea{min-height:76px;margin-top:8px}
+.meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.meta b{color:var(--text);font:600 12px/1.5 var(--mono)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line2);text-align:left;vertical-align:middle}
+th{color:var(--muted);font-weight:600;white-space:nowrap}
+td.mono{font:12px/1.5 var(--mono);word-break:break-all}
+.empty{color:var(--muted);font-size:12px;padding:8px 0}
+.keyline{font:12px/1.5 var(--mono);color:var(--muted);word-break:break-all}
+@media(max-width:680px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <header>
+    <div>
+      <h1>TraderTrain 注册码签发</h1>
+      <p class="sub">本机作者工具 · 只监听 127.0.0.1 · 私钥不会离开本机</p>
+    </div>
+    <div class="keyline" id="keyInfo">读取密钥信息…</div>
+  </header>
+
+  <section class="card">
+    <h2>签发注册码</h2>
+    <form id="issueForm" autocomplete="off">
+      <div class="grid">
+        <div class="field">
+          <label for="fp">申请码（用户注册页上的 XXXX-XXXX-XXXX-XXXX）</label>
+          <input id="fp" name="fp" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="sid">用户编号 sid</label>
+          <div class="row">
+            <input id="sid" name="sid" placeholder="u-xxxxxxxx" spellcheck="false" required>
+            <button type="button" class="btn sm" id="genSid">生成</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="name">昵称（榜单显示，1–24 字符）</label>
+          <input id="name" name="name" maxlength="24" placeholder="昵称" required>
+        </div>
+        <div class="field">
+          <label>有效期</label>
+          <div class="row">
+            <select id="expMode">
+              <option value="permanent">永久</option>
+              <option value="days" selected>按天数</option>
+              <option value="date">指定到期日</option>
+            </select>
+            <input id="days" type="number" min="1" value="365" aria-label="天数">
+            <input id="expDate" type="date" hidden aria-label="到期日">
+          </div>
+        </div>
+        <div class="field full">
+          <label class="row" style="gap:8px;cursor:pointer">
+            <input type="checkbox" id="rebind" style="width:16px;height:16px;margin:0;accent-color:var(--accent)">
+            换机重绑：允许同一 sid 改绑新的申请码
+          </label>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="submit" class="btn primary" id="submitBtn">生成注册码</button>
+        <span class="msg" id="issueMsg" role="status"></span>
+      </div>
+    </form>
+    <div class="result" id="result" hidden>
+      <div class="meta">
+        <span>sid <b id="rSid"></b></span>
+        <span>昵称 <b id="rName"></b></span>
+        <span>申请码 <b id="rFp"></b></span>
+        <span>到期 <b id="rExp"></b></span>
+      </div>
+      <textarea id="rCode" readonly aria-label="注册码"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn sm primary" id="copyCode">复制注册码</button>
+        <span class="msg" id="copyMsg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>签发台账（每个 sid 最新一条）</h2>
+    <div id="ledgerWrap"><p class="empty">读取中…</p></div>
+  </section>
+</main>
+<script>
+const TOKEN = __TOKEN__;
+const $ = id => document.getElementById(id);
+const api = (path, opts = {}) => fetch(path, {
+  cache: 'no-store',
+  ...opts,
+  headers: { 'Content-Type': 'application/json', 'X-TT-Token': TOKEN, ...(opts.headers || {}) },
+}).then(async r => {
+  let data = {};
+  try { data = await r.json(); } catch { data = {}; }
+  if (!r.ok || !data.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  return data;
+});
+
+function setMsg(el, text, tone = '') {
+  el.textContent = text || '';
+  el.className = 'msg' + (tone ? ' ' + tone : '');
+}
+
+function fmtExp(epoch) {
+  if (!epoch) return '永久';
+  const d = new Date(epoch * 1000);
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+
+function syncExpInputs() {
+  const mode = $('expMode').value;
+  $('days').hidden = mode !== 'days';
+  $('expDate').hidden = mode !== 'date';
+}
+
+$('expMode').addEventListener('change', syncExpInputs);
+syncExpInputs();
+
+$('genSid').addEventListener('click', () => {
+  const b = new Uint8Array(4);
+  crypto.getRandomValues(b);
+  $('sid').value = 'u-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+});
+
+async function copyText(text, msgEl) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  setMsg(msgEl, '已复制', 'ok');
+  setTimeout(() => setMsg(msgEl, ''), 1500);
+}
+
+$('copyCode').addEventListener('click', () => copyText($('rCode').value.trim(), $('copyMsg')));
+
+$('issueForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = $('submitBtn');
+  const msg = $('issueMsg');
+  setMsg(msg, '');
+  $('result').hidden = true;
+  const mode = $('expMode').value;
+  const body = {
+    fp: $('fp').value.trim(),
+    sid: $('sid').value.trim(),
+    name: $('name').value.trim(),
+    rebind: $('rebind').checked,
+  };
+  if (mode === 'days') body.days = Number($('days').value || 0);
+  if (mode === 'date') body.expDate = $('expDate').value;
+  btn.disabled = true;
+  setMsg(msg, '正在生成…');
+  try {
+    const data = await api('/api/issue', { method: 'POST', body: JSON.stringify(body) });
+    $('rSid').textContent = data.payload.sid;
+    $('rName').textContent = data.payload.name;
+    $('rFp').textContent = data.payload.fp;
+    $('rExp').textContent = fmtExp(data.payload.exp);
+    $('rCode').value = data.code;
+    $('result').hidden = false;
+    setMsg(msg, '签发成功', 'ok');
+    loadLedger();
+  } catch (e) {
+    setMsg(msg, e.message || String(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadStatus() {
+  try {
+    const d = await api('/api/status');
+    $('keyInfo').textContent = d.keyExists
+      ? `kid=${d.kid} · 公钥 ${d.publicKey.slice(0, 12)}… · 台账 ${d.ledgerPath}`
+      : `未找到私钥：${d.keyPath}（先运行 python tools/issue_license.py keygen）`;
+  } catch (e) {
+    $('keyInfo').textContent = `读取状态失败：${e.message}`;
+  }
+}
+
+async function loadLedger() {
+  const wrap = $('ledgerWrap');
+  try {
+    const d = await api('/api/ledger');
+    const rows = d.rows || [];
+    if (!rows.length) {
+      wrap.innerHTML = '<p class="empty">还没有签发记录</p>';
+      return;
+    }
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    thead.innerHTML = '<tr><th>sid</th><th>昵称</th><th>申请码</th><th>到期</th><th>最近操作</th><th></th></tr>';
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const cells = [
+        [r.sid, 'mono'], [r.name, ''], [r.fp, 'mono'], [r.exp ? fmtExp(r.exp) : '永久', ''],
+        [`${r.action || 'issue'}${r.rebind ? '（重绑）' : ''} · ${new Date((r.at || 0) * 1000).toLocaleString()}`, ''],
+      ];
+      for (const [text, cls] of cells) {
+        const td = document.createElement('td');
+        if (cls) td.className = cls;
+        td.textContent = text ?? '';
+        tr.appendChild(td);
+      }
+      const td = document.createElement('td');
+      td.className = 'row';
+      const fill = document.createElement('button');
+      fill.type = 'button'; fill.className = 'btn sm'; fill.textContent = '填入';
+      fill.addEventListener('click', () => {
+        $('fp').value = r.fp; $('sid').value = r.sid; $('name').value = r.name || '';
+        $('rebind').checked = true;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        $('fp').focus();
+      });
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'btn sm'; copy.textContent = '复制';
+      copy.addEventListener('click', () => copyText(r.code || '', $('issueMsg')));
+      td.append(fill, copy);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.replaceChildren(table);
+  } catch (e) {
+    wrap.innerHTML = '<p class="empty">读取台账失败：' + String(e.message || e).replace(/</g, '&lt;') + '</p>';
+  }
+}
+
+loadStatus();
+loadLedger();
+</script>
+</body>
+</html>

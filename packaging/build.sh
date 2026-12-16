@@ -34,6 +34,12 @@ else
   echo "   不内置历史：启动时扫描盘上的 data/bin（exe 同级 / TT_DATA / 仓库 / 用户目录），扫到啥就能导入啥"
 fi
 
+# 私钥绝不能进仓库/安装包（默认放 %LOCALAPPDATA%\TraderTrain-issuer）
+if [ -e "$ROOT/tools/private.key" ] || [ -e "$ROOT/packaging/private.key" ] || [ -e "$ROOT/private.key" ]; then
+  echo "发现私钥文件落在仓库里，拒绝打包：请移到仓库外再构建。" >&2
+  exit 1
+fi
+
 echo "== 3) 准备打包 venv（PyInstaller 对 3.14 支持滞后，用 3.12）=="
 if [ ! -x ".venv/Scripts/python.exe" ]; then
   $PY -m venv .venv
@@ -49,6 +55,11 @@ echo "== 4) PyInstaller =="
   --add-data "$ROOT/app;app" \
   --add-data "$ROOT/tools/serve.py;tools" \
   --add-data "$ROOT/tools/make_manifest.py;tools" \
+  --add-data "$ROOT/tools/license_gate.py;tools" \
+  --add-data "$ROOT/tools/cloud_client.py;tools" \
+  --add-data "$ROOT/tools/update_gate.py;tools" \
+  --add-data "$ROOT/tools/cloud.json;tools" \
+  --add-data "$ROOT/tools/cloud_ca.pem;tools" \
   --add-data "$ROOT/tools/fixtures;tools/fixtures" \
   --add-data "$ROOT/LICENSE;." \
   --add-data "$ROOT/NOTICE.md;." \

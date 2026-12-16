@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人信息 · TraderTrain</title>
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="icon" href="assets/icon.ico">
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="profile.css">
+</head>
+<body>
+<header class="db-top">
+  <a class="db-brand" href="dashboard.html"><span class="db-mark">◧</span> TraderTrain</a>
+  <nav class="db-nav" aria-label="主导航">
+    <a href="dashboard.html">控制台</a>
+    <a class="on" href="profile.html" aria-current="page">个人信息</a>
+  </nav>
+  <div class="db-meta">
+    <a class="prof-back" href="dashboard.html">返回控制台</a>
+    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗">☾</button>
+  </div>
+</header>
+
+<main class="prof-main">
+  <h1>个人信息</h1>
+  <p class="db-sub" id="profSub">管理昵称、头像与账号信息。</p>
+  <p id="profBanner" class="prof-banner" role="status" hidden></p>
+
+  <section id="profOfflineCard" class="prof-card" hidden>
+    <h2>纯离线本地模式</h2>
+    <p class="prof-hint">本机已通过发码机离线授权。每日一题与每日排行榜不可用，回放、回测、PF 考试及其他本地功能正常使用。</p>
+    <dl class="prof-meta">
+      <div><dt>授权编号</dt><dd id="profOffSid">—</dd></div>
+      <div><dt>授权名称</dt><dd id="profOffName">—</dd></div>
+      <div><dt>授权有效期至</dt><dd id="profOffExp">—</dd></div>
+      <div><dt>本机申请码</dt><dd id="profOffDevice">—</dd></div>
+    </dl>
+    <div class="prof-actions">
+      <a class="prof-btn primary" href="dashboard.html">进入控制台</a>
+      <button id="profOffLogout" class="prof-btn ghost" type="button">退出离线授权</button>
+    </div>
+    <p id="profOffMsg" class="prof-msg" role="status" hidden></p>
+  </section>
+
+  <section id="profCard" class="prof-card" hidden>
+    <div class="prof-head">
+      <button id="profAvatarPreview" class="prof-avatar" type="button" title="更换头像" aria-label="更换头像">
+        <img id="profAvatarImg" alt="头像" hidden>
+        <span id="profAvatarFallback">?</span>
+      </button>
+      <div class="prof-avatar-actions">
+        <div class="prof-row">
+          <button id="profAvatarPick" class="prof-btn primary" type="button">选择图片</button>
+          <button id="profAvatarClear" class="prof-btn ghost" type="button">移除头像</button>
+        </div>
+        <input id="profAvatarFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <p class="prof-hint">支持 PNG / JPEG / WebP，自动裁剪压缩为 128×128。</p>
+        <p id="profAvatarMessage" class="prof-msg" role="status" hidden></p>
+      </div>
+    </div>
+
+    <form id="profNickForm" class="prof-form" autocomplete="off">
+      <label for="profNickInput">昵称（1–24 个字符）</label>
+      <div class="prof-row">
+        <input id="profNickInput" class="prof-input" maxlength="24" placeholder="设置显示昵称">
+        <button id="profNickSave" class="prof-btn" type="submit">保存昵称</button>
+      </div>
+      <p id="profNickMessage" class="prof-msg" role="status" hidden></p>
+    </form>
+
+    <dl class="prof-meta">
+      <div><dt>邮箱</dt><dd id="profEmail">—</dd></div>
+      <div><dt>用户编号</dt><dd id="profSid">—</dd></div>
+      <div><dt>账号有效期至</dt><dd id="profAccountExp">—</dd></div>
+      <div><dt>本机租约有效期至</dt><dd id="profLeaseExp">—</dd></div>
+    </dl>
+
+    <div class="prof-form">
+      <label>在线升级</label>
+      <div class="prof-row">
+        <button id="profCheckUpdate" class="prof-btn" type="button">检查更新</button>
+      </div>
+      <p id="profUpdateMsg" class="prof-msg" role="status" hidden></p>
+    </div>
+
+    <div class="prof-actions">
+      <button id="profLogout" class="prof-btn ghost" type="button">退出登录</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="src/profile.js"></script>
+</body>
+</html>

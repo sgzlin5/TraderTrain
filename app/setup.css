@@ -184,3 +184,136 @@
   .db-challenge-symbols{margin-inline-end:auto}
   .db-challenge-symbols span{padding-inline:7px}
 }
+
+/* 每日挑战 R 排行榜 */
+.db-leaderboard-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.db-lb-tab{appearance:none;height:28px;padding:0 11px;border:1px solid var(--line);border-radius:5px;
+  background:transparent;color:var(--muted);font:600 12px/1 system-ui,sans-serif;cursor:pointer}
+.db-lb-tab:hover{color:var(--text);background:var(--vela-hover,rgba(255,255,255,.04))}
+.db-lb-tab.on{background:var(--vela-accent,var(--cyan));border-color:var(--vela-accent,var(--cyan));color:#fff}
+.db-lb-tab:focus-visible{outline:2px solid var(--vela-accent,var(--cyan));outline-offset:2px}
+.db-leaderboard-note{margin:8px 0 6px;color:var(--muted);font-size:12px}
+.db-leaderboard-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.db-lb-row{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 150px;gap:10px;align-items:center;
+  padding:8px 10px;border:1px solid var(--line-2);border-radius:5px;background:var(--panel-2);font-size:12.5px}
+.db-lb-row.me{border-color:var(--vela-accent,var(--cyan));background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 10%,var(--panel-2))}
+.db-lb-row>span:first-child{color:var(--faint);font:600 12px/1 var(--mono)}
+.db-lb-row>span:nth-child(2){font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-lb-row>span:nth-child(3){font:650 12.5px/1 var(--mono);text-align:right}
+.db-lb-row>span:nth-child(4){color:var(--muted);font-size:11.5px;text-align:right}
+.db-lb-row>span.up{color:var(--up)}
+.db-lb-row>span.down{color:var(--down)}
+@media (max-width:620px){
+  .db-lb-row{grid-template-columns:36px minmax(0,1fr) 76px;}
+  .db-lb-row>span:nth-child(4){grid-column:2 / -1;text-align:left}
+}
+
+
+/* PF 考试设置页：更清晰的卡片分组、选项状态与表单控件 */
+.db-setup .db-pf-body{grid-template-columns:minmax(252px,.72fr) minmax(0,1.28fr);gap:18px}
+.db-setup .db-pf-rules{position:relative;overflow:hidden;padding:22px;border-radius:12px;border-color:var(--line);
+  background:linear-gradient(165deg,var(--panel),var(--panel-2));box-shadow:0 12px 30px rgba(0,0,0,.16)}
+.db-setup .db-pf-rules::before{content:"";position:absolute;inset:0 0 auto;height:2px;
+  background:linear-gradient(90deg,var(--vela-accent,var(--cyan)),transparent)}
+.db-setup .db-pf-rules h2{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--ice)}
+.db-setup .db-pf-rules h2::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--vela-accent,var(--cyan));
+  box-shadow:0 0 10px color-mix(in srgb,var(--vela-accent,var(--cyan)) 70%,transparent)}
+.db-setup .db-pf-rules .db-pf-balance{margin-top:2px;font-size:clamp(28px,3.2vw,36px);letter-spacing:-.02em}
+.db-setup .db-pf-rules>p{margin-top:2px}
+.db-setup .db-pf-rules dl{gap:12px 14px;margin-top:16px;padding-top:14px}
+.db-setup .db-pf-rules dt{font-size:11.5px;letter-spacing:.01em}
+.db-setup .db-pf-rules dd{font-size:13.5px}
+
+.db-setup .db-pf-form.db-section{display:grid;gap:18px;padding:22px;border-radius:12px;border-color:var(--line);
+  background:linear-gradient(180deg,var(--panel),var(--panel-2));box-shadow:0 12px 30px rgba(0,0,0,.16)}
+.db-setup .db-pf-form-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.db-setup .db-pf-form-head h2{margin:0}
+.db-setup .db-pf-eyebrow{display:block;margin-bottom:7px;color:var(--vela-accent,var(--cyan));font:600 10px/1 var(--mono);letter-spacing:.16em}
+.db-setup .db-pf-fields{display:grid;gap:16px;min-inline-size:0}
+.db-setup .db-pf-fields:disabled{opacity:.62}
+.db-setup .db-pf-modes{display:block;min-inline-size:0;margin:0;padding:0;border:0}
+.db-setup .db-pf-modes legend{display:block;width:100%;margin:0 0 10px;padding:0;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
+.db-setup .db-pf-mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.db-setup .db-pf-form label.db-pf-option{position:relative;display:flex;align-items:flex-start;gap:11px;min-width:0;min-height:100px;margin:0;
+  padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);cursor:pointer;
+  transition:border-color .16s,background .16s,box-shadow .16s,transform .16s}
+.db-setup .db-pf-form label.db-pf-option:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 42%,var(--line));
+  background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 5%,var(--panel-2))}
+.db-setup .db-pf-form label.db-pf-option:has(:checked){border-color:var(--vela-accent,var(--cyan));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,var(--cyan)) 12%,var(--panel-2)),var(--panel-2));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--vela-accent,var(--cyan)) 38%,transparent),0 8px 20px rgba(0,0,0,.16)}
+.db-setup .db-pf-form label.db-pf-option>input[type="radio"]{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:2px 0 0;padding:0;
+  border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent);border-radius:50%;background:transparent;cursor:pointer;transition:border-color .15s,background .15s}
+.db-setup .db-pf-form label.db-pf-option>input[type="radio"]:checked{border-color:var(--vela-accent,var(--cyan));
+  background:radial-gradient(circle,var(--vela-accent,var(--cyan)) 0 4px,transparent 4.5px)}
+.db-setup .db-pf-option-body{display:block;min-width:0}
+.db-setup .db-pf-option-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0}
+.db-setup .db-pf-option-head strong{color:var(--text);font-size:13.5px;font-weight:650;line-height:1.4}
+.db-setup .db-pf-option-head em{font-style:normal;padding:3px 6px;border:1px solid color-mix(in srgb,var(--vela-accent,var(--cyan)) 32%,var(--line));
+  border-radius:999px;background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 10%,transparent);color:var(--ice);
+  font:600 10px/1 system-ui,sans-serif;letter-spacing:.02em}
+.db-setup .db-pf-option-body small{display:block;margin-top:5px;color:var(--muted);font-size:11.5px;line-height:1.55;overflow-wrap:anywhere}
+
+.db-setup .db-pf-field{display:grid;gap:8px;min-width:0}
+.db-setup .db-pf-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;min-width:0}
+.db-setup .db-pf-form .db-pf-field-head label{display:block;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.db-setup .db-pf-coverage{display:block;color:var(--faint);font:11.5px/1.5 var(--mono);letter-spacing:.01em;overflow-wrap:anywhere}
+.db-setup .db-pf-form input:not([type="checkbox"]):not([type="radio"]),
+.db-setup .db-pf-form select{width:100%;min-width:0;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;
+  background-color:var(--panel-2);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  transition:border-color .15s,box-shadow .15s,background-color .15s}
+.db-setup .db-pf-form select{appearance:none;-webkit-appearance:none;padding-right:36px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2394a9bb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 12px center;background-size:12px}
+.db-setup .db-pf-form input:not([type="checkbox"]):not([type="radio"]):hover,
+.db-setup .db-pf-form select:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 35%,var(--line))}
+.db-setup .db-pf-form input:not([type="checkbox"]):not([type="radio"]):focus,
+.db-setup .db-pf-form select:focus{outline:0;border-color:var(--vela-accent,var(--cyan));background-color:var(--panel);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 18%,transparent)}
+.db-setup .db-pf-form input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+.db-setup .db-pf-form select:focus-visible{outline:0}
+.db-setup .db-pf-form input::placeholder{color:var(--faint);opacity:.85}
+.db-setup .db-pf-form select:disabled,
+.db-setup .db-pf-form input:disabled{cursor:not-allowed}
+.db-setup .db-pf-form .db-pf-range{gap:12px;min-width:0}
+.db-setup .db-pf-form .db-pf-range label{display:grid;gap:8px;min-width:0;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+
+.db-setup .db-pf-form label.db-new-micro{display:flex;align-items:center;gap:12px;margin:0;padding:13px 14px;border:1px solid var(--line);
+  border-radius:10px;background:var(--panel-2);cursor:pointer;transition:border-color .15s,background .15s}
+.db-setup .db-pf-form label.db-new-micro:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 38%,var(--line))}
+.db-setup .db-pf-form label.db-new-micro:has(:checked){border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 48%,var(--line));
+  background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 7%,var(--panel-2))}
+.db-setup .db-pf-form .db-new-micro input{width:38px;height:22px;margin:0;flex:none;border-radius:999px;background:var(--panel);border:1px solid var(--line);cursor:pointer}
+.db-setup .db-pf-form .db-new-micro input::before{width:14px;height:14px;margin:3px;background:var(--muted)}
+.db-setup .db-pf-form .db-new-micro input:checked{background:var(--vela-accent,var(--cyan));border-color:var(--vela-accent,var(--cyan))}
+.db-setup .db-pf-form .db-new-micro input:checked::before{transform:translateX(16px);background:#fff}
+.db-setup .db-pf-form .db-new-micro span{min-width:0}
+.db-setup .db-pf-form .db-new-micro strong{font-size:13px;font-weight:600}
+.db-setup .db-pf-form .db-new-micro small{margin-top:2px;font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+
+.db-setup .db-pf-form .db-pf-tag-field{display:grid;gap:8px;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.db-setup .db-pf-form .db-pf-tag-field>span{display:flex;align-items:center;gap:7px}
+.db-setup .db-pf-form .db-pf-tag-field em{font-style:normal;font-weight:500;font-size:11px;line-height:1.4;padding:2px 7px;
+  border:1px solid var(--line);border-radius:999px;background:var(--panel-2);color:var(--faint)}
+
+.db-setup .db-pf-form .db-new-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  margin-top:2px;padding:16px 0 0;border-top:1px solid var(--line)}
+.db-setup .db-pf-footnote{margin:0;max-width:36ch;color:var(--faint);font-size:11.5px;line-height:1.5}
+.db-setup .db-pf-form #dbPfSubmit{height:40px;padding:0 22px;border-color:var(--vela-accent,#2962ff);border-radius:8px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,#2962ff) 86%,#fff),var(--vela-accent,#2962ff));
+  color:#fff;font:650 13px/1 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  box-shadow:0 8px 18px color-mix(in srgb,var(--vela-accent,#2962ff) 24%,transparent);transition:filter .15s,transform .15s,opacity .15s}
+.db-setup .db-pf-form #dbPfSubmit:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+.db-setup .db-pf-form #dbPfSubmit:active:not(:disabled){transform:translateY(0)}
+.db-setup .db-pf-form #dbPfSubmit:disabled{opacity:.45;box-shadow:none;cursor:not-allowed}
+@media(max-width:720px){
+  .db-setup .db-pf-body{grid-template-columns:1fr;gap:14px}
+  .db-setup .db-pf-rules{padding:18px 16px;border-radius:10px}
+  .db-setup .db-pf-form.db-section{padding:18px 16px;border-radius:10px}
+}
+@media(max-width:560px){
+  .db-setup .db-pf-mode-grid{grid-template-columns:1fr}
+  .db-setup .db-pf-form label.db-pf-option{min-height:0}
+  .db-setup .db-pf-footnote{width:100%;max-width:none}
+  .db-setup .db-pf-form #dbPfSubmit{width:100%}
+}
