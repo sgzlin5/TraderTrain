@@ -601,8 +601,8 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .pane-rows{display:flex;gap:6px;padding:2px 8px 4px}
 
 /* ---------- 图上图例（让开 Vela 左工具栏与顶部收藏条） ---------- */
+/* 图例使用 Vela 内核自带的按面板图例（data-vela-pane），旧的自绘图例隐藏 */
 .chart-legend{display:none !important}
-[data-vela-pane]{display:none !important}
 /* 周期选择：收藏项留在顶部，不收起 */
 .tt-period-picker{display:flex;align-items:center;gap:4px;position:relative}
 .tt-period-picker .tf-favs{display:flex;align-items:center;gap:3px}

@@ -169,13 +169,13 @@ function maLike(name, shortName, dflt, colors, calcFn) {
   };
 }
 
-const EMA = maLike('EMA', '指数均线', [20, 50, 200], ['#7fd1ff', '#f0b25b', '#c9a0ff'],
+const EMA = maLike('EMA', 'EMA', [20, 50, 200], ['#7fd1ff', '#f0b25b', '#c9a0ff'],
   (dataList, p) => emaSeries(closesOf(dataList), p));
 
-const RMA = maLike('RMA', '怀尔德平滑', [14, 50, 200], ['#ffb270', '#7fd1ff', '#9fe3b0'],
+const RMA = maLike('RMA', 'RMA', [14, 50, 200], ['#ffb270', '#7fd1ff', '#9fe3b0'],
   (dataList, p) => rmaSeries(closesOf(dataList), p));
 
-const ZLEMA = maLike('ZLEMA', '零延迟均线', [20, 50, 200], ['#aceaff', '#f0b25b', '#c9a0ff'],
+const ZLEMA = maLike('ZLEMA', 'ZLEMA', [20, 50, 200], ['#aceaff', '#f0b25b', '#c9a0ff'],
   (dataList, p) => zlemaSeries(dataList, p));
 
 export const CUSTOM_INDS = [PDHL, ORB, AVWAP, EMA, RMA, ZLEMA];
