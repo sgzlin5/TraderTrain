@@ -490,11 +490,13 @@ function activateTab(id) {
 }
 
 async function closeTab(id) {
-  if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return false; }
+  if (state._challengeStarting || state._challengeRestoring) { updateStatus('请先结束挑战'); return false; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
   const i = state.tabs.findIndex(t => t.id === id);
   if (i < 0) return false;
   if (state.tabs.length === 1) { updateStatus('至少保留一个图表'); return false; }
+  // 挑战期间可关闭额外新建的图表 TAB，但当前挑战工作区必须保留
+  if (state.challenge?.active && id === state.activeTab) { updateStatus('请先结束挑战'); return false; }
   const [tab] = state.tabs.splice(i, 1);
   try { tab.ws.multi?.pause(); } catch {}
   try { tab.ws.dispose(); } catch {}

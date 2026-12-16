@@ -582,8 +582,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .tab .tab-x{width:14px;height:14px;display:grid;place-items:center;border-radius:2px;
   background:transparent;border:0;color:var(--dimmer);font:var(--fs-xs)/1 var(--mono);cursor:pointer;padding:0}
 .tab .tab-x:hover{background:var(--hover);color:var(--down)}
-.tab-new{width:26px;height:26px;border:1px solid var(--line-strong);border-radius:3px;
+.tab-new{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--line-strong);border-radius:3px;
   background:var(--tint);color:var(--muted);cursor:pointer;font:var(--fs-lg)/1 var(--mono);padding:0;flex:none}
+.tab-new svg{display:block}
 .tab-new:hover{border-color:var(--accent-line);color:var(--ice);background:var(--hover)}
 .ws{position:absolute;inset:0;display:grid}
 .ws:not(.active){display:none}
@@ -1490,7 +1491,8 @@ body.desk .ws-tab{display:flex;align-items:center;gap:6px;padding:3px 8px;border
 body.desk .ws-tab b{color:var(--gold,#f0b429);font-weight:600}
 body.desk .ws-tab .tag{border:0;background:transparent;padding:0;font-size:10px;color:var(--muted)}
 body.desk .ws-tab-x{color:var(--dimmer);font-size:11px;cursor:pointer;padding-left:2px}
-body.desk .ws-plus{width:24px;height:24px;border-radius:5px;color:var(--muted);font-size:15px;line-height:1}
+body.desk .ws-plus{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:5px;color:var(--muted);font-size:15px;line-height:1;flex:none}
+body.desk .ws-plus svg{display:block}
 body.desk .ws-plus:hover{background:var(--hover);color:var(--text)}
 body.desk .ws-ghost{padding:4px 8px;border-radius:5px;color:var(--muted);font-size:11px}
 body.desk .ws-ghost:hover{background:var(--hover);color:var(--text)}
