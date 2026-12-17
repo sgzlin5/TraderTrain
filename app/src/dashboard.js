@@ -350,9 +350,7 @@ async function openLatestReview() {
 }
 
 function wireQuickNav() {
-  $('dbQuickSessions')?.addEventListener('click', () => scrollHomeSection('dbSessions'));
   $('dbQuickReview')?.addEventListener('click', () => { void openLatestReview(); });
-  $('dbQuickStats')?.addEventListener('click', () => scrollHomeSection('dbPortfolio'));
 }
 
 async function openSessionReport(id, hash) {
