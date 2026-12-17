@@ -76,11 +76,11 @@ body[data-ui-kit="on"] .panel-head,
 body[data-ui-kit="on"] .drawer-head{background:var(--vela-surface-elev);border-bottom:1px solid var(--vela-border, #2a2b30);font-size:12px;font-weight:600}
 
 /* ---------- 按钮：Vela 尺寸（28 高、6px 圆角、12px 字） ---------- */
-body[data-ui-kit="on"] button:not([data-slot]):not([data-scope]):not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell){
+body[data-ui-kit="on"] button:not([data-slot]):not([data-scope]):not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new){
   height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--vela-border, #2a2b30);background:var(--vela-surface-elev, #1c1d20);
   color:var(--text);font:500 12px/1 var(--sans);
 }
-body[data-ui-kit="on"] button:not([data-slot]):not([data-scope]):not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):hover{
+body[data-ui-kit="on"] button:not([data-slot]):not([data-scope]):not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new):hover{
   background:var(--vela-hover, rgba(255,255,255,.06));border-color:var(--vela-border-strong, #34353b);color:var(--vela-fg-bright, #f0f3fa);
 }
 body[data-ui-kit="on"] button.primary,
