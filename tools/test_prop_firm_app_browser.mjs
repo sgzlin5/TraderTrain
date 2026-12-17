@@ -107,16 +107,22 @@ export async function run() {
   document.getElementById('chRandom').click();
   await waitFor(() => app.challenge?.active, 'start challenge');
   assert(app.trade !== practice && app.trade.realized === 0 && app.trade.trades.length === 0, 'challenge inherited the ordinary account');
-  await document.querySelector('#periods button[data-key="5m"]').onclick();
-  assert(app.app.periodKey === '1m' && document.querySelector('#periods .active')?.dataset.key === '1m',
-    'challenge allowed switching to a >1m timeframe');
-  app.profile.first = first; app.profile.last = last;
+  assert(await app.replay.step(6) === 6, 'challenge could not advance to a 5m bucket');
   const challengeCursor = app.replay.cursor;
+  const executionBar = app.trade.challengeBar;
+  await document.querySelector('#periods button[data-key="5m"]').onclick();
+  assert(app.app.periodKey === '5m' && document.querySelector('#periods .active')?.dataset.key === '5m',
+    'challenge blocked timeframe switching');
+  assert(app.trade.challengeBar?.timestamp === executionBar?.timestamp && app.trade.challengeBar?.close === executionBar?.close,
+    'period switch replaced the 1-minute challenge execution bar with an aggregate bar');
+  app.profile.first = first; app.profile.last = last;
   app.challenge.endTs = challengeCursor + 60000;
-  const initialPrice = app.app.lastBar().close;
+  const initialPrice = app.trade.challengeBar.close;
   document.getElementById('sl').value = String(initialPrice - 10);
   document.getElementById('ttBuy').click();
   document.getElementById('ttOrderSubmit').click();
+  assert(app.trade.pos?.entry === executionBar.close && app.trade.pos?.openTs === executionBar.timestamp,
+    'challenge order on the 5m chart did not use the 1-minute bar');
   assert(app.trade.pos?.sl === initialPrice - 10, 'chart order omitted its challenge stop');
   assert(app.trade.setStop(null).ok === false, 'challenge allowed removing its stop');
   assert(await app.replay.step(1) === 0, 'challenge disclosed the cutoff bar');
@@ -128,8 +134,8 @@ export async function run() {
   assert(practice.realized === practicePnl && practice.trades.length === 1 && practiceRecord.trades.length === 1 &&
     practiceRecord.account.realized === practicePnl, 'challenge settlement changed the ordinary ledger');
   app.challenge = null;
-  await app.replay.setStart(cursor, { enter: true });
-  await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'restore cursor after challenge');
+  await document.querySelector('#periods button[data-key="1m"]').onclick();
+  assert(app.app.periodKey === '1m', 'challenge did not allow returning to the 1m timeframe');
   document.getElementById('btnPfPreview').click();
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'exam panel');
   const selectStyle = getComputedStyle(document.getElementById('pfMode'));
