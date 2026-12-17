@@ -142,25 +142,28 @@ class UpdateGateTests(unittest.TestCase):
         self.assertEqual(out["sha256"], self.manifest["sha256"])
         updates = os.path.join(self.root, "updates")
         downloaded = os.path.join(updates, self.file_name)
-        self.assertEqual(open(downloaded, "rb").read(), self.payload)
+        with open(downloaded, "rb") as fp:
+            self.assertEqual(fp.read(), self.payload)
         self.assertTrue(os.path.isfile(os.path.join(updates, "pending.json")))
 
         # 目标 exe（测试用假 PE）暂存 + 替换脚本
-        target_dir = os.path.join(self.tmp.name, "appdir")
+        target_dir = os.path.join(self.tmp.name, "应用 📈 %路径%")
         os.makedirs(target_dir)
         target = os.path.join(target_dir, "TraderTrain.exe")
         with open(target, "wb") as f:
             f.write(b"OLD")
         os.environ["TT_UPDATE_TARGET"] = target
-        bat, target_out, manifest = update_gate.stage_install(self.root, self.root)
+        script_path, target_out, manifest = update_gate.stage_install(self.root, self.root)
         self.assertEqual(target_out, os.path.abspath(target))
-        self.assertTrue(os.path.isfile(bat))
+        self.assertTrue(os.path.isfile(script_path))
         staged = target + ".new"
-        self.assertEqual(open(staged, "rb").read(), self.payload)
-        script = open(bat, encoding="gbk").read()
-        self.assertIn("move /Y", script)
-        self.assertIn('start ""', script)
-        self.assertIn(os.path.basename(target), script)
+        with open(staged, "rb") as fp:
+            self.assertEqual(fp.read(), self.payload)
+        with open(script_path, encoding="utf-8-sig") as fp:
+            script = fp.read()
+        self.assertIn("[System.IO.File]::Replace($Staged, $Target", script)
+        self.assertIn("Start-Process -FilePath $Target", script)
+        self.assertNotIn(target, script)
         backups = [f for f in os.listdir(updates) if f.startswith("backup-")]
         self.assertEqual(len(backups), 1)
 

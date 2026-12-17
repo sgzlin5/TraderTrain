@@ -45,7 +45,7 @@ test('exam symbols map to contracts, lot caps and labels', () => {
   assert.equal(pfContractLabel('XAUUSD', true), 'MGC');
   assert.equal(pfMaxQty(false), 4);
   assert.equal(pfMaxQty(true), 40);
-  assert.ok(pfSymbolSupported('GC') && pfSymbolSupported('xauusd'));
+  assert.ok(pfSymbolSupported('GC') && !pfSymbolSupported('xauusd'));
   assert.equal(pfSymbolSupported('BTCUSDT'), false);
   assert.throws(() => pfContractFor('BTCUSDT'), RangeError);
 });

@@ -24,13 +24,11 @@ export async function submitDailyScore(entry, { fetchImpl = globalThis.fetch } =
       body: JSON.stringify({
         issueDay: entry.issueDay,
         questionVersion: entry.questionVersion ?? 1,
+        attemptId: entry.attemptId,
         symbol: entry.symbol,
         tradeDay: entry.tradeDay ?? entry.day,
-        net: entry.net,
-        riskSum: entry.riskSum,
-        count: entry.count,
-        r: entry.r,
-        rankable: !!entry.rankable,
+        trades: entry.trades?.map(({ side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp }) =>
+          ({ side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp })),
       }),
     });
   } catch {

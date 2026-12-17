@@ -10,23 +10,22 @@ export const PF_CONTRACTS = Object.freeze({
   MGC: Object.freeze({ pointValue: 10, fee: 0.96 })
 });
 
-// 哪些行情档案能开考试：三个期货品种，外加 XAUUSD 现货（只能当 GC 的价格代理）。
 const PF_SPECS = Object.freeze({
   ES: { standard: 'ES', micro: 'MES' },
   NQ: { standard: 'NQ', micro: 'MNQ' },
   GC: { standard: 'GC', micro: 'MGC' },
   XAUUSD: { standard: 'GC', micro: 'MGC' }
 });
-export const PF_SYMBOLS = Object.freeze(Object.keys(PF_SPECS));
 export const PF_TRADABLE = Object.freeze(['ES', 'NQ', 'GC']);
+export const PF_SYMBOLS = PF_TRADABLE;
 export const PF_START_EQUITY = 50000;
 export const PF_TRAILING_DRAWDOWN = 2000;
 export const PF_MAX_STANDARD_QTY = 4;
 export const PF_MAX_MICRO_QTY = 40;
 
-export const pfSymbolSupported = symbol => !!PF_SPECS[String(symbol || '').toUpperCase()];
+export const pfSymbolSupported = symbol => PF_TRADABLE.includes(String(symbol || '').toUpperCase());
 
-// XAUUSD 是现货价，和 GC 期货会背离；用它开考试等于套 GC 的合约规格。
+// Keep the legacy contract mapping for saved reports and balances.
 export function pfContractFor(symbol, micro = false) {
   const spec = PF_SPECS[String(symbol || '').toUpperCase()];
   if (!spec) throw new RangeError(`不支持的考试品种：${symbol}`);

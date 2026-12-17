@@ -180,8 +180,8 @@ def get_daily_status(lease, cfg=None):
                    headers={"Authorization": f"Bearer {lease}"})
 
 
-def claim_daily_attempt(lease, cfg=None):
-    return request("POST", "/api/cloud/daily-start", {}, cfg=cfg,
+def claim_daily_attempt(lease, attempt, cfg=None):
+    return request("POST", "/api/cloud/daily-start", attempt, cfg=cfg,
                    headers={"Authorization": f"Bearer {lease}"})
 
 
@@ -218,6 +218,8 @@ def maybe_refresh_lease(home, now=None, force=False, cfg=None, fp=None):
             return False  # 超出续期宽限，必须重新登录
     try:
         out = refresh(code, fp, cfg=cfg)
+        if lg.load_license_code(home) != code:
+            return False
         accept_lease(home, out.get("lease") or "", fp=fp, now=now)
         return True
     except Exception:

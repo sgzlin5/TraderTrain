@@ -10,13 +10,13 @@ test('submitDailyScore posts score payload and parses response', async () => {
   };
   const out = await submitDailyScore({
     issueDay: '2026-12-16', questionVersion: 1, symbol: 'ES', tradeDay: '2015-05-01',
-    net: 200, riskSum: 100, count: 2, r: 2, rankable: true,
+    attemptId: 'attempt', trades: [{ side: 'long', entry: 100, exit: 104.07, qty: 1, initialStop: 98, pnl: 200 }],
   }, { fetchImpl });
   assert.equal(seen.url, '/api/scores');
   assert.equal(seen.opts.method, 'POST');
   assert.deepEqual(seen.body, {
     issueDay: '2026-12-16', questionVersion: 1, symbol: 'ES', tradeDay: '2015-05-01',
-    net: 200, riskSum: 100, count: 2, r: 2, rankable: true,
+    attemptId: 'attempt', trades: [{ side: 'long', entry: 100, exit: 104.07, qty: 1, initialStop: 98 }],
   });
   assert.equal(out.ok, true);
 });

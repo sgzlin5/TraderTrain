@@ -258,6 +258,8 @@ def start_server(home):
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = token
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if srv.license_enforced:
+        tt_serve.start_lease_renewal(home)
     for _ in range(80):
         if http_ok(PORT, token=token):
             log("server ready on", PORT)
@@ -273,13 +275,11 @@ def entry_page(home):
         import license_gate
         if not license_gate.enforcement_enabled():
             return "dashboard.html"
-        if not license_gate.is_licensed(home):
-            # 租约过期/临近到期时尝试联网续期（失败则回登录页）
-            try:
-                import cloud_client
-                cloud_client.maybe_refresh_lease(home)
-            except Exception as e:
-                log("lease refresh failed:", repr(e))
+        try:
+            import cloud_client
+            cloud_client.maybe_refresh_lease(home)
+        except Exception as e:
+            log("lease refresh failed:", repr(e))
         if not license_gate.is_licensed(home):
             return "register.html"
     except Exception as e:

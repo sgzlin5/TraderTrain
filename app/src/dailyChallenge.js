@@ -1,6 +1,6 @@
 // 每日挑战题面：服务端下发 + 本地校验（内置标准快照 / 分片 sha256 / 覆盖区间）。
 // 不缓存、不回退：连不上服务端或校验失败时每日挑战不可用。
-import { getChunk } from './db.js';
+import { getChunk, kvGet, kvTransaction } from './db.js';
 
 export const DAILY_QUESTION_API = '/api/cloud/daily-question';
 export const DAILY_STATUS_API = '/api/cloud/daily-status';
@@ -74,12 +74,13 @@ export async function fetchDailyStatus({ fetchImpl = globalThis.fetch } = {}) {
   return data;
 }
 
-export async function claimDailyAttempt({ fetchImpl = globalThis.fetch } = {}) {
+export async function claimDailyAttempt({ attemptId, issueDay, questionVersion, fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('当前环境无法访问认证服务器');
   let res;
   try {
     res = await fetchImpl(DAILY_START_API, { method: 'POST', cache: 'no-store',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attemptId, issueDay, questionVersion }) });
   } catch {
     throw new Error('无法连接服务器开始今日挑战，请检查网络后重试');
   }
@@ -91,6 +92,42 @@ export async function claimDailyAttempt({ fetchImpl = globalThis.fetch } = {}) {
     throw err;
   }
   return data;
+}
+
+const runKey = (sid, issueDay) => `challenge:daily:${sid}:${issueDay}`;
+
+export function getDailyRun(sid, issueDay) {
+  return sid ? kvGet(runKey(sid, issueDay)) : Promise.resolve(null);
+}
+
+export function prepareDailyRun(sid, challenge) {
+  const key = runKey(sid, challenge.issueDay);
+  return kvTransaction(async tx => {
+    const existing = await tx.get(key);
+    if (existing?.questionVersion === challenge.questionVersion) return existing;
+    const run = { attemptId: crypto.randomUUID(), issueDay: challenge.issueDay, questionVersion: challenge.questionVersion,
+      cursor: challenge.startTs, account: null };
+    await tx.set(key, run);
+    return run;
+  });
+}
+
+export function saveDailyRun(sid, run) {
+  return kvTransaction(tx => tx.set(runKey(sid, run.issueDay), run));
+}
+
+export async function acquireDailyRun(sid, issueDay) {
+  if (!navigator.locks?.request) throw new Error('当前浏览器不支持每日挑战所需的会话锁');
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let acquired;
+  const ready = new Promise(resolve => { acquired = resolve; });
+  const request = navigator.locks.request(runKey(sid, issueDay), { ifAvailable: true }, async lock => {
+    acquired(!!lock);
+    if (lock) await held;
+  });
+  if (!await Promise.race([ready, request.then(() => false)])) throw new Error('每日挑战正在其他窗口进行');
+  return () => { release(); return request; };
 }
 
 function assertQuestionShape(q) {

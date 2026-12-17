@@ -1,6 +1,7 @@
 // Isolated native-chart preview. No account or exam state is read or changed.
 import { kvGet } from './db.js';
 import { LocalVelaProvider } from './localVelaProvider.js';
+import { pfSymbolSupported } from './propFirm.js';
 
 const $ = id => document.getElementById(id);
 const buttons = ['startReplay', 'backtestStep', 'play', 'pause', 'stop'];
@@ -65,7 +66,7 @@ async function boot() {
   try {
     if (!window.TraderTrainNativeVela?.VelaWorkspace) throw new Error('原生图表组件未加载');
     const saved = await kvGet('profiles');
-    profiles = (Array.isArray(saved) ? saved : []).filter(p => p?.id && p.symbol && Number.isFinite(p.first) && Number.isFinite(p.last));
+    profiles = (Array.isArray(saved) ? saved : []).filter(p => p?.id && pfSymbolSupported(p.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last));
     const select = $('profile');
     for (const profile of profiles) {
       const option = document.createElement('option'); option.value = profile.id;

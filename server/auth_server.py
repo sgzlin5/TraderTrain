@@ -23,7 +23,6 @@ import base64
 import hashlib
 import hmac
 import json
-import math
 import os
 import re
 import secrets
@@ -39,6 +38,11 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from .daily_score import DailyScoreVerifier, ScoreError
+except ImportError:
+    from daily_score import DailyScoreVerifier, ScoreError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 try:
@@ -300,6 +304,7 @@ CREATE TABLE IF NOT EXISTS scores (
     count INTEGER NOT NULL,
     rankable INTEGER NOT NULL,
     at INTEGER NOT NULL,
+    verified INTEGER NOT NULL DEFAULT 0,
     UNIQUE(user_id, issue_day, question_version)
 );
 CREATE INDEX IF NOT EXISTS idx_scores_day ON scores(issue_day, question_version, rankable, r);
@@ -331,6 +336,7 @@ CREATE TABLE IF NOT EXISTS daily_attempts (
     issue_day TEXT NOT NULL,
     question_version INTEGER NOT NULL,
     started_at INTEGER NOT NULL,
+    attempt_id TEXT,
     PRIMARY KEY(user_id, issue_day, question_version)
 );
 CREATE INDEX IF NOT EXISTS idx_daily_attempts_day ON daily_attempts(issue_day);
@@ -355,6 +361,10 @@ def ensure_schema(conn):
             conn.execute("ALTER TABLE email_codes ADD COLUMN day_count INTEGER NOT NULL DEFAULT 1")
         if "day_start" not in ec_cols:
             conn.execute("ALTER TABLE email_codes ADD COLUMN day_start INTEGER NOT NULL DEFAULT 0")
+    if "attempt_id" not in {row[1] for row in conn.execute("PRAGMA table_info(daily_attempts)")}:
+        conn.execute("ALTER TABLE daily_attempts ADD COLUMN attempt_id TEXT")
+    if "verified" not in {row[1] for row in conn.execute("PRAGMA table_info(scores)")}:
+        conn.execute("ALTER TABLE scores ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
     conn.commit()
 
 
@@ -438,7 +448,7 @@ class SmtpMailer:
 class AuthService:
     def __init__(self, db_path, key_path_or_dict, lease_days=DEFAULT_LEASE_DAYS,
                  account_days=DEFAULT_ACCOUNT_DAYS, now_fn=None, calendar_path=None, rng=None,
-                 require_email_code=True, mailer=None, smtp_config_path=None, update_dir=None):
+                 require_email_code=True, mailer=None, smtp_config_path=None, update_dir=None, daily_data_dir=None):
         self.db_path = os.path.abspath(db_path)
         self.require_email_code = bool(require_email_code)
         self.smtp_config_path = smtp_config_path or os.environ.get("TT_SMTP_CONFIG") or os.path.join(
@@ -446,6 +456,7 @@ class AuthService:
         self.mailer = mailer or SmtpMailer(self.smtp_config_path)
         self.update_dir = os.path.abspath(update_dir or os.path.join(os.path.dirname(self.db_path), "update"))
         self.calendar_path = calendar_path or os.path.join(HERE, DEFAULT_CALENDAR_FILE)
+        self.score_verifier = DailyScoreVerifier(daily_data_dir or os.path.join(HERE, "..", "data", "bin"))
         self.rng = rng or secrets.SystemRandom()
         self._calendar = None
         if isinstance(key_path_or_dict, dict):
@@ -982,40 +993,33 @@ class AuthService:
         if trade_day and trade_day != q["tradeDay"]:
             raise AuthError(409, "question_mismatch", "题面交易日与今日题目不一致")
 
-        def num(value, name, *, min_value=None):
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise AuthError(400, "bad_score", f"{name} 格式不正确")
-            val = float(value)
-            if not math.isfinite(val) or abs(val) > 1e12:
-                raise AuthError(400, "bad_score", f"{name} 数值不合理")
-            if min_value is not None and val < min_value:
-                raise AuthError(400, "bad_score", f"{name} 数值不合理")
-            return val
-
-        net = num(score.get("net"), "净盈亏")
-        risk_sum = num(score.get("riskSum"), "风险合计", min_value=0)
-        count = score.get("count")
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0 or count > 10000:
-            raise AuthError(400, "bad_score", "成交笔数不正确")
-        r = round(net / risk_sum, 2) if risk_sum > 0 else None
-        want_rankable = bool(score.get("rankable"))
-        rankable = 1 if (want_rankable and count > 0 and risk_sum >= 100 and r is not None) else 0
-        if want_rankable and not rankable:
-            raise AuthError(400, "not_rankable", "该成绩不满足上榜条件（合规、风险合计≥$100 且至少 1 笔）")
         user_row = self._check_lease_for_write(lease, fp, now)
         conn = self.connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            attempt = conn.execute(
+                "SELECT attempt_id FROM daily_attempts WHERE user_id=? AND issue_day=? AND question_version=?",
+                (user_row["sid"], issue_day, qv)).fetchone()
+            attempt_id = score.get("attemptId")
+            if not attempt or not isinstance(attempt_id, str) or not attempt["attempt_id"] or attempt["attempt_id"] != attempt_id:
+                raise AuthError(409, "attempt_mismatch", "成绩必须对应当前账号已开始的每日挑战")
             existing = conn.execute(
-                "SELECT * FROM scores WHERE user_id=? AND issue_day=? AND question_version=?",
+                "SELECT * FROM scores WHERE user_id=? AND issue_day=? AND question_version=? AND verified=1",
                 (user_row["sid"], issue_day, qv)).fetchone()
             if existing:
                 conn.commit()
                 return {"ok": True, "duplicate": True, "score": self._score_public(existing)}
+            try:
+                net, risk_sum, count, r, rankable = self.score_verifier.verify(q, score.get("trades"))
+            except ScoreError as error:
+                raise AuthError(error.status, error.code, str(error)) from error
             conn.execute(
                 "INSERT INTO scores(user_id, issue_day, question_version, symbol, trade_day, net, risk_sum,"
-                " r, count, rankable, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (user_row["sid"], issue_day, qv, q["symbol"], q["tradeDay"], round(net, 2), round(risk_sum, 2),
+                " r, count, rankable, at, verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,1)"
+                " ON CONFLICT(user_id, issue_day, question_version) DO UPDATE SET symbol=excluded.symbol,"
+                " trade_day=excluded.trade_day,net=excluded.net,risk_sum=excluded.risk_sum,r=excluded.r,"
+                " count=excluded.count,rankable=excluded.rankable,at=excluded.at,verified=1",
+                (user_row["sid"], issue_day, qv, q["symbol"], q["tradeDay"], net, risk_sum,
                  r, count, rankable, now))
             row = conn.execute(
                 "SELECT * FROM scores WHERE user_id=? AND issue_day=? AND question_version=?",
@@ -1065,7 +1069,7 @@ class AuthService:
                 rows = conn.execute(
                     "SELECT s.*, u.sid AS u_sid, u.nickname AS u_nick, u.username AS u_name"
                     " FROM scores s JOIN users u ON u.sid=s.user_id"
-                    " WHERE s.issue_day=? AND s.question_version=? AND s.rankable=1"
+                    " WHERE s.issue_day=? AND s.question_version=? AND s.rankable=1 AND s.verified=1"
                     " ORDER BY s.r DESC, s.net DESC, s.at ASC, s.user_id ASC LIMIT ?",
                     (issue_day, qv, limit)).fetchall()
                 entries = []
@@ -1089,7 +1093,7 @@ class AuthService:
                     "SELECT s.user_id, u.sid AS u_sid, u.nickname AS u_nick, SUM(s.r) AS sum_r,"
                     " COUNT(*) AS games, SUM(s.net) AS sum_net"
                     " FROM scores s JOIN users u ON u.sid=s.user_id"
-                    " WHERE s.rankable=1 AND s.issue_day BETWEEN ? AND ?"
+                    " WHERE s.rankable=1 AND s.verified=1 AND s.issue_day BETWEEN ? AND ?"
                     " GROUP BY s.user_id HAVING COUNT(*) >= 3"
                     " ORDER BY sum_r DESC, games DESC, s.user_id ASC LIMIT ?",
                     (week_start, week_end, limit)).fetchall()
@@ -1098,7 +1102,7 @@ class AuthService:
                     "SELECT s.user_id, u.sid AS u_sid, u.nickname AS u_nick, SUM(s.r) AS sum_r,"
                     " COUNT(*) AS games, SUM(s.net) AS sum_net"
                     " FROM scores s JOIN users u ON u.sid=s.user_id"
-                    " WHERE s.rankable=1 GROUP BY s.user_id HAVING COUNT(*) >= 3"
+                    " WHERE s.rankable=1 AND s.verified=1 GROUP BY s.user_id HAVING COUNT(*) >= 3"
                     " ORDER BY sum_r DESC, games DESC, s.user_id ASC LIMIT ?", (limit,)).fetchall()
                 week_start = week_end = None
             entries = []
@@ -1222,20 +1226,30 @@ class AuthService:
             row = conn.execute(
                 "SELECT * FROM daily_attempts WHERE user_id=? AND issue_day=? AND question_version=?",
                 (sid, issue_day, qv)).fetchone()
+            completed = conn.execute(
+                "SELECT 1 FROM scores WHERE user_id=? AND issue_day=? AND question_version=? AND verified=1",
+                (sid, issue_day, qv)).fetchone()
             return {
                 "ok": True, "issueDay": issue_day, "questionVersion": qv,
-                "attempted": False if unlocked else bool(row),
+                "attempted": False if unlocked else bool(row and row["attempt_id"]),
+                "completed": False if unlocked else bool(completed),
                 "unlocked": unlocked,
-                "startedAt": int(row["started_at"]) if row and not unlocked else None,
+                "startedAt": int(row["started_at"]) if row and row["attempt_id"] and not unlocked else None,
             }
         finally:
             conn.close()
 
-    def claim_daily_attempt(self, sid, now=None):
+    def claim_daily_attempt(self, sid, now=None, *, attempt_id=None, expected_day=None, expected_version=None):
         now = int(self.now() if now is None else now)
         issue_day = et_day_of(now)
         q = self.get_daily_question(now)["question"]
         qv = int(q.get("questionVersion") or DAILY_QUESTION_VERSION)
+        if expected_day is not None and (expected_day != issue_day or expected_version != qv):
+            raise AuthError(409, "question_mismatch", "每日挑战题面已变更，请重新打开题目")
+        if attempt_id is None:
+            attempt_id = secrets.token_hex(16)
+        if not isinstance(attempt_id, str) or not re.fullmatch(r"[a-zA-Z0-9-]{24,64}", attempt_id):
+            raise AuthError(400, "bad_attempt", "每日挑战标识无效")
         conn = self.connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1243,12 +1257,15 @@ class AuthService:
             existing = conn.execute(
                 "SELECT * FROM daily_attempts WHERE user_id=? AND issue_day=? AND question_version=?",
                 (sid, issue_day, qv)).fetchone()
-            if existing and not unlocked:
+            if existing and existing["attempt_id"] and not unlocked:
                 conn.commit()
+                if existing["attempt_id"] == attempt_id:
+                    return {"ok": True, "issueDay": issue_day, "questionVersion": qv,
+                            "attempted": True, "startedAt": existing["started_at"]}
                 raise AuthError(409, "daily_already_played", "今日挑战已挑战过，明天再来")
             conn.execute(
-                "INSERT OR REPLACE INTO daily_attempts(user_id, issue_day, question_version, started_at) VALUES (?,?,?,?)",
-                (sid, issue_day, qv, now))
+                "INSERT OR REPLACE INTO daily_attempts(user_id, issue_day, question_version, started_at, attempt_id) VALUES (?,?,?,?,?)",
+                (sid, issue_day, qv, now, attempt_id))
             conn.commit()
         except AuthError:
             conn.rollback()
@@ -1465,8 +1482,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
                 if info.get("user", {}).get("status") != "active":
                     raise AuthError(403, "account_disabled", "账号已被停用")
-                self._read_json(limit=4096)
-                return self._json(self.server.service.claim_daily_attempt(info["user"]["sid"]))
+                body = self._read_json(limit=4096)
+                if not all(body.get(key) for key in ("attemptId", "issueDay", "questionVersion")):
+                    raise AuthError(400, "bad_attempt", "缺少每日挑战标识或题面版本，请更新客户端")
+                return self._json(self.server.service.claim_daily_attempt(info["user"]["sid"],
+                    attempt_id=body["attemptId"], expected_day=body["issueDay"], expected_version=body["questionVersion"]))
             if path == "/api/auth/email/send-code":
                 self._mail_rate_ok()
                 body = self._read_json()
@@ -1545,8 +1565,10 @@ def main():
     ap.add_argument("--tls-key", default=None)
     ap.add_argument("--lease-days", type=int, default=DEFAULT_LEASE_DAYS)
     ap.add_argument("--account-days", type=int, default=DEFAULT_ACCOUNT_DAYS)
+    ap.add_argument("--daily-data-dir", default=None, help="每日题标准 1 分钟行情 bin 目录")
     args = ap.parse_args()
-    service = AuthService(args.db, args.key, lease_days=args.lease_days, account_days=args.account_days)
+    service = AuthService(args.db, args.key, lease_days=args.lease_days, account_days=args.account_days,
+                          daily_data_dir=args.daily_data_dir)
     srv = make_server(args.host, args.port, service, cert=args.tls_cert, key=args.tls_key)
     scheme = "https" if args.tls_cert else "http"
     print(f"TraderTrain cloud auth {scheme}://{args.host}:{args.port} db={service.db_path} kid={service.key.get('kid')}")

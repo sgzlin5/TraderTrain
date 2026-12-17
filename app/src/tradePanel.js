@@ -11,7 +11,7 @@ import { fmtTs } from './fmt.js';
 import { captureChart } from './session.js';
 import { setReplayAccountNavigator } from './replayV.js';
 import { branchSession } from './sessionUi.js';
-import { orderPanelProtectionOptions, requestOrderConfirmation } from './trade-ui.js';
+import { executionBar, orderPanelProtectionOptions, requestOrderConfirmation } from './trade-ui.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -211,7 +211,7 @@ function updateAsOf() {
 }
 
 function tradeBar() {
-  return (state.replay?.primary?.app ?? state.app)?.lastBar();
+  return executionBar(state.replay?.primary?.app ?? state.app, state.trade);
 }
 
 function lastPrice() {

@@ -29,14 +29,13 @@ def build(data_dir, dir_prefix=None):
         pdir = os.path.join(data_dir, name)
         if not os.path.isdir(pdir):
             continue
-        # 产品只保留 Prop 期货品种（ES / NQ / GC），XAUUSD 不再内置
-        if name.upper().startswith("XAUUSD"):
-            continue
         metas = [f for f in os.listdir(pdir) if f.endswith(".meta.json")]
         if not metas:
             continue
         meta = json.load(open(os.path.join(pdir, metas[0]), encoding="utf-8"))
         symbol = meta["symbol"]
+        if symbol not in ("ES", "NQ", "GC"):
+            continue
         chunks = []
         for f in sorted(os.listdir(pdir)):
             if not f.endswith(".bin"):

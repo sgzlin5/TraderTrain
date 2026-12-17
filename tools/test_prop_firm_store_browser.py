@@ -16,6 +16,52 @@ import websockets
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHROME = pathlib.Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+DAILY_FIXTURE = {}
+
+
+class BrowserTestHandler(http.server.SimpleHTTPRequestHandler):
+    def _json(self, payload, status=200):
+        body = json.dumps(payload).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        question = DAILY_FIXTURE.get('question')
+        path = self.path.split('?')[0]
+        if question and path == '/api/license/status':
+            return self._json({'ok': True, 'licensed': True, 'user': {'sid': 'browser-test'}})
+        if question and path == '/api/cloud/daily-question':
+            return self._json({'ok': True, 'question': question})
+        if question and path == '/api/cloud/daily-status':
+            return self._json({'ok': True, 'issueDay': question['issueDay'], 'questionVersion': question['questionVersion'],
+                               'attempted': bool(DAILY_FIXTURE.get('attempt')), 'completed': bool(DAILY_FIXTURE.get('completed'))})
+        if question and path == '/api/leaderboard':
+            return self._json({'ok': True, 'entries': []})
+        return super().do_GET()
+
+    def do_POST(self):
+        question = DAILY_FIXTURE.get('question')
+        if not question or self.path not in ('/api/cloud/daily-start', '/api/scores'):
+            return self.send_error(501)
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        attempt = body.get('attemptId')
+        if not attempt or any(body.get(key) != question[key] for key in ('issueDay', 'questionVersion')):
+            return self._json({'ok': False, 'error': 'bad_attempt'}, 400)
+        if self.path == '/api/scores':
+            trades = body.get('trades') or []
+            if attempt != DAILY_FIXTURE.get('attempt') or len(trades) != 1 or trades[0].get('initialStop') != 2998:
+                return self._json({'ok': False, 'error': 'bad_trades'}, 400)
+            if not DAILY_FIXTURE.get('failed_submission'):
+                DAILY_FIXTURE['failed_submission'] = True
+                return self._json({'ok': False, 'message': '暂时无法上传'}, 503)
+            DAILY_FIXTURE['completed'] = True
+            return self._json({'ok': True, 'score': {'net': 595.4, 'riskSum': 200, 'count': 1, 'r': 2.98, 'rankable': True}})
+        if DAILY_FIXTURE.setdefault('attempt', attempt) != attempt:
+            return self._json({'ok': False, 'error': 'daily_already_played'}, 409)
+        return self._json({'ok': True, 'issueDay': question['issueDay'], 'questionVersion': question['questionVersion']})
 
 
 async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False, honors=False):
@@ -280,7 +326,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                         if await evaluate(request_id, expression): return
                     except (KeyError, RuntimeError): pass
                     await asyncio.sleep(.1)
-                context = await evaluate(2240, "({url:location.href,stage:window.__BOOT_STAGE__,status:document.getElementById('dbPfStatus')?.textContent || document.getElementById('dbSessionError')?.textContent})")
+                context = await evaluate(2240, "({url:location.href,stage:window.__BOOT_STAGE__,status:document.getElementById('dbPfStatus')?.textContent || document.getElementById('dbSessionError')?.textContent || document.getElementById('dbChallengeStatus')?.textContent})")
                 raise RuntimeError(f'Dashboard workflow did not finish: {context}')
 
             async def click_and_wait(selector, expression):
@@ -325,7 +371,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             if first != resumed: raise RuntimeError('Continuing the PF exam created a different exam')
             print('PASS: confirm PF settings, open chart, leave, and resume the same exam')
             await click_and_wait('#wsHome', home)
-            await evaluate(207, f"import('{module}').then(m => m.seedDashboardChallenge())")
+            DAILY_FIXTURE['question'] = await evaluate(207, f"import('{module}').then(m => m.seedDashboardChallenge())")
             challenge = "location.pathname.endsWith('/challenge.html') && document.getElementById('dbChallengeRandomStart')?.disabled === false"
             await click_and_wait('.db-nav a[href*="challenge.html"]', challenge)
             print(await evaluate(2081, f"import('{module}').then(m => m.assertChallengeLayout(true))"))
@@ -334,12 +380,20 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             while json.loads(await asyncio.wait_for(ws.recv(), 10)).get('id') != 2082: pass
             await wait_dashboard_flow("innerWidth === 1160")
             print(await evaluate(2083, f"import('{module}').then(m => m.assertChallengeLayout(false))"))
-            await evaluate(20825, f"import('{module}').then(m => m.mockDailyServer())")
             challenge_ready = "Boolean(window.__APP__?.challenge?.active && document.getElementById('chart')?.style.visibility !== 'hidden')"
             await click_and_wait('#dbChallengeDailyStart', challenge_ready)
             print(await evaluate(2084, f"import('{module}').then(m => m.assertDashboardDailyChallenge())"))
             await click_and_wait('#wsHome', home)
             await click_and_wait('#dbGoChallenge', challenge)
+            await wait_dashboard_flow("document.getElementById('dbChallengeDailyStart')?.textContent === '继续今天这局'")
+            await click_and_wait('#dbChallengeDailyStart', challenge_ready)
+            print(await evaluate(2085, f"import('{module}').then(m => m.assertResumedDailyChallenge())"))
+            await evaluate(2086, "document.getElementById('replayDayFinish').onclick()")
+            await click_and_wait('#wsHome', home)
+            await click_and_wait('#dbGoChallenge', challenge)
+            await wait_dashboard_flow("document.getElementById('dbChallengeDailyStart')?.textContent === '重试提交成绩'")
+            await click_and_wait('#dbChallengeDailyStart', "document.getElementById('dbChallengeHistoryList')?.textContent.includes('已上榜')")
+            print('PASS: a settled daily challenge can retry a failed score submission without replaying')
             await click_and_wait('#dbChallengeCancel', home)
             await click_and_wait('#dbGoChallenge', challenge)
             await evaluate(208, f"import('{module}').then(m => m.prepareRandomChallenge())")
@@ -399,7 +453,7 @@ def main():
     parser.add_argument('--new-backtest', action='store_true')
     parser.add_argument('--drill', action='store_true', help='offline end-to-end drill (replay → bracket → report → journal → migration)')
     args = parser.parse_args()
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
+    handler = functools.partial(BrowserTestHandler, directory=str(ROOT))
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

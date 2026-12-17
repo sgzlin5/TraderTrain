@@ -27,7 +27,7 @@ export class FuturesTrade extends TradeSim {
   snapshot() { return { ...super.snapshot(), futures: true, micro: this.micro, symbol: this.symbol, fee: this.fee }; }
   accountSnapshot() { return { ...super.accountSnapshot(), kind: 'futures', symbol: this.symbol, micro: this.micro, fee: this.fee }; }
   restoreAccount(saved) {
-    if (saved?.kind !== 'futures' || !pfSymbolSupported(saved.symbol) || !Number.isFinite(saved.fee) || saved.fee < 0) throw new Error('回测账户数据无效');
+    if (saved?.kind !== 'futures' || !Number.isFinite(saved.fee) || saved.fee < 0) throw new Error('回测账户数据无效');
     this.symbol = saved.symbol; this.micro = !!saved.micro; this.fee = saved.fee; this.contract = pfContractFor(this.symbol, this.micro);
     super.restoreAccount(saved);
   }
