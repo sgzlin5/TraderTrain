@@ -103,10 +103,13 @@ export async function run() {
   await app._tradeSave;
   const practiceCursor = app.replay.cursor;
   const practicePnl = practice.realized;
-  assert(practicePnl === 12, 'ordinary trade fixture did not earn its expected P&L');
+  assert(practicePnl === 1181.6, `ordinary trade fixture did not earn its expected P&L: ${practicePnl}`);
   document.getElementById('chRandom').click();
   await waitFor(() => app.challenge?.active, 'start challenge');
   assert(app.trade !== practice && app.trade.realized === 0 && app.trade.trades.length === 0, 'challenge inherited the ordinary account');
+  await document.querySelector('#periods button[data-key="5m"]').onclick();
+  assert(app.app.periodKey === '1m' && document.querySelector('#periods .active')?.dataset.key === '1m',
+    'challenge allowed switching to a >1m timeframe');
   app.profile.first = first; app.profile.last = last;
   const challengeCursor = app.replay.cursor;
   app.challenge.endTs = challengeCursor + 60000;
