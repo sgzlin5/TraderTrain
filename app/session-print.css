@@ -1,0 +1,25 @@
+/* 复盘报告：屏幕上看不见，打印/另存 PDF 时只输出它 */
+#reportRoot{display:none}
+@media print{
+  body.printing-session-report > *:not(#reportRoot){display:none !important}
+  body.printing-session-report #reportRoot{display:block !important;color:#111;background:#fff;page:session-report;
+    font:12px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  #reportRoot .rp{max-width:100%}
+  #reportRoot h1{font-size:20px;margin:0 0 4px}
+  #reportRoot .sub{color:#666;font-size:11px;margin-bottom:14px}
+  #reportRoot .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}
+  #reportRoot .cell{border:1px solid #ddd;border-radius:6px;padding:8px 10px}
+  #reportRoot .cell span{display:block;color:#888;font-size:10px;margin-bottom:4px}
+  #reportRoot .cell b{font-size:15px;font-variant-numeric:tabular-nums}
+  #reportRoot table{width:100%;border-collapse:collapse;font-size:10.5px}
+  #reportRoot th,#reportRoot td{border-bottom:1px solid #e5e5e5;padding:4px 6px;text-align:left}
+  #reportRoot th{background:#f4f4f4;font-weight:600}
+  #reportRoot td.n{text-align:right;font-variant-numeric:tabular-nums}
+  #reportRoot td.t{color:#666;font-size:9.5px}
+  #reportRoot .pos{color:#0a7c5a}#reportRoot .neg{color:#c02a3a}
+  #reportRoot .shots{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}
+  #reportRoot .shots img{width:100%;border:1px solid #ddd;border-radius:4px}
+  #reportRoot .note{margin-top:14px;white-space:pre-wrap;border-top:1px dashed #ccc;padding-top:8px}
+  #reportRoot footer{margin-top:16px;color:#999;font-size:9.5px}
+  @page session-report{margin:14mm}
+}

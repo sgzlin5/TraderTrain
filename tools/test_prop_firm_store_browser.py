@@ -330,13 +330,22 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 raise RuntimeError(f'Dashboard workflow did not finish: {context}')
 
             async def click_and_wait(selector, expression):
-                await evaluate(198, f"setTimeout(() => document.querySelector({json.dumps(selector)}).click(), 100)")
+                target = json.dumps(selector)
+                await evaluate(198, f"""(() => {{
+                    const button = document.querySelector({target});
+                    if (!button?.getClientRects().length || button.matches(':disabled')) throw new Error('Control is not available: ' + {target});
+                    setTimeout(() => button.click(), 100);
+                }})()""")
                 await wait_dashboard_flow(expression)
 
             home = "location.pathname.endsWith('/dashboard.html') && Boolean(document.body.dataset.ui)"
             await evaluate(197, "setTimeout(() => location.reload(), 100)")
             await wait_dashboard_flow(f"{home} && Boolean(document.getElementById('dbResume'))")
             print(await evaluate(196, f"import('{module}').then(m => m.assertSessionOverview())"))
+            await click_and_wait('#dbQuickReview', "document.getElementById('dbReportTitle')?.textContent === '开盘结构'")
+            print('PASS: quick review opens the latest visible activity, skipping the newer blank session')
+            await evaluate(1961, f"import('{module}').then(m => m.removeBlankSession())")
+            await click_and_wait('.db-report-back', f"{home} && Boolean(document.getElementById('dbResume')?.getClientRects().length)")
             await click_and_wait('#dbResume', "Boolean(window.__APP__?.session && window.__UI_READY__ && document.getElementById('chart')?.style.visibility !== 'hidden')")
             print(await evaluate(195, f"import('{module}').then(m => m.assertDashboardResume())"))
             await click_and_wait('#wsHome', home)
@@ -409,6 +418,18 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 await click_and_wait('#newRunSubmit', 'Boolean(window.__UI_READY__ && window.__APP__?.session?.replayWindow && !document.getElementById("replayDayBar").hidden)')
                 print(await evaluate(213, f"import('{module}').then(m => m.assertDayBacktest({json.dumps(kind)}))"))
                 await click_and_wait('#wsHome', home)
+            await evaluate(214, f"import('{module}').then(m => m.prepareContinuousBacktest())")
+            await click_and_wait('#newRunSubmit', "Boolean(window.__UI_READY__ && document.getElementById('wsEndSession')?.getClientRects().length)")
+            await evaluate(215, f"import('{module}').then(m => m.prepareContinuousArchive())")
+            await click_and_wait('#wsEndSession', "document.getElementById('wsEndSession')?.textContent === '已归档'")
+            print(await evaluate(216, f"import('{module}').then(m => m.assertContinuousArchived())"))
+            await click_and_wait('#wsHome', home)
+            await wait_dashboard_flow("!document.getElementById('dbQuickReview')?.disabled")
+            await click_and_wait('#dbQuickReview', "document.getElementById('dbReportTitle')?.textContent === '连续回放归档测试'")
+            print(await evaluate(217, f"import('{module}').then(m => m.assertReportManagement())"))
+            await click_and_wait('#dbSessionDelete', "[...document.querySelectorAll('.cf-foot button')].some(e => e.textContent === '确认删除' && e.getClientRects().length)")
+            await click_and_wait('.cf-foot button:last-child', f"{home} && location.hash === '#home'")
+            print(await evaluate(218, f"import('{module}').then(m => m.assertSingleSessionDeleted())"))
             return
         if passing or gc or gap or drill or split or gap_fail or dashboard or audit_split or audit_heal or audit_symbol or audit_period: return
         if screenshot:

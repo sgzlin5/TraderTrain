@@ -251,7 +251,7 @@ function onTradeChange(snap) {
         }
       }
       // Serialize writes so an older session cannot overwrite the active session after a switch.
-      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses))
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses, { preserveMetadata: true }))
         .then(() => { if (state.session === ses) return renderSession(); })
         .catch(e => logErr('trade:save', e));
     }
@@ -269,7 +269,7 @@ async function captureShot(session, phase, info) {
     const blob = await captureChart($('chart'));
     if (!blob || blob.size < 3000 || state.session !== session || session.endedAt != null || !isBacktestAccount()) return;
     await store.addShot(session, blob, { phase, ts: state.replay?.cursor ?? null, side: info?.side ?? null });
-    await store.save(session);
+    await store.save(session, { preserveMetadata: true });
     await renderShotList();
   } catch (e) { console.warn('shot failed', e); }
 }

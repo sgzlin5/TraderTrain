@@ -297,6 +297,16 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 .db-report-trades .row.head,.db-report .muted{color:var(--muted)}
 .db-report .up,.db-report .win{color:var(--up)}
 .db-report .down,.db-report .loss{color:var(--down)}
+.db-report-fields{display:grid;gap:10px;border:0;padding:0;margin:0;min-width:0}
+.db-report-fields legend{margin-bottom:8px;font-weight:600}
+.db-report-fields label{display:grid;gap:4px;color:var(--muted);font-size:12px}
+.db-report-fields :is(input,textarea){box-sizing:border-box;width:100%;color:var(--text);background:var(--bg);
+  border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
+.db-report-fields textarea{resize:vertical}
+.db-report-actions{display:flex;flex-wrap:wrap;gap:8px}
+.db-report-delete{color:var(--down)}
+.db-report-fields:disabled .db-quick-btn,.db-quick-btn:disabled{opacity:.55;cursor:default}
+#dbReportActionStatus{margin-top:8px}
 
 @media(max-width:680px){
   .db-session-recent,.db-session-portfolio-body{grid-template-columns:1fr}

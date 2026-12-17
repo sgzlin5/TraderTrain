@@ -50,8 +50,8 @@ const csvCell = (v) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-export function tradesToCsv(trades) {
-  const head = ['序号', '方向', '数量(oz)', '开仓价', '平仓价', '盈亏', '平仓原因', '开仓时间(UTC)', '平仓时间(UTC)', '持仓分钟'];
+export function tradesToCsv(trades, unit = 'oz') {
+  const head = ['序号', '方向', `数量(${unit})`, '开仓价', '平仓价', '盈亏', '平仓原因', '开仓时间(UTC)', '平仓时间(UTC)', '持仓分钟'];
   const iso = (ts) => ts ? new Date(ts).toISOString().replace('T', ' ').slice(0, 19) : '';
   const rows = trades.map((t, i) => [
     i + 1, t.side === 'long' ? '多' : '空', t.qty, t.entry, t.exit, t.pnl, t.why,
@@ -278,12 +278,14 @@ export class SessionStore {
     return s;
   }
 
-  async save(session) {
+  async save(session, { preserveMetadata = false } = {}) {
     return kvTransaction(async kv => {
       const stored = await kv.get(`session:${session.id}`);
       if (stored === null) return null;
       if (stored?.endedAt != null) return briefOf(stored);
-      return writeSession(kv, session);
+      if (!preserveMetadata || !stored) return writeSession(kv, session);
+      const { name, note, tags, rating, conclusion, lastReviewedAt } = stored;
+      return writeSession(kv, { ...session, name, note, tags, rating, conclusion, lastReviewedAt });
     });
   }
 
