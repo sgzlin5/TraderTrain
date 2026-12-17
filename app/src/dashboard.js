@@ -333,6 +333,28 @@ function showSessionError(message) {
   el.textContent = message || '';
 }
 
+function scrollHomeSection(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({ block: 'start' });
+}
+
+async function openLatestReview() {
+  try {
+    const list = await sessions.list();
+    const stamp = item => Number(item?.activityAt ?? item?.updatedAt ?? item?.createdAt) || 0;
+    const latest = list.slice().sort((a, b) => stamp(b) - stamp(a))[0];
+    if (latest) { location.hash = `report/${encodeURIComponent(latest.id)}`; return; }
+  } catch { /* 没有会话时退回场次区域 */ }
+  scrollHomeSection('dbSessions');
+}
+
+function wireQuickNav() {
+  $('dbQuickSessions')?.addEventListener('click', () => scrollHomeSection('dbSessions'));
+  $('dbQuickReview')?.addEventListener('click', () => { void openLatestReview(); });
+  $('dbQuickStats')?.addEventListener('click', () => scrollHomeSection('dbPortfolio'));
+}
+
 async function openSessionReport(id, hash) {
   $('dbReportBody').hidden = true;
   $('dbReportTitle').textContent = '会话报告';
@@ -389,6 +411,7 @@ async function mountData() {
 async function boot() {
   applyThemeMode(await loadTheme());
   if (uiEnabled) initUiKit(document.body);
+  wireQuickNav();
   $('dbShortcuts').innerHTML = shortcutRows;
   let view = 'home', dataReady = null;
   const titles = { home: '控制台', data: '数据', help: '教程', report: '会话报告' };

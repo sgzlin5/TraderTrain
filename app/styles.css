@@ -75,15 +75,15 @@ body{
 /* ---------- 通用控件 ---------- */
 /* 排除 Vela 原生绘图工具栏（.vela-dtb-*）：它按自己的几何算高亮框，
    通用 button 的 padding/border/active 位移会让高亮与图标错位（点击后“漂移”） */
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell){
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new){
   font:var(--fs-sm)/1 var(--sans);letter-spacing:.25px;color:var(--muted);white-space:nowrap;
   background:var(--tint);border:1px solid var(--line-strong);border-radius:3px;
   padding:8px 11px;cursor:pointer;
   transition:color .15s,border-color .15s,background .15s;
 }
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):hover{color:var(--cyan);border-color:var(--accent-line);background:var(--accent-soft)}
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):active{transform:translateY(.5px)}
-button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new):hover{color:var(--cyan);border-color:var(--accent-line);background:var(--accent-soft)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new):active{transform:translateY(.5px)}
+button:not(.vela-dtb-icon):not(.vela-dtb-btn):not(.vela-dtb-arrow):not(.vela-dtb-hit):not(.vela-dtb-cell):not(.ws-plus):not(.tab-new):focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
 button.primary{background:var(--ice);border-color:var(--ice);color:var(--ink);font-weight:600}
 button.primary:hover{background:#cdf5ff;border-color:#cdf5ff;color:var(--ink)}
 button.ok{color:var(--up);border-color:rgba(95,227,192,.42);background:rgba(95,227,192,.07)}
@@ -583,8 +583,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
   background:transparent;border:0;color:var(--dimmer);font:var(--fs-xs)/1 var(--mono);cursor:pointer;padding:0}
 .tab .tab-x:hover{background:var(--hover);color:var(--down)}
 .tab-new{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--line-strong);border-radius:3px;
-  background:var(--tint);color:var(--muted);cursor:pointer;font:var(--fs-lg)/1 var(--mono);padding:0;flex:none}
-.tab-new svg{display:block}
+  background:var(--tint);color:var(--muted);cursor:pointer;font:var(--fs-lg)/1 var(--mono);padding:0;flex:none;
+  transition:color .15s,border-color .15s,background .15s}
+.tab-new svg{display:block;flex:none}
 .tab-new:hover{border-color:var(--accent-line);color:var(--ice);background:var(--hover)}
 .ws{position:absolute;inset:0;display:grid}
 .ws:not(.active){display:none}
@@ -1491,9 +1492,12 @@ body.desk .ws-tab{display:flex;align-items:center;gap:6px;padding:3px 8px;border
 body.desk .ws-tab b{color:var(--gold,#f0b429);font-weight:600}
 body.desk .ws-tab .tag{border:0;background:transparent;padding:0;font-size:10px;color:var(--muted)}
 body.desk .ws-tab-x{color:var(--dimmer);font-size:11px;cursor:pointer;padding-left:2px}
-body.desk .ws-plus{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:5px;color:var(--muted);font-size:15px;line-height:1;flex:none}
-body.desk .ws-plus svg{display:block}
-body.desk .ws-plus:hover{background:var(--hover);color:var(--text)}
+body.desk .ws-plus{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:5px;
+  border:1px solid var(--line-strong);background:var(--tint);color:var(--muted);cursor:pointer;
+  font:var(--fs-sm)/1 var(--sans);line-height:1;flex:none;transition:color .15s,border-color .15s,background .15s}
+body.desk .ws-plus svg{display:block;flex:none}
+body.desk .ws-plus:hover{background:var(--hover);color:var(--text);border-color:var(--accent-line)}
+body.desk .ws-plus:active{transform:translateY(.5px)}
 body.desk .ws-ghost{padding:4px 8px;border-radius:5px;color:var(--muted);font-size:11px}
 body.desk .ws-ghost:hover{background:var(--hover);color:var(--text)}
 body.desk .ws-avatar{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;
@@ -1517,6 +1521,8 @@ body.desk .ws-mini{padding:3px 7px;border:1px solid var(--line);border-radius:4p
 body.desk .ws-mini:hover{color:var(--text);border-color:var(--accent-line)}
 body.desk .ws-menu{display:flex;gap:2px;flex:none}
 body.replay-on #topbar2 :is(#btnPfPreview,#btnData,#btnDataKit,#wsChallenge,#wsChallengeKit){display:none}
+/* 场次 / 复盘 / 统计 入口已迁到首页控制台，回放K线顶栏不显示（节点保留供旧脚本/自检调用） */
+#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit,#wsReport,#wsReportKit{display:none !important}
 body.challenge-mode :is(#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit,#wsReport,#wsReportKit,#wsJump,#wsJumpKit,#jumpPop){display:none !important}
 body.desk .ws-chip{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;
   border:1px solid transparent;color:var(--muted);font-size:11px;flex:none}
