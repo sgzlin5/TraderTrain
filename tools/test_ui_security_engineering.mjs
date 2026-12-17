@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { initArchiveUi, renderArchive } from '../app/src/archiveUi.js';
+import { printSessionReport } from '../app/src/sessionPrint.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -49,19 +50,13 @@ test('archive list, symbol option, and editable detail encode stored fields', as
   assert.ok(detail.innerHTML.includes('&lt;img'), detail.innerHTML);
 });
 
-test('stored session report keeps name, note and trade reason as text', async () => {
-  const source = read('app/src/main.js');
-  const helper = source.slice(source.indexOf('const escapeHtml ='), source.indexOf('/** 通用二次确认'));
-  const section = source.slice(source.indexOf('async function exportSessionReport(session)'), source.indexOf('/** 绘图管理（D3）'));
-  const host = { innerHTML: '' };
-  const ctx = {
-    state: { store: { shotUrl: async () => null } }, $: () => host,
-    computeStats: () => ({ count: 1, netProfit: 1 }), fmtPrice: () => '1', fmtTs: () => '2024-01-01',
-    updateStatus: () => {}, setTimeout: () => {},
-  };
-  vm.runInNewContext(`${helper}\n${section}\nthis.exportReport = exportSessionReport`, ctx);
-  await ctx.exportReport({ name: payload, note: payload, symbol: 'XAUUSD', period: '1m', createdAt: 1,
-    trades: [{ side: 'long', qty: payload, entry: 1, exit: 2, pnl: 1, why: payload }] });
+test('stored session report keeps name, note and trade reason as text', async t => {
+  const host = { innerHTML: '', querySelectorAll: () => [] };
+  globalThis.document = { getElementById: () => host, body: { classList: { add() {} } } };
+  globalThis.window = { addEventListener() {}, print() {} };
+  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  await printSessionReport({ name: payload, note: payload, symbol: 'GC', period: '1m', createdAt: 1,
+    trades: [{ side: 'long', qty: payload, entry: 1, exit: 2, pnl: 1, why: payload }] }, {});
   assert.ok(!host.innerHTML.includes(payload), host.innerHTML);
   assert.ok(host.innerHTML.includes('&lt;img'), host.innerHTML);
 });

@@ -9,7 +9,8 @@ import { createBacktestDialog } from './newBacktestUi.js';
 import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport } from './dataUi.js';
 import { dataSections } from './dataMarkup.js';
 import { loadManifest } from './loader.js';
-import { SessionStore } from './session.js';
+import { SessionStore, download, sessionToJson, tradesToCsv } from './session.js';
+import { printSessionReport } from './sessionPrint.js';
 import { wireTransfer } from './transferUi.js';
 import { shortcutRows } from './helpContent.js';
 import { renderDashboardSessions } from './dashboardSessionsUi.js';
@@ -27,6 +28,7 @@ let licStatus = null;
 const sessions = new SessionStore();
 let newRun = null;
 let activeReport = null;
+let latestReviewId = null;
 let overviewRequest = 0;
 let clearingSessions = false;
 const money = v => {
@@ -295,13 +297,16 @@ async function refreshOverview() {
   }
   if (request !== overviewRequest) return;
   const overview = dashboardOverview(dataRows);
-  const last = overview.sessions[0]?.activityAt;
+  const latest = overview.sessions[0];
+  latestReviewId = latest?.id ?? null;
+  $('dbQuickReview').disabled = false;
+  const last = latest?.activityAt;
   $('dbSub').textContent = overview.sessions.length ? `${overview.sessions.length} 个回测会话${Number.isFinite(last)
     ? ` · 最近复盘 ${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(last)}` : ''}` : '还没有回测会话';
   renderDashboardSessions(overview, {
     onNew: () => $('dbNewRun').click(),
     onResume: id => location.assign(sessionChartUrl(id)),
-    onReport: id => { location.hash = `report/${encodeURIComponent(id)}`; },
+    onReport: showReport,
     onClear: clearBacktestSessions
   });
 }
@@ -333,43 +338,92 @@ function showSessionError(message) {
   el.textContent = message || '';
 }
 
-function scrollHomeSection(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.scrollIntoView({ block: 'start' });
-}
-
-async function openLatestReview() {
-  try {
-    const list = await sessions.list();
-    const stamp = item => Number(item?.activityAt ?? item?.updatedAt ?? item?.createdAt) || 0;
-    const latest = list.slice().sort((a, b) => stamp(b) - stamp(a))[0];
-    if (latest) { location.hash = `report/${encodeURIComponent(latest.id)}`; return; }
-  } catch { /* 没有会话时退回场次区域 */ }
-  scrollHomeSection('dbSessions');
+function showReport(id) {
+  location.hash = `report/${encodeURIComponent(id)}`;
 }
 
 function wireQuickNav() {
-  $('dbQuickReview')?.addEventListener('click', () => { void openLatestReview(); });
+  $('dbQuickReview').addEventListener('click', () => {
+    if (latestReviewId) showReport(latestReviewId);
+    else $('dbSessions').scrollIntoView({ block: 'start' });
+  });
+}
+
+function reportActionStatus(text = '', error = false) {
+  const status = $('dbReportActionStatus');
+  status.textContent = text;
+  status.hidden = !text;
+  status.classList.toggle('db-new-error', error);
+}
+
+function wireReportActions() {
+  const fields = $('dbReportFields');
+  const run = action => async event => {
+    event.preventDefault();
+    const report = activeReport;
+    if (!report || fields.disabled || location.hash !== report.hash) return;
+    fields.disabled = true;
+    reportActionStatus();
+    try {
+      const session = await sessions.get(report.id);
+      if (!session || session.account?.exam) throw new Error('会话不存在');
+      if (activeReport === report) await action(session, report);
+    } catch (error) {
+      if (activeReport === report) reportActionStatus(error.message, true);
+    } finally {
+      if (activeReport === report) fields.disabled = false;
+    }
+  };
+
+  $('dbSessionMeta').addEventListener('submit', run(async (session, report) => {
+    const name = $('dbSessionName').value.trim();
+    if (!name) throw new Error('请输入会话名称');
+    const saved = await sessions.updateMeta(session.id, { name, note: $('dbSessionNote').value });
+    if (!saved) throw new Error('会话已删除');
+    if (activeReport === report) {
+      $('dbReportTitle').textContent = saved.name;
+      $('dbSessionName').value = saved.name;
+      reportActionStatus('已保存');
+    }
+    await refreshOverview();
+  }));
+  $('dbSessionJson').addEventListener('click', run(session =>
+    download(`${session.symbol}-${session.id}.json`, sessionToJson(session))));
+  $('dbSessionCsv').addEventListener('click', run(session =>
+    download(`${session.symbol}-${session.id}.csv`, '\ufeff' + tradesToCsv(session.trades || [], session.account?.kind === 'futures' ? '手' : 'oz'), 'text/csv')));
+  $('dbSessionPrint').addEventListener('click', run(session => printSessionReport(session, sessions)));
+  $('dbSessionDelete').addEventListener('click', run(async (session, report) => {
+    const title = '删除回测会话？';
+    const desc = `将永久删除「${session.name}」及其交易记录和截图。删除后无法恢复。`;
+    const confirmed = await (confirmWithKit({ title, desc, ok: '确认删除', destructive: true }) ?? window.confirm(`${title}\n${desc}`));
+    if (!confirmed || activeReport !== report) return;
+    await sessions.remove(session.id);
+    await refreshOverview();
+    if (activeReport === report) location.hash = 'home';
+  }));
 }
 
 async function openSessionReport(id, hash) {
   $('dbReportBody').hidden = true;
   $('dbReportTitle').textContent = '会话报告';
   $('dbReportStatus').textContent = '正在读取会话…';
+  reportActionStatus();
   activeReport = null;
   try {
     const session = await sessions.get(id);
     if (location.hash !== hash) return;
-    if (!session) throw new Error('会话不存在');
+    if (!session || session.account?.exam) throw new Error('会话不存在');
     const { symbol, account } = session;
     const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
     const initial = sessionCapital(session);
     const isFutures = account?.kind === 'futures';
     const contract = isFutures ? pfContractFor(account.symbol || symbol, account.micro) : null;
-    activeReport = { initial, points: equityPoints(trades, initial) };
+    activeReport = { id, hash, initial, points: equityPoints(trades, initial) };
     $('dbReportTitle').textContent = session.name || '会话报告';
     $('dbReportStatus').textContent = `${symbol} · ${session.period || '1m'} · ${session.endedAt ? '已归档' : '回测报告'}`;
+    $('dbSessionName').value = session.name || '';
+    $('dbSessionNote').value = session.note || '';
+    $('dbReportFields').disabled = false;
     $('dbReportBody').hidden = false;
     renderSessionReport($, { trades, initial, journal: { symbol, pointValue: contract?.pointValue ?? 1,
       feePerSide: isFutures ? account.fee ?? contract.fee : 0 } });
@@ -410,6 +464,7 @@ async function boot() {
   applyThemeMode(await loadTheme());
   if (uiEnabled) initUiKit(document.body);
   wireQuickNav();
+  wireReportActions();
   $('dbShortcuts').innerHTML = shortcutRows;
   let view = 'home', dataReady = null;
   const titles = { home: '控制台', data: '数据', help: '教程', report: '会话报告' };
@@ -431,7 +486,7 @@ async function boot() {
     if (reportId) {
       try { openSessionReport(decodeURIComponent(reportId), location.hash); }
       catch { $('dbReportStatus').textContent = '会话地址无效'; }
-    }
+    } else activeReport = null;
     if (focus) document.querySelector(`main[data-view="${view}"] h1`).focus();
   };
   for (const file of Object.values(setupPages)) document.querySelector(`.db-nav a[href="${file}"]`).href = launchSetup(file);

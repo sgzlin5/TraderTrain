@@ -25,7 +25,7 @@ import { preparePfStart } from './propFirmDates.js';
 import { pfEasternTime, pfSymbolSupported, pfContractLabel, pfMaxQty, PF_TRADABLE } from './propFirm.js';
 import { filterExams, summarizeExams } from './propFirmStats.js';
 import {
-  SessionStore, computeStats, captureChart, captureWindowShot
+  SessionStore, captureChart, captureWindowShot
 } from './session.js';
 import {
   SAMPLE_PINE, parseInputs,
@@ -47,6 +47,7 @@ import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
 import { kitifyTradeForm, watchTradeForm, kitifySwitches } from './tradeFormKit.js';
 import { confirmWithKit } from './confirmKit.js';
 import { mountPeriodToggle, syncPeriodToggle } from './periodKit.js';
+import { printSessionReport } from './sessionPrint.js';
 import { initReport, openReport } from './reportUi.js';     // 会话报告（权益曲线/日历/MAE-MFE）
 import { makeChallenge, dayKeyNow, scoreChallenge, loadChallengeHistory, saveChallengeResult, challengeBoundary, challengeTradeGuard } from './challenge.js';
 import { CHALLENGE_LAUNCH_ERROR, CHALLENGE_LAUNCH_KEY } from './challengeSetupUi.js';
@@ -221,7 +222,7 @@ function wsOptions(tabId = null) {
     canAdvance: () => {
       if (tabId && state.activeTab !== tabId) return false;
       if (state._pfTransition || state._pfSwitching || state._challengeStarting || state._challengeRestoring) return false;
-      if (state._settlingDay || (state._dayWindow && state.session?.endedAt != null) ||
+      if (state._endingSession || state._settlingDay || (state._dayWindow && state.session?.endedAt != null) ||
           (state._standalone?.kind === 'challenge' && state.challenge?.score)) return false;
       const sim = state.pfController?.sim;
       return !sim || (!sim.suspended && sim.exam.status === 'active');
@@ -526,7 +527,7 @@ async function closeTab(id) {
 
 /** 顶栏标签 ✕：关闭当前图表 TAB；只有一个时关闭工作区回首页；挑战模式退出回挑战页。 */
 async function closeActiveChartTab() {
-  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation) {
+  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation || state._endingSession) {
     updateStatus('请等待当前操作完成');
     return false;
   }
@@ -876,6 +877,17 @@ function renderDayProgress() {
   $('replayDayFinish').disabled = done || !!state._settlingDay;
 }
 
+function renderSessionEnd() {
+  const button = $('wsEndSession');
+  const ended = state.session?.endedAt != null;
+  const hidden = !state._backtestReady || !!state._dayWindow || !state.session || !tradePanel.isBacktestAccount();
+  const disabled = ended || !!state._endingSession;
+  const label = ended ? '已归档' : '结束场次';
+  if (button.hidden !== hidden) button.hidden = hidden;
+  if (button.disabled !== disabled) button.disabled = disabled;
+  if (button.textContent !== label) button.textContent = label;
+}
+
 async function finishDayBacktest(auto = false) {
   const session = state.session, replay = state.replay, trade = state.trade, window = state._dayWindow;
   if (!window || !session || session.endedAt != null || !trade || state._settlingDay) return;
@@ -904,6 +916,14 @@ async function finishDayBacktest(auto = false) {
 }
 
 function wireReplay() {
+  $('wsEndSession').onclick = async () => {
+    const ending = sessionUi.endSession();
+    renderSessionEnd();
+    await ending;
+    renderTrade(state.trade.snapshot());
+    renderSessionEnd();
+  };
+  renderSessionEnd();
   $('replayStartControls').hidden = !!state._dayWindow || state._standalone?.kind === 'challenge';
   $('replayDayFinish').onclick = async () => {
     state.replay?.pause();
@@ -960,7 +980,7 @@ function wireReplay() {
     if (state.session && state.session.endedAt == null) {
       const ses = state.session;
       ses.startTs = ts;
-      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.save(ses)).catch(e => logErr('replay:saveStart', e));
+      state._tradeSave = (state._tradeSave || Promise.resolve()).then(() => store.updateMeta(ses.id, { startTs: ts })).catch(e => logErr('replay:saveStart', e));
     }
     // 游标必须落在一根真实存在的 bar 上（1m 源 + 5m 周期的组合下，随机时间点常常
     // 不在当前周期的开盘网格上 → app.lastBar() 落后游标，回放窗口与游标口径打架）
@@ -1507,6 +1527,8 @@ function bindTradeAccount(trade) {
 }
 
 function renderPfPreview() {
+  document.body.classList.toggle('pf-exam-active', !!state.pfController);
+  renderSessionEnd();
   const box = $('pfPreviewStatus');
   if (!box) return;
   const sim = state.pfController?.sim;
@@ -1974,70 +1996,12 @@ function startBuildWatch() {
   setTimeout(check, 4000);
 }
 
-/**
- * D1：复盘报告 → 打印/另存 PDF
- * 用新窗口渲染一份带 @media print 的 HTML，再调 print()（Chrome 里可直接“另存为 PDF”）。
- */
 async function exportSessionReport(session) {
   if (!session) { updateStatus('没有可导出的复盘', true); return null; }
-  const st = computeStats(session.trades || []);
-  const money = (v) => (v >= 0 ? '+' : '') + Number(v || 0).toFixed(2);
-  const pctNum = (v) => (Number.isFinite(v) ? v.toFixed(1) + '%' : '—');   // computeStats 的 winRate 已是百分数
-  const shots = [];
-  for (const k of (session.shots || []).slice(0, 8)) {
-    try { const url = await state.store.shotUrl(k.key); if (url) shots.push(url); } catch {}
-  }
-  const rows = (session.trades || []).map((t, i) => `<tr>
-      <td>${i + 1}</td><td>${t.side === 'long' ? '多' : '空'}</td><td class="n">${escapeHtml(t.qty)}</td>
-      <td class="n">${fmtPrice(t.entry, session.symbol)}</td><td class="n">${fmtPrice(t.exit, session.symbol)}</td>
-      <td class="n ${t.pnl >= 0 ? 'pos' : 'neg'}">${money(t.pnl)}</td><td>${escapeHtml(t.why || '')}</td>
-      <td class="t">${t.closeTs ? fmtTs(t.closeTs) : '—'}</td></tr>`).join('');
-
-  const html = `<div class="rp">
-<style>
-  @page { margin: 14mm; }
-  body{font:12px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#111;margin:0}
-  h1{font-size:20px;margin:0 0 4px}
-  .sub{color:#666;font-size:11px;margin-bottom:14px}
-  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}
-  .cell{border:1px solid #ddd;border-radius:6px;padding:8px 10px}
-  .cell span{display:block;color:#888;font-size:10px;margin-bottom:4px}
-  .cell b{font-size:15px;font-variant-numeric:tabular-nums}
-  table{width:100%;border-collapse:collapse;font-size:10.5px}
-  th,td{border-bottom:1px solid #e5e5e5;padding:4px 6px;text-align:left}
-  th{background:#f4f4f4;font-weight:600}
-  td.n{text-align:right;font-variant-numeric:tabular-nums}
-  td.t{color:#666;font-size:9.5px}
-  .pos{color:#0a7c5a}.neg{color:#c02a3a}
-  .shots{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}
-  .shots img{width:100%;border:1px solid #ddd;border-radius:4px}
-  .note{margin-top:14px;white-space:pre-wrap;border-top:1px dashed #ccc;padding-top:8px;color:#333}
-</style>
-<h1>复盘报告 · ${escapeHtml(session.name || '未命名')}</h1>
-<div class="sub">${escapeHtml(session.symbol || '')} · ${escapeHtml(session.period || '')} · 创建 ${fmtTs(session.createdAt)}${session.endedAt ? ` · 结束 ${fmtTs(session.endedAt)}` : ' · 进行中'}</div>
-<div class="grid">
-  <div class="cell"><span>交易笔数</span><b>${st.count || 0}</b></div>
-  <div class="cell"><span>净盈亏</span><b class="${(st.netProfit || 0) >= 0 ? 'pos' : 'neg'}">${money(st.netProfit)}</b></div>
-  <div class="cell"><span>胜率</span><b>${pctNum(st.winRate)}</b></div>
-  <div class="cell"><span>盈亏比</span><b>${Number.isFinite(st.profitFactor) ? st.profitFactor.toFixed(2) : '—'}</b></div>
-  <div class="cell"><span>期望/笔</span><b>${money(st.expectancy)}</b></div>
-  <div class="cell"><span>最大回撤</span><b>${money(-(st.maxDrawdown || 0))}</b></div>
-  <div class="cell"><span>连胜 / 连亏</span><b>${st.maxConsecWins || 0} / ${st.maxConsecLosses || 0}</b></div>
-  <div class="cell"><span>收官权益</span><b>${money(st.finalEquity)}</b></div>
-</div>
-<table><thead><tr><th>#</th><th>方向</th><th>数量</th><th>开仓</th><th>平仓</th><th>盈亏</th><th>平仓原因</th><th>平仓时间</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="8">没有成交</td></tr>'}</tbody></table>
-${shots.length ? `<div class="shots">${shots.filter(u => /^(?:blob:|data:image\/(?:png|jpeg|webp);base64,)/i.test(u)).map(u => `<img src="${escapeHtml(u)}">`).join('')}</div>` : ''}
-${session.note ? `<div class="note">${escapeHtml(session.note)}</div>` : ''}
-<footer>由 TraderTrain 生成 · ${fmtTs(Date.now())}</footer>
-</div>`;
-
-  const host = $('reportRoot');
-  if (!host) { updateStatus('缺少报告容器', true); return null; }
-  host.innerHTML = html;
-  updateStatus(`报告已生成：${session.name} —— 在打印对话框里选「另存为 PDF」`);
-  setTimeout(() => { try { window.print(); } catch {} }, 300);
-  return host;
+  try {
+    updateStatus(`正在生成报告：${session.name}`);
+    return await printSessionReport(session, store);
+  } catch (error) { updateStatus(`生成报告失败：${error.message}`, true); return null; }
 }
 
 /** 绘图管理（D3）：列出当前格当前周期的绘图，支持多选删除 / 清空 */
@@ -2720,6 +2684,7 @@ async function finishChallenge(auto = false) {
 function syncChallengeChrome() {
   const on = state._standalone?.kind === 'challenge' || !!state.challenge?.active;
   document.body.classList.toggle('challenge-mode', on);
+  renderSessionEnd();
   if (on) { const pop = $('jumpPop'); if (pop) pop.hidden = true; }
 }
 
@@ -2984,7 +2949,7 @@ function returnToSetup(kind, errorKey, message) {
 }
 
 async function goHome(url) {
-  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation) { updateStatus('请等待当前操作完成'); return; }
+  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation || state._endingSession) { updateStatus('请等待当前操作完成'); return; }
   cancelOrderConfirmation();
   state._homeNavigation = true;
   $('wsHome').setAttribute('aria-disabled', 'true');

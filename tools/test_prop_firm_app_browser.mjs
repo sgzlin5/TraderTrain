@@ -547,11 +547,18 @@ export async function runDashboard() {
     await store.save(session);
   }
   await store.end(older);
+  const blank = await store.create({ symbol: 'GC' });
   await kvSet('ui:tabs', [{ id: 'ordinary-test', name: '普通图表', layout: '2v', periods: ['1m', '15m'] }]);
   await kvSet('ui:profile', 'DEMO-1m');
   globalThis.sessionStorage.setItem('dashboard-audit:ordinary', newer.id);
   globalThis.sessionStorage.setItem('dashboard-audit:older', older.id);
+  globalThis.sessionStorage.setItem('dashboard-audit:blank', blank.id);
   return 'PASS: dashboard theme, tutorial, data import and new backtest setup';
+}
+
+export async function removeBlankSession() {
+  const { SessionStore } = await import('../app/src/session.js');
+  await new SessionStore().remove(globalThis.sessionStorage.getItem('dashboard-audit:blank'));
 }
 
 export async function preparePfPage() {
@@ -773,6 +780,87 @@ export function prepareDayBacktest(kind) {
   assert($('newRunStartField').hidden && !$('newRunStart').required, 'single-day mode still requires a manual date');
   assert($('newRunHours').hidden === (kind === 'random'), 'fixed hours visibility is wrong');
   if (kind === 'session') $('newRunHourEnd').value = '09:37';
+}
+
+export function prepareContinuousBacktest() {
+  const $ = id => document.getElementById(id);
+  $('dbNewRun').click();
+  $('newRunName').value = '连续回放归档测试';
+  $('newRunSymbol').value = 'GC-1m';
+  $('newRunSymbol').dispatchEvent(new Event('change'));
+  $('newRunMode').value = 'continuous';
+  $('newRunMode').dispatchEvent(new Event('change'));
+}
+
+export async function prepareContinuousArchive() {
+  const app = window.__APP__;
+  assert(!app._dayWindow && document.getElementById('replayDayBar').hidden, 'continuous session used the single-day progress strip');
+  const { SessionStore } = await import('../app/src/session.js');
+  const note = '在图表仍打开时保存的备注';
+  await new SessionStore().updateMeta(app.session.id, { note });
+  const bar = app.app.lastBar();
+  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 2 }).ok, 'could not open test position');
+  assert(app.trade.closePos(bar.close, bar), 'could not close test position');
+  await app._tradeSave;
+  assert((await app.store.get(app.session.id)).note === note, 'chart trade save overwrote the report note');
+}
+
+export async function assertContinuousArchived() {
+  const app = window.__APP__;
+  const saved = await app.store.get(app.session.id);
+  assert(saved?.endedAt && saved.trades.length === 1 && app.trade.readOnly, 'continuous archive did not preserve the ledger and freeze the account');
+  globalThis.sessionStorage.setItem('dashboard-audit:finished', saved.id);
+  return 'PASS: a visible continuous-replay control archives the account with its trades';
+}
+
+export async function assertReportManagement() {
+  const $ = id => document.getElementById(id);
+  const { SessionStore } = await import('../app/src/session.js');
+  const id = globalThis.sessionStorage.getItem('dashboard-audit:finished');
+  const name = '已复盘的连续回放', note = '记录入场与出场偏差';
+  assert($('dbSessionNote').value === '在图表仍打开时保存的备注', 'report did not load the previously saved note');
+  $('dbSessionName').value = name;
+  $('dbSessionNote').value = note;
+  $('dbSessionMeta').requestSubmit();
+  await waitFor(() => !$('dbReportFields').disabled && $('dbReportTitle').textContent === name, 'save report note');
+  const session = await new SessionStore().get(id);
+  assert(session.note === note && session.name === name, 'the report did not save the correct session');
+
+  const realAnchorClick = HTMLAnchorElement.prototype.click, realPrint = window.print;
+  const downloads = [];
+  let printed = '';
+  HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ name: this.download, data: fetch(this.href).then(response => response.text()) });
+  };
+  window.print = () => {
+    assert(document.body.classList.contains('printing-session-report'), 'print layout is not active');
+    printed = $('reportRoot').textContent;
+    window.dispatchEvent(new Event('afterprint'));
+  };
+  try {
+    for (const [button, ext] of [['dbSessionJson', 'json'], ['dbSessionCsv', 'csv']]) {
+      assert($(button).getClientRects().length, `${ext} export is hidden`);
+      $(button).click();
+      await waitFor(() => !$('dbReportFields').disabled, `${ext} export finished`);
+      assert(downloads.at(-1)?.name.endsWith(`.${ext}`), `missing ${ext} export`);
+    }
+    assert(JSON.parse(await downloads[0].data).note === note && (await downloads[1].data).split('\n').length === 2,
+      'downloads do not contain the selected session metadata or trade');
+    assert($('dbSessionPrint').getClientRects().length, 'print action is hidden');
+    $('dbSessionPrint').click();
+    await waitFor(() => printed.includes(note), 'printed report contains this session');
+  } finally {
+    HTMLAnchorElement.prototype.click = realAnchorClick;
+    window.print = realPrint;
+  }
+  return 'PASS: the session report saves notes and exports JSON, CSV and printable content';
+}
+
+export async function assertSingleSessionDeleted() {
+  const { SessionStore } = await import('../app/src/session.js');
+  const store = new SessionStore(), id = globalThis.sessionStorage.getItem('dashboard-audit:finished');
+  assert(await store.get(id) === null && (await store.list()).length >= 2, 'deleting one report did not preserve the other backtests');
+  return 'PASS: single-session delete preserves other archives';
 }
 
 async function assertOrderConfirmation(app) {

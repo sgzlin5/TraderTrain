@@ -1163,32 +1163,6 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .draw-mgr .d .pts{font:var(--fs-2xs)/1.3 var(--mono);color:var(--dimmer);font-variant-numeric:tabular-nums}
 .draw-mgr input{width:13px;height:13px;accent-color:var(--cyan)}
 
-/* 复盘报告：屏幕上看不见，打印/另存 PDF 时只输出它 */
-#reportRoot{display:none}
-@media print{
-  body > *:not(#reportRoot){display:none !important}
-  #reportRoot{display:block !important;color:#111;background:#fff;
-    font:12px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-  #reportRoot .rp{max-width:100%}
-  #reportRoot h1{font-size:20px;margin:0 0 4px}
-  #reportRoot .sub{color:#666;font-size:11px;margin-bottom:14px}
-  #reportRoot .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}
-  #reportRoot .cell{border:1px solid #ddd;border-radius:6px;padding:8px 10px}
-  #reportRoot .cell span{display:block;color:#888;font-size:10px;margin-bottom:4px}
-  #reportRoot .cell b{font-size:15px;font-variant-numeric:tabular-nums}
-  #reportRoot table{width:100%;border-collapse:collapse;font-size:10.5px}
-  #reportRoot th,#reportRoot td{border-bottom:1px solid #e5e5e5;padding:4px 6px;text-align:left}
-  #reportRoot th{background:#f4f4f4;font-weight:600}
-  #reportRoot td.n{text-align:right;font-variant-numeric:tabular-nums}
-  #reportRoot td.t{color:#666;font-size:9.5px}
-  #reportRoot .pos{color:#0a7c5a}#reportRoot .neg{color:#c02a3a}
-  #reportRoot .shots{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}
-  #reportRoot .shots img{width:100%;border:1px solid #ddd;border-radius:4px}
-  #reportRoot .note{margin-top:14px;white-space:pre-wrap;border-top:1px dashed #ccc;padding-top:8px}
-  #reportRoot footer{margin-top:16px;color:#999;font-size:9.5px}
-  @page{margin:14mm}
-}
-
 /* tab 右键菜单 */
 .tab-menu{position:fixed;z-index:9000;min-width:180px}
 .tab-menu .mi{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;
@@ -1521,9 +1495,10 @@ body.desk .ws-mini{padding:3px 7px;border:1px solid var(--line);border-radius:4p
 body.desk .ws-mini:hover{color:var(--text);border-color:var(--accent-line)}
 body.desk .ws-menu{display:flex;gap:2px;flex:none}
 body.replay-on #topbar2 :is(#btnPfPreview,#btnData,#btnDataKit,#wsChallenge,#wsChallengeKit){display:none}
-/* 场次 / 复盘 / 统计 入口已迁到首页控制台，回放K线顶栏不显示（节点保留供旧脚本/自检调用） */
-#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit,#wsReport,#wsReportKit{display:none !important}
-body.challenge-mode :is(#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit,#wsReport,#wsReportKit,#wsJump,#wsJumpKit,#jumpPop){display:none !important}
+/* 普通回测报告与档案在控制台，考试统计在考试图表。 */
+:is(#btnSession,#btnSessionKit,#btnArchive,#btnArchiveKit),
+body:not(.pf-exam-active) :is(#wsReport,#wsReportKit),#wsEndSession[hidden],
+body.challenge-mode :is(#wsJump,#wsJumpKit,#jumpPop){display:none !important}
 body.desk .ws-chip{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;
   border:1px solid transparent;color:var(--muted);font-size:11px;flex:none}
 body.desk .ws-chip i{font-style:normal;color:var(--dimmer);font-size:9px;letter-spacing:.4px}

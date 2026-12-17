@@ -3,7 +3,7 @@
 ; 约束：AppId 固定（覆盖升级才能识别）、只写 {app}、卸载默认保留数据
 
 #define MyAppName "TraderTrain"
-#define MyAppVersion "0.3.4"
+#define MyAppVersion "0.3.5"
 #define MyAppExeName "TraderTrain-" + MyAppVersion + ".exe"
 #define MyAppPublisher "sgzlin5"
 

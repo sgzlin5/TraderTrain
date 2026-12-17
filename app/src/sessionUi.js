@@ -38,7 +38,7 @@ export function initSessionUi(deps) {
 /* ---- 对外接口：main.js 留同名薄壳 ---- */
 export {
   ensureSession, renderStats, renderSession, renderShotList, renderSessionList,
-  wireSession, watchPointer, nudgeDrawingPreview, wireModifierNudge, branchSession, activateAccount,
+  wireSession, endSession, watchPointer, nudgeDrawingPreview, wireModifierNudge, branchSession, activateAccount,
 };
 /* ---------------- 场次 ---------------- */
 
@@ -131,7 +131,7 @@ async function branchSession(from, to) {
     try { targetBar = await state.app?.source?.prevBar(to + 1); } catch { /* keep checkpoint price */ }
     await activateAccount(ses, { price: targetBar?.close });
     ses.account = state.trade.accountSnapshot();
-    await store.save(ses);
+    await store.save(ses, { preserveMetadata: true });
   } else {
     state.session = await store.create({
       symbol: state.profile.symbol, period: state.app?.periodKey || null, startTs: to
@@ -279,6 +279,36 @@ async function renderSessionList() {
   }
 }
 
+async function endSession() {
+  const session = state.session, trade = state.trade;
+  if (!session || session.endedAt != null || state._endingSession || state._homeNavigation ||
+      state.pfController || state._pfTransition || state._standalone || state.challenge?.active) return;
+  if (state._dayWindow && finishDayBacktest) {
+    state.replay?.pause?.();
+    await state.replay?._currentStep;
+    return finishDayBacktest();
+  }
+  state._endingSession = true;
+  cancelOrderConfirmation();
+  state.replay?.pause?.();
+  if (trade) trade.readOnly = true;
+  const status = $('stMsg');
+  try {
+    await state.replay?._currentStep;
+    await state._tradeSave;
+    await store.end(session);
+    if (session.endedAt == null) throw new Error('场次不存在');
+    if (state.session === session) {
+      state.tradeUI?.sync?.();
+      await renderSession();
+      if (status) status.textContent = '场次已归档，请新建场次后交易';
+    }
+  } catch (error) {
+    if (trade && trade === state.trade && state.session === session) trade.readOnly = session.endedAt != null;
+    if (status) status.textContent = `归档失败：${error.message}`;
+  } finally { state._endingSession = false; }
+}
+
 function wireSession() {
   $('btnSession').onclick = async () => {
     $('sessionPanel').hidden = !$('sessionPanel').hidden;
@@ -311,34 +341,7 @@ function wireSession() {
     await renderSession();
   };
 
-  $('sessEnd').onclick = async () => {
-    const session = state.session, trade = state.trade;
-    if (!session || session.endedAt != null || $('sessEnd').disabled) return;
-    if (state._dayWindow && finishDayBacktest) {
-      state.replay?.pause?.();
-      await state.replay?._currentStep;
-      return finishDayBacktest();
-    }
-    $('sessEnd').disabled = true;
-    state.replay?.pause?.();
-    if (trade) trade.readOnly = true;
-    try {
-      await state.replay?._currentStep;
-      await state._tradeSave;
-      await store.end(session);
-      if (session.endedAt == null) throw new Error('场次不存在');
-      if (state.session === session) {
-        state.tradeUI?.sync?.();
-        const status = $('stMsg');
-        if (status) status.textContent = '场次已归档，请新建场次后交易';
-        await renderSession();
-      }
-    } catch (error) {
-      if (trade && trade === state.trade && state.session === session) trade.readOnly = session.endedAt != null;
-      const status = $('stMsg');
-      if (status) status.textContent = `归档失败：${error.message}`;
-    } finally { $('sessEnd').disabled = false; }
-  };
+  $('sessEnd').onclick = endSession;
 
   $('sessExportJson').onclick = () => {
     if (!state.session) return;

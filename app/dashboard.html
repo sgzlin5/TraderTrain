@@ -9,6 +9,7 @@
 <link rel="icon" href="assets/icon.ico">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="session-print.css">
 </head>
 <body>
 <header class="db-top">
@@ -28,7 +29,7 @@
     <div><h1 tabindex="-1">控制台</h1><p class="db-sub" id="dbSub">正在读取本地会话…</p></div>
     <div class="db-head-actions">
       <nav class="db-quick-nav" aria-label="复盘入口">
-        <button type="button" class="db-quick-btn" id="dbQuickReview" title="打开最近一场会话报告">复盘</button>
+        <button type="button" class="db-quick-btn" id="dbQuickReview" title="打开最近一场会话报告" disabled>复盘</button>
       </nav>
       <div id="dbNewRunSlot"></div>
     </div>
@@ -62,6 +63,23 @@
     </section>
     <section class="db-section"><h2>交易日历</h2><div id="reportCal" class="db-report-cal"></div></section>
     <section class="db-section"><h2>逐笔成交 <small id="reportCount"></small></h2><div id="reportTrades" class="db-report-trades"></div></section>
+    <section class="db-section">
+      <form id="dbSessionMeta">
+        <fieldset id="dbReportFields" class="db-report-fields">
+          <legend>会话管理</legend>
+          <label>名称<input id="dbSessionName" maxlength="80" required></label>
+          <label>复盘备注<textarea id="dbSessionNote" rows="3"></textarea></label>
+          <div class="db-report-actions">
+            <button type="submit" class="db-quick-btn">保存</button>
+            <button type="button" class="db-quick-btn" id="dbSessionJson">导出 JSON</button>
+            <button type="button" class="db-quick-btn" id="dbSessionCsv">导出 CSV</button>
+            <button type="button" class="db-quick-btn" id="dbSessionPrint">打印 / PDF</button>
+            <button type="button" class="db-quick-btn db-report-delete" id="dbSessionDelete">删除此会话</button>
+          </div>
+        </fieldset>
+        <p id="dbReportActionStatus" role="status" class="db-sub" hidden></p>
+      </form>
+    </section>
   </div>
 </main>
 
@@ -90,6 +108,7 @@
   </div>
 </main>
 
+<div id="reportRoot" aria-hidden="true"></div>
 <script type="module" src="src/dashboard.js"></script>
 </body>
 </html>
