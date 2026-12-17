@@ -109,7 +109,8 @@ export class ReplayV {
         const bb = toBiz(b);
         this.cursor = bb.timestamp;
         this._rendered = bb;            // 整根揭示：渲染态 = 揭示的那根
-        if (!this._seeking) this.onTick(bb, bb);
+        // >1m 的聚合 bar 不能喂给交易/挑战账户；撮合只认真实 1m tick。
+        if (!this._seeking && this.spanMs <= 60_000) this.onTick(bb, bb);
       }
       this.emit();
     });

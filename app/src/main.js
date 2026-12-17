@@ -756,6 +756,10 @@ function renderPeriods() {
     b.className = p.key === state.app?.periodKey ? 'active' : '';
     b.onclick = async () => {
       if (state._pfTransition || state._pfSwitching) { updateStatus('考试切换中，请稍候'); return; }
+      if (state.challenge?.active && p.spanMs > 60_000) {
+        updateStatus('挑战期间只能使用 1 分钟周期');
+        return;
+      }
       const ws = state.workspace, cell = ws?.active, replay = ws?.multi;
       if (!cell || !replay) return;
       [...nav.children].forEach(x => x.classList.remove('active'));
