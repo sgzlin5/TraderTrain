@@ -19,9 +19,6 @@ export async function setup() {
   const later = { year: 2027, key: 'fixture/2027', bars: laterBars.length, first: laterBars[0].timestamp, last: laterBars.at(-1).timestamp };
   await putChunk(chunk.key, buffer);
   await putChunk(later.key, laterBuffer);
-  await saveProfile({ id: 'XAUUSD-1m', symbol: 'XAUUSD', period: { span: 1, type: 'minute' },
-    recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length, bytes: buffer.byteLength + laterBuffer.byteLength,
-    first: chunk.first, last: later.last, chunks: [chunk, later] });
   await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' },
     recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length, bytes: buffer.byteLength + laterBuffer.byteLength,
     first: chunk.first, last: later.last, chunks: [chunk, later] });
@@ -80,7 +77,7 @@ export async function run() {
     star.click();
     assert(!document.querySelector('.tt-period-picker .tf-fav[data-key="1d"]'), 'unfavoriting did not unpin it');
   }
-  assert(app.profile?.symbol === 'XAUUSD', 'fixture profile not loaded');
+  assert(app.profile?.symbol === 'GC', 'fixture profile not loaded');
   const cursor = start + 100 * 60000;
   await app.replay.setStart(cursor, { enter: true });
   await waitFor(() => app.app?.lastBar()?.timestamp === cursor, 'initial cursor');
@@ -100,14 +97,14 @@ export async function run() {
   const practice = app.trade;
   practice.setQty(4);
   app.trade.openMarket('long', oldPrice, app.app.lastBar(), { sl: oldPrice * 0.9 });
-  document.getElementById('chStart').click();
+  document.getElementById('chRandom').click();
   assert(!app.challenge?.active, 'challenge started with an existing position');
   practice.closePos(oldPrice + 3, app.app.lastBar());
   await app._tradeSave;
   const practiceCursor = app.replay.cursor;
   const practicePnl = practice.realized;
   assert(practicePnl === 12, 'ordinary trade fixture did not earn its expected P&L');
-  document.getElementById('chStart').click();
+  document.getElementById('chRandom').click();
   await waitFor(() => app.challenge?.active, 'start challenge');
   assert(app.trade !== practice && app.trade.realized === 0 && app.trade.trades.length === 0, 'challenge inherited the ordinary account');
   app.profile.first = first; app.profile.last = last;
@@ -295,7 +292,7 @@ export async function afterReload() {
   return 'PASS: reload recovery, range validation and expiry, random creation';
 }
 
-/* ---- GC 品种：确认考试不再硬判 XAUUSD ---- */
+/* ---- GC 品种：确认考试不再硬判 GC ---- */
 export async function setupGc() {
   const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
     open: 4000 + i / 100, high: 4001 + i / 100, low: 3999 + i / 100, close: 4000 + i / 100, volume: 0 }));
@@ -401,17 +398,17 @@ export async function setupSplit() {
     open: 4000 + i, high: 4001 + i, low: 3999 + i, close: 4000 + i, volume: 0 }));
   const data = encode(bars), chunk = { year: 2026, key: 'fixture/split-gc', bars: bars.length, first: bars[0].timestamp, last: bars.at(-1).timestamp };
   await putChunk(chunk.key, data);
-  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' }, recordBytes: 28,
+  await saveProfile({ id: 'NQ-1m', symbol: 'NQ', period: { span: 1, type: 'minute' }, recordBytes: 28,
     priceScale: 1000, zeroVolume: true, bars: bars.length, bytes: data.byteLength, first: chunk.first, last: chunk.last, chunks: [chunk] });
-  await kvSet('ui:profile', 'XAUUSD-1m');
-  await kvSet('ui:tabs', [{ id: 'split-test', name: 'split', layout: '2v', periods: ['1m', '1m'], symbols: ['XAUUSD-1m', 'GC-1m'], period: '1m' }]);
+  await kvSet('ui:profile', 'GC-1m');
+  await kvSet('ui:tabs', [{ id: 'split-test', name: 'split', layout: '2v', periods: ['1m', '1m'], symbols: ['GC-1m', 'NQ-1m'], period: '1m' }]);
 }
 
 export async function runSplit() {
   await waitFor(() => window.__UI_READY__, 'split application boot');
   const app = window.__APP__;
   assert(app.workspace.cells.length === 2, 'split layout was not restored');
-  assert(app.workspace.cells[0].profile.id === 'XAUUSD-1m' && app.workspace.cells[1].profile.id === 'GC-1m', 'split symbols were overwritten on startup');
+  assert(app.workspace.cells[0].profile.id === 'GC-1m' && app.workspace.cells[1].profile.id === 'NQ-1m', 'split symbols were overwritten on startup');
   return 'PASS: saved split symbols restored independently';
 }
 
@@ -457,8 +454,8 @@ export async function runSymbolAudit() {
   const account = app.trade, oldBar = app.app.lastBar();
   const opened = account.openMarket('long', oldBar.close, oldBar, { sl: oldBar.close * 0.9 });
   assert(opened.ok, 'ordinary position did not open');
-  const switched = await window.__TT_PICK_PROFILE__('GC-1m');
-  assert(switched === false && app.profile.id === 'XAUUSD-1m' && app.trade === account && app.trade.pos, 'switching symbols with a position was not blocked');
+  const switched = await window.__TT_PICK_PROFILE__('NQ-1m');
+  assert(switched === false && app.profile.id === 'GC-1m' && app.trade === account && app.trade.pos, 'switching symbols with a position was not blocked');
   return JSON.stringify({ symbol: app.profile.symbol, sameAccount: app.trade === account,
     position: app.trade.pos, chartPrice: app.app.lastBar()?.close });
 }
@@ -517,7 +514,7 @@ export async function runDashboard() {
   await waitFor(() => $('dbShortcuts').getBoundingClientRect().height > 0, 'tutorial appears without chart');
   assert(dashboardOnly() && $('dbShortcuts').textContent.includes('播放 / 暂停回放'), 'tutorial left the dashboard');
   nav('#data');
-  await waitFor(() => $('profileList')?.textContent.includes('XAUUSD'), 'data lists imported market profiles');
+  await waitFor(() => $('profileList')?.textContent.includes('GC'), 'data lists imported market profiles');
   assert(dashboardOnly() && $('csvGo').getBoundingClientRect().height > 0, 'data manager left the dashboard');
   const dt = new DataTransfer();
   dt.items.add(new File(['datetime,open,high,low,close,volume\n2026-01-05T15:00:00Z,10,11,9,10,0\n2026-01-05T15:01:00Z,10,11,9,10,0\n'], 'DEMO.csv'));
@@ -525,22 +522,27 @@ export async function runDashboard() {
   $('csvFile').files = dt.files;
   $('csvFile').dispatchEvent(new Event('change'));
   $('csvGo').click();
-  await waitFor(() => $('profileList').textContent.includes('DEMO'), 'CSV import updates the data page');
+  await waitFor(() => $('csvMsg').textContent.includes('ES、NQ、GC'), 'unsupported CSV was rejected');
+  $('csvSymbol').value = 'ES';
+  $('csvFile').files = dt.files;
+  $('csvFile').dispatchEvent(new Event('change'));
+  $('csvGo').click();
+  await waitFor(() => $('profileList').textContent.includes('ES'), 'supported CSV updates the data page');
   assert(dashboardOnly(), 'CSV import opened the chart');
   nav('#home');
-  await waitFor(() => $('dbInstruments').getBoundingClientRect().height > 0 && $('dbInstruments').textContent.includes('DEMO'), 'console shows the new profile');
+  await waitFor(() => $('dbInstruments').getBoundingClientRect().height > 0 && $('dbInstruments').textContent.includes('ES'), 'console shows the new profile');
   $('dbNewRun').click();
   assert(![...$('newRunSymbol').options].some(option => option.value === 'DEMO-1m'),
     'new backtest offered a non-prop symbol');
   $('newRunCancel').click();
   const { SessionStore } = await import('../app/src/session.js');
   const store = new SessionStore();
-  const newer = await store.create({ symbol: 'XAUUSD', name: '开盘结构', period: '5m', startTs: start });
-  const older = await store.create({ symbol: 'XAUUSD', name: '前日复盘', period: '1m', startTs: start });
+  const newer = await store.create({ symbol: 'GC', name: '开盘结构', period: '5m', startTs: start });
+  const older = await store.create({ symbol: 'GC', name: '前日复盘', period: '1m', startTs: start });
   for (const [session, net, offset] of [[newer, 120, 12], [older, -40, 5]]) {
     const trade = { side: 'long', entry: 2000, exit: 2000 + net, qty: 1, pnl: net, openTs: start,
       closeTs: start + offset * 60000, rMultiple: net / 100 };
-    Object.assign(session, { profileId: 'XAUUSD-1m', isolatedDrawings: true, initialCapital: 100000, trades: [trade],
+    Object.assign(session, { profileId: 'GC-1m', isolatedDrawings: true, initialCapital: 100000, trades: [trade],
       lastReviewedAt: Date.now() + offset, cursor: start + (offset + 1) * 60000 });
     await store.save(session);
   }
@@ -583,7 +585,7 @@ export async function preparePfPage() {
 
 export async function seedPfSelectionProfiles() {
   const { getProfile } = await import('../app/src/db.js');
-  const fixture = await getProfile('XAUUSD-1m');
+  const fixture = await getProfile('GC-1m');
   await saveProfile({ ...fixture, id: 'ES-1m', symbol: 'ES' });
   await saveProfile({ ...fixture, id: 'GC-1m', symbol: 'GC' });
 }
@@ -637,15 +639,33 @@ export async function assertDashboardExam(symbol) {
   if (issued.realized != null) assert(record.account.realized === issued.realized, 'continuing the exam changed its P&L');
   assert(record.tag === '首页模拟考核' && app.pfController.sim.micro && exam.mode === 'range', 'the chosen PF settings were lost');
   assert(app.workspace.cells.length === 1 && app.app.periodKey === '1m' && app.app.lastBar().timestamp === exam.cursor, 'PF chart did not open at the saved minute');
-  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'XAUUSD-1m', 'PF entry overwrote the ordinary chart preferences');
+  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'GC-1m', 'PF entry overwrote the ordinary chart preferences');
   assert(await new SessionStore().activeId() === globalThis.sessionStorage.getItem('dashboard-audit:ordinary'), 'PF entry changed the ordinary session');
   return record.id;
 }
 
 export async function bookDashboardExamTrade() {
   const app = window.__APP__, controller = app.pfController;
-  const bar = app.app.lastBar();
-  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 10, tp: bar.close + 1 }).ok, 'PF test order failed');
+  const $ = id => document.getElementById(id);
+  const choose5m = () => document.querySelector('#periods button[data-key="5m"]').onclick();
+  await choose5m();
+  assert(app.app.periodKey === '1m', 'PF switched to a 5m candle without preceding history');
+  assert(await app.replay.step(6) === 6, 'PF could not reach a later 5m candle');
+  await choose5m();
+  assert(app.app.periodKey === '5m', 'PF did not switch periods with sufficient history');
+  for (let step = 0; app.replay.cursor % (5 * 60000) === 0 && step < 5; step++) {
+    assert(await app.replay.step(1) === 1, `5m exam replay could not advance: ${app.trade.suspendReason}`);
+  }
+  const bar = app.trade.exam.lastBar;
+  assert(app.app.lastBar().timestamp !== bar.timestamp, 'test must use an unaligned 5m candle');
+  $('sl').value = String(bar.close - 10);
+  $('tp').value = String(bar.close + 1);
+  $('ttBuy').click();
+  $('ttOrderSubmit').click();
+  assert(app.trade.pos?.openTs === bar.timestamp && app.trade.pos?.entry === bar.close,
+    `PF market order did not use the actual minute: ${JSON.stringify({ bar, pos: app.trade.pos,
+      cursor: app.replay.cursor, suspended: app.trade.suspended, status: $('stMsg').textContent,
+      notice: $('ttOrderNotice')?.textContent, disabled: $('ttBuy').disabled })}`);
   assert(await app.replay.step(1) === 1, 'PF test order did not advance');
   const record = await controller.writer.flush();
   assert(record.account.trades.length === 1 && record.account.realized === 3.78, 'PF P&L did not include the contract and fee rules');
@@ -665,6 +685,7 @@ export async function seedDashboardChallenge() {
   await putChunk(chunk.key, buffer);
   await saveProfile({ id: 'GC-1m', symbol: 'GC', first, last, bars: bars.length, priceScale: 1000, bytes: buffer.byteLength, chunks: [chunk] });
   // 每日挑战现在由服务端下发题面：这里为浏览器自动化准备当日题面 mock
+  await saveProfile({ id: 'XAUUSD-1m', symbol: 'XAUUSD', first, last, bars: bars.length, chunks: [chunk] });
   const manifest = await (await fetch('/data/manifest.json')).json();
   const { canonicalSnapshotId } = await import('../app/src/dailyChallenge.js');
   const { dayKeyNow } = await import('../app/src/challenge.js');
@@ -677,47 +698,7 @@ export async function seedDashboardChallenge() {
     startTs: etAt(tradeDay, openMin), endTs: etAt(tradeDay, closeMin),
     year: '2026', dataSha, snapshotId: await canonicalSnapshotId(manifest), openMin, closeMin,
   };
-  globalThis.sessionStorage.setItem('tt-test-daily-question', JSON.stringify(question));
-}
-
-/** 在 challenge.html 页面安装 fetch mock：提供每日题面与空榜单（其余请求走真实静态服务）。 */
-export function mockDailyServer() {
-  const q = JSON.parse(globalThis.sessionStorage.getItem('tt-test-daily-question') || 'null');
-  if (!q) throw Error('missing tt-test-daily-question mock');
-  const original = window.fetch.bind(window);
-  window.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : (input?.url || '');
-    if (url.startsWith('/api/cloud/daily-question')) {
-      return new Response(JSON.stringify({ ok: true, question: q, serverTime: Math.floor(Date.now() / 1000) }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.startsWith('/api/cloud/daily-status')) {
-      const attempted = globalThis.sessionStorage.getItem('tt-test-daily-attempted') === '1';
-      return new Response(JSON.stringify({ ok: true, issueDay: q.issueDay, questionVersion: 1, attempted }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.startsWith('/api/cloud/daily-start')) {
-      if (globalThis.sessionStorage.getItem('tt-test-daily-attempted') === '1') {
-        return new Response(JSON.stringify({ ok: false, error: 'daily_already_played', message: '今日挑战已挑战过，明天再来' }),
-          { status: 409, headers: { 'Content-Type': 'application/json' } });
-      }
-      globalThis.sessionStorage.setItem('tt-test-daily-attempted', '1');
-      return new Response(JSON.stringify({ ok: true, issueDay: q.issueDay, questionVersion: 1, attempted: true, startedAt: Date.now() }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.startsWith('/api/leaderboard')) {
-      const parsed = new URL(url, location.origin);
-      const scope = parsed.searchParams.get('scope') || 'day';
-      return new Response(JSON.stringify({ ok: true, scope, issueDay: q.issueDay, questionVersion: 1, minGames: 3, entries: [] }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.startsWith('/api/scores')) {
-      return new Response(JSON.stringify({ ok: true, duplicate: false, score: { rankable: true } }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return original(input, init);
-  };
-  return 'daily server mocked';
+  return question;
 }
 
 export function assertChallengeLayout(mobile) {
@@ -739,7 +720,7 @@ export function assertChallengeLayout(mobile) {
   }
   const symbols = $('dbChallengeSymbols');
   assert(symbols.querySelector(':checked')?.value === '' && symbols.querySelector('[value="GC"]') &&
-    symbols.querySelector('[value="XAUUSD"]') && !symbols.querySelector('[value="BTC"]'), 'random options do not reflect installed data');
+    symbols.querySelector('[value="ES"]') && !symbols.querySelector('[value="XAUUSD"]'), 'random options do not reflect supported installed data');
   return `PASS: distinct challenge rows and local contract options at ${innerWidth}px`;
 }
 
@@ -767,7 +748,18 @@ export async function assertDashboardDailyChallenge() {
   const initial = $('replayDayProgress').value;
   await app.replay.step(2);
   assert($('replayDayProgress').value > initial && $('replayDayRemaining').textContent.includes('28 分'), 'daily progress did not follow the replay clock');
-  return 'PASS: the daily action starts a challenge directly';
+  const bar = app.app.lastBar();
+  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 2 }).ok, 'daily position was rejected');
+  assert(await app.replay.step(1) === 1, 'daily replay did not advance');
+  globalThis.sessionStorage.setItem('daily-resume-test', JSON.stringify({ cursor: app.replay.cursor, id: app.challenge.run.attemptId }));
+  return 'PASS: daily action starts a challenge and commits a position';
+}
+
+export function assertResumedDailyChallenge() {
+  const app = window.__APP__, saved = JSON.parse(globalThis.sessionStorage.getItem('daily-resume-test'));
+  assert(app.challenge.run.attemptId === saved.id && app.replay.cursor === saved.cursor && app.trade.pos?.sl === 2998,
+    'daily challenge did not restore the same attempt, cursor and position');
+  return 'PASS: daily challenge restored the same attempt, replay cursor and open position';
 }
 
 export function prepareDayBacktest(kind) {
@@ -805,16 +797,16 @@ async function assertOrderConfirmation(app) {
     'limit draft did not show draggable entry/SL/TP lines');
   {
     const labels = (app.app.chart.drawings.toJSON().drawings || []).map(d => String(d.text?.value || ''));
-    assert(labels.some(v => /^SL .+-1\.0R$/.test(v)) && labels.some(v => /^TP .+\+\d+\.\dR$/.test(v)),
+    assert(labels.some(v => /^SL .+-1\.0R$/.test(v)) && labels.some(v => /^TP（可选.*\+\d+\.\dR$/.test(v)),
       'SL/TP lines do not show R multiples: ' + labels.filter(v => /^(SL|TP) /.test(v)).join(' | '));
   }
   $('ttOrderCancel').click();
   assert($('ttOrderConfirm').hidden && !sim.orders.length, 'cancel submitted the draft limit order');
   $('limitSell').click();
   confirm();
-  assert(sim.orders.length === 1 && sim.orders[0].price === 3020 && sim.orders[0].sl > 3020 && sim.orders[0].tp < 3020,
+  assert(sim.orders.length === 1 && sim.orders[0].price === 3020 && sim.orders[0].sl > 3020 && sim.orders[0].tp == null,
     'limit confirmation did not submit exactly one protected order at the quoted price');
-  assert(sim.orders[0].sl !== undefined && sim.orders[0].tp !== undefined, 'limit order missing default stop/target');
+  assert(sim.orders[0].sl !== undefined, 'limit order missing its default stop');
   $('cancelOrders').click();
 
   const { placeLimitAtPrice } = await import('../app/src/trade-ui.js');
@@ -838,6 +830,25 @@ async function assertOrderConfirmation(app) {
     assert(priceText() !== '3,020.00' && Number.isFinite(Number(priceText().replace(/[^0-9.]/g, ''))) &&
       $('ttOrderConfirm').getClientRects().length, 'dragging the limit entry line did not update the draft price');
     $('ttOrderCancel').click();
+  }
+
+  {
+    $('ordKind').value = 'stopLimit';
+    $('limitPrice').value = '2998';
+    $('ordLimit').value = '3000';
+    $('limitSell').click();
+    const entryHit = $('ttHitEntry');
+    const projector = app.app.chart.renderer.renderer.drawingProjector();
+    const base = $('chart').getBoundingClientRect().top;
+    for (const [type, price] of [['pointerdown', 3000], ['pointermove', 3001], ['pointerup', 3001]]) {
+      entryHit.dispatchEvent(new PointerEvent(type, { pointerId: 5, button: 0, clientY: base + projector.yOf(price, 'price') }));
+    }
+    confirm();
+    const order = sim.orders.at(-1);
+    assert(order?.kind === 'stopLimit' && order.price === 2998 && order.limit !== 3000 && order.tp == null,
+      'dragging the stop-limit entry changed its trigger or created an unselected TP');
+    $('cancelOrders').click();
+    $('ordKind').value = 'limit';
   }
 
   $('sell').click();
@@ -880,6 +891,23 @@ async function assertOrderConfirmation(app) {
   confirm();
   assert(sim.pos?.entry === 3006 && sim.pos?.sl > 3006 && sim.pos?.tp < 3006 && sim.pos?.qty === 2 && $('ttOrderConfirm').hidden,
     'market order did not execute with the reconfirmed price, dragged stop and edited quantity');
+  const { sl: liveStop, tp: liveTarget } = sim.pos;
+  $('sl').value = '3030';
+  $('tp').value = '2980';
+  $('limitPrice').value = '3020';
+  $('limitSell').click();
+  $('ttOrderCancel').click();
+  assert(sim.pos.sl === liveStop && sim.pos.tp === liveTarget, 'cancelled draft changed the live position protection');
+  const { draw } = app.workspace.active;
+  const marker = app.app.chart.drawings.add('hline', { anchors: [{ time: app.replay.cursor, price: 3002 }],
+    style: { lineColor: '#787b86', lineWidth: 1, lineStyle: 'dashed' } });
+  await draw.persist();
+  const { kvGet } = await import('../app/src/db.js');
+  const saved = (await kvGet(draw.key())).drawings;
+  assert(saved.some(d => d.id === marker.id) && saved.every(d => !/^(SL|TP) /.test(d.text?.value || '')),
+    'hand-drawn gray line was lost or a trade marker leaked into the drawing document');
+  await draw.load();
+  assert(app.app.chart.drawings.toJSON().drawings.some(d => d.id === marker.id), 'hand-drawn gray line did not survive restoration');
   $('closeTrade').click();
 }
 
@@ -930,7 +958,7 @@ export async function assertDashboardChallenge() {
   const startTs = Date.parse('2026-02-03T14:30:00Z');
   assert(app.challenge.mode === 'random' && app.challenge.symbol === 'GC', 'launch did not use the choice from the setup page');
   assert(app.workspace.cells.length === 1 && app.app.periodKey === '1m' && app.app.lastBar().timestamp === startTs, 'challenge chart did not open at the selected market open');
-  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'XAUUSD-1m', 'challenge overwrote ordinary chart preferences');
+  assert((await kvGet('ui:tabs'))[0]?.layout === '2v' && await kvGet('ui:profile') === 'GC-1m', 'challenge overwrote ordinary chart preferences');
   const ordinaryId = globalThis.sessionStorage.getItem('dashboard-audit:ordinary');
   assert(await sessions.activeId() === ordinaryId, 'challenge changed the ordinary session');
   const exam = await getActiveExam();
@@ -994,7 +1022,7 @@ export async function assertDashboardClear() {
   assert(await store.get(id) && await getBlob(shot.key), 'cancelling clear removed a session or screenshot');
 
   await showClearConfirm();
-  const concurrent = await store.create({ symbol: 'XAUUSD', name: '确认期间新建' });
+  const concurrent = await store.create({ symbol: 'GC', name: '确认期间新建' });
   confirmButton('确认清空').click();
   await waitFor(() => $('dbSessions').textContent.includes(concurrent.name) && !$('dbSessions').textContent.includes(session.name), 'refresh the cleared session list');
   assert(await store.get(id) === null && await store.get(archivedId) === null && !await getBlob(shot.key), 'active and archived backtests or their screenshots were retained');
@@ -1008,6 +1036,6 @@ export async function assertDashboardClear() {
   await waitFor(() => $('dbClearSessions').disabled && $('dbSessions').textContent.includes('还没有回测会话'), 'dashboard empty state');
   assert(!(await store.list()).length && !await store.activeId(), 'clear did not remove the active pointer');
   assert((await getActiveExam()).id === examId && (await loadChallengeHistory(kvGet)).some(row => row.symbol === 'GC') &&
-    (await getProfiles()).some(profile => profile.id === 'XAUUSD-1m'), 'clearing backtests modified other feature data');
+    (await getProfiles()).some(profile => profile.id === 'GC-1m'), 'clearing backtests modified other feature data');
   return 'PASS: cancel or clear backtests, refresh statistics, and preserve PF, challenge and market data';
 }

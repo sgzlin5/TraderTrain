@@ -1,12 +1,13 @@
-import { CHALLENGE_CLOSE, CHALLENGE_OPEN, dayKeyNow, loadChallengeHistory, makeChallenge } from './challenge.js';
-import { fetchDailyQuestion, validateDailyQuestion, fetchDailyStatus, claimDailyAttempt } from './dailyChallenge.js';
+import { CHALLENGE_CLOSE, CHALLENGE_OPEN, dayKeyNow, loadChallengeHistory, makeChallenge, saveChallengeResult } from './challenge.js';
+import { fetchDailyQuestion, validateDailyQuestion, fetchDailyStatus, getDailyRun, acquireDailyRun, saveDailyRun } from './dailyChallenge.js';
 import { loadManifest } from './loader.js';
 import { fmtR } from './dashboardModel.js';
-import { getProfiles, kvGet } from './db.js';
+import { getProfiles, kvGet, kvSet } from './db.js';
 import { BarSource } from './source.js';
 import { createButton, uiEnabled } from './uiKit.js';
-import { fetchLeaderboard } from './leaderboard.js';
+import { fetchLeaderboard, submitDailyScore } from './leaderboard.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
+import { pfSymbolSupported } from './propFirm.js';
 
 export const CHALLENGE_LAUNCH_KEY = 'tt:challenge-launch';
 export const CHALLENGE_LAUNCH_ERROR = 'tt:challenge-launch-error';
@@ -61,20 +62,23 @@ export function mountChallengeSetup(root) {
   const selectedSymbol = () => symbols.querySelector(':checked')?.value || '';
   let profiles = [], version = 0;
   let dailyPlayed = false;
+  let dailyRun = null, dailySid = null;
   let offlineMode = false;
 
   const dailyButton = actionButton('dbChallengeDailyStart', '开始今天这局', 'daily', $('dbChallengeDailyActions'));
   const randomButton = actionButton('dbChallengeRandomStart', '抽一题', 'random', $('dbChallengeRandomActions'));
   const isCurrent = attempt => attempt === version;
   const setEnabled = enabled => {
-    symbols.disabled = randomButton.disabled = !enabled;
+    symbols.disabled = randomButton.disabled = !enabled || !profiles.length;
     if (offlineMode) {
       dailyButton.disabled = true;
       dailyButton.textContent = '离线模式不可用';
       return;
     }
-    dailyButton.disabled = !enabled || dailyPlayed;
-    dailyButton.textContent = dailyPlayed ? '今日已挑战' : '开始今天这局';
+    const pendingResult = dailyRun?.result && !dailyRun.submitted;
+    dailyButton.disabled = !enabled || dailyPlayed || (!profiles.length && !pendingResult);
+    dailyButton.textContent = dailyRun?.result && !dailyRun.submitted ? '重试提交成绩' : dailyPlayed ? '今日已挑战' :
+      dailyRun ? '继续今天这局' : '开始今天这局';
   };
 
   function applyOfflineUi() {
@@ -136,8 +140,11 @@ export function mountChallengeSetup(root) {
       offlineMode = isOfflineStatus(lic);
       applyOfflineUi();
       const today = dayKeyNow();
-      dailyPlayed = history.some(entry => entry?.mode === 'daily' && (entry.issueDay || entry.day) === today);
-      profiles = saved.filter(p => p?.symbol && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last > p.first)
+      dailySid = lic?.user?.sid ?? null;
+      dailyRun = await getDailyRun(dailySid, today);
+      if (!isCurrent(attempt)) return;
+      dailyPlayed = !!dailyRun?.submitted;
+      profiles = saved.filter(p => pfSymbolSupported(p?.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last > p.first)
         .sort((a, b) => a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id));
       renderSymbols(selectedSymbol());
       $('dbChallengeNoData').hidden = profiles.length > 0;
@@ -155,12 +162,13 @@ export function mountChallengeSetup(root) {
       const error = globalThis.sessionStorage.getItem(CHALLENGE_LAUNCH_ERROR);
       globalThis.sessionStorage.removeItem(CHALLENGE_LAUNCH_ERROR);
       say(error || '', !!error);
-      setEnabled(profiles.length > 0);
+      setEnabled(true);
       // 服务端状态以服务端为准（解锁测试/跨设备时不受本地成绩限制）；纯离线模式不查询远端
       if (!offlineMode) void fetchDailyStatus().then(dailyStatus => {
         if (!isCurrent(attempt)) return;
-        dailyPlayed = Boolean(dailyStatus?.attempted);
-        setEnabled(profiles.length > 0);
+        if (dailyRun?.questionVersion !== dailyStatus.questionVersion || (dailyStatus.unlocked && dailyRun?.submitted)) dailyRun = null;
+        dailyPlayed = dailyRun ? !!dailyRun.submitted : Boolean(dailyStatus.attempted || dailyStatus.completed);
+        setEnabled(true);
       }).catch(() => {});
     } catch (error) {
       if (isCurrent(attempt)) {
@@ -248,16 +256,27 @@ export function mountChallengeSetup(root) {
     say('正在从服务端获取今日题目…');
     try {
       const day = dayKeyNow();
+      if (dailyRun?.result && !dailyRun.submitted) {
+        const release = await acquireDailyRun(dailySid, day);
+        try {
+          const run = await getDailyRun(dailySid, day);
+          const { score } = await submitDailyScore({ ...run.result, attemptId: run.attemptId, trades: run.account.trades });
+          run.result = { ...run.result, ...score, at: run.result.at, uploaded: !!score.rankable, submitError: null };
+          run.submitted = true;
+          await saveDailyRun(dailySid, run);
+          await saveChallengeResult(kvGet, kvSet, run.result);
+          await load(++version);
+          void loadLeaderboard();
+          say(score.rankable ? '成绩已上榜。' : '成绩已确认，本局未达到排名条件。');
+        } finally { await release(); }
+        return;
+      }
       const question = await fetchDailyQuestion();
       if (!isCurrent(attempt)) return;
       const manifest = await loadManifest();
       if (!isCurrent(attempt)) return;
       const { profile, challenge } = await validateDailyQuestion(question, { manifest, profiles, issueDay: day });
       if (!isCurrent(attempt)) return;
-      const claim = await claimDailyAttempt();
-      if (!isCurrent(attempt)) return;
-      challenge.attemptClaimed = true;
-      challenge.attemptStartedAt = claim.startedAt ?? null;
       launchEditor(profile, 'daily', challenge);
     } catch (error) {
       if (isCurrent(attempt)) {
@@ -269,12 +288,12 @@ export function mountChallengeSetup(root) {
   }
 
   async function launch(mode) {
-    if (!profiles.length) return;
     if (mode === 'daily' && offlineMode) { say('纯离线本地模式不可用每日一题，联网登录账号后可用。', true); return; }
     if (mode === 'daily') {
       if (dailyButton.disabled || dailyPlayed) { say('今日挑战已挑战过，明天再来。', true); return; }
       return launchDaily();
     }
+    if (!profiles.length) return;
     const symbol = selectedSymbol();
     const candidates = symbol ? profiles.filter(profile => profile.symbol === symbol) : profiles;
     const day = dayKeyNow();

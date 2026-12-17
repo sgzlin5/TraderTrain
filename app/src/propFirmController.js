@@ -36,7 +36,7 @@ export class PropFirmController {
     catch (error) { await this._release(); throw error; }
   }
 
-  async start({ id, symbol = 'XAUUSD', startTs, startPrice, micro = false, tag = '', profileId, mode = 'random', endTs = null, coverage = null }) {
+  async start({ id, symbol = 'GC', startTs, startPrice, micro = false, tag = '', profileId, mode = 'random', endTs = null, coverage = null }) {
     return this._withLease(async () => {
       if (!Number.isFinite(startPrice) || startPrice <= 0 || !profileId) throw new Error('缺少有效行情或数据档案');
       const sim = new PropFirmTrade({ startTs, startPrice, micro, symbol, mode, endTs });

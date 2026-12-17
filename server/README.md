@@ -4,6 +4,9 @@
 
 ## 文件
 - `auth_server.py`：HTTP(S) 服务 + SQLite 存储（`users/devices/invite_codes/leases`）
+- `daily_score.py`：用标准 1 分钟行情复核每日挑战的成交与计分
+- `daily-calendar.json`：每日题候选交易日及对应行情分片的 SHA-256
+- `smtp.example.json`：注册验证码发件配置示例
 - `admin_cli.py`：邀请码、用户封禁/延期/改密、租约吊销、keygen
 - 依赖 `tools/license_gate.py`（部署时放到同目录或 `../tools/`）
 
@@ -17,18 +20,28 @@
 ```
 ~/trainer-api/
   auth_server.py
+  daily_score.py
+  daily-calendar.json
   admin_cli.py
   license_gate.py
   server.key          # Ed25519 租约签名私钥（仓库外生成/保管）
   tls.crt / tls.key   # 自建 CA 签发的服务端证书（IP SAN）
   data/auth.db
+  data/smtp.json       # 从 smtp.example.json 复制后填写实际凭据
+  data/bin/ES-1m/ES-1m-<year>.bin
+  data/bin/NQ-1m/NQ-1m-<year>.bin
+  data/bin/GC-1m/GC-1m-<year>.bin
 ```
 启动：
 ```
 python3 auth_server.py --host 0.0.0.0 --port 8443 --db data/auth.db --key server.key \
-  --tls-cert tls.crt --tls-key tls.key
+  --tls-cert tls.crt --tls-key tls.key --daily-data-dir data/bin
 ```
 安全组放行 8443/TCP；客户端内置 `tools/cloud_ca.pem` 校验证书。
+
+配置验证码发件服务器后，将 `data/smtp.json` 限制为服务账号可读。可用 `TT_SMTP_CONFIG` 指定其他位置。
+
+部署每日挑战时，把客户端 `data/manifest.json` 对应的 ES、NQ、GC 年度二进制分片与日历一同部署。标准行情更新后，在仓库根目录运行 `python tools/build_daily_calendar.py` 重新生成日历，再同步客户端内置包和服务端文件。排行榜只展示成交明细通过服务端校验的成绩。客户端与服务端需要一同升级。
 
 ## 管理
 ```

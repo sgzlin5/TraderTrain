@@ -1,6 +1,7 @@
 // Each mutation updates the exam and active pointer in one IndexedDB
 // transaction. Revisions reject writes from another tab with stale state.
 import { openDB, kvGet } from './db.js';
+import { pfSymbolSupported } from './propFirm.js';
 
 const ACTIVE = 'pf:active';
 const HISTORY = 'pf:history';
@@ -180,7 +181,29 @@ export async function saveExam(record, expectedRevision) {
 }
 
 export async function getExam(id) { return id ? loadAndMigrate(id) : null; }
-export async function getActiveExam() { return getExam(await kvGet(ACTIVE)); }
+export async function getActiveExam() {
+  const record = await getExam(await kvGet(ACTIVE));
+  if (!record || pfSymbolSupported(record.account.exam.symbol)) return record;
+  const db = await openDB();
+  return atomic(db, (store, done) => {
+    const active = store.get(ACTIVE);
+    active.onsuccess = () => {
+      if (active.result !== record.id) return done(null);
+      const current = store.get(keyFor(record.id));
+      current.onsuccess = () => {
+        const retired = current.result, exam = retired?.account?.exam;
+        if (!exam || pfSymbolSupported(exam.symbol)) return done(retired ?? null);
+        if (exam.status === 'active') {
+          Object.assign(exam, { status: 'failed', reason: 'symbol_retired', finishedAt: exam.cursor });
+          retired.revision += 1;
+          store.put(retired, keyFor(retired.id));
+        }
+        store.delete(ACTIVE);
+        done(null);
+      };
+    };
+  });
+}
 export async function listExams() {
   const ids = await kvGet(HISTORY);
   if (!Array.isArray(ids)) return [];

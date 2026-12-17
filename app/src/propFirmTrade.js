@@ -1,5 +1,4 @@
 // Independent exam simulator. The chart symbol decides which contract applies;
-// XAUUSD spot is still accepted as a price proxy for GC/MGC.
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
 import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfDailyProfits, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
@@ -9,7 +8,7 @@ const validPrice = n => Number.isFinite(n) && n > 0;
 const validOptionalPrice = n => n == null || validPrice(n);
 
 export class PropFirmTrade extends TradeSim {
-  constructor({ micro = false, symbol = 'XAUUSD', startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
+  constructor({ micro = false, symbol = 'GC', startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
     super();
     if (!Number.isFinite(startTs)) throw new RangeError('An exam start time is required');
     if (!['random', 'range'].includes(mode) || (mode === 'range' && (!Number.isFinite(endTs) || endTs <= startTs))) throw new RangeError('Invalid exam interval');
@@ -107,7 +106,6 @@ export class PropFirmTrade extends TradeSim {
     try {
       this.micro = !!saved.micro;
       const sym = String(saved.exam.symbol || 'XAUUSD').toUpperCase();
-      if (!pfSymbolSupported(sym)) throw new Error(`Unsupported exam symbol: ${sym}`);
       this.symbol = sym;
       this.contract = pfContractFor(sym, this.micro);
       this.exam = structuredClone(saved.exam);

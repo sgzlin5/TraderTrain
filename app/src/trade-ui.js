@@ -23,9 +23,9 @@ let orderDraft = null;
 let orderConfirmation = null;
 
 const ourIds = new Map();   // tag → drawing id（删除事件只认得自己画的线）
+const tradeDrawingTags = new Map();  // 绘制时登记实际 ID，包含撤销后可能恢复的交易线
+let updatingTradeDrawing = false;
 const boundCharts = new WeakSet();
-// Vela 的 toJSON 会丢弃自定义 props，只能用「标签文案 + 我们的固定样式」认线：
-// 形如 "SL 4,131.13" / "TP 4,119.13" 且颜色=dashed 我们的专用色，正常用户画图不会同时满足。
 const $id = (id) => document.getElementById(id);
 const money = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -99,24 +99,9 @@ function toast(msg, kind = 'info') {
 
 /* ---------------- 图上的 SL / TP 线 ---------------- */
 
-function lineTag(d) {
-  const raw = String(d?.text?.value ?? '');
-  if (!raw) return null;
-  const m = /tt-(sl|tp)/i.exec(raw);           // 旧格式：标签里带 tt-sl / tt-tp 标记
-  if (m) return m[1].toLowerCase() === 'sl' ? TAG_SL : TAG_TP;
-  if (raw.startsWith('SL ')) return TAG_SL;    // 新格式：直接以 "SL 4,131.13" / "TP ..." 开头
-  if (raw.startsWith('TP ')) return TAG_TP;
-  return null;
-}
-
-/** 是不是我们画的保护线（标签 + hline + 专用色 + 虚线，四重匹配，避免误伤用户自己画的横线） */
 function isOurs(d, tag) {
-  const t = lineTag(d);
-  if (!t) return false;
-  if (tag && t !== tag) return false;
-  if (d.type !== 'hline') return false;
-  if (d?.style?.lineColor !== (t === TAG_SL ? COLOR_SL : COLOR_TP)) return false;
-  return (d?.style?.lineStyle || 'dashed') === 'dashed';
+  const marker = tradeDrawingTags.get(d?.id);
+  return d?.type === 'hline' && (tag ? marker === tag : !!marker);
 }
 
 function ourLine(tag) {
@@ -142,7 +127,7 @@ function dropOrphanLines() {
   if (ctxRef?.sim?.activeTrade?.()) return;   // 有持仓/挂单时不动，避免删掉正在用的保护线
   const list = (() => { try { return chart.drawings.toJSON().drawings || []; } catch { return []; } })();
   for (const d of list) {
-    if (isOurs(d) || isOrderLine(d)) { try { chart.drawings.remove(d.id); } catch {} }
+    if (isOurs(d)) { try { chart.drawings.remove(d.id); } catch {} }
   }
   ourIds.clear();
 }
@@ -155,6 +140,7 @@ function upsertLine(tag, price, color, label, place = 'end') {
   const bar = (() => { try { return ctxRef.app.lastBar?.(); } catch { return null; } })();
   const time = bar?.timestamp ?? Date.now();
   const text = label ? { value: label, color, size: 'small', place, side: 'below' } : undefined;
+  updatingTradeDrawing = true;
   try {
     if (!d) {
       const made = chart.drawings.add('hline', {
@@ -162,14 +148,15 @@ function upsertLine(tag, price, color, label, place = 'end') {
         style: { lineColor: color, lineWidth: 1, lineStyle: 'dashed' },
         text
       });
-      if (made?.id) ourIds.set(tag, made.id);
+      if (made?.id) { ourIds.set(tag, made.id); tradeDrawingTags.set(made.id, tag); }
     } else {
       ourIds.set(tag, d.id);
-      if (Math.abs((d.anchors?.[0]?.price ?? 0) - price) > 1e-9 || d.text?.value !== label) {
+      if (Math.abs((d.anchors?.[0]?.price ?? 0) - price) > 1e-9 || (d.text?.value ?? '') !== label) {
         chart.drawings.update(d.id, { anchors: [{ time, price }], text });
       }
     }
   } catch (e) { console.warn('[tt-trade:line]', e?.message); }
+  finally { updatingTradeDrawing = false; }
 }
 
 /* ---------------- 挂单/持仓胶囊（+SL / +TP） ----------------
@@ -339,7 +326,7 @@ function draftStopState() {
 }
 function draftTargetState() {
   if (!orderDraft) return null;
-  const value = Number.isFinite(orderDraft.tp) ? orderDraft.tp : defaultLevel(draftEntry(orderDraft), orderDraft.side, 'tp');
+  const value = orderDraft.tp ?? (orderDraft.tpTouched ? null : defaultLevel(draftEntry(orderDraft), orderDraft.side, 'tp'));
   return { value, shown: value, entry: draftEntry(orderDraft) };
 }
 function protectionTarget() {
@@ -404,9 +391,9 @@ function buildHit(tag) {
     if (orderDraft && dragTarget === orderDraft) {
       if (tag === TAG_ORDER) {
         if (orderDraft.type === 'market') return;
-        orderDraft.price = price;
-        if (!orderDraft.slTouched) orderDraft.sl = defaultLevel(price, orderDraft.side, 'sl');
-        if (!orderDraft.tpTouched) orderDraft.tp = defaultLevel(price, orderDraft.side, 'tp');
+        if (orderDraft.type === 'stopLimit') orderDraft.limit = price;
+        else orderDraft.price = price;
+        if (!orderDraft.slTouched) orderDraft.sl = defaultLevel(draftEntry(orderDraft), orderDraft.side, 'sl');
         renderOrderConfirmation();
         dragError = null;
         return;
@@ -518,13 +505,6 @@ function syncOrderLine() {
   upsertLine(TAG_ORDER, t.entry, COLOR_ORDER, '');
 }
 
-function isOrderLine(d) {
-  if (d.type !== 'hline') return false;
-  if (d?.style?.lineColor !== COLOR_ORDER) return false;
-  if ((d?.style?.lineStyle || 'dashed') !== 'dashed') return false;
-  return !String(d?.text?.value ?? '').trim();   // 订单线不带文字（信息和胶囊重复）
-}
-
 function rMultipleFor(t, price) {
   if (!t || price == null || !Number.isFinite(price)) return null;
   const entry = t.entry;
@@ -553,7 +533,8 @@ function syncLines() {
   if (!t) { removeLine(TAG_SL); removeLine(TAG_TP); return; }
   const slR = rLabelFor(t, t.sl), tpR = rLabelFor(t, t.tp);
   const slLabel = `SL ${t.sl != null ? money(t.sl) : ''}${slR ? ` · ${slR}` : ''}`.trim();
-  const tpLabel = `TP ${t.tp != null ? money(t.tp) : ''}${tpR ? ` · ${tpR}` : ''}`.trim();
+  const tpName = t.kind === 'draft' && t.ref.tp == null ? 'TP（可选，拖动设置）' : 'TP';
+  const tpLabel = `${tpName} ${t.tp != null ? money(t.tp) : ''}${tpR ? ` · ${tpR}` : ''}`.trim();
 
   upsertLine(TAG_SL, t.sl, COLOR_SL, slLabel);
   upsertLine(TAG_TP, t.tp, COLOR_TP, tpLabel);
@@ -646,7 +627,11 @@ export function setTradeUIApp(app) {
 
 /* ---------------- 下单入口（右键菜单 / 面板共用） ---------------- */
 
-function barNow() { try { return ctxRef?.app?.lastBar?.() ?? null; } catch { return null; } }
+export function executionBar(app, sim) {
+  return sim?.exam?.lastBar ?? sim?.challengeBar ?? app?.lastBar?.() ?? null;
+}
+
+function barNow() { return executionBar(ctxRef?.app, ctxRef?.sim); }
 
 function challengeBlock({ sim, side, price, limit }, sl) {
   const g = window.__TT_CHALLENGE_GUARD__;
@@ -817,7 +802,7 @@ export function requestOrderConfirmation({ side, type = 'market', price, limit =
   const optSl = Number.isFinite(Number(options.sl)) && Number(options.sl) > 0 ? Number(options.sl) : null;
   const optTp = Number.isFinite(Number(options.tp)) && Number(options.tp) > 0 ? Number(options.tp) : null;
   draft.sl = optSl ?? defaultLevel(entryForLevels, side, 'sl');
-  draft.tp = optTp ?? defaultLevel(entryForLevels, side, 'tp');
+  draft.tp = optTp;
   draft.slTouched = optSl != null;
   draft.tpTouched = optTp != null;
   orderDraft = draft;
@@ -844,7 +829,6 @@ function confirmOrder() {
     draft.price = price;
     if (!draft.qtyTouched) draft.qty = autoQty;
     if (!draft.slTouched) draft.sl = defaultLevel(draft.limit ?? price, draft.side, 'sl');
-    if (!draft.tpTouched) draft.tp = defaultLevel(draft.limit ?? price, draft.side, 'tp');
     renderOrderConfirmation('价格或数量已更新，请重新确认');
     return;
   }
@@ -901,9 +885,10 @@ export function applyStopAtPrice(which, price) { setStopAt(price, which); }
 
 export function flatAtMarket() {
   const sim = ctxRef?.sim;
-  const px = lastPrice();
+  const bar = barNow();
+  const px = bar?.close;
   if (!sim?.pos) { toast('当前没有持仓', 'error'); return; }
-  const rec = sim.closePos(px, barNow(), 'manual');
+  const rec = sim.closePos(px, bar, 'manual');
   if (!rec) { toast('平仓失败，请检查考试状态和当前行情', 'error'); return; }
   syncTradeUI();
   toast(`平仓 @ ${money(px)} · ${rec && rec.pnl >= 0 ? '+' : ''}${money(rec && rec.pnl)}`,
@@ -931,16 +916,29 @@ function bindTradeChart(chart) {
   if (!chart || boundCharts.has(chart)) return;
   boundCharts.add(chart);
   chart.on('drawing:edited', ({ id }) => {
-    if (ctxRef?.app?.chart !== chart) return;
+    if (updatingTradeDrawing || ctxRef?.app?.chart !== chart) return;
     const d = chart.drawings?.toJSON()?.drawings?.find(drawing => drawing.id === id);
     if (!isOurs(d)) return;
     const price = d.anchors?.[0]?.price;
+    if (!Number.isFinite(price)) return;
+    const tag = tradeDrawingTags.get(id);
+    if (orderDraft) {
+      if (tag === TAG_SL) { orderDraft.sl = price; orderDraft.slTouched = true; }
+      else if (tag === TAG_TP) { orderDraft.tp = price; orderDraft.tpTouched = true; }
+      else if (tag === TAG_ORDER && orderDraft.type !== 'market') {
+        if (orderDraft.type === 'stopLimit') orderDraft.limit = price;
+        else orderDraft.price = price;
+        if (!orderDraft.slTouched) orderDraft.sl = defaultLevel(draftEntry(orderDraft), orderDraft.side, 'sl');
+      } else return;
+      renderOrderConfirmation();
+      return;
+    }
     const trade = ctxRef.sim?.activeTrade?.();
-    if (!trade || !Number.isFinite(price)) return;
-    if (lineTag(d) === TAG_SL && price !== trade.sl) {
+    if (!trade) return;
+    if (tag === TAG_SL && price !== trade.sl) {
       const result = ctxRef.sim.setStop(price);
       if (result?.ok === false) toast(result.reason, 'error');
-    } else if (lineTag(d) === TAG_TP && price !== trade.tp) ctxRef.sim.setTarget(price);
+    } else if (tag === TAG_TP && price !== trade.tp) ctxRef.sim.setTarget(price);
     syncTradeUI();
   });
   chart.on('drawing:removed', ({ id }) => {
@@ -948,6 +946,12 @@ function bindTradeChart(chart) {
     for (const [tag, lid] of ourIds) {
       if (lid !== id) continue;
       ourIds.delete(tag);
+      if (orderDraft) {
+        if (tag === TAG_SL) { orderDraft.sl = null; orderDraft.slTouched = true; }
+        if (tag === TAG_TP) { orderDraft.tp = null; orderDraft.tpTouched = true; }
+        renderOrderConfirmation();
+        return;
+      }
       if (tag === TAG_SL) ctxRef.sim?.setStop(null);
       else if (tag === TAG_TP) ctxRef.sim?.setTarget(null);
       syncTradeUI();
@@ -1038,4 +1042,5 @@ function repositionSoon() {
 }
 
 export { TAG_SL, TAG_TP };
-export const isTradeDrawing = (d) => isOurs(d) || isOrderLine(d);
+export const isTradeDrawing = d => isOurs(d);
+export const isUpdatingTradeDrawing = () => updatingTradeDrawing;

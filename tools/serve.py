@@ -22,6 +22,7 @@ import argparse
 import csv
 import io
 import json
+import logging
 import lzma
 import os
 import random
@@ -33,7 +34,6 @@ import threading
 import time
 import urllib.error
 import queue
-import threading
 import urllib.parse
 import urllib.request
 
@@ -1030,19 +1030,23 @@ class Handler(SimpleHTTPRequestHandler):
                                "message": "纯离线本地模式下每日一题与排行榜不可用，请联网登录账号后使用"}, 403)
 
         if path == "/api/cloud/daily-start":
+            try:
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
             lease = license_gate.load_license_code(self._license_home())
             if not lease:
                 return self._json({"ok": False, "error": "not_logged_in",
                                    "message": "本机还没有登录记录，请先登录"}, 400)
             try:
-                out = cloud_client.claim_daily_attempt(lease)
+                out = cloud_client.claim_daily_attempt(lease, body)
             except cloud_client.CloudError as e:
                 return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
             return self._json(out)
 
         if path == "/api/scores":
             try:
-                body = self._read_json_body(limit=16 * 1024)
+                body = self._read_json_body(limit=240 * 1024)
             except ValueError as e:
                 return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
             lease = license_gate.load_license_code(self._license_home())
@@ -1110,6 +1114,18 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def start_lease_renewal(home):
+    def renew():
+        while True:
+            time.sleep(30 * 60)
+            try:
+                cloud_client.maybe_refresh_lease(home)
+            except Exception:
+                logging.getLogger(__name__).exception("lease refresh failed")
+
+    threading.Thread(target=renew, name="lease-renewal", daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8733)
@@ -1127,6 +1143,9 @@ def main():
         os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TraderTrain")
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = secrets.token_hex(16)
+    if srv.license_enforced:
+        cloud_client.maybe_refresh_lease(srv.license_home)
+        start_lease_renewal(srv.license_home)
     print(f"TraderTrain server on http://127.0.0.1:{args.port}  root={root}")
     print(f"license enforced={srv.license_enforced} home={srv.license_home}")
     try:

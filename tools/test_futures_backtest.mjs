@@ -57,7 +57,7 @@ test('CR FLEX 50K futures account fixes equity and caps lots', () => {
 });
 
 test('limit entry fee and stop exit survive account restore', () => {
-  const t = new FuturesTrade({ symbol: 'XAUUSD', micro: true, fee: 0.96 });
+  const t = new FuturesTrade({ symbol: 'GC', micro: true, fee: 0.96 });
   t.placeOrder('long', 'limit', bar(1, 100), { price: 100, sl: 99 });
   t.onBar({ timestamp: 2, open: 100, high: 101, low: 99, close: 100 });
   assert.equal(t.trades.length, 1);
@@ -65,7 +65,7 @@ test('limit entry fee and stop exit survive account restore', () => {
   assert.equal(t.realized, -11.92);
   const restored = new FuturesTrade({ symbol: 'ES', fee: 0 });
   restored.restoreAccount(t.accountSnapshot());
-  assert.equal(restored.symbol, 'XAUUSD');
+  assert.equal(restored.symbol, 'GC');
   assert.equal(restored.micro, true);
   assert.equal(restored.contract.pointValue, 10);
   assert.equal(restored.realized, -11.92);

@@ -35,7 +35,7 @@ export async function setup() {
   const later = { year: 2027, key: 'pass/2027', bars: laterBars.length, first: laterBars[0].timestamp, last: laterBars.at(-1).timestamp };
   await putChunk(chunk.key, buffer);
   await putChunk(later.key, laterBuffer);
-  await saveProfile({ id: 'XAUUSD-1m', symbol: 'XAUUSD', period: { span: 1, type: 'minute' }, recordBytes: 28,
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' }, recordBytes: 28,
     priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length, bytes: buffer.byteLength + laterBuffer.byteLength,
     first: chunk.first, last: later.last, chunks: [chunk, later] });
   await kvSet('ui:live', false); await kvSet('ui:autogap', false); await kvSet('ui:replay', true);
@@ -139,7 +139,7 @@ export async function run() {
 export async function setupHonors() {
   await setup();
   const controller = new PropFirmController();
-  const profileId = 'XAUUSD-1m';
+  const profileId = 'GC-1m';
   const lossTs = stamp('2026-01-07T15:02:00Z');
   const sim = await controller.start({ id: 'pf-honors-failed', startTs: lossTs, startPrice: 2010.046, profileId });
   sim.openMarket('long', 2010.046, { timestamp: lossTs }, { sl: 1900 });

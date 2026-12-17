@@ -60,7 +60,8 @@ async function activateAccount(ses, { price = null } = {}) {
     } else if (ses.account?.kind === 'futures') {
       if (!(trade instanceof FuturesTrade && trade.symbol === ses.account.symbol && !!trade.micro === !!ses.account.micro &&
             trade.fee === ses.account.fee)) {
-        trade = new FuturesTrade({ symbol: ses.account.symbol, micro: ses.account.micro, fee: ses.account.fee,
+        const symbol = PF_TRADABLE.includes(ses.account.symbol) ? ses.account.symbol : 'GC';
+        trade = new FuturesTrade({ symbol, micro: ses.account.micro, fee: ses.account.fee,
           equity: ses.account.equity, onChange: trade.onChange });
         state.trade = trade;
         state.onTradeInstanceChanged?.(trade);

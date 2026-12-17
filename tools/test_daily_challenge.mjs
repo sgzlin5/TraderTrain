@@ -59,12 +59,14 @@ test('validateDailyQuestion rejects wrong sha / snapshot / coverage / profile', 
 
 test('fetchDailyStatus and claimDailyAttempt surface one-attempt rule', async () => {
   const { fetchDailyStatus, claimDailyAttempt } = await import('../app/src/dailyChallenge.js');
+  const attempt = { attemptId: 'attempt', issueDay: '2026-12-16', questionVersion: 1 };
   let attempted = false;
   const fetchImpl = async (url, opts) => {
     if (url === '/api/cloud/daily-status') {
       return { ok: true, status: 200, json: async () => ({ ok: true, issueDay: '2026-12-16', attempted }) };
     }
     if (url === '/api/cloud/daily-start' && opts?.method === 'POST') {
+      assert.deepEqual(JSON.parse(opts.body), attempt);
       if (attempted) return { ok: false, status: 409, json: async () => ({ ok: false, error: 'daily_already_played', message: '今日挑战已挑战过，明天再来' }) };
       attempted = true;
       return { ok: true, status: 200, json: async () => ({ ok: true, attempted: true, startedAt: 123 }) };
@@ -72,7 +74,7 @@ test('fetchDailyStatus and claimDailyAttempt surface one-attempt rule', async ()
     throw new Error('unexpected ' + url);
   };
   assert.equal((await fetchDailyStatus({ fetchImpl })).attempted, false);
-  assert.equal((await claimDailyAttempt({ fetchImpl })).attempted, true);
+  assert.equal((await claimDailyAttempt({ ...attempt, fetchImpl })).attempted, true);
   assert.equal((await fetchDailyStatus({ fetchImpl })).attempted, true);
-  await assert.rejects(() => claimDailyAttempt({ fetchImpl }), err => err.code === 'daily_already_played');
+  await assert.rejects(() => claimDailyAttempt({ ...attempt, fetchImpl }), err => err.code === 'daily_already_played');
 });

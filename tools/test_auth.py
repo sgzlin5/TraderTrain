@@ -2,11 +2,13 @@
 # -*- coding: utf-8 -*-
 """ECS 账号中心 + 本地代理 + 注册登录全流程自检：python tools/test_auth.py"""
 import base64
+import hashlib
 import http.client
 import json
 import os
 import random
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -267,56 +269,74 @@ class AuthServiceTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "daily_already_played")
 
     def test_submit_score_and_leaderboard(self):
+        start = auth.et_utc_ms("2026-06-01", 570)
+        prices = (100000, 102070, 104070, 106070)
+        candles = b"".join(struct.pack("<qiiiif", start + i * 60000, price, price, price, price, 1)
+                           for i, price in enumerate(prices))
+        data_dir = Path(self.tmp.name, "bin")
+        (data_dir / "ES-1m").mkdir(parents=True)
+        (data_dir / "ES-1m" / "ES-1m-2026.bin").write_bytes(candles)
         cal = {
             "version": 1, "snapshotId": "a" * 64, "openMin": 570, "closeMin": 960,
             "symbols": {"ES": {"profileId": "ES-1m", "years": {
-                "2026": {"dataSha": "b" * 64, "days": ["2026-06-01"]}}}},
+                "2026": {"dataSha": hashlib.sha256(candles).hexdigest(), "days": ["2026-06-01"]}}}},
         }
         cal_path = os.path.join(self.tmp.name, "cal_lb.json")
         with open(cal_path, "w", encoding="utf-8") as f:
             json.dump(cal, f)
         self.clock[0] = 1780320600  # 2026-06-01 11:30 UTC / 07:30 ET
         svc = auth.AuthService(self.db, self.key, now_fn=lambda: self.clock[0],
-                               calendar_path=cal_path, rng=random.Random(1), require_email_code=False)
+                               calendar_path=cal_path, rng=random.Random(1), require_email_code=False, daily_data_dir=data_dir)
         a = svc.register("lba@example.com", "password123", "", self.fp1, nickname="阿丽")
         b = svc.register("lbb@example.com", "password123", "", self.fp2)
         q = svc.get_daily_question()["question"]
         day = q["issueDay"]
+        def trade(i):
+            return {"side": "long", "entry": 100, "exit": prices[i] / 1000, "qty": 1, "initialStop": 98,
+                    "openTs": start, "closeTs": start + i * 60000, "why": "manual"}
+
+        token = "daily-test-attempt-0000001"
+        sid = a["user"]["sid"]
         base = {"issueDay": day, "questionVersion": 1, "symbol": "ES", "tradeDay": "2026-06-01",
-                "count": 2, "rankable": True}
-        res = svc.submit_score(a["lease"], self.fp1, {**base, "net": 200, "riskSum": 100, "r": 2.0})
+                "attemptId": token, "trades": [trade(2)]}
+        with self.assertRaises(auth.AuthError) as ctx:
+            svc.submit_score(a["lease"], self.fp1, base)
+        self.assertEqual(ctx.exception.code, "attempt_mismatch")
+        claim = svc.claim_daily_attempt(sid, attempt_id=token, expected_day=day, expected_version=1)
+        self.assertEqual(svc.claim_daily_attempt(sid, attempt_id=token), claim)
+        with self.assertRaises(auth.AuthError) as ctx:
+            svc.submit_score(a["lease"], self.fp1, {**base, "trades": [{**trade(2), "initialStop": 100}]})
+        self.assertEqual(ctx.exception.code, "bad_trades")
+        res = svc.submit_score(a["lease"], self.fp1, {**base, "net": 0, "riskSum": 0, "r": 0})
         self.assertTrue(res["ok"])
         self.assertFalse(res["duplicate"])
         self.assertEqual(res["score"]["r"], 2.0)
         self.assertTrue(res["score"]["rankable"])
         # 同日重复只取首次
-        dup = svc.submit_score(a["lease"], self.fp1, {**base, "net": 900, "riskSum": 100, "r": 9.0})
+        dup = svc.submit_score(a["lease"], self.fp1, {**base, "trades": [trade(3)]})
         self.assertTrue(dup["duplicate"])
         self.assertEqual(dup["score"]["net"], 200)
-        # 非当天拒绝 / 题面不匹配拒绝 / 不满足上榜条件拒绝
+        self.assertTrue(svc.get_daily_status(sid)["completed"])
         with self.assertRaises(auth.AuthError) as ctx:
             svc.submit_score(a["lease"], self.fp1, {**base, "issueDay": "2026-05-31", "net": 10, "riskSum": 100})
         self.assertEqual(ctx.exception.code, "issue_day_mismatch")
         with self.assertRaises(auth.AuthError) as ctx:
             svc.submit_score(a["lease"], self.fp1, {**base, "symbol": "NQ", "net": 10, "riskSum": 100})
         self.assertEqual(ctx.exception.code, "question_mismatch")
-        with self.assertRaises(auth.AuthError) as ctx:
-            svc.submit_score(a["lease"], self.fp1, {**base, "net": 10, "riskSum": 50, "rankable": True})
-        self.assertEqual(ctx.exception.code, "not_rankable")
         # 用户 B（无昵称）提交
-        svc.submit_score(b["lease"], self.fp2, {**base, "net": 100, "riskSum": 100, "r": 1.0})
+        svc.claim_daily_attempt(b["user"]["sid"], attempt_id=token)
+        svc.submit_score(b["lease"], self.fp2, {**base, "trades": [trade(1)]})
         board = svc.get_leaderboard("day", day=day, me_sid=a["user"]["sid"])
         self.assertEqual([e["nickname"] for e in board["entries"]], ["阿丽", b["user"]["sid"]])
         self.assertEqual([e["r"] for e in board["entries"]], [2.0, 1.0])
         self.assertTrue(board["entries"][0]["isMe"])
         self.assertNotIn("@", board["entries"][1]["nickname"])
         # 跨 3 个交易日累计 R（周/总榜至少 3 局）
-        for offset, net in ((1, 300), (2, 100)):
+        for i in (3, 1):
             self.clock[0] += DAY
             q2 = svc.get_daily_question()["question"]
-            svc.submit_score(a["lease"], self.fp1, {
-                "issueDay": q2["issueDay"], "questionVersion": 1, "symbol": "ES", "tradeDay": "2026-06-01",
-                "net": net, "riskSum": 100, "count": 1, "rankable": True})
+            svc.claim_daily_attempt(sid, attempt_id=token)
+            svc.submit_score(a["lease"], self.fp1, {**base, "issueDay": q2["issueDay"], "trades": [trade(i)]})
         total = svc.get_leaderboard("total", me_sid=a["user"]["sid"])
         self.assertEqual(len(total["entries"]), 1)
         self.assertEqual(total["entries"][0]["nickname"], "阿丽")
@@ -861,38 +881,39 @@ class ProxyIntegrationTests(unittest.TestCase):
         st, _, b = self.req("GET", "/api/cloud/daily-status")
         self.assertEqual(st, 200, b)
         self.assertFalse(json.loads(b)["attempted"])
-        st, _, b = self.req("POST", "/api/cloud/daily-start", {}, {"Origin": self.origin()})
+        attempt = {"issueDay": q["issueDay"], "questionVersion": q["questionVersion"],
+                   "attemptId": "browser-test-attempt-000001"}
+        st, _, b = self.req("POST", "/api/cloud/daily-start", attempt, {"Origin": self.origin()})
         self.assertEqual(st, 200, b)
         self.assertTrue(json.loads(b)["attempted"])
         st, _, b = self.req("GET", "/api/cloud/daily-status")
         self.assertTrue(json.loads(b)["attempted"])
-        st, _, b = self.req("POST", "/api/cloud/daily-start", {}, {"Origin": self.origin()})
+        st, _, b = self.req("POST", "/api/cloud/daily-start", {**attempt, "attemptId": "browser-test-attempt-000002"},
+                            {"Origin": self.origin()})
         self.assertEqual(st, 409, b)
         self.assertEqual(json.loads(b)["error"], "daily_already_played")
 
         # 结算提交成绩（必须在线）+ 日榜
-        score_body = {"issueDay": q["issueDay"], "questionVersion": q["questionVersion"], "symbol": q["symbol"],
-                      "tradeDay": q["tradeDay"], "net": 200, "riskSum": 100, "count": 2, "r": 2.0, "rankable": True}
+        score_body = {**attempt, "symbol": q["symbol"], "tradeDay": q["tradeDay"], "trades": []}
         st, _, b = self.req("POST", "/api/scores", score_body, {"Origin": self.origin()})
         self.assertEqual(st, 200, b)
         o = json.loads(b)
         self.assertTrue(o["ok"])
         self.assertFalse(o["duplicate"])
-        self.assertEqual(o["score"]["r"], 2.0)
+        self.assertIsNone(o["score"]["r"])
+        self.assertFalse(o["score"]["rankable"])
         # 同日重复提交：保留首次
         st, _, b = self.req("POST", "/api/scores", {**score_body, "net": 999}, {"Origin": self.origin()})
         self.assertEqual(st, 200, b)
         o = json.loads(b)
         self.assertTrue(o["duplicate"])
-        self.assertEqual(o["score"]["net"], 200)
+        self.assertEqual(o["score"]["net"], 0)
         st, _, b = self.req("GET", "/api/leaderboard?scope=day")
         self.assertEqual(st, 200, b)
         board = json.loads(b)
         self.assertEqual(board["scope"], "day")
         mine = [e for e in board["entries"] if e["isMe"]]
-        self.assertEqual(len(mine), 1)
-        self.assertEqual(mine[0]["nickname"], "熊猫哥")
-        self.assertEqual(mine[0]["r"], 2.0)
+        self.assertEqual(mine, [])
         st, _, b = self.req("GET", "/api/leaderboard?scope=total")
         self.assertEqual(st, 200, b)
         self.assertEqual(json.loads(b)["entries"], [])

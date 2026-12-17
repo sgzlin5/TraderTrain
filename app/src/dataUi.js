@@ -2,9 +2,10 @@
 // —— 第 7 批 7h 从 main.js 整段搬出，正文一行未改。
 // 只做「宿主依赖注入」：这些名字在 main.js 里是模块级函数/对象，搬过来由 initDataUi() 传入。
 
-import { deleteProfile, storageEstimate, MAX_IMPORT_BYTES } from './db.js';
+import { deleteProfile, getProfiles, storageEstimate, MAX_IMPORT_BYTES } from './db.js';
 import { importProfile } from './loader.js';
 import { fmtDay } from './fmt.js';
+import { pfSymbolSupported } from './propFirm.js';
 
 let state = null;
 let $ = null;
@@ -22,15 +23,16 @@ export function initDataUi(deps) {
 
 async function renderProfiles() {
   const ul = $('profileList');
+  const profiles = await getProfiles();
   ul.innerHTML = '';
-  if (!state.profiles.length) { ul.innerHTML = '<li class="muted">（空）先导入数据</li>'; return; }
-  for (const p of state.profiles) {
+  if (!profiles.length) { ul.innerHTML = '<li class="muted">（空）先导入数据</li>'; return; }
+  for (const p of profiles) {
     const li = document.createElement('li');
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
       <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.importedBytes || p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const box = document.createElement('span');
-    if (loadProfile) {
+    if (loadProfile && pfSymbolSupported(p.symbol)) {
       const use = document.createElement('button');
       use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
       use.onclick = () => loadProfile(p);
@@ -60,8 +62,9 @@ async function renderProfiles() {
 async function renderAvail() {
   const ul = $('availList');
   ul.innerHTML = '';
-  if (!state.manifest?.profiles?.length) { ul.innerHTML = '<li class="muted">没有随程序提供的行情，可导入本地文件。</li>'; return; }
-  for (const p of state.manifest.profiles) {
+  const profiles = (state.manifest?.profiles || []).filter(p => pfSymbolSupported(p.symbol));
+  if (!profiles.length) { ul.innerHTML = '<li class="muted">没有随程序提供的行情，可导入本地文件。</li>'; return; }
+  for (const p of profiles) {
     const li = document.createElement('li');
     const tooBig = p.bytes > MAX_IMPORT_BYTES;
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
@@ -162,9 +165,11 @@ async function doCsvImport(fileList) {
   try {
     const sources = await collectCsvSources(files);
     csvMsg(`解析 ${sources.length} 个文件…`);
-    const { importCsvSources } = await import('./ingest.js');
+    const { importCsvSources, inferSymbol } = await import('./ingest.js');
+    const symbol = ($('csvSymbol').value.trim() || inferSymbol(sources.map(source => source.name))).toUpperCase();
+    if (!pfSymbolSupported(symbol)) throw new Error('请选择或填写 ES、NQ、GC 中的一个品种');
     const saved = await importCsvSources(sources, {
-      symbol: $('csvSymbol').value.trim() || undefined,
+      symbol,
       signal: ac.signal,
       onProgress: ({ phase, file, fileIndex, fileCount, rows }) => {
         if (phase === 'parse') {

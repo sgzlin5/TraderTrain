@@ -75,7 +75,7 @@ function buildDailyCard() {
 /* ---------------- 渲染 ---------------- */
 
 function paintInstruments(profiles) {
-  const rows = instrumentRows(profiles);
+  const rows = instrumentRows(profiles.filter(profile => pfSymbolSupported(profile?.symbol)));
   const box = $('dbInstruments');
   if (!rows.length) {
     if (uiEnabled) {
@@ -283,9 +283,10 @@ async function loadDashboard() {
 async function refreshOverview() {
   const request = ++overviewRequest;
   const dataRows = [];
+  const playableProfiles = data.profiles.filter(profile => pfSymbolSupported(profile.symbol));
   try {
     for (const brief of await sessions.list()) {
-      const row = dashboardSession(await sessions.get(brief.id), data.profiles);
+      const row = dashboardSession(await sessions.get(brief.id), playableProfiles);
       if (row) dataRows.push(row);
     }
   } catch (error) {
@@ -344,7 +345,7 @@ async function openSessionReport(id, hash) {
     const { symbol, account } = session;
     const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
     const initial = sessionCapital(session);
-    const isFutures = account?.kind === 'futures' && pfSymbolSupported(account.symbol || symbol);
+    const isFutures = account?.kind === 'futures';
     const contract = isFutures ? pfContractFor(account.symbol || symbol, account.micro) : null;
     activeReport = { initial, points: equityPoints(trades, initial) };
     $('dbReportTitle').textContent = session.name || '会话报告';

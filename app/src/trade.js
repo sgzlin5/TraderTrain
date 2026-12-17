@@ -139,7 +139,8 @@ export class TradeSim {
     if (!(q > 0)) return { ok: false, reason: '数量无效' };
     const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price, qty: q, sl: stop });
     if (reason) return { ok: false, reason };
-    this.pos = { side, entry: price, qty: q, sl: stop, tp: tp ?? null, initialRisk: this._initialRisk(side, price, stop, q), openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
+    this.pos = { side, entry: price, qty: q, sl: stop, tp: tp ?? null, initialStop: stop,
+      initialRisk: this._initialRisk(side, price, stop, q), openTs: bar?.timestamp ?? null, mae: 0, mfe: 0 };
     this._lastPrice = price;
     this.emit();
     return { ok: true, pos: this.pos };
@@ -253,7 +254,7 @@ export class TradeSim {
     const rec = {
       side: p.side, entry: p.entry, exit: price, qty: p.qty, pnl: +pnl.toFixed(2),
       openTs: p.openTs, closeTs: bar?.timestamp ?? null, why,
-      sl: p.sl ?? null, tp: p.tp ?? null, risk,
+      sl: p.sl ?? null, tp: p.tp ?? null, initialStop: p.initialStop ?? null, risk,
       mae: +(p.mae ?? 0).toFixed(4), mfe: +(p.mfe ?? 0).toFixed(4),
       maeMoney: +((p.mae ?? 0) * p.qty * this._pointValue()).toFixed(2), mfeMoney: +((p.mfe ?? 0) * p.qty * this._pointValue()).toFixed(2),
       rMultiple: risk ? +(pnl / risk).toFixed(2) : null,
@@ -291,7 +292,8 @@ export class TradeSim {
         const fill = o.side === 'long' ? Math.max(o.price, open) : Math.min(o.price, open);
         if (!this._allowFill(o, fill)) continue;
         o.done = true;
-        this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
+        this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialStop: o.sl,
+          initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
         if (this.onLimitFill?.(o, bar) === false) return null;
         continue;
       }
@@ -308,7 +310,8 @@ export class TradeSim {
       const fill = o.side === 'long' ? Math.min(reference, open) : Math.max(reference, open);
       if (!this._allowFill(o, fill)) continue;
       o.done = true;
-      this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
+      this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialStop: o.sl,
+        initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0 };
       if (this.onLimitFill?.(o, bar) === false) return null;
     }
     // 2) 记录持仓期最大不利/有利偏移（MAE/MFE，价格单位）

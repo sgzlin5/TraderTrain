@@ -4,7 +4,7 @@
 - 清单用独立 Ed25519 更新密钥签名（kid=u1）；公钥内置在客户端，不用于租约。
 - 下载后必须 size 与 sha256 都与已验签清单一致。
 - 仅打包版（sys.frozen）允许安装；开发环境可用 TT_UPDATE_ALLOW_SOURCE=1 测试。
-- 自替换：把新 exe 暂存到目标同目录 .new → 生成 update.bat 等进程退出后 move 覆盖 → 启动新 exe。
+- 自替换：把新 exe 暂存到目标同目录 .new，等待进程退出后替换并启动新 exe。
 """
 import base64
 import hashlib
@@ -301,39 +301,36 @@ def stage_install(home, root):
         shutil.copy2(src, staged)
     except Exception:
         raise UpdateError(500, "update_stage_failed", "写入更新包失败，请检查磁盘空间或权限")
-    bat = os.path.join(updates_dir, "apply-update.bat")
-    script = (
-        "@echo off\r\n"
-        "ping 127.0.0.1 -n 3 >nul\r\n"
-        "set /a tries=0\r\n"
-        ":retry\r\n"
-        f'move /Y "{staged}" "{target}" >nul 2>&1\r\n'
-        "if errorlevel 1 (\r\n"
-        "  set /a tries+=1\r\n"
-        "  if %tries% lss 60 (\r\n"
-        "    ping 127.0.0.1 -n 1 >nul\r\n"
-        "    goto retry\r\n"
-        "  )\r\n"
-        "  exit /b 1\r\n"
-        ")\r\n"
-        f'start "" "{target}"\r\n'
-        'del "%~f0" >nul 2>&1\r\n'
-    )
-    with open(bat, "w", encoding="gbk", newline="") as f:
-        f.write(script)
-    return bat, target, manifest
+    script = os.path.join(updates_dir, "apply-update.ps1")
+    with open(script, "w", encoding="utf-8-sig") as f:
+        f.write("""param([string]$Staged, [string]$Target)
+Start-Sleep -Seconds 2
+for ($attempt = 0; $attempt -lt 60; $attempt++) {
+    try {
+        [System.IO.File]::Replace($Staged, $Target, [NullString]::Value)
+    } catch {
+        Start-Sleep -Milliseconds 500
+        continue
+    }
+    Start-Process -FilePath $Target -WorkingDirectory ([System.IO.Path]::GetDirectoryName($Target))
+    Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue
+    exit 0
+}
+exit 1
+""")
+    return script, target, manifest
 
 
 def install_update(home, root, exit_delay=1.5):
-    bat, target, manifest = stage_install(home, root)
+    script, target, manifest = stage_install(home, root)
     try:
         flags = 0
         if os.name == "nt":
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) \
                 | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        devnull = open(os.devnull, "wb")
-        subprocess.Popen(["cmd.exe", "/c", bat], cwd=os.path.dirname(bat),
-                         stdin=devnull, stdout=devnull, stderr=devnull,
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                          "-File", script, target + ".new", target], cwd=os.path.dirname(script),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=flags, close_fds=True)
     except Exception:
         raise UpdateError(500, "update_launch_failed", "启动更新程序失败，请手动重新安装")

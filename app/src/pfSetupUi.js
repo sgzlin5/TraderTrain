@@ -9,7 +9,7 @@ import { mountPfHonors } from './pfHonorsUi.js';
 import { PF_LAUNCH_ERROR } from './sessionLaunch.js';
 
 const fmtDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
-const profileLabel = p => p.symbol === 'XAUUSD' ? 'XAUUSD（GC 行情代理）' : p.symbol;
+const profileLabel = p => p.symbol;
 const modeLabel = mode => mode === 'range' ? '区间模式' : '随机模式';
 const sizeLabel = micro => micro ? 'Micro 微型合约' : '标准合约';
 
@@ -253,7 +253,8 @@ export function mountPfSetup(root) {
       $('dbPfHistoryList').replaceChildren(...history.slice(0, 10).map(record => {
         const item = document.createElement('li');
         const { exam, micro: isMicro, realized } = record.account;
-        item.textContent = `${labels[exam.status]} · ${pfContractLabel(exam.symbol, isMicro)} · 考试已实现盈亏 ${fmtDollars.format(realized)}`;
+        const status = exam.reason === 'symbol_retired' ? '品种下架 · 已归档' : labels[exam.status];
+        item.textContent = `${status} · ${pfContractLabel(exam.symbol, isMicro)} · 考试已实现盈亏 ${fmtDollars.format(realized)}`;
         return item;
       }));
       const error = globalThis.sessionStorage.getItem(PF_LAUNCH_ERROR);

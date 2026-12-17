@@ -5,7 +5,7 @@
 // - 持久化直接存 Vela 的 DrawingsDocument（旧 klinecharts items 格式读入时迁移）。
 import { kvGet, kvSet } from './db.js';
 import { overlayStyles, fibExtendData } from './drawStyles.js';
-import { isTradeDrawing } from './trade-ui.js';
+import { isTradeDrawing, isUpdatingTradeDrawing } from './trade-ui.js';
 
 /** Drop ephemeral SL/TP/order marker lines before saving or restoring user drawings. */
 function userDrawingDoc(doc) {
@@ -78,6 +78,7 @@ export class DrawLayerV {
     if (!d) return;
     // 放置完成：贴上当前模板样式 + 记录来源工具名
     this.chart.on('drawing:created', ({ id }) => {
+      if (isUpdatingTradeDrawing()) return;
       const list = d.toJSON().drawings;
       const doc = list.find(x => x.id === id) || list[list.length - 1];   // 有的版本 payload 不带 id
       // 内核在 drawing:tool 里已把 activeTool 清空，这里要认「刚才 armed 的是哪个工具」
@@ -94,7 +95,8 @@ export class DrawLayerV {
       this.capture(); this.persist(); this.onChange();
     });
     // 锚点/样式编辑 → 防抖落盘
-    this.chart.on('drawing:edited', () => {
+    this.chart.on('drawing:edited', ({ id }) => {
+      if (isUpdatingTradeDrawing() || isTradeDrawing({ id, type: 'hline' })) return;
       clearTimeout(this._persistTimer);
       this._persistTimer = setTimeout(() => { this.capture(); this.persist(); this.onChange(); }, 250);
     });
