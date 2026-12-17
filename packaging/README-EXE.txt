@@ -1,8 +1,8 @@
-TraderTrain v0.3.5 —— Windows 桌面版
+TraderTrain v0.3.6 —— Windows 桌面版
 =====================================
 
 一、怎么启动
-   双击 TraderTrain-0.3.5.exe。
+   双击 TraderTrain-0.3.6.exe。
    默认发行包**不内置历史行情**（108 MB 不适合塞进 exe）：启动时会扫描盘上已有的 data\bin，
    扫到就出现在「04 数据 → 可导入」里，点「导入」直接用（读原目录，不复制、不额外占空间）。
    查找顺序：%TT_DATA% → exe 同级的 data\（便携）→ 逐级上溯最多 4 层的 data\（仓库根也能扫到）→ %LOCALAPPDATA%\TraderTrain\data\
@@ -32,7 +32,7 @@ TraderTrain v0.3.5 —— Windows 桌面版
 
 四、重新打包
    bash packaging/build.sh                       （需要 Python 3.12；脚本会自建 .venv 并装 pywebview + pyinstaller）
-   产物：packaging/dist/TraderTrain-0.3.5.exe
+   产物：packaging/dist/TraderTrain-0.3.6.exe
    要连历史行情一起打包（+108 MB，给没有数据的机器）：
      WITH_DATA=1 bash packaging/build.sh
    注意：清单由 exe 启动时按扫到的 data\bin 自动生成（写到 %LOCALAPPDATA%\TraderTrain\data\manifest.json），不用手工维护。
