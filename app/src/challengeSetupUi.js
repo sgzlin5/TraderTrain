@@ -1,4 +1,4 @@
-import { CHALLENGE_CLOSE, CHALLENGE_OPEN, dayKeyNow, loadChallengeHistory, makeChallenge, saveChallengeResult } from './challenge.js';
+import { CHALLENGE_CLOSE, CHALLENGE_OPEN, dailyChallengeClock, dayKeyNow, loadChallengeHistory, makeChallenge, saveChallengeResult } from './challenge.js';
 import { fetchDailyQuestion, validateDailyQuestion, fetchDailyStatus, getDailyRun, acquireDailyRun, saveDailyRun } from './dailyChallenge.js';
 import { loadManifest } from './loader.js';
 import { fmtR } from './dashboardModel.js';
@@ -19,7 +19,7 @@ export function mountChallengeSetup(root) {
     <section class="db-challenge-row" aria-labelledby="dbChallengeDailyTitle">
       <div class="db-challenge-summary">
         <span class="db-challenge-icon daily" aria-hidden="true"></span>
-        <div><h2 id="dbChallengeDailyTitle">每日一题</h2><p>题目由服务端统一下发（全体同题，仅内置标准行情可参加）；连不上服务端或本地数据不一致时不可用。</p></div>
+        <div><h2 id="dbChallengeDailyTitle">每日一题</h2><p>题目由服务端统一下发（全体同题，仅内置标准行情可参加）；连不上服务端或本地数据不一致时不可用。</p><p id="dbDailyIssueClock"></p></div>
       </div>
       <div class="db-challenge-actions" id="dbChallengeDailyActions"></div>
     </section>
@@ -63,6 +63,7 @@ export function mountChallengeSetup(root) {
   let profiles = [], version = 0;
   let dailyPlayed = false;
   let dailyRun = null, dailySid = null;
+  let dailyIssueDay = dayKeyNow(), dayRefreshTimer = null;
   let offlineMode = false;
 
   const dailyButton = actionButton('dbChallengeDailyStart', '开始今天这局', 'daily', $('dbChallengeDailyActions'));
@@ -140,9 +141,12 @@ export function mountChallengeSetup(root) {
       offlineMode = isOfflineStatus(lic);
       applyOfflineUi();
       const today = dayKeyNow();
-      dailySid = lic?.user?.sid ?? null;
-      dailyRun = await getDailyRun(dailySid, today);
+      const sid = lic?.user?.sid ?? null;
+      const run = await getDailyRun(sid, today);
       if (!isCurrent(attempt)) return;
+      dailyIssueDay = today;
+      dailySid = sid;
+      dailyRun = run;
       dailyPlayed = !!dailyRun?.submitted;
       profiles = saved.filter(p => pfSymbolSupported(p?.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last > p.first)
         .sort((a, b) => a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id));
@@ -166,6 +170,12 @@ export function mountChallengeSetup(root) {
       // 服务端状态以服务端为准（解锁测试/跨设备时不受本地成绩限制）；纯离线模式不查询远端
       if (!offlineMode) void fetchDailyStatus().then(dailyStatus => {
         if (!isCurrent(attempt)) return;
+        if (dailyStatus.issueDay !== today) {
+          if (dayKeyNow() !== today) { void refreshIssueDay(); return; }
+          dailyButton.disabled = true;
+          say(`服务器当前题目日期为 ${dailyStatus.issueDay}，请检查本机时间后重试。`, true);
+          return;
+        }
         if (dailyRun?.questionVersion !== dailyStatus.questionVersion || (dailyStatus.unlocked && dailyRun?.submitted)) dailyRun = null;
         dailyPlayed = dailyRun ? !!dailyRun.submitted : Boolean(dailyStatus.attempted || dailyStatus.completed);
         setEnabled(true);
@@ -241,6 +251,27 @@ export function mountChallengeSetup(root) {
     btn.addEventListener('click', () => loadLeaderboard(btn.dataset.scope));
   });
 
+  async function reload() {
+    const attempt = ++version;
+    await load(attempt);
+    if (isCurrent(attempt) && !offlineMode) void loadLeaderboard(lbScope);
+  }
+
+  function refreshIssueDay() {
+    const clock = dailyChallengeClock();
+    const reset = new Date(clock.nextResetAt).toLocaleString('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
+    $('dbDailyIssueClock').textContent = `当前题目：${clock.issueDay}（纽约日期） · 每日纽约 00:00 换题 · 下次刷新 ${reset}（本机时间）`;
+    clearTimeout(dayRefreshTimer);
+    dayRefreshTimer = setTimeout(refreshIssueDay, Math.max(100, clock.nextResetAt - Date.now() + 100));
+    if (clock.issueDay === dailyIssueDay) return;
+    dailyIssueDay = clock.issueDay;
+    dailyRun = null;
+    dailyPlayed = false;
+    return reload();
+  }
+
   function launchEditor(profile, mode, challenge) {
     const url = new URL('index.html', location.href);
     const ui = new URLSearchParams(location.search).get('ui');
@@ -256,18 +287,20 @@ export function mountChallengeSetup(root) {
     say('正在从服务端获取今日题目…');
     try {
       const day = dayKeyNow();
-      if (dailyRun?.result && !dailyRun.submitted) {
+      if (dailyRun?.issueDay === day && dailyRun.result && !dailyRun.submitted) {
         const release = await acquireDailyRun(dailySid, day);
         try {
           const run = await getDailyRun(dailySid, day);
+          if (!run?.result || run.submitted) { await reload(); return; }
           const { score } = await submitDailyScore({ ...run.result, attemptId: run.attemptId, trades: run.account.trades });
           run.result = { ...run.result, ...score, at: run.result.at, uploaded: !!score.rankable, submitError: null };
           run.submitted = true;
           await saveDailyRun(dailySid, run);
           await saveChallengeResult(kvGet, kvSet, run.result);
-          await load(++version);
-          void loadLeaderboard();
-          say(score.rankable ? '成绩已上榜。' : '成绩已确认，本局未达到排名条件。');
+          if (isCurrent(attempt)) {
+            await reload();
+            if (dayKeyNow() === day) say(score.rankable ? '成绩已上榜。' : '成绩已确认，本局未达到排名条件。');
+          }
         } finally { await release(); }
         return;
       }
@@ -280,6 +313,7 @@ export function mountChallengeSetup(root) {
       launchEditor(profile, 'daily', challenge);
     } catch (error) {
       if (isCurrent(attempt)) {
+        if (dayKeyNow() !== dailyIssueDay) { void refreshIssueDay(); return; }
         if (error?.code === 'daily_already_played') dailyPlayed = true;
         say(error.message || String(error), true);
         setEnabled(true);
@@ -288,6 +322,7 @@ export function mountChallengeSetup(root) {
   }
 
   async function launch(mode) {
+    if (mode === 'daily' && dayKeyNow() !== dailyIssueDay) await refreshIssueDay();
     if (mode === 'daily' && offlineMode) { say('纯离线本地模式不可用每日一题，联网登录账号后可用。', true); return; }
     if (mode === 'daily') {
       if (dailyButton.disabled || dailyPlayed) { say('今日挑战已挑战过，明天再来。', true); return; }
@@ -315,7 +350,12 @@ export function mountChallengeSetup(root) {
       if (isCurrent(attempt)) { say(error.message, true); setEnabled(true); }
     }
   }
-  window.addEventListener('pagehide', () => { version++; });
-  window.addEventListener('pageshow', event => { if (event.persisted) load(++version); });
-  void load(++version).then(() => { if (!offlineMode) void loadLeaderboard('day'); });
+  window.addEventListener('pagehide', () => { version++; clearTimeout(dayRefreshTimer); });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && !refreshIssueDay()) void reload();
+  });
+  window.addEventListener('focus', () => { void refreshIssueDay(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshIssueDay(); });
+  void refreshIssueDay();
+  void reload();
 }

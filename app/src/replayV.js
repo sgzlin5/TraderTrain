@@ -87,7 +87,12 @@ export class ReplayV {
     c.on('replay:tick', ({ cursorTime, index }) => {
       const arr = this._tickMap?.get(cursorTime);
       const b = arr?.[index];
-      if (b) { this.cursor = b.timestamp; if (!this._seeking) this.onTick(b, b); this._renderFrom(cursorTime, index, arr); }
+      if (b) {
+        this.cursor = b.timestamp;
+        // 预烤 tick 只还原已揭示行情，不能作为新的分钟成交数据。
+        if (!this._seeking && !b.renderOnly) this.onTick(b, b);
+        this._renderFrom(cursorTime, index, arr);
+      }
       this.emit();
     });
     // 桶完成（最后一个 tick 收敛）：渲染态 = store 里的完整桶
@@ -138,6 +143,7 @@ export class ReplayV {
           if (pre.length) {
             const synth = {
               timestamp: pre[pre.length - 1].timestamp,   // 游标语义 = 预烤到的最后一根 1m
+              renderOnly: true,
               open: pre[0].open,
               high: Math.max(...pre.map(b => b.high)),
               low: Math.min(...pre.map(b => b.low)),
@@ -334,16 +340,25 @@ export class ReplayV {
         return 'revealed';
       }
     }
-    try { r.stop(); } catch {}                                      // 同 setStart：先退出再重建
-    try { await this.app.seek(this.cursor); }
-    catch { return false; }
-    this.app.replayParked = false;
-    await r.start({ from: this._fromFor(this.cursor) });
-    this._rendered = null;
-    this._tickMap = new Map();
-    this._bindTicks();
-    await this._prebake();
-    return true;
+    const cursor = this.cursor;
+    const wasSeeking = this._seeking;
+    this._seeking = true;
+    this._startTs = cursor;
+    try {
+      try { r.stop(); } catch {} // 同 setStart：先退出再重建
+      try { await this.app.seek(cursor); }
+      catch { return false; }
+      this.app.replayParked = false;
+      await r.start({ from: this._fromFor(cursor) });
+      this._rendered = null;
+      this._tickMap = new Map();
+      this._bindTicks();
+      await this._prebake();
+      this.cursor = cursor;
+      return true;
+    } finally {
+      this._seeking = wasSeeking;
+    }
   }
 
   /** Reveal one committed 1m exam bar on a >1m chart without disclosing later bars.

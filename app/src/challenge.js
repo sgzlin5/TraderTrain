@@ -37,6 +37,11 @@ export function rngFrom(seed) {
 
 export const dayKeyNow = (ts = Date.now()) => pfEasternTime(ts).day;
 
+export function dailyChallengeClock(now = Date.now()) {
+  const issueDay = dayKeyNow(now);
+  return { issueDay, nextResetAt: etAt(addDays(issueDay, 1), 0) };
+}
+
 /**
  * 出题：在档案覆盖范围内按种子挑一天（同一 day+symbol 永远同一天），
  * 落到 09:30 ET；挑不到行情就往后顺延，最多 14 天。
