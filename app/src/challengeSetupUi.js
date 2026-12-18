@@ -14,7 +14,7 @@ export const CHALLENGE_LAUNCH_ERROR = 'tt:challenge-launch-error';
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
 
 export function mountChallengeSetup(root) {
-  document.getElementById('setupIntro').textContent = `纽约时间 ${CHALLENGE_OPEN} 开始，${CHALLENGE_CLOSE} 结算。开仓必须带止损。`;
+  document.getElementById('setupIntro').textContent = `每日题北京时间 00:00 换题。历史行情时段为纽约时间 ${CHALLENGE_OPEN}–${CHALLENGE_CLOSE}，开仓必须带止损。`;
   root.innerHTML = `<div class="db-challenge-rows">
     <section class="db-challenge-row" aria-labelledby="dbChallengeDailyTitle">
       <div class="db-challenge-summary">
@@ -215,7 +215,7 @@ export function mountChallengeSetup(root) {
       if (attempt !== lbAttempt) return;
       const entries = data.entries || [];
       if (scope === 'day') {
-        lbNote.textContent = `${data.issueDay || dayKeyNow()} · 今日题 R 值（在线结算，同日首次有效）`;
+        lbNote.textContent = `${data.issueDay || dayKeyNow()}（北京时间） · 今日题 R 值（在线结算，同日首次有效）`;
       } else if (scope === 'week') {
         lbNote.textContent = `${data.weekStart || ''} ~ ${data.weekEnd || ''} · 累计 R（至少 ${data.minGames || 3} 局）`;
       } else {
@@ -260,9 +260,9 @@ export function mountChallengeSetup(root) {
   function refreshIssueDay() {
     const clock = dailyChallengeClock();
     const reset = new Date(clock.nextResetAt).toLocaleString('zh-CN', {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
     });
-    $('dbDailyIssueClock').textContent = `当前题目：${clock.issueDay}（纽约日期） · 每日纽约 00:00 换题 · 下次刷新 ${reset}（本机时间）`;
+    $('dbDailyIssueClock').textContent = `当前题目：${clock.issueDay}（北京时间） · 每日北京 00:00 换题 · 下次刷新 ${reset}（北京时间）`;
     clearTimeout(dayRefreshTimer);
     dayRefreshTimer = setTimeout(refreshIssueDay, Math.max(100, clock.nextResetAt - Date.now() + 100));
     if (clock.issueDay === dailyIssueDay) return;

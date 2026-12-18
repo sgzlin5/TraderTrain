@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -198,13 +199,14 @@ class AuthServiceTests(unittest.TestCase):
         cal_path = os.path.join(self.tmp.name, "cal.json")
         with open(cal_path, "w", encoding="utf-8") as f:
             json.dump(cal, f)
+        self.clock[0] = int(datetime(2026, 12, 17, 15, 59, 59, tzinfo=timezone.utc).timestamp())
         svc = auth.AuthService(self.db, self.key, now_fn=lambda: self.clock[0],
                                calendar_path=cal_path, rng=random.Random(7), require_email_code=False)
         out1 = svc.get_daily_question()
         out2 = svc.get_daily_question()
         q = out1["question"]
         self.assertEqual(q, out2["question"])
-        self.assertEqual(q["issueDay"], auth.et_day_of(self.clock[0]))
+        self.assertEqual(q["issueDay"], "2026-12-17")
         self.assertEqual(q["symbol"], "ES")
         self.assertEqual(q["profileId"], "ES-1m")
         self.assertIn(q["tradeDay"], ("2026-01-05", "2026-06-01"))
@@ -217,11 +219,13 @@ class AuthServiceTests(unittest.TestCase):
         with db_session(svc) as conn:
             n = conn.execute("SELECT COUNT(*) FROM daily_questions").fetchone()[0]
         self.assertEqual(n, 1)
-        # 第二天生成新题
-        self.clock[0] += DAY
+        # 北京时间 00:00 生成新题，此时纽约仍为同一天。
+        self.clock[0] += 1
         q2 = svc.get_daily_question()["question"]
-        self.assertEqual(q2["issueDay"], auth.et_day_of(self.clock[0]))
+        self.assertEqual(q2["issueDay"], "2026-12-18")
+        self.assertEqual(auth.et_day_of(self.clock[0]), "2026-12-17")
         self.assertNotEqual(q2["issueDay"], q["issueDay"])
+        self.assertEqual(svc.get_daily_question(self.clock[0] - 1)["question"], q)
 
     def test_daily_attempt_once_per_day(self):
         cal = {
@@ -232,7 +236,7 @@ class AuthServiceTests(unittest.TestCase):
         cal_path = os.path.join(self.tmp.name, "cal_attempt.json")
         with open(cal_path, "w", encoding="utf-8") as f:
             json.dump(cal, f)
-        self.clock[0] = 1780320600
+        self.clock[0] = int(datetime(2026, 5, 31, 15, 59, 59, tzinfo=timezone.utc).timestamp())
         svc = auth.AuthService(self.db, self.key, now_fn=lambda: self.clock[0],
                                calendar_path=cal_path, rng=random.Random(1), require_email_code=False)
         a = svc.register("attempta@example.com", "password123", "", self.fp1)
@@ -240,7 +244,8 @@ class AuthServiceTests(unittest.TestCase):
         sid_a, sid_b = a["user"]["sid"], b["user"]["sid"]
         status = svc.get_daily_status(sid_a)
         self.assertFalse(status["attempted"])
-        self.assertEqual(status["issueDay"], auth.et_day_of(self.clock[0]))
+        self.assertEqual(status["issueDay"], "2026-05-31")
+        self.assertEqual(svc.get_leaderboard("week")["weekStart"], "2026-05-25")
         claim = svc.claim_daily_attempt(sid_a)
         self.assertTrue(claim["attempted"])
         self.assertTrue(svc.get_daily_status(sid_a)["attempted"])
@@ -250,8 +255,10 @@ class AuthServiceTests(unittest.TestCase):
         # 其他用户不受影响
         self.assertFalse(svc.get_daily_status(sid_b)["attempted"])
         self.assertTrue(svc.claim_daily_attempt(sid_b)["attempted"])
-        # 次日可再次挑战
-        self.clock[0] += DAY
+        # 北京时间周一 00:00 同时刷新题目、领取资格和周榜。
+        self.clock[0] += 1
+        self.assertEqual(svc.get_daily_status(sid_a)["issueDay"], "2026-06-01")
+        self.assertEqual(svc.get_leaderboard("week")["weekStart"], "2026-06-01")
         self.assertFalse(svc.get_daily_status(sid_a)["attempted"])
         self.assertTrue(svc.claim_daily_attempt(sid_a)["attempted"])
         # 测试解锁文件存在时可重复挑战
@@ -284,7 +291,7 @@ class AuthServiceTests(unittest.TestCase):
         cal_path = os.path.join(self.tmp.name, "cal_lb.json")
         with open(cal_path, "w", encoding="utf-8") as f:
             json.dump(cal, f)
-        self.clock[0] = 1780320600  # 2026-06-01 11:30 UTC / 07:30 ET
+        self.clock[0] = int(datetime(2026, 6, 1, 15, 59, 59, tzinfo=timezone.utc).timestamp())
         svc = auth.AuthService(self.db, self.key, now_fn=lambda: self.clock[0],
                                calendar_path=cal_path, rng=random.Random(1), require_email_code=False, daily_data_dir=data_dir)
         a = svc.register("lba@example.com", "password123", "", self.fp1, nickname="阿丽")
@@ -332,9 +339,17 @@ class AuthServiceTests(unittest.TestCase):
         self.assertTrue(board["entries"][0]["isMe"])
         self.assertNotIn("@", board["entries"][1]["nickname"])
         # 跨 3 个交易日累计 R（周/总榜至少 3 局）
-        for i in (3, 1):
-            self.clock[0] += DAY
+        for i, advance in ((3, 1), (1, DAY)):
+            self.clock[0] += advance
             q2 = svc.get_daily_question()["question"]
+            if advance == 1:
+                self.assertEqual(q2["issueDay"], "2026-06-02")
+                self.assertFalse(svc.get_daily_status(sid)["attempted"])
+                self.assertEqual(svc.get_leaderboard("day")["entries"], [])
+                self.assertEqual(len(svc.get_leaderboard("day", day=day)["entries"]), 2)
+                with self.assertRaises(auth.AuthError) as ctx:
+                    svc.submit_score(a["lease"], self.fp1, base)
+                self.assertEqual(ctx.exception.code, "issue_day_mismatch")
             svc.claim_daily_attempt(sid, attempt_id=token)
             svc.submit_score(a["lease"], self.fp1, {**base, "issueDay": q2["issueDay"], "trades": [trade(i)]})
         total = svc.get_leaderboard("total", me_sid=a["user"]["sid"])
@@ -342,7 +357,7 @@ class AuthServiceTests(unittest.TestCase):
         self.assertEqual(total["entries"][0]["nickname"], "阿丽")
         self.assertEqual(total["entries"][0]["games"], 3)
         self.assertEqual(total["entries"][0]["r"], 6.0)  # 2 + 3 + 1
-        week = svc.get_leaderboard("week", day=auth.et_day_of(self.clock[0]))
+        week = svc.get_leaderboard("week")
         self.assertEqual(week["minGames"], 3)
         self.assertEqual([e["nickname"] for e in week["entries"]], ["阿丽"])
         with self.assertRaises(auth.AuthError):
@@ -869,7 +884,7 @@ class ProxyIntegrationTests(unittest.TestCase):
         q = o["question"]
         self.assertIn(q["symbol"], ("ES", "NQ", "GC"))
         self.assertEqual(q["profileId"], q["symbol"] + "-1m")
-        self.assertEqual(q["issueDay"], auth.et_day_of(int(time.time())))
+        self.assertEqual(q["issueDay"], auth.beijing_day_of(int(time.time())))
         self.assertEqual(len(q["dataSha"]), 64)
         self.assertEqual(len(q["snapshotId"]), 64)
         self.assertGreater(q["endTs"], q["startTs"])
