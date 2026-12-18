@@ -27,6 +27,49 @@ test('rebuilding a forming candle does not execute the same minute again', async
   assert.equal(replay._rendered.close, 100);
 });
 
+test('extending a higher timeframe does not fill an order using already revealed aggregate prices', async () => {
+  const first = { timestamp: 300000, open: 100, high: 110, low: 90, close: 106 };
+  const current = { timestamp: 360000, open: 106, high: 107, low: 105, close: 106 };
+  const next = { timestamp: 420000, open: 103, high: 104, low: 99, close: 101 };
+  const sim = new TradeSim();
+  const order = sim.placeLimit('long', 100, first, { sl: 85, qty: 1 });
+  sim.onBar(current);
+  assert.equal(order.done, false);
+
+  const handlers = new Map();
+  let tickSource;
+  const engine = {
+    state: { active: true, remaining: 0 },
+    stop() { this.state.active = false; },
+    async start() { this.state.active = true; },
+    setTicks(fn) { tickSource = fn; },
+    stepUpdate() {
+      void tickSource({ time: first.timestamp }, { end: 600000 }).then(() => {
+        handlers.get('replay:tick')({ cursorTime: first.timestamp, index: 0 });
+      });
+      return true;
+    },
+  };
+  const app = {
+    profile: { last: 900000 }, periodKey: '5m',
+    chart: { replay: engine, on: (name, fn) => handlers.set(name, fn) },
+    source: { nextBars: async () => [first, current, next], prevBar: async () => current },
+    seek: async () => {},
+  };
+  const replay = new ReplayV(app, { onTick: tick => sim.onBar(tick) });
+  replay.cursor = current.timestamp;
+  replay._startTs = first.timestamp - 300000;
+  assert.equal(await replay._extendIfNeeded(), true);
+  assert.equal(replay._rendered.low, first.low);
+  assert.equal(order.done, false, 'The aggregate low was observed before the order was placed');
+  handlers.get('replay:tick')({ cursorTime: first.timestamp, index: 0 });
+  assert.equal(order.done, false, 'A render-only tick must never match an order');
+  handlers.get('replay:tick')({ cursorTime: first.timestamp, index: 1 });
+  assert.equal(order.done, true);
+  assert.equal(sim.pos.openTs, next.timestamp);
+  assert.equal(sim.pos.entry, 100);
+});
+
 test('rewinding with no at-time account snapshot forks an empty session before seek', async () => {
   const t = new TradeSim();
   const old = { id: 'old', symbol: 'XAUUSD', trades: [], shots: [], name: 'old' };
