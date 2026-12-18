@@ -8,17 +8,29 @@
 - 本模块只做网络与租约保存；密码不在本地存储、不写日志。
 """
 import json
+import http.client
+import logging
 import os
+import random
+import socket
 import ssl
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from email.utils import parsedate_to_datetime
 
 import license_gate as lg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFRESH_WINDOW_SECONDS = 2 * 86400
 REFRESH_GRACE_SECONDS = 7 * 86400
+MAX_ATTEMPTS = 3
+RETRYABLE_HTTP = {408, 502, 503, 504}
+LOG = logging.getLogger("tradertrain.cloud")
+_route_lock = threading.Lock()
+_preferred_routes = {}
 
 
 class CloudError(Exception):
@@ -71,7 +83,159 @@ def _ssl_context(cfg):
     return ctx
 
 
-def request(method, path, body=None, cfg=None, timeout=None, headers=None):
+class _ConnectFailure(OSError):
+    """TCP、代理 CONNECT 或 TLS 握手失败，此时业务请求尚未发送。"""
+    def __init__(self, cause):
+        super().__init__(type(cause).__name__)
+        self.cause = cause
+
+
+class _ConnectPhase:
+    def connect(self):
+        try:
+            return super().connect()
+        except (OSError, http.client.HTTPException) as exc:
+            raise _ConnectFailure(exc) from exc
+
+
+class _HTTPConnection(_ConnectPhase, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPSConnection(_ConnectPhase, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConnection, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConnection, req, context=self._context)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # 避免重定向后重发业务请求或把认证头发送给其他主机
+
+
+def _routes(url):
+    parsed = urllib.parse.urlsplit(url)
+    origin = (parsed.scheme, parsed.hostname, parsed.port)
+    proxies = urllib.request.getproxies()
+    routes = [("direct", {})]
+    if proxies.get(parsed.scheme) and not urllib.request.proxy_bypass(parsed.netloc):
+        routes.append(("system-proxy", proxies))
+    with _route_lock:
+        preferred, expires = _preferred_routes.get(origin, (None, 0))
+    if expires > time.monotonic() and preferred == "system-proxy" and len(routes) == 2:
+        routes.reverse()
+    return origin, routes
+
+
+def _remember_route(origin, route):
+    with _route_lock:
+        previous = _preferred_routes.get(origin, (None, 0))[0]
+        _preferred_routes[origin] = (route, time.monotonic() + 600)
+    if route != previous:
+        LOG.info("cloud route=%s host=%s", route, origin[1])
+
+
+def _network_cause(exc):
+    cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    before_send = isinstance(cause, _ConnectFailure)
+    return (cause.cause if before_send else cause), before_send
+
+
+def _error_kind(cause):
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return "certificate_verification"
+    if isinstance(cause, ssl.SSLError):
+        return "tls"
+    if isinstance(cause, socket.gaierror):
+        return "dns"
+    if isinstance(cause, TimeoutError):
+        return "timeout"
+    if isinstance(cause, ConnectionError):
+        return "connection"
+    if isinstance(cause, http.client.HTTPException):
+        return "http_transport"
+    if isinstance(cause, OSError) and str(cause).startswith("Tunnel connection failed:"):
+        return "proxy_tunnel"
+    return "network"
+
+
+def _retry_after(headers):
+    value = headers.get("Retry-After") if headers else None
+    if not value:
+        return 0.0
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        try:
+            return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+
+
+def exchange(req, cfg, timeout, consume, *, retry_safe=False):
+    """执行请求，并把安全重试策略统一用于认证、挑战和更新下载。"""
+    origin, routes = _routes(req.full_url)
+    context = _ssl_context(cfg) if origin[0] == "https" else None
+    path = urllib.parse.urlsplit(req.full_url).path
+    for attempt in range(MAX_ATTEMPTS):
+        route, proxies = routes[attempt % len(routes)]
+        handlers = [urllib.request.ProxyHandler(proxies), _HTTPHandler(), _NoRedirect()]
+        if context is not None:
+            handlers.append(_HTTPSHandler(context=context))
+        opener = urllib.request.build_opener(*handlers)
+        # ProxyHandler 会修改 Request 的 host/selector，下一次必须使用新对象。
+        current = urllib.request.Request(req.full_url, data=req.data, headers=dict(req.header_items()),
+                                         method=req.get_method(), origin_req_host=req.origin_req_host,
+                                         unverifiable=req.unverifiable)
+        started = time.monotonic()
+        phase = "request"
+        retry_after = 0.0
+        try:
+            with opener.open(current, timeout=timeout) as response:
+                phase = "response"
+                result = consume(response)
+            _remember_route(origin, route)
+            return result, route
+        except urllib.error.HTTPError as exc:
+            retry_after = _retry_after(exc.headers)
+            retry = retry_safe and exc.code in RETRYABLE_HTTP and retry_after <= 4
+            LOG.warning("cloud HTTP method=%s path=%s route=%s attempt=%d status=%d elapsed_ms=%d",
+                        req.get_method(), path, route, attempt + 1, exc.code,
+                        (time.monotonic() - started) * 1000)
+            if not retry or attempt + 1 == MAX_ATTEMPTS:
+                if exc.code not in RETRYABLE_HTTP and exc.code != 407:
+                    _remember_route(origin, route)
+                raise
+            exc.close()
+        except (OSError, http.client.HTTPException) as exc:
+            cause, before_send = _network_cause(exc)
+            kind = _error_kind(cause)
+            # 业务响应已开始时，普通文件 I/O 错误不应被当成网络错误重试。
+            if phase == "response" and kind == "network" and not isinstance(exc, urllib.error.URLError):
+                raise
+            LOG.warning("cloud transport method=%s path=%s route=%s attempt=%d phase=%s kind=%s "
+                        "type=%s errno=%s tls_reason=%s verify_code=%s elapsed_ms=%d",
+                        req.get_method(), path, route, attempt + 1,
+                        "connect" if before_send else phase, kind, type(cause).__name__,
+                        getattr(cause, "errno", None), getattr(cause, "reason", None) if isinstance(cause, ssl.SSLError) else None,
+                        getattr(cause, "verify_code", None),
+                        (time.monotonic() - started) * 1000)
+            retry = kind != "certificate_verification" and (before_send or retry_safe)
+            if not retry or attempt + 1 == MAX_ATTEMPTS:
+                raise
+        delay = min(4.0, 0.4 * (2 ** attempt) + random.uniform(0, 0.2))
+        time.sleep(max(delay, retry_after))
+
+
+def request(method, path, body=None, cfg=None, timeout=None, headers=None, *, retry_safe=False, details=None):
     cfg = cfg or load_config()
     base = str(cfg.get("baseUrl") or "").strip()
     if not base:
@@ -86,14 +250,10 @@ def request(method, path, body=None, cfg=None, timeout=None, headers=None):
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
     timeout = float(timeout if timeout is not None else cfg.get("timeout") or 5)
     try:
-        if url.startswith("https://"):
-            opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_context(cfg)))
-            resp = opener.open(req, timeout=timeout)
-        else:
-            resp = urllib.request.urlopen(req, timeout=timeout)
-        with resp:
-            raw = resp.read()
-            status = resp.status
+        raw, route = exchange(req, cfg, timeout, lambda resp: resp.read(),
+                              retry_safe=retry_safe or method.upper() in ("GET", "HEAD"))
+        if details is not None:
+            details["route"] = route
     except urllib.error.HTTPError as e:
         raw = b""
         try:
@@ -115,8 +275,18 @@ def request(method, path, body=None, cfg=None, timeout=None, headers=None):
         raise CloudError(e.code, code or "request_failed", msg or f"认证服务器返回 HTTP {e.code}")
     except CloudError:
         raise
-    except Exception:
-        raise CloudError(502, "cloud_unreachable", "无法连接认证服务器，请检查网络后重试")
+    except Exception as exc:
+        cause, _ = _network_cause(exc)
+        kind = _error_kind(cause)
+        message = {"certificate_verification": "认证服务器证书校验失败，请检查系统时间与证书配置",
+                   "tls": "认证服务器 TLS 握手失败，请检查网络或代理后重试",
+                   "proxy_tunnel": "系统代理无法建立服务器连接，请检查代理后重试",
+                   "dns": "无法解析认证服务器地址，请检查网络后重试",
+                   "timeout": "认证服务器连接或响应超时，请稍后重试"}.get(
+                       kind, "无法连接认证服务器，请检查网络后重试")
+        if details is not None:
+            details["errorKind"] = kind
+        raise CloudError(502, "cloud_unreachable", message) from exc
     try:
         obj = json.loads(raw.decode("utf-8")) if raw else {}
     except Exception:
@@ -160,13 +330,14 @@ def set_avatar(lease, avatar, fp, cfg=None):
                    {"lease": lease, "fp": fp, "avatar": avatar}, cfg=cfg)
 
 
-def accept_lease(home, code, fp=None, now=None):
+def accept_lease(home, code, fp=None, now=None, expected_code=None):
     """校验服务器返回的租约（kid/签名/指纹/到期）并写入 home/license.json。"""
     fp = fp or lg.fingerprint_code()
     res = lg.verify_code(code, expect_fp=fp, now=now)
     if not res["ok"]:
         raise CloudError(502, "bad_lease", f"服务器返回的租约校验失败：{res['message']}")
-    lg.save_license_code(home, code.strip())
+    if not lg.save_license_code(home, code.strip(), expected_code=expected_code):
+        raise CloudError(409, "lease_changed", "本机登录状态已变更")
     return res["payload"]
 
 
@@ -182,11 +353,13 @@ def get_daily_status(lease, cfg=None):
 
 def claim_daily_attempt(lease, attempt, cfg=None):
     return request("POST", "/api/cloud/daily-start", attempt, cfg=cfg,
-                   headers={"Authorization": f"Bearer {lease}"})
+                   headers={"Authorization": f"Bearer {lease}"},
+                   retry_safe=isinstance(attempt, dict) and all(attempt.get(k) for k in ("attemptId", "issueDay", "questionVersion")))
 
 
 def submit_score(lease, fp, score, cfg=None):
-    return request("POST", "/api/scores", {"lease": lease, "fp": fp, "score": score}, cfg=cfg)
+    return request("POST", "/api/scores", {"lease": lease, "fp": fp, "score": score}, cfg=cfg,
+                   retry_safe=isinstance(score, dict) and all(score.get(k) for k in ("attemptId", "issueDay", "questionVersion")))
 
 
 def get_leaderboard(lease, scope="day", day=None, cfg=None):
@@ -196,6 +369,17 @@ def get_leaderboard(lease, scope="day", day=None, cfg=None):
         q["day"] = day
     return request("GET", "/api/leaderboard?" + urlencode(q), cfg=cfg,
                    headers={"Authorization": f"Bearer {lease}"})
+
+
+def can_refresh_expired_lease(code, fp, now=None):
+    now = int(time.time() if now is None else now)
+    res = lg.verify_code(code, expect_fp=fp, now=now, check_exp=False)
+    if not res["ok"] or lg.is_offline_payload(res["payload"]):
+        return False
+    payload = res["payload"]
+    exp = int(payload.get("exp") or 0)
+    account_exp = int(payload.get("aexp") or 0)
+    return exp <= now < exp + REFRESH_GRACE_SECONDS and (not account_exp or account_exp > now)
 
 
 def maybe_refresh_lease(home, now=None, force=False, cfg=None, fp=None):
@@ -218,9 +402,68 @@ def maybe_refresh_lease(home, now=None, force=False, cfg=None, fp=None):
             return False  # 超出续期宽限，必须重新登录
     try:
         out = refresh(code, fp, cfg=cfg)
-        if lg.load_license_code(home) != code:
-            return False
-        accept_lease(home, out.get("lease") or "", fp=fp, now=now)
+        accept_lease(home, out.get("lease") or "", fp=fp, now=now, expected_code=code)
         return True
-    except Exception:
+    except CloudError as exc:
+        LOG.warning("lease refresh failed code=%s status=%d", exc.code, exc.status)
         return False
+    except Exception as exc:
+        LOG.warning("lease refresh failed type=%s", type(exc).__name__)
+        return False
+
+
+class CloudHealthMonitor:
+    """后台探测云端状态，本地接口可直接读取最近一次结果。"""
+    def __init__(self, home):
+        self.home = home
+        self._lock = threading.Lock()
+        self._status = {"status": "unknown", "checkedAt": None, "latencyMs": None,
+                        "route": None, "consecutiveFailures": 0, "error": None}
+
+    def snapshot(self):
+        with self._lock:
+            return dict(self._status)
+
+    def check_once(self):
+        cfg = load_config()
+        license_status = lg.current_status(self.home)
+        started = time.monotonic()
+        details = {}
+        error = None
+        if license_status["licensed"] and lg.is_offline_payload(license_status["payload"]):
+            status = "offline"
+        elif not str(cfg.get("baseUrl") or "").strip():
+            status = "unconfigured"
+        else:
+            try:
+                health = request("GET", "/api/health", cfg=cfg, details=details)
+                if health.get("app") != "TraderTrainCloud":
+                    raise CloudError(502, "bad_health_response", "服务器健康检查响应异常")
+                status = "healthy"
+            except CloudError as exc:
+                status = "unreachable" if exc.code == "cloud_unreachable" else "degraded"
+                error = details.get("errorKind") or exc.code
+        with self._lock:
+            previous = self._status["status"]
+            failures = self._status["consecutiveFailures"] + 1 if error else 0
+            self._status = {"status": status, "checkedAt": int(time.time()),
+                            "latencyMs": round((time.monotonic() - started) * 1000) if status == "healthy" else None,
+                            "route": details.get("route"), "consecutiveFailures": failures, "error": error}
+        if status != previous or error:
+            LOG.log(logging.WARNING if error else logging.INFO,
+                    "cloud health status=%s route=%s failures=%d error=%s", status, details.get("route"), failures, error)
+        return self.snapshot()
+
+    def start(self):
+        def monitor():
+            while True:
+                try:
+                    result = self.check_once()
+                    failures = result["consecutiveFailures"]
+                except Exception as exc:
+                    LOG.warning("cloud health check failed type=%s", type(exc).__name__)
+                    failures = 1
+                # 正常每分钟探测；故障时逐步降低探测频率，避免加重服务器负担。
+                time.sleep(min(300, 30 * (2 ** min(failures, 4))) if failures else 60)
+
+        threading.Thread(target=monitor, name="cloud-health", daemon=True).start()

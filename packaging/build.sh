@@ -3,13 +3,13 @@
 #   用法：
 #     bash packaging/build.sh                  # 默认：不带历史数据（清单为空），给外部测试
 #     WITH_DATA=1 bash packaging/build.sh      # 把 data/bin 一起打进包（+108 MB，本机演示用）
-#     VER=0.3.7 bash packaging/build.sh   # 显式版本须与入口 VERSION 相同
+#     VER=0.3.8 bash packaging/build.sh   # 显式版本须与入口 VERSION 相同
 set -e
 set -o pipefail
 cd "$(dirname "$0")"
 ROOT="$(cygpath -m "$(pwd)/..")"
 
-VER="${VER:-0.3.7}"
+VER="${VER:-0.3.8}"
 WITH_DATA="${WITH_DATA:-0}"
 PY="py -3.12"
 # 入口 VERSION 写在冻结的 Python 代码里，不能只改文件名/BUILD 戳。

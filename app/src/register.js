@@ -1,5 +1,6 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
+import { watchCloudHealth } from './cloudHealth.js';
 
 // 登录/注册页：账号注册、登录、租约状态展示、退出登录。
 // 所有请求走本地 serve.py（/api/auth/*），再由 Python 代理到 ECS；密码不在本地保存。
@@ -120,8 +121,8 @@ function render(status) {
     banner.textContent = '当前为开发模式：登录门控未启用，可直接进入控制台。';
   } else if (status.reason && status.reason !== 'missing') {
     banner.hidden = false;
-    banner.className = 'reg-banner error';
-    banner.textContent = reasonText(status);
+    banner.className = status.renewalPossible ? 'reg-banner warn' : 'reg-banner error';
+    banner.textContent = status.renewalPossible ? '本机租约已到期，正在后台尝试续期，也可重新登录。' : reasonText(status);
   } else if (status.cloudConfigured === false) {
     banner.hidden = false;
     banner.className = 'reg-banner error';
@@ -134,12 +135,36 @@ function render(status) {
   $('registerSubmit').disabled = false;
 }
 
+let renewalPoll;
+
+function watchExpiredLease() {
+  clearTimeout(renewalPoll);
+  async function poll() {
+    try {
+      const response = await fetch('/api/license/status', { cache: 'no-store' });
+      const status = await response.json();
+      if (response.ok && status.licensed) {
+        // 正在手动登录、注册或激活时，由用户发起的操作接管页面。
+        if (!$('loginSubmit').disabled && !$('registerSubmit').disabled && !$('offlineSubmit').disabled) {
+          render(status);
+        }
+        return;
+      }
+      if (!status.renewalPossible) return;
+    } catch { /* 本地服务暂不可用，下一次继续读取。 */ }
+    renewalPoll = setTimeout(poll, 3000);
+  }
+  renewalPoll = setTimeout(poll, 3000);
+}
+
 async function loadStatus() {
   try {
     const r = await fetch('/api/license/status', { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok || !data.ok) throw new Error(data.message || `HTTP ${r.status}`);
     render(data);
+    clearTimeout(renewalPoll);
+    if (data.renewalPossible) watchExpiredLease();
   } catch (e) {
     $('regDeviceCode').textContent = '读取失败';
     const banner = $('regBanner');
@@ -383,3 +408,4 @@ $('offlineForm').addEventListener('submit', async event => {
 });
 
 loadStatus();
+watchCloudHealth($('cloudHealth'));

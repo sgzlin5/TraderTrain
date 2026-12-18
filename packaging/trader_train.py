@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraderTrain v0.3.7 —— 单文件 exe 入口。
+"""TraderTrain v0.3.8 —— 单文件 exe 入口。
 
 做什么：
   1) 把打包进来的 app/ 铺到 %LOCALAPPDATA%\\TraderTrain\\app（可写，带 BUILD 戳做版本升级）；
@@ -33,7 +33,7 @@ try:
 except Exception:      # 没装 pythonnet / cffi 时让 pywebview 自己报错
     pass
 
-VERSION = "0.3.7"          # 与 packaging/build.sh 的 VER 一致（exe 文件名同源）
+VERSION = "0.3.8"          # 与 packaging/build.sh 的 VER 一致（exe 文件名同源）
 APP_NAME = "TraderTrain"
 PORT = int(os.environ.get("TT_PORT", "8733"))   # 仅供冒烟测试改端口；正式用 8733
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 源码运行时用
@@ -198,7 +198,8 @@ def http_ok(port, host="127.0.0.1", token=None):
     只探 /api/health，不取页面：未注册时页面会 302 到注册页，但服务本身是健康的。
     """
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=0.8) as r:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://{host}:{port}/api/health", timeout=0.8) as r:
             if r.status != 200:
                 return False
             obj = json.loads(r.read().decode("utf-8"))
@@ -258,8 +259,7 @@ def start_server(home):
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = token
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    if srv.license_enforced:
-        tt_serve.start_lease_renewal(home)
+    tt_serve.start_cloud_services(srv)
     for _ in range(80):
         if http_ok(PORT, token=token):
             log("server ready on", PORT)
@@ -275,11 +275,6 @@ def entry_page(home):
         import license_gate
         if not license_gate.enforcement_enabled():
             return "dashboard.html"
-        try:
-            import cloud_client
-            cloud_client.maybe_refresh_lease(home)
-        except Exception as e:
-            log("lease refresh failed:", repr(e))
         if not license_gate.is_licensed(home):
             return "register.html"
     except Exception as e:

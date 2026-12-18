@@ -642,9 +642,9 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception:
             cloud_configured = False
         payload = st["payload"]
-        if payload is None and license_gate.load_license_code(self._license_home()):
-            # 租约存在但无效（过期/指纹不符）：把原因对应的 payload 省去，仅返回原因
-            payload = None
+        renewal_possible = (st["enforced"] and st["reason"] == "expired" and cloud_configured and
+                            cloud_client.can_refresh_expired_lease(license_gate.load_license_code(self._license_home()),
+                                                                   st["deviceCode"]))
         offline = bool(st["licensed"] and license_gate.is_offline_payload(payload))
         aexp = int(payload.get("aexp") or 0) if payload else 0
         return {
@@ -663,6 +663,7 @@ class Handler(SimpleHTTPRequestHandler):
                       "permanent": aexp >= 253402300799} if payload and not offline else None),
             "deviceCode": st["deviceCode"],
             "cloudConfigured": cloud_configured,
+            "renewalPossible": renewal_possible,
         }
 
     def _license_gate_static(self, path):
@@ -764,6 +765,12 @@ class Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/license/status":
             return self._json(self._license_status_payload())
+
+        if path == "/api/cloud/health":
+            monitor = getattr(self.server, "cloud_health", None)
+            if self._offline_license():
+                return self._json({"ok": True, "status": "offline"})
+            return self._json({"ok": True, **(monitor.snapshot() if monitor else {"status": "unknown"})})
 
         if path.startswith("/api/") and self._license_required():
             return self._json({"ok": False, "error": "unlicensed", "needLicense": True,
@@ -1116,14 +1123,27 @@ class Handler(SimpleHTTPRequestHandler):
 
 def start_lease_renewal(home):
     def renew():
+        failures = 0
         while True:
-            time.sleep(30 * 60)
             try:
-                cloud_client.maybe_refresh_lease(home)
+                success = cloud_client.maybe_refresh_lease(home)
+                failures = 0 if success else min(failures + 1, 6)
             except Exception:
                 logging.getLogger(__name__).exception("lease refresh failed")
+                failures = min(failures + 1, 6)
+            time.sleep(min(30 * 60, 60 * (2 ** (failures - 1))) if failures else 30 * 60)
 
-    threading.Thread(target=renew, name="lease-renewal", daemon=True).start()
+    thread = threading.Thread(target=renew, name="lease-renewal", daemon=True)
+    thread.start()
+    return thread
+
+
+def start_cloud_services(srv):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    srv.cloud_health = cloud_client.CloudHealthMonitor(srv.license_home)
+    srv.cloud_health.start()
+    if srv.license_enforced:
+        start_lease_renewal(srv.license_home)
 
 
 def main():
@@ -1143,9 +1163,7 @@ def main():
         os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TraderTrain")
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = secrets.token_hex(16)
-    if srv.license_enforced:
-        cloud_client.maybe_refresh_lease(srv.license_home)
-        start_lease_renewal(srv.license_home)
+    start_cloud_services(srv)
     print(f"TraderTrain server on http://127.0.0.1:{args.port}  root={root}")
     print(f"license enforced={srv.license_enforced} home={srv.license_home}")
     try:

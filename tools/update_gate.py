@@ -8,10 +8,12 @@
 """
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
@@ -179,21 +181,10 @@ def _download_bytes(manifest, dest_path, cfg=None, progress=None):
     timeout = max(30.0, float(cfg.get("timeout") or 5))
     req = urllib.request.Request(url, headers={"User-Agent": "TraderTrain-Updater"})
     tmp = dest_path + ".part"
-    h = hashlib.sha256()
-    total = 0
-    try:
-        try:
-            if url.startswith("https://"):
-                opener = urllib.request.build_opener(
-                    urllib.request.HTTPSHandler(context=cloud_client._ssl_context(cfg)))
-                resp = opener.open(req, timeout=timeout)
-            else:
-                resp = urllib.request.urlopen(req, timeout=timeout)
-        except urllib.error.HTTPError as e:
-            raise UpdateError(502, "update_download_failed", f"下载更新包失败（HTTP {e.code}）")
-        except Exception:
-            raise UpdateError(502, "update_download_failed", "无法连接更新服务器，请检查网络后重试")
-        with resp, open(tmp, "wb") as f:
+    def consume(resp):
+        h = hashlib.sha256()
+        total = 0
+        with open(tmp, "wb") as f:
             while True:
                 chunk = resp.read(64 * 1024)
                 if not chunk:
@@ -205,9 +196,21 @@ def _download_bytes(manifest, dest_path, cfg=None, progress=None):
                 h.update(chunk)
                 if progress:
                     progress(total, manifest["size"])
+        if total < manifest["size"] and resp.headers.get("Content-Length") == str(manifest["size"]):
+            raise http.client.IncompleteRead(b"", manifest["size"] - total)
+        return total, h.hexdigest()
+
+    try:
+        try:
+            (total, digest), _ = cloud_client.exchange(req, cfg, timeout, consume, retry_safe=True)
+        except urllib.error.HTTPError as e:
+            e.close()
+            raise UpdateError(502, "update_download_failed", f"下载更新包失败（HTTP {e.code}）") from e
+        except (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError,
+                http.client.HTTPException, cloud_client.CloudError) as e:
+            raise UpdateError(502, "update_download_failed", "无法连接或读取更新服务器，请检查网络后重试") from e
         if total != manifest["size"]:
             raise UpdateError(502, "update_size_mismatch", "更新包大小与清单不一致")
-        digest = h.hexdigest()
         if digest != manifest["sha256"].lower():
             raise UpdateError(502, "update_sha_mismatch", "更新包校验失败，已丢弃")
         os.replace(tmp, dest_path)
