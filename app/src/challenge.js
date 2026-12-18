@@ -74,8 +74,9 @@ export async function makeChallenge({ profile, source, day = dayKeyNow(), symbol
 }
 
 /** Check the next undisclosed minute before advancing the chart or matching. */
-export async function challengeBoundary(source, cursor, endTs) {
+export async function challengeBoundary(source, cursor, endTs, lastTs = null) {
   if (!source?.nextBars || !Number.isFinite(cursor) || !Number.isFinite(endTs)) throw new Error('挑战回放状态无效');
+  if (Number.isFinite(lastTs) && lastTs < endTs && cursor >= lastTs) return true;
   const [next] = await source.nextBars(cursor, 1);
   if (!next || !Number.isFinite(next.timestamp) || next.timestamp <= cursor) throw new Error('挑战截止前的后续行情不可用');
   return next.timestamp >= endTs;

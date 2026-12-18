@@ -77,6 +77,14 @@ test('challenge ends before the first bar at or after the cutoff', async () => {
   await assert.rejects(challengeBoundary({ nextBars: async () => [] }, cutoff - 60000, cutoff), /不可用/);
 });
 
+test('challenge settles on its known final minute even when the source has no following bar', async () => {
+  const cutoff = Date.parse('2026-02-03T21:00:00Z');
+  const final = cutoff - 60000;
+  const source = { nextBars: async () => { throw new Error('must not read past the final minute'); } };
+  assert.equal(await challengeBoundary(source, final, cutoff, final), true);
+  await assert.rejects(challengeBoundary({ nextBars: async () => [] }, final - 60000, cutoff, final), /不可用/);
+});
+
 test('challenge guard protects entries and prevents removing or expanding a stop', () => {
   const sim = new TradeSim(); sim.setEquity(500); sim.setQty(10); sim.tradeGuard = challengeTradeGuard;
   const bar = { timestamp: 1, open: 100, high: 100, low: 100, close: 100 };

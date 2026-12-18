@@ -778,6 +778,33 @@ export function assertResumedDailyChallenge() {
   return 'PASS: daily challenge restored the same attempt, replay cursor and open position';
 }
 
+export async function advanceDailyToCutoff() {
+  const app = window.__APP__, challenge = app.challenge;
+  if (challenge.active) {
+    if (app.app.periodKey === '1m') {
+      const current = challenge.account.challengeBar;
+      const order = challenge.account.placeLimit('long', current.close - 10, current, { sl: current.close - 12, qty: 1 });
+      assert(order?.id, 'could not prepare an unfilled order for settlement');
+      await document.querySelector('#periods button[data-key="5m"]').onclick();
+      assert(app.app.periodKey === '5m', 'could not switch the daily challenge to 5m');
+    }
+    const advanced = await app.replay.step(40);
+    assert(advanced > 0 || !challenge.active, `daily challenge stopped before automatic settlement: ${JSON.stringify({
+      cursor: app.replay.cursor, through: app.replay.primary.revealedThrough,
+      lastTs: challenge.lastTs, execution: challenge.account.challengeBar?.timestamp,
+      engine: app.app.chart.replay.state, status: document.getElementById('stMsg').textContent,
+    })}`);
+  }
+  if (challenge.active) return false;
+  const account = challenge.account, last = account.trades.at(-1);
+  const closeBar = await app.replay.source.prevBar(challenge.endTs);
+  assert(!account.pos && account.readOnly && !account.orders.some(o => !o.done), 'daily cutoff left an active position or order');
+  assert(last?.why === 'challenge-close' && last.closeTs === closeBar.timestamp && last.exit === closeBar.close,
+    `daily cutoff did not settle at the final eligible minute: ${JSON.stringify({last, closeBar})}`);
+  assert(document.getElementById('replayDayRemaining').textContent === '已结算', 'daily progress did not show settlement');
+  return true;
+}
+
 export function prepareDayBacktest(kind) {
   const $ = id => document.getElementById(id);
   $('dbNewRun').click();
@@ -791,7 +818,11 @@ export function prepareDayBacktest(kind) {
   if (kind === 'session') $('newRunHourEnd').value = '09:37';
 }
 
-export function prepareContinuousBacktest() {
+export async function prepareContinuousBacktest() {
+  const { kvGet } = await import('../app/src/db.js');
+  const tabs = await kvGet('ui:tabs');
+  await kvSet('ui:tabs', tabs.map(tab => ({ ...tab, layout: '1', periods: ['1m'], symbols: ['GC-1m'], period: '1m' })));
+  await kvSet('ui:split', { key: '1', periods: ['1m'] });
   const $ = id => document.getElementById(id);
   $('dbNewRun').click();
   $('newRunName').value = '连续回放归档测试';
@@ -799,6 +830,25 @@ export function prepareContinuousBacktest() {
   $('newRunSymbol').dispatchEvent(new Event('change'));
   $('newRunMode').value = 'continuous';
   $('newRunMode').dispatchEvent(new Event('change'));
+}
+
+export async function assertLegacyChallengeCutoffRestoresSession() {
+  const app = window.__APP__;
+  assert(app.replayMode && app.workspace.cells.length === 1 && app.app.periodKey === '1m' && !app.trade.pos,
+    'ordinary fixture is not ready for a challenge');
+  const previous = { account: app.trade, cursor: app.replay.cursor, cutoff: app.app.replayEndTs };
+  document.getElementById('chRandom').click();
+  await waitFor(() => app.challenge?.active || !app._challengeStarting, 'open challenge from ordinary replay');
+  assert(app.challenge?.active, `ordinary challenge could not start: ${document.getElementById('chStatus').textContent}`);
+  const challenge = app.challenge, bar = challenge.account.challengeBar;
+  assert(challenge.account.openMarket('long', bar.close, bar, { sl: bar.close - 2 }).ok, 'challenge entry failed');
+  challenge.endTs = bar.timestamp + 60000;
+  challenge.lastTs = bar.timestamp;
+  await app.replay.step(1);
+  assert(!challenge.active && challenge.account.trades.at(-1)?.why === 'challenge-close', 'challenge did not settle at cutoff');
+  assert(app.trade === previous.account && app.replay.cursor === previous.cursor && app.app.replayEndTs === previous.cutoff,
+    'challenge settlement did not restore the previous account, cursor and coverage');
+  return 'PASS: automatic challenge settlement restores the ordinary replay and its original data range';
 }
 
 export async function prepareContinuousArchive() {

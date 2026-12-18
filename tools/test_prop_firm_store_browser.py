@@ -397,7 +397,10 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             await wait_dashboard_flow("document.getElementById('dbChallengeDailyStart')?.textContent === '继续今天这局'")
             await click_and_wait('#dbChallengeDailyStart', challenge_ready)
             print(await evaluate(2085, f"import('{module}').then(m => m.assertResumedDailyChallenge())"))
-            await evaluate(2086, "document.getElementById('replayDayFinish').onclick()")
+            for step in range(20):
+                if await evaluate(6000 + step, f"import('{module}').then(m => m.advanceDailyToCutoff())"): break
+            else: raise RuntimeError('Daily challenge did not automatically settle at cutoff')
+            print('PASS: daily challenge automatically closes and settles at the final minute without revealing the cutoff candle')
             await click_and_wait('#wsHome', home)
             await click_and_wait('#dbGoChallenge', challenge)
             await wait_dashboard_flow("document.getElementById('dbChallengeDailyStart')?.textContent === '重试提交成绩'")
@@ -440,6 +443,7 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
                 await click_and_wait('#wsHome', home)
             await evaluate(214, f"import('{module}').then(m => m.prepareContinuousBacktest())")
             await click_and_wait('#newRunSubmit', "Boolean(window.__UI_READY__ && document.getElementById('wsEndSession')?.getClientRects().length)")
+            print(await evaluate(2141, f"import('{module}').then(m => m.assertLegacyChallengeCutoffRestoresSession())"))
             await evaluate(215, f"import('{module}').then(m => m.prepareContinuousArchive())")
             await click_and_wait('#wsEndSession', "document.getElementById('wsEndSession')?.textContent === '已归档'")
             print(await evaluate(216, f"import('{module}').then(m => m.assertContinuousArchived())"))
