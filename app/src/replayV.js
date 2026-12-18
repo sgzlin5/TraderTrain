@@ -19,7 +19,7 @@ const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.lo
  * - onTick(bar1m) 每 1m 步触发一次（交易撮合/状态栏依赖它，bar 为 klinecharts 形状）。
  */
 export class ReplayV {
-  constructor(app, { onTick, onState, canAdvance, beforeAdvance, controlledAdvance } = {}) {
+  constructor(app, { onTick, onState, canAdvance, beforeAdvance, controlledAdvance, minuteCutoff } = {}) {
     this.app = app;
     this.source = app.source;
     this.cursor = app.profile.last;
@@ -31,6 +31,7 @@ export class ReplayV {
     this.canAdvance = canAdvance || (() => true);
     this.beforeAdvance = beforeAdvance || null;
     this.controlledAdvance = controlledAdvance || null;
+    this.minuteCutoff = minuteCutoff || (() => null);
     this._tickMap = new Map();          // bar.time → 该桶的 1m 组成（tick 源会被预取，必须按桶键控）
     this._startTs = null;               // 回放起点（起点桶的 ≤ 起点部分要折成预置 tick）
     this._rendered = null;              // 渲染态的最后一根（forming 桶 ≠ store 里的完整桶）
@@ -90,7 +91,7 @@ export class ReplayV {
       if (b) {
         this.cursor = b.timestamp;
         // 预烤 tick 只还原已揭示行情，不能作为新的分钟成交数据。
-        if (!this._seeking && !b.renderOnly) this.onTick(b, b);
+        if (!this._seeking && !this._steppingMinuteBucket && !b.renderOnly) this.onTick(b, b);
         this._renderFrom(cursorTime, index, arr);
       }
       this.emit();
@@ -278,7 +279,36 @@ export class ReplayV {
     }
   }
 
-  /** 前进 n 个 1m 步；返回实际步数（>1m 走 stepUpdate，1m 走 step；跑道耗尽自动续窗） */
+  /** 在挑战中揭示一个高周期桶，并依次撮合其中所有尚未执行的真实分钟。 */
+  async _stepMinuteBucket(engine, cutoff) {
+    const bucket = engine.state.nextTime;
+    const cursor = this.cursor;
+    if (!Number.isFinite(bucket) || !Number.isFinite(cursor)) return false;
+    const end = Math.min(bucket + this.spanMs, cutoff);
+    if (end <= cursor) return false;
+    const bars = await this.source.nextBars(cursor, Math.ceil(this.spanMs / 60_000) + 1);
+    if (!this.canAdvance() || this.cursor !== cursor || engine.state.nextTime !== bucket) return false;
+    const minutes = bars.filter(bar => bar.timestamp < end);
+    if (minutes.some(bar => bar.timestamp <= cursor || bar.timestamp < bucket) ||
+        (!minutes.length && cursor < bucket)) throw new Error('挑战的分钟行情与回放窗口不一致，请重新进入本场挑战');
+
+    // 原生 step 可能只发出最后一个 tick，或直接揭示整根聚合线。
+    // 图表完成这一桶后，按原始分钟顺序撮合所有新揭示的行情。
+    this._steppingMinuteBucket = true;
+    let revealed;
+    try { revealed = engine.step(); }
+    finally { this._steppingMinuteBucket = false; }
+    if (!revealed) return false;
+    if (this._completedBucket !== bucket) throw new Error('挑战的高周期行情未完整揭示');
+    this.cursor = cursor;
+    for (const bar of minutes) {
+      this.cursor = bar.timestamp;
+      this.onTick(bar, bar);
+    }
+    return true;
+  }
+
+  /** 前进 n 根图表 K 线；有限时段挑战在每根高周期 K 线内逐分钟撮合。 */
   async step(n = 1) {
     const r = this.app.chart?.replay;
     if (!r || !this.canAdvance()) return 0;
@@ -296,11 +326,13 @@ export class ReplayV {
       if (!this.canAdvance()) break;
       // 统一用「揭示下一根 bar」：>1m 时 stepUpdate 只推进一个 1m tick（一根 1D 要 1440 次），
       // 看起来就是按了没反应。step() 会把正在成形的桶直接收完，语义 = 旧版「前进一根」。
-      let ok = r.step();
+      const cutoff = this.minuteCutoff();
+      const step = () => this.spanMs > 60_000 && Number.isFinite(cutoff) ? this._stepMinuteBucket(r, cutoff) : r.step();
+      let ok = await step();
       if (!ok) {
         const extension = await this._extendIfNeeded();
         if (!extension) break;
-        ok = extension === 'revealed' || r.step();
+        ok = extension === 'revealed' || await step();
         if (!ok) break;
         const to = r.state.cursorTime;
         const view = this.app.chart.getVisibleRange?.();

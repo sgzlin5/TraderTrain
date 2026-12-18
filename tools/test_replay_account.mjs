@@ -70,6 +70,30 @@ test('extending a higher timeframe does not fill an order using already revealed
   assert.equal(sim.pos.entry, 100);
 });
 
+test('challenge completes a high timeframe bucket using each eligible minute exactly once', async () => {
+  const handlers = new Map(), executed = [];
+  const bars = [360000, 420000, 480000, 540000, 600000].map(bar);
+  const bucket = 300000, cutoff = 600000;
+  const engine = { state: { active: true, nextTime: bucket }, step() {
+    handlers.get('bar')({ time: bucket, open: 100, high: 100, low: 100, close: 100 });
+    handlers.get('replay:tick')({ cursorTime: bucket, index: 2 });
+    handlers.get('replay:step')({ cursorTime: bucket });
+    this.state.active = false;
+    this.state.nextTime = null;
+    handlers.get('replay:end')({ reason: 'finished' });
+    return true;
+  } };
+  const app = { profile: { last: cutoff }, periodKey: '5m', replayEndTs: cutoff,
+    source: { nextBars: async cursor => bars.filter(item => item.timestamp > cursor) },
+    chart: { replay: engine, on: (event, fn) => handlers.set(event, fn) } };
+  const replay = new ReplayV(app, { onTick: item => executed.push(item.timestamp), minuteCutoff: () => cutoff });
+  replay.cursor = 360000;
+  replay._tickMap.set(bucket, [bar(360000), bar(420000), bar(540000)]);
+  assert.equal(await replay.step(1), 1);
+  assert.deepEqual(executed, [420000, 480000, 540000]);
+  assert.equal(replay.cursor, 540000);
+});
+
 test('rewinding with no at-time account snapshot forks an empty session before seek', async () => {
   const t = new TradeSim();
   const old = { id: 'old', symbol: 'XAUUSD', trades: [], shots: [], name: 'old' };

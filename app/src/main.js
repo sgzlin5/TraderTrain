@@ -190,6 +190,7 @@ const TAB_PERIODS = ['1m', '5m', '15m', '1h'];
 function wsOptions(tabId = null) {
   return {
     replayEndTs: state._dayWindow?.endTs ?? state._standalone?.replayEndTs,
+    minuteCutoff: () => state.challenge?.active ? state.challenge.endTs : null,
     canLoadOlder: () => !state.pfController && !state._pfTransition && !state._pfSwitching,
     canSeek: (ts, opts = {}) => {
       const day = state._dayWindow;
@@ -280,7 +281,8 @@ function wsOptions(tabId = null) {
         }
         try {
           await challenge.save;
-          const ended = await challengeBoundary(state.replay.source, state.replay.cursor, challenge.endTs);
+          const ended = await challengeBoundary(state.replay.source, challenge.account.challengeBar?.timestamp ?? state.replay.cursor,
+            challenge.endTs, challenge.lastTs);
           if (challenge !== state.challenge || !challenge.active) return false;
           if (ended) { state.replay.pause(); await finishChallenge(true); return false; }
         } catch (error) {
@@ -324,7 +326,7 @@ function wsOptions(tabId = null) {
       }
       if (!advanced) return;
       if (state.challenge?.active) await state.challenge.save;
-      if (state.challenge?.active && cursor >= state.challenge.lastTs) await finishChallenge(true);
+      if (state.challenge?.active && state.challenge.account.challengeBar?.timestamp >= state.challenge.lastTs) await finishChallenge(true);
       if (state._dayWindow && state.replay.primary.revealedThrough >= state._dayWindow.lastTs) await finishDayBacktest(true);
     },
     onTick: (bar1m) => {
@@ -858,7 +860,7 @@ function renderDayProgress() {
   if (root.hidden !== hidden) root.hidden = hidden;
   if (hidden) return;
   const done = challenge ? !challenge.active : state.session?.endedAt != null;
-  const through = state.replay?.primary?.revealedThrough ?? window.startTs;
+  const through = challenge?.account.challengeBar?.timestamp ?? state.replay?.primary?.revealedThrough ?? window.startTs;
   const openTs = window.openTs ?? window.startTs;
   const elapsed = Math.max(0, through - openTs);
   const left = Math.max(0, Math.ceil((window.endTs - through) / 60_000));
@@ -2531,6 +2533,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
   if (!state.replayMode || state.app?.periodKey !== '1m' || state.workspace?.cells?.length !== 1) return refuse('请先在单图 1 分钟模式打开回放');
   if (state.trade?.readOnly || state.trade?.pos || state.trade?.orders?.some(o => !o.done)) return refuse('请使用未归档的空仓账户开始挑战');
   const profile = state.profile, replay = state.replay, trade = state.trade;
+  const previousReplayEndTs = replay?.primary?.app?.replayEndTs;
   if (!pfSymbolSupported(profile?.symbol)) return refuse('挑战仅支持 ES、NQ、GC');
   const today = dayKeyNow();
   const issueDay = prepared?.issueDay || today;
@@ -2567,6 +2570,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
         trade?.pos || trade?.orders?.some(o => !o.done)) return refuse('账户或行情已变化，请重新开始挑战');
     // 落位时才放行挑战自己的 seek。
     const cursor = run?.cursor ?? ch.startTs;
+    replay.primary.app.replayEndTs = ch.endTs;
     const ok = await replay.setStart(cursor, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!prepared });
     if (ok === false || state.app.lastBar()?.timestamp !== cursor) throw new Error('无法定位挑战回放位置');
     const contract = pfContractFor(ch.symbol, false);
@@ -2579,7 +2583,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
       if (claim.issueDay !== ch.issueDay || claim.questionVersion !== ch.questionVersion) throw new Error('每日挑战题面已变更');
     }
     account.tradeGuard = challengeTradeGuard;
-    state._challengeReturn = state._standalone ? null : { trade, cursor: previousCursor, date: $('date').value };
+    state._challengeReturn = state._standalone ? null : { trade, cursor: previousCursor, date: $('date').value, replayEndTs: previousReplayEndTs };
     const challenge = state.challenge = { ...ch, openTs: etAt(ch.day, ch.openMin), lastTs: closeBar.timestamp,
       issueDay: ch.issueDay || issueDay, mode, active: true, account, startEquity: account.equity, sid, run, release };
     account.onChange = snap => {
@@ -2592,9 +2596,11 @@ async function startChallenge(mode = 'daily', prepared = null) {
     bindTradeAccount(account);
     updateStatus(`挑战开始：${ch.day} ${ch.symbol}，09:30–16:00（纽约时间）`);
     renderChallenge();
+    if (cursor >= challenge.lastTs) await finishChallenge(true);
     return true;
   }
   catch (error) {
+    if (!state.challenge?.active && !state._standalone && replay?.primary) replay.primary.app.replayEndTs = previousReplayEndTs;
     if (!state.challenge?.active && !state._standalone && Number.isFinite(previousCursor) && replay.cursor !== previousCursor) {
       try { await replay.setStart(previousCursor, { enter: true, skipAccountNavigation: true }); } catch (restoreError) { logErr('challenge:restore', restoreError); }
     }
@@ -2626,9 +2632,18 @@ async function finishChallenge(auto = false) {
   const sim = ch.account;
   const previous = state._challengeReturn;
   try {
+    let bar = executionBar(state.app, sim);
+    if (auto && bar?.timestamp !== ch.lastTs) {
+      const finalBar = await state.replay.source.prevBar(ch.endTs);
+      if (!finalBar || bar?.timestamp !== finalBar.timestamp || bar.close !== finalBar.close) {
+        throw new Error('收盘前最后一分钟尚未完成撮合，无法自动结算');
+      }
+      bar = finalBar;
+    }
+    const settledAt = bar?.timestamp ?? state.replay.cursor;
     if (sim.pos) {
-      const bar = executionBar(state.app, sim);
-      sim.closePos(bar?.close ?? sim.pos.entry, bar, auto ? 'challenge-close' : 'manual');
+      if (!Number.isFinite(bar?.close) || !Number.isFinite(bar.timestamp) ||
+          !sim.closePos(bar.close, bar, auto ? 'challenge-close' : 'manual')) throw new Error('无法按最后一根有效分钟行情平仓');
     }
     sim.cancelOrders();
     sim.tradeGuard = null;
@@ -2639,10 +2654,15 @@ async function finishChallenge(auto = false) {
       rankable: score.rankable, uploaded: false, submitError: null, at: Date.now() };
     if (ch.run) {
       ch.run = { ...ch.run, result };
-      await checkpointChallenge(ch, state.replay.cursor);
+      await checkpointChallenge(ch, settledAt);
     }
     ch.active = false;
+    ch.score = score;
+    ch.uploaded = false;
     let submitNote = '（随机练习不上榜）';
+    ch.submitNote = ch.run ? '（成绩提交中）' : submitNote;
+    renderChallenge();
+    updateStatus(`挑战已结算${ch.submitNote}`);
     await saveChallengeResult(kvGet, kvSet, result);
     if (ch.run) {
       try {
@@ -2650,7 +2670,7 @@ async function finishChallenge(auto = false) {
         score = { ...score, ...res.score };
         result = { ...result, ...res.score, at: result.at, uploaded: !!score.rankable };
         ch.run = { ...ch.run, result, submitted: true };
-        await checkpointChallenge(ch, state.replay.cursor);
+        await checkpointChallenge(ch, settledAt);
         submitNote = result.uploaded ? '（已上榜）' : '（本局未达到排名条件）';
       } catch (error) {
         submitNote = `（成绩待提交：${error.message}，可返回挑战页面重试）`;
@@ -2663,6 +2683,7 @@ async function finishChallenge(auto = false) {
     ch.uploaded = result.uploaded;
     ch.submitNote = submitNote;
     if (previous) {
+      state.replay.primary.app.replayEndTs = previous.replayEndTs;
       const restored = await state.replay.setStart(previous.cursor, { enter: true, skipAccountNavigation: true });
       if (!restored || state.replay.cursor !== previous.cursor) throw new Error('普通回放位置暂时无法恢复，请返回控制台继续');
       $('date').value = previous.date;
@@ -2672,8 +2693,10 @@ async function finishChallenge(auto = false) {
   } catch (error) {
     updateStatus(error.message);
   } finally {
-    if (!ch.active) await ch.release?.();
-    state._challengeReturn = null;
+    if (!ch.active) {
+      await ch.release?.();
+      state._challengeReturn = null;
+    }
     state._challengeRestoring = false;
     lockPfUi(false);
     renderChallenge();
