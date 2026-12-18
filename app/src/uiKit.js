@@ -8,7 +8,7 @@ import {
 } from '../vendor/vela-ui/vela-ui.bundle.js';
 
 /** ?ui=legacy 时整套 kit 不启用，界面维持旧实现 */
-export const uiEnabled = new URLSearchParams(location.search).get('ui') !== 'legacy';
+export const uiEnabled = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ui') !== 'legacy';
 
 /** Use Vela's own palette; keep the same typeface for Chinese labels. */
 const common = {

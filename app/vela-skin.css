@@ -140,6 +140,56 @@ body[data-ui-kit="on"] .tt-trade-panel .tt-tp-btn.sell{
 body[data-ui-kit="on"] .tt-trade-panel .tt-tp-btn.buy:hover{background:color-mix(in srgb,var(--vela-up) 22%,transparent)!important}
 body[data-ui-kit="on"] .tt-trade-panel .tt-tp-btn.sell:hover{background:color-mix(in srgb,var(--vela-down) 22%,transparent)!important}
 
+/* Native Vela UI trading ticket and local account views. */
+body[data-ui-kit="on"].desk #tradePanel{width:340px;max-width:40vw;min-width:0;padding:12px;background:var(--vela-surface,#17181a);border-color:var(--vela-border)}
+body[data-ui-kit="on"] #tradePanel .panel-head{align-items:center}
+body[data-ui-kit="on"] #tradePanel .panel-head strong{font-size:14px;letter-spacing:0}
+body[data-ui-kit="on"] #tradePanel .trade-account{margin-bottom:14px;padding-bottom:14px}
+body[data-ui-kit="on"] #tradePanel .ta-grid{gap:10px 12px}
+body[data-ui-kit="on"] #tradePanel .ta-stat b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+body[data-ui-kit="on"] #tradePanel .ta-stat.ta-wide{flex-direction:row;align-items:center;justify-content:space-between}
+#nativeTradeTicket{display:grid;gap:14px;font-size:12px;color:var(--vela-fg)}
+#nativeTradeTicket[hidden],#nativeTradeTicket [hidden],#legacyTradeActions[hidden]{display:none!important}
+/* The host's older unlayered form rules must not override the kit's component states. */
+#nativeTradeTicket button[data-slot],#nativeTradeTicket input[data-slot],#tradePanel #closeTrade[data-slot]{all:revert-layer}
+#ttChip button[data-slot],#ttOrderConfirm button[data-slot]{all:revert-layer;height:20px;padding:0 5px;font-size:11px}
+#ttOrderConfirm button[data-slot]{height:24px;padding-inline:7px;font-size:12px}
+#ttChip button[data-k="sl"].on{color:var(--vela-down);background:color-mix(in srgb,var(--vela-down) 14%,transparent)}
+#ttChip button[data-k="tp"].on{color:var(--vela-up);background:color-mix(in srgb,var(--vela-up) 14%,transparent)}
+.trade-ticket{display:grid;gap:11px;min-width:0}
+.trade-ticket-header{display:flex;justify-content:space-between;align-items:center;min-width:0}
+.trade-ticket-symbol{font-size:15px;font-weight:600;letter-spacing:.1px;color:var(--vela-fg-bright);font-variant-numeric:tabular-nums}
+#tradeTicketDirection [data-slot="toggle-group-item"]{font-weight:600}
+#tradeTicketTypes [data-slot="toggle-group-item"]{font-size:12px;padding-inline:4px}
+.trade-ticket-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;min-width:0}
+.trade-ticket-fields-single{grid-template-columns:minmax(0,1fr)}
+.trade-ticket-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.trade-ticket-label{font-size:11px;color:var(--vela-fg-muted)}
+.trade-ticket-field [data-slot="number-input"]{min-width:0;width:100%}
+.trade-ticket-field [data-slot="number-input-input"]{font-variant-numeric:tabular-nums}
+.trade-ticket-buttons{display:flex;gap:7px;align-items:center;min-width:0}
+#nativeTradeTicket .trade-ticket-buttons > button[data-slot]{flex:1;min-width:0}
+.trade-ticket-notice{margin:0;font-size:11px;line-height:1.5;color:var(--vela-fg-muted)}
+.trade-ticket-notice:empty{display:none}
+.trade-ticket-notice.trade-ticket-error{color:var(--vela-down,#ff6f85)}
+.trade-ticket-ledger{display:grid;gap:10px;min-width:0;border-top:1px solid var(--vela-border);padding-top:8px}
+.trade-ticket-ledger [data-slot="tabs-list"]{width:100%}
+.trade-ticket-ledger [data-slot="tabs-trigger"]{flex:1;min-width:0;padding-inline:5px;font-size:12px}
+.trade-ticket-records{min-width:0;min-height:40px;max-height:224px;overflow:auto}
+.trade-ticket-records [data-slot="empty"]{padding:8px 4px;gap:4px}
+.trade-ticket-records [data-slot="data-table-head"],.trade-ticket-records [data-slot="data-table-cell"]{padding-inline:5px;white-space:nowrap}
+.trade-ticket-records [data-slot="data-table-table"]{font-size:11px;font-variant-numeric:tabular-nums}
+.trade-ticket-order-price{padding:4px 0;line-height:1.3}
+.trade-ticket-order-price small{display:block;color:var(--vela-fg-muted);font-size:10px}
+.trade-ticket-position{display:grid;gap:7px;padding:9px 8px;border:1px solid var(--vela-border);border-radius:var(--vela-radius-md,6px)}
+.trade-ticket-position-heading{display:flex;align-items:center;gap:6px;min-width:0;font-variant-numeric:tabular-nums}
+.trade-ticket-position-heading strong{font-size:12px;font-weight:500;flex:1;min-width:0;overflow-wrap:anywhere}
+.trade-ticket-pnl{font-size:12px;font-weight:600;white-space:nowrap}
+.trade-ticket-protection{display:flex;justify-content:space-between;gap:7px;color:var(--vela-fg-muted);font-size:11px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.trade-ticket-management{padding-top:3px}
+@media(max-width:900px){body[data-ui-kit="on"].desk #tradePanel{max-width:44vw;width:300px;padding:10px}.trade-ticket-fields{gap:6px}#tradeTicketTypes [data-slot="toggle-group-item"]{font-size:11px;padding-inline:2px}}
+@media(max-width:680px){body[data-ui-kit="on"].desk #tradePanel{position:absolute;inset:0 0 0 auto;width:min(340px,calc(100% - 44px));max-width:none;z-index:25;box-shadow:-10px 0 24px var(--shadow)}}
+
 /* ---------- 顶栏 chip 组（场次/复盘/PF/数据/统计/挑战/跳转/下单） ---------- */
 body[data-ui-kit="on"] .ws-chip,
 body[data-ui-kit="on"] .tb2-acts > button{

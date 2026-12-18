@@ -250,7 +250,8 @@
         <div class="ta-stat ta-wide"><span>浮动盈亏</span><b id="tpFloat">US$0.00</b></div>
       </div>
     </section>
-    <section class="trade-actions">
+    <div id="nativeTradeTicket" hidden></div>
+    <section id="legacyTradeActions" class="trade-actions">
       <div class="row"><label class="fld trade-qty-fld"><span id="tradeQtyLabel">数量 (手)</span><input id="qty" type="number" value="1" min="1" step="1"></label></div>
       <div class="row">
         <button id="buy" class="btn ok">市价买</button>

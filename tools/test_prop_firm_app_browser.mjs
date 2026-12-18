@@ -7,6 +7,13 @@ const waitFor = async (fn, label) => {
   for (let i = 0; i < 150; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 100)); }
   throw Error(`timeout: ${label}`);
 };
+function fillNativeTradeField(id, value) {
+  const input = document.getElementById(id);
+  input.focus(); input.value = String(value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  input.blur();
+}
 export async function setup() {
   const bars = Array.from({ length: 1500 }, (_, i) => ({ timestamp: start + i * 60000,
     open: 2000 + i / 100, high: 2001 + i / 100, low: 1999 + i / 100, close: 2000 + i / 100, volume: 0 }));
@@ -674,10 +681,23 @@ export async function bookDashboardExamTrade() {
   }
   const bar = app.trade.exam.lastBar;
   assert(app.app.lastBar().timestamp !== bar.timestamp, 'test must use an unaligned 5m candle');
-  $('sl').value = String(bar.close - 10);
-  $('tp').value = String(bar.close + 1);
-  $('ttBuy').click();
-  $('ttOrderSubmit').click();
+  if (!$('nativeTradeTicket').hidden) {
+    $('btnTrade').click();
+    await waitFor(() => !$('tradeTicketSubmit').disabled, 'PF native order ticket ready');
+    assert($('nativeTradeTicket').textContent.includes('MES') && $('nativeTradeTicket').textContent.includes('PF 考试'), 'PF ticket showed the wrong contract or account');
+    fillNativeTradeField('tradeTicketStop', bar.close - 10);
+    fillNativeTradeField('tradeTicketTarget', bar.close + 1);
+    $('tradeTicketSubmit').click();
+    assert(!$('ttOrderConfirm').hidden && !app.trade.pos && Number($('tradeTicketEntry').value) === bar.close,
+      'PF native market order skipped review or showed an aggregate price');
+    $('tradeTicketSubmit').click();
+    $('closeTrade').click();
+  } else {
+    $('sl').value = String(bar.close - 10);
+    $('tp').value = String(bar.close + 1);
+    $('ttBuy').click();
+    $('ttOrderSubmit').click();
+  }
   assert(app.trade.pos?.openTs === bar.timestamp && app.trade.pos?.entry === bar.close,
     `PF market order did not use the actual minute: ${JSON.stringify({ bar, pos: app.trade.pos,
       cursor: app.replay.cursor, suspended: app.trade.suspended, status: $('stMsg').textContent,
@@ -765,7 +785,23 @@ export async function assertDashboardDailyChallenge() {
   await app.replay.step(2);
   assert($('replayDayProgress').value > initial && $('replayDayRemaining').textContent.includes('28 分'), 'daily progress did not follow the replay clock');
   const bar = app.app.lastBar();
-  assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 2 }).ok, 'daily position was rejected');
+  if (!$('nativeTradeTicket').hidden) {
+    $('btnTrade').click();
+    await waitFor(() => !$('tradeTicketSubmit').disabled, 'daily native order ticket ready');
+    assert($('nativeTradeTicket').textContent.includes('挑战'), 'daily ticket displayed the wrong account');
+    fillNativeTradeField('tradeTicketStop', bar.close - 2);
+    $('tradeTicketSubmit').click();
+    assert(!$('ttOrderConfirm').hidden && !app.trade.pos, 'daily native market order skipped review');
+    // Keep this fixture open until the closing deadline, using the optional no-TP order.
+    fillNativeTradeField('tradeTicketTarget', '');
+    assert($('ttHitTP').hidden && !$('tradeTicketSubmit').disabled, 'clearing optional TP did not remove its draft line');
+    $('tradeTicketSubmit').click();
+    assert(app.trade.pos?.entry === bar.close && app.trade.pos?.sl === bar.close - 2 && app.trade.pos?.tp == null,
+      'daily native order did not use the selected stop, cleared target and minute price');
+    assert($('nativeTradeTicket').querySelector('.trade-ticket-position-heading').textContent.includes('多头'),
+      'daily native positions view did not show the opened trade');
+    $('closeTrade').click();
+  } else assert(app.trade.openMarket('long', bar.close, bar, { sl: bar.close - 2 }).ok, 'daily position was rejected');
   assert(await app.replay.step(1) === 1, 'daily replay did not advance');
   globalThis.sessionStorage.setItem('daily-resume-test', JSON.stringify({ cursor: app.replay.cursor, id: app.challenge.run.attemptId }));
   return 'PASS: daily action starts a challenge and commits a position';
@@ -802,6 +838,8 @@ export async function advanceDailyToCutoff() {
   assert(last?.why === 'challenge-close' && last.closeTs === closeBar.timestamp && last.exit === closeBar.close,
     `daily cutoff did not settle at the final eligible minute: ${JSON.stringify({last, closeBar})}`);
   assert(document.getElementById('replayDayRemaining').textContent === '已结算', 'daily progress did not show settlement');
+  assert(!document.getElementById('tradeTicketSubmit') || document.getElementById('tradeTicketSubmit').disabled,
+    'settled challenge left native order entry enabled');
   return true;
 }
 
@@ -926,11 +964,81 @@ async function assertOrderConfirmation(app) {
   const $ = id => document.getElementById(id);
   const sim = app.trade;
   const priceText = () => $('ttOrderConfirm').querySelector('.tt-chip-px').textContent;
+  const targetPrice = () => app.app.chart.drawings.toJSON().drawings.find(d => /^TP /.test(d.text?.value || ''))?.anchors?.[0]?.price;
   const confirm = () => $('ttOrderSubmit').click();
   $('btnTrade').click();
   assert($('tpBalance').textContent.startsWith('US$') && $('tpEquity').textContent.startsWith('US$') &&
     $('tpFloat').textContent === 'US$0.00', 'account stats (balance/equity/floating) are missing or wrong');
-  assert($('qty')?.getClientRects().length, 'quantity input is not visible in the trade panel');
+  if (!$('nativeTradeTicket').hidden) {
+    assert($('tradeTicketQty')?.getClientRects().length && $('tradeTicketSubmit')?.dataset.slot === 'button',
+      'native order ticket did not mount visible Vela UI controls');
+    const choose = (id, text) => [...$(id).querySelectorAll('button')].find(button => button.textContent.trim() === text).click();
+    choose('tradeTicketDirection', '卖出');
+    choose('tradeTicketTypes', '限价');
+    await waitFor(() => !$('tradeTicketEntry').closest('label').hidden && $('tradeTicketSubmit').textContent.includes('卖出'), 'native side and order type selection');
+    fillNativeTradeField('tradeTicketQty', 2);
+    fillNativeTradeField('tradeTicketEntry', 3020);
+    fillNativeTradeField('tradeTicketStop', 3025);
+    $('tradeTicketSubmit').click();
+    assert(!$('ttOrderConfirm').hidden && priceText() === '3,020.00' && !sim.orders.length,
+      `native ticket did not create a chart order draft: ${JSON.stringify({price: priceText(), hidden: $('ttOrderConfirm').hidden,
+        form: [$('tradeTicketQty').value, $('tradeTicketEntry').value, $('tradeTicketStop').value],
+        submit: $('tradeTicketSubmit').textContent, disabled: $('tradeTicketSubmit').disabled, notice: $('tradeTicketNotice').textContent,
+        status: $('stMsg').textContent, orders: sim.orders.length})}`);
+    assert(Number($('tradeTicketTarget').value) === targetPrice(), 'native ticket did not show the chart default TP');
+    fillNativeTradeField('tradeTicketStop', '');
+    assert($('tradeTicketSubmit').disabled && $('ttOrderSubmit').disabled, 'cleared native stop did not block order submission');
+    fillNativeTradeField('tradeTicketStop', 3030);
+    const entryHit = $('ttHitEntry'), projector = app.app.chart.renderer.renderer.drawingProjector();
+    const base = $('chart').getBoundingClientRect().top;
+    for (const [event, price] of [['pointerdown', 3020], ['pointermove', 3022], ['pointerup', 3022]]) {
+      entryHit.dispatchEvent(new PointerEvent(event, { pointerId: 12, button: 0, clientY: base + projector.yOf(price, 'price') }));
+    }
+    assert(Number($('tradeTicketEntry').value) !== 3020 && !$('tradeTicketSubmit').disabled,
+      'dragged chart price did not update the native ticket');
+    const requested = Number($('tradeTicketEntry').value);
+    const requestedTp = Number($('tradeTicketTarget').value);
+    assert(requestedTp === targetPrice() && requestedTp < requested, 'entry drag did not update the default TP on the correct side');
+    $('tradeTicketSubmit').click();
+    assert(sim.orders.length === 1 && sim.orders[0].price === requested && sim.orders[0].sl === 3030 && sim.orders[0].qty === 2 &&
+      sim.orders[0].tp === requestedTp && targetPrice() === requestedTp,
+      'native ticket submitted a different order than its reviewed draft');
+    const ordersTab = [...$('tradeTicketTabs').querySelectorAll('button')].find(button => button.textContent.includes('挂单'));
+    ordersTab.click();
+    const cancelButton = () => $('nativeTradeTicket').querySelector('button[aria-label^="撤销挂单"]');
+    await waitFor(() => cancelButton()?.getClientRects().length, 'native working-order cancellation');
+    const cancel = cancelButton();
+    cancel.click();
+    assert(!sim.orders.length, 'native working-order cancellation did not reach the local account');
+    choose('tradeTicketTypes', '止损限价');
+    await waitFor(() => !$('tradeTicketLimit').closest('label').hidden, 'native stop-limit type selection');
+    fillNativeTradeField('tradeTicketEntry', 2998);
+    fillNativeTradeField('tradeTicketLimit', 3000);
+    fillNativeTradeField('tradeTicketStop', 3030);
+    $('tradeTicketSubmit').click();
+    assert(priceText() === '2,998.00 → 3,000.00' && !sim.orders.length, 'native stop-limit draft omitted its trigger or limit');
+    fillNativeTradeField('tradeTicketLimit', 3001);
+    const stopLimitTp = targetPrice();
+    $('tradeTicketSubmit').click();
+    assert(sim.orders.at(-1)?.kind === 'stopLimit' && sim.orders.at(-1).price === 2998 && sim.orders.at(-1).limit === 3001 &&
+      sim.orders.at(-1).tp === stopLimitTp && targetPrice() === stopLimitTp,
+      'native stop-limit confirmation did not preserve both prices');
+    $('tradeTicketCancelAll').click();
+    assert(!sim.orders.length, 'native cancel-all did not cancel the stop-limit order');
+    choose('tradeTicketTypes', '市价');
+    await waitFor(() => $('tradeTicketEntry').closest('label').hidden, 'native market type selection');
+    $('tradeTicketSubmit').click();
+    assert(!$('ttOrderConfirm').hidden && !sim.pos, 'native market order bypassed review');
+    const marketTp = targetPrice();
+    assert(Number.isFinite(marketTp) && marketTp < app.app.lastBar().close, 'market draft did not show a valid default TP');
+    $('tradeTicketSubmit').click();
+    assert(sim.pos?.tp === marketTp && targetPrice() === marketTp, 'market confirmation lost the default TP');
+    $('tradeTicketFlat').click();
+    assert(!sim.pos, 'native market test position did not close');
+    $('tradeTicketSubmit').click();
+    $('tradeTicketCancel').click();
+    assert($('ttOrderConfirm').hidden, 'native cancel did not dismiss the chart draft');
+  } else assert($('qty')?.getClientRects().length, 'quantity input is not visible in the trade panel');
   $('qty').value = '3';
   $('qty').dispatchEvent(new Event('change', { bubbles: true }));
   $('limitPrice').value = '3020';
@@ -944,15 +1052,17 @@ async function assertOrderConfirmation(app) {
     'limit draft did not show draggable entry/SL/TP lines');
   {
     const labels = (app.app.chart.drawings.toJSON().drawings || []).map(d => String(d.text?.value || ''));
-    assert(labels.some(v => /^SL .+-1\.0R$/.test(v)) && labels.some(v => /^TP（可选.*\+\d+\.\dR$/.test(v)),
+    assert(labels.some(v => /^SL .+-1\.0R$/.test(v)) && labels.some(v => /^TP .+\+\d+\.\dR$/.test(v)),
       'SL/TP lines do not show R multiples: ' + labels.filter(v => /^(SL|TP) /.test(v)).join(' | '));
   }
   $('ttOrderCancel').click();
   assert($('ttOrderConfirm').hidden && !sim.orders.length, 'cancel submitted the draft limit order');
   $('limitSell').click();
+  const previewTp = targetPrice();
   confirm();
-  assert(sim.orders.length === 1 && sim.orders[0].price === 3020 && sim.orders[0].sl > 3020 && sim.orders[0].tp == null,
-    'limit confirmation did not submit exactly one protected order at the quoted price');
+  assert(sim.orders.length === 1 && sim.orders[0].price === 3020 && sim.orders[0].sl > 3020 &&
+    sim.orders[0].tp === previewTp && Number.isFinite(previewTp) && targetPrice() === previewTp,
+    'limit confirmation lost the displayed take-profit price');
   assert(sim.orders[0].sl !== undefined, 'limit order missing its default stop');
   $('cancelOrders').click();
 
@@ -990,10 +1100,12 @@ async function assertOrderConfirmation(app) {
     for (const [type, price] of [['pointerdown', 3000], ['pointermove', 3001], ['pointerup', 3001]]) {
       entryHit.dispatchEvent(new PointerEvent(type, { pointerId: 5, button: 0, clientY: base + projector.yOf(price, 'price') }));
     }
+    const previewTp = targetPrice();
     confirm();
     const order = sim.orders.at(-1);
-    assert(order?.kind === 'stopLimit' && order.price === 2998 && order.limit !== 3000 && order.tp == null,
-      'dragging the stop-limit entry changed its trigger or created an unselected TP');
+    assert(order?.kind === 'stopLimit' && order.price === 2998 && order.limit !== 3000 &&
+      order.tp === previewTp && Number.isFinite(previewTp) && order.tp < order.limit && targetPrice() === previewTp,
+      'dragging the stop-limit entry changed its trigger or lost the reviewed TP');
     $('cancelOrders').click();
     $('ordKind').value = 'limit';
   }
@@ -1020,7 +1132,9 @@ async function assertOrderConfirmation(app) {
   await app.replay.step(1);
   confirm();
   assert(!sim.pos && priceText() === '3,006.00' && !$('ttOrderConfirm').hidden,
-    'the updated market price did not re-quote the draft');
+    `the updated market price did not re-quote the draft: ${JSON.stringify({price: priceText(), hidden: $('ttOrderConfirm').hidden,
+      disabled: $('ttOrderSubmit').disabled, pos: sim.pos, current: app.app.lastBar()?.close, notice: $('ttOrderNotice').textContent,
+      ticketNotice: $('tradeTicketNotice')?.textContent})}`);
   dragHit($('ttHitSL'), 'pointerdown', 3006, 4);
   dragHit($('ttHitSL'), 'pointermove', 3014, 4);
   dragHit($('ttHitSL'), 'pointerup', 3014, 4);

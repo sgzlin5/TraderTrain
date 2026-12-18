@@ -12,6 +12,9 @@ import { captureChart } from './session.js';
 import { setReplayAccountNavigator } from './replayV.js';
 import { branchSession } from './sessionUi.js';
 import { executionBar, orderPanelProtectionOptions, requestOrderConfirmation } from './trade-ui.js';
+import { mountTradeTicket } from './tradeTicket.js';
+import { uiEnabled, createBadge, createButton } from './uiKit.js';
+import { pfContractLabel } from './propFirm.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -21,6 +24,7 @@ let logErr = (t, x) => console.warn(t, x);
 let store = null;
 let renderSession = async () => {};
 let renderShotList = async () => {};
+let nativeTicket = null;
 
 export function initTradePanel(deps) {
   state = deps.state;
@@ -38,7 +42,7 @@ export function initTradePanel(deps) {
 /* ---- 对外接口：main.js 留同名薄壳 ---- */
 export {
   renderTradeMarks, refreshTradeFloating, renderTrade, detectVolume, updateAsOf,
-  lastPrice, isBacktestAccount, onTradeChange, captureShot, wireTrade,
+  lastPrice, isBacktestAccount, onTradeChange, captureShot, wireTrade, refreshTradeControls,
 };
 
 let _markSig = '';
@@ -116,6 +120,7 @@ function updateAccountStats(s) {
 
 /** 只刷浮动盈亏那几个字符：每根 bar 都调 renderTrade 会重建成交表 innerHTML（白费且会闪） */
 let _lastFloatAt = 0;
+function refreshTradeControls() { nativeTicket?.refreshState(); }
 function refreshTradeFloating() {
   const t = state.trade;
   if (!t?.pos) return;
@@ -127,6 +132,7 @@ function refreshTradeFloating() {
   if (!snap) return;
   try { state.tradeUI?.sync?.(snap); } catch {}
   updateAccountStats(snap);
+  nativeTicket?.updateFloating(snap);
   const b = $('posBox')?.querySelector('b');
   if (b && snap.floating != null) {
     b.textContent = snap.floating.toFixed(2);
@@ -176,6 +182,10 @@ function renderTrade(snap) {
       <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
   $('stTrade').textContent = `持仓 ${pos ? `${pos.side} ${pos.qty}${s.exam || s.futures ? '手' : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : '无'} · 已实现 ${s.realized.toFixed(2)}`;
   renderTradeMarks(s);
+  nativeTicket?.update(s, {
+    symbol: s.exam || s.futures ? pfContractLabel(state.trade?.symbol || state.profile?.symbol, s.micro) : state.profile?.symbol,
+    accountLabel: s.exam ? 'PF 考试' : state.challenge?.account === state.trade ? '挑战' : '回测',
+  });
 }
 
 /**
@@ -275,14 +285,20 @@ async function captureShot(session, phase, info) {
 }
 
 function wireTrade() {
+  const changeQty = value => {
+    const result = state.trade?.setQty(value);
+    if (result?.ok === false) updateStatus(result.reason);
+    return result;
+  };
   $('btnTrade').onclick = () => {
     $('tradePanel').hidden = !$('tradePanel').hidden;
     $('btnTrade').classList.toggle('active', !$('tradePanel').hidden);
+    if (!$('tradePanel').hidden) renderTrade();
   };
   $('closeTrade').onclick = () => { $('tradePanel').hidden = true; $('btnTrade').classList.remove('active'); };
   $('qty').onchange = (e) => {
-    const result = state.trade?.setQty(e.target.value);
-    if (result?.ok === false) { updateStatus(result.reason); e.target.value = String(state.trade.qty); }
+    const result = changeQty(e.target.value);
+    if (result?.ok === false) e.target.value = String(state.trade.qty);
   };
   const num = (id) => { const el = $(id); const v = Number(el.value); return el.value !== '' && Number.isFinite(v) ? v : null; };
 
@@ -311,4 +327,24 @@ function wireTrade() {
     const lbl = $('ordPriceLabel'); if (lbl) lbl.textContent = k === 'stop' || k === 'stopLimit' ? '触发价' : '价格';
   });
   $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus('已撤未成交挂单'); };
+  if (uiEnabled && $('nativeTradeTicket')) {
+    const close = createButton({ text: '✕', label: '关闭下单面板', variant: 'ghost', size: 'xs',
+      onClick: () => { $('tradePanel').hidden = true; $('btnTrade').classList.remove('active'); } });
+    close.el.id = 'closeTrade';
+    close.el.setAttribute('aria-label', '关闭下单面板');
+    $('closeTrade').replaceWith(close.el);
+    const badge = createBadge({ text: '模拟', variant: 'up' });
+    $('tradePanel').querySelector('.ta-tag')?.replaceWith(badge.el);
+    nativeTicket = mountTradeTicket($('nativeTradeTicket'), {
+      readBar: tradeBar, getAccount: () => state.trade, changeQty,
+      isBlocked: () => state._pfTransition || state._pfSwitching || state._challengeStarting || state._challengeRestoring || state._endingSession || state._settlingDay,
+      closePosition: () => $('flat').click(), cancelAll: () => $('cancelOrders').click(),
+      cancelOrder: id => {
+        state.trade?.cancelOrder(id);
+        if (!state.trade?.orders.some(order => order.id === id && !order.done)) updateStatus('已撤销挂单');
+      },
+    });
+    $('legacyTradeActions').hidden = true;
+    renderTrade();
+  }
 }

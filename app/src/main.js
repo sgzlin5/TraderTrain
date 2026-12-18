@@ -44,7 +44,7 @@ import * as sessionUi from './sessionUi.js';  // [7f] 场次面板
 import * as tradePanel from './tradePanel.js';  // [7g] 交易面板
 import { initDesk } from './desk.js';           // 交易台外壳（复刻原型）
 import { uiEnabled, initUiKit, kitifyByIds } from './uiKit.js';
-import { kitifyTradeForm, watchTradeForm, kitifySwitches } from './tradeFormKit.js';
+import { kitifySwitches } from './tradeFormKit.js';
 import { confirmWithKit } from './confirmKit.js';
 import { mountPeriodToggle, syncPeriodToggle } from './periodKit.js';
 import { printSessionReport } from './sessionPrint.js';
@@ -853,6 +853,7 @@ const dayMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: '
 const dayClock = ts => fmtHM(pfEasternTime(ts).minutes);
 
 function renderDayProgress() {
+  tradePanel.refreshTradeControls();
   const challenge = state.trade === state.challenge?.account ? state.challenge : null;
   const window = challenge || state._dayWindow;
   const root = $('replayDayBar');
@@ -880,6 +881,7 @@ function renderDayProgress() {
 }
 
 function renderSessionEnd() {
+  tradePanel.refreshTradeControls();
   const button = $('wsEndSession');
   const ended = state.session?.endedAt != null;
   const hidden = !state._backtestReady || !!state._dayWindow || !state.session || !tradePanel.isBacktestAccount();
@@ -1642,6 +1644,7 @@ async function pfSwitchSymbol(profileId) {
     $('pfPreviewStatus').textContent = `换品种失败：${error.message}`;
   } finally {
     state._pfSwitching = false;
+    tradePanel.refreshTradeControls();
     await refreshPfList().catch(() => {});
   }
 }
@@ -1832,7 +1835,7 @@ function wirePfPreview() {
       lockPfUi(false);
       await refreshPfList().catch(() => {});
       $('pfPreviewStatus').textContent = `进入考试失败：${error.message}`;
-    } finally { state._pfTransition = false; }
+    } finally { state._pfTransition = false; tradePanel.refreshTradeControls(); }
   }
   $('pfPreviewCreate').onclick = () => enterExam(false);
   $('pfResume').onclick = () => enterExam(true);
@@ -2608,6 +2611,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
   }
   finally {
     state._challengeStarting = false;
+    tradePanel.refreshTradeControls();
     if (!state.challenge?.active) { await release?.(); lockPfUi(false); }
   }
 }
@@ -2767,15 +2771,15 @@ function wireChallenge() {
   $('chRandom')?.addEventListener('click', () => startChallenge('random'));
   $('chFinish')?.addEventListener('click', () => $('replayDayFinish').click());
   // 挑战期间开仓必须有止损（trade-ui 的下单入口会查这里）
-  window.__TT_CHALLENGE_GUARD__ = ({ sim, side, price, sl } = {}) => {
+  window.__TT_CHALLENGE_GUARD__ = ({ sim, side, price, sl, qty } = {}) => {
     if (state._challengeStarting) return '挑战正在初始化，请稍候';
     if (!state.challenge?.active) return null;
     const hasSl = Number.isFinite(sl) && sl > 0;
     if (!hasSl) return '挑战要求每笔都带止损：先在图上拖动止损线再下单';
     if (!Number.isFinite(price) || price <= 0 || !['long', 'short'].includes(side)) return '无法确定下单方向和价格';
     if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
-    const qty = sim?.sizeFor?.(price) ?? sim?.qty ?? 1;
-    return challengeTradeGuard({ action: 'entry', sim, side, price, qty, sl });
+    const orderQty = qty ?? sim?.sizeFor?.(price) ?? sim?.qty ?? 1;
+    return challengeTradeGuard({ action: 'entry', sim, side, price, qty: orderQty, sl });
   };
   // 便于自检/脚本触发（UI 之外没有别的入口）
   window.__TT_FINISH_CHALLENGE__ = (auto = false) => finishChallenge(auto);
@@ -3280,20 +3284,8 @@ async function boot() {
   try {
     if (uiEnabled) {
       applyThemePaneLayout();
-      // 下单面板是懒创建的：最多重试 12 次补齐 ttQty 之类晚出现的输入
-      let tries = 0;
-      const tryForm = () => {
-        const missedForm = kitifyTradeForm();
-        if (!missedForm.length || ++tries > 12) {
-          if (missedForm.length) console.warn('[ui:kitifyForm]', missedForm);
-          return;
-        }
-        setTimeout(tryForm, 300);
-      };
       const missedSwitch = kitifySwitches(['pfMicro', 'dlAutoGap', 'cxSync', 'indSetVisible', 'lyGrid', 'lyBorderAuto']);
       if (missedSwitch.length) console.warn('[ui:kitifySwitch]', missedSwitch);
-      tryForm();
-      watchTradeForm();
     }
   } catch (e) { logErr('ui:kit', e); }
   window.__BOOT_STAGE__ = 'ready';
