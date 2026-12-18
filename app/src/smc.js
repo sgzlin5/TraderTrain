@@ -7,6 +7,7 @@ const ICE = '#aceaff';
 const WARN = '#ffc36b';
 const DAY = 86400000;
 const HOUR = 3600000;
+const barTime = bar => bar.timestamp ?? bar.time;
 
 /* ---------------------------------- 工具 ---------------------------------- */
 
@@ -15,7 +16,7 @@ function bucket(list, span) {
   const out = [];
   let cur = null;
   for (const b of list) {
-    const k = Math.floor(b.timestamp / span);
+    const k = Math.floor(barTime(b) / span);
     if (!cur || cur.k !== k) {
       cur = { k, timestamp: k * span, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, i0: out.length };
       out.push(cur);
@@ -33,15 +34,16 @@ function bucket(list, span) {
 function pivots(list, lb) {
   const out = [];
   for (let i = lb; i < list.length - lb; i++) {
+    const { high, low } = list[i];
     let hi = true, lo = true;
-    for (let k = i - lb; k <= i + lb; k++) {
-      if (k === i) continue;
-      if (list[k].high >= list[i].high) hi = false;
-      if (list[k].low <= list[i].low) lo = false;
+    for (let k = 1; k <= lb; k++) {
+      const left = list[i - k], right = list[i + k];
+      if (left.high >= high || right.high >= high) hi = false;
+      if (left.low <= low || right.low <= low) lo = false;
       if (!hi && !lo) break;
     }
-    if (hi) out.push({ i, price: list[i].high, type: 'H' });
-    if (lo) out.push({ i, price: list[i].low, type: 'L' });
+    if (hi) out.push({ i, price: high, type: 'H' });
+    if (lo) out.push({ i, price: low, type: 'L' });
   }
   return out;
 }
@@ -97,10 +99,11 @@ function findOb(list, from, to, dir) {
 function structure(list, lb) {
   const pv = pivots(list, lb);
   const events = [];
+  let next = 0;
   let lastH = null, lastL = null, trend = 0;
   for (let i = 0; i < list.length; i++) {
-    while (pv.length && pv[0].i + lb <= i) {
-      const p = pv.shift();
+    while (next < pv.length && pv[next].i + lb <= i) {
+      const p = pv[next++];
       if (p.type === 'H') lastH = p; else lastL = p;
     }
     const b = list[i];
@@ -199,7 +202,7 @@ const FVG = {
     const maxN = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 8));
     const zones = resolveFvgs(findFvgs(list, list.length - 600).slice(-maxN), list)
       .filter(z => z.to >= list.length - 600);
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: FVG.name, zones, n: list.length });
   },
 };
@@ -215,8 +218,7 @@ const MST = {
   figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: 'rgba(0,0,0,0)' }) }],
   calc: (list, indicator) => {
     const lb = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 5));
-    const { events } = structure(list, lb);
-    const pv = pivots(list, lb);
+    const { events, pivots: pv } = structure(list, lb);
     const tol = atr(list) * 0.15;
 
     // 只留最近的结构事件 + 对应订单块
@@ -237,7 +239,7 @@ const MST = {
       if (a.type === b.type && Math.abs(a.price - b.price) <= tol) eq.push({ type: b.type, price: (a.price + b.price) / 2, from: a.i, to: b.i });
     }
 
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: MST.name, events: recent, eq: eq.slice(-6), n: list.length });
   },
 };
@@ -264,23 +266,29 @@ const ICT = {
     const n = list.length;
     const start = Math.max(0, n - 900);
     const zones = [];
-    let day = null;
+    let day = -Infinity, zoneEnd = -Infinity, zoneStart = -Infinity;
     for (let i = start; i < n; i++) {
-      const ts = list[i].timestamp;
-      const d = Math.floor(ts / DAY) * DAY;
-      const h = (ts - d) / HOUR;
+      const ts = barTime(list[i]);
+      if (ts >= zoneStart && ts < zoneEnd) {
+        zones[zones.length - 1].to = i;
+        continue;
+      }
+      if (ts < day || ts >= day + DAY) day = Math.floor(ts / DAY) * DAY;
+      const h = (ts - day) / HOUR;
       for (const kz of KILLZONES) {
         if (h >= kz.from && h < kz.to) {
-          const key = d + '|' + kz.label;
+          const key = day + '|' + kz.label;
           const lastZ = zones[zones.length - 1];
           if (lastZ && lastZ.key === key) lastZ.to = i;
-          else zones.push({ key, label: kz.label, color: kz.color, from: i, to: i, day: d });
+          else zones.push({ key, label: kz.label, color: kz.color, from: i, to: i, day });
+          zoneStart = day + kz.from * HOUR;
+          zoneEnd = day + kz.to * HOUR;
+          break;
         }
       }
-      day = d;
     }
     const fvgs = resolveFvgs(findFvgs(list, n - 300), list).filter(z => z.to >= n - 300 && !z.closed).slice(-4);
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: ICT.name, zones: zones.slice(-12), fvgs, n });
   },
 };
@@ -297,14 +305,13 @@ const HTF = {
   calc: (list, indicator) => {
     const hours = Math.max(1, Math.min(24, Number(indicator.calcParams?.[0]) || 1));
     const htf = bucket(list, hours * HOUR);
-    const { events } = structure(htf, 3);
-    const pv = pivots(htf, 3);
+    const { events, pivots: pv } = structure(htf, 3);
     // HTF 时间 → 当前周期 index
     const tsToIndex = (ts) => {
       let lo = 0, hi = list.length - 1, best = 0;
       while (lo <= hi) {
         const mid = (lo + hi) >> 1;
-        if (list[mid].timestamp <= ts) { best = mid; lo = mid + 1; } else hi = mid - 1;
+        if (barTime(list[mid]) <= ts) { best = mid; lo = mid + 1; } else hi = mid - 1;
       }
       return best;
     };
@@ -321,7 +328,7 @@ const HTF = {
         return { ...ob, from: tsToIndex(htf[ob.from].timestamp), to: ob.to != null ? tsToIndex(htf[ob.to].timestamp) : null };
       })()
     }));
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: HTF.name, hours, swings, events: lastEv, n: list.length });
   },
 };

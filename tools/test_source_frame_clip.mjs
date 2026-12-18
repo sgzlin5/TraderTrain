@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BarSource } from '../app/src/source.js';
+import { encode } from '../app/src/record.js';
 
 const M = 60000;
 const bar = (min, price) => ({ timestamp: min * M, open: price, high: price + 1, low: price - 1, close: price, volume: 1 });
@@ -50,6 +51,31 @@ test('complete trailing bucket is left untouched', () => {
     assert.deepEqual(out.map(b => b.close), [14, 20]);
     assert.equal(out.at(-1).volume, 1);
   });
+});
+
+test('year cache retains aggregation hits and evicts all derived data together', async () => {
+  const source = new BarSource({});
+  const buffer = encode([bar(0, 10), bar(1, 11)]);
+  // Simulate IndexedDB loading on a cold year while keeping the real eviction logic.
+  source.bufFor = async year => {
+    source.bufCache.set(year, buffer);
+    source._touch(year);
+    return buffer;
+  };
+  for (const year of [2007, 2008, 2009]) {
+    await source.decoder(year);
+    await source.aggFor(year, 5 * M);
+  }
+  const oldYear = await source.aggFor(2007, 5 * M);
+  await source.aggFor(2010, 5 * M);
+  assert.deepEqual(source.order, [2009, 2007, 2010]);
+  assert.ok(!source.bufCache.has(2008) && !source.decCache.has(2008) && !source.aggCache.has(2008));
+  assert.equal(await source.aggFor(2007, 5 * M), oldYear);
+  for (let year = 2011; year <= 2026; year++) {
+    await source.decoder(year);
+    await source.aggFor(year, 5 * M);
+    assert.ok(source.bufCache.size <= 3 && source.decCache.size <= 3 && source.aggCache.size <= 3);
+  }
 });
 
 // 跨年边界：anchor 在 1 月 1 日，尾桶属于新年份，聚合必须跨年取块且仍按 anchor 截断。

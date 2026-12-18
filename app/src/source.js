@@ -84,8 +84,9 @@ export class BarSource {
 
   async decoder(year) {
     if (this.decCache.has(year)) { this._touch(year); return this.decCache.get(year); }
-    const dec = createDecoder(await this.bufFor(year), this.scale);
-    this.decCache.set(year, dec);
+    const buf = await this.bufFor(year);
+    const dec = createDecoder(buf, this.scale);
+    if (this.bufCache.get(year) === buf) this.decCache.set(year, dec);
     return dec;
   }
 
@@ -188,13 +189,17 @@ export class BarSource {
 
   /** 年块聚合缓存：直接从 ArrayBuffer 聚合，不建中间 1m 对象 */
   async aggFor(year, spanMs) {
-    let m = this.aggCache.get(year);
-    if (!m) { m = new Map(); this.aggCache.set(year, m); }
-    if (m.has(spanMs)) return m.get(spanMs);
+    const cached = this.aggCache.get(year)?.get(spanMs);
+    if (cached) { this._touch(year); return cached; }
     const buf = await this.bufFor(year);
+    let m = this.aggCache.get(year);
+    if (m?.has(spanMs)) return m.get(spanMs);
     const agg = aggregateBuffer(buf, spanMs, this.scale);
-    m.set(spanMs, agg);
-    while (this.aggCache.size > 4) this.aggCache.delete(this.aggCache.keys().next().value);
+    // Another load might have evicted this year while its buffer was awaited.
+    if (this.bufCache.get(year) === buf) {
+      if (!m) { m = new Map(); this.aggCache.set(year, m); }
+      m.set(spanMs, agg);
+    }
     return agg;
   }
 

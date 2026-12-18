@@ -26,6 +26,7 @@ export class TTFeed {
   /** 预载缓冲：**含游标之后的 K 线**（回放跑道）。业务/指标请读 app.bars（按游标截断），
    *  直接读 mirror 会前视；tools/check_refs.mjs 会拦住白名单外的读取。 */
     this.mirror = [];              // 升序 {time,...}——当前已喂给 Vela 的 store
+    this.mirrorRevision = 0;
     this.lastReadMs = 0;
     this.calls = [];               // 取数日志（P1 实测用）
     this._onBar = null;            // P1.5：实时 forming bar 出口
@@ -143,6 +144,8 @@ export class TTFeed {
     const span = periodSpanMs(this.app?.periodKey || '1m');
     const t = applyLiveBar(this.mirror, bar, span);
     if (t == null) return null;
+    this.mirrorRevision++;
+    if (this.mirror.length > MIRROR_CAP) this.mirror = this.mirror.slice(-MIRROR_CAP);
     try { this._onBar?.(this.mirror[this.mirror.length - 1]); } catch (e) { console.warn('[vela-data:onBar]', e?.message); }
     return t;
   }
@@ -162,9 +165,11 @@ export class TTFeed {
   _resetMirror(out) {
     this.mirror = out.slice();
     if (this.mirror.length > MIRROR_CAP) this.mirror = this.mirror.slice(this.mirror.length - MIRROR_CAP);
+    this.mirrorRevision++;
   }
   _mergeMirror(out) {
     if (!out.length) return;
+    this.mirrorRevision++;
     const m = this.mirror;
     if (!m.length || out[0].time > m[m.length - 1].time) {
       this.mirror = m.concat(out);

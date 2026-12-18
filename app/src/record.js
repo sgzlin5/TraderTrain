@@ -28,13 +28,17 @@ export function asDataView(buf) {
 export const countOf = (buf) => Math.floor((buf?.byteLength || 0) / RECORD_BYTES);
 
 /** 第 i 根的时间戳 */
-export const tsAt = (dv, i) => Number(dv.getBigInt64(i * RECORD_BYTES + FIELD.TS, true));
+export const tsAt = (dv, i) => {
+  const offset = i * RECORD_BYTES + FIELD.TS;
+  // Signed high word and unsigned low word reconstruct the int64 as a Number.
+  return dv.getInt32(offset + 4, true) * 0x100000000 + dv.getUint32(offset, true);
+};
 
 /** 第 i 根（i 以「记录」为单位） */
 export function readAt(dv, i, scale = PRICE_SCALE) {
   const o = i * RECORD_BYTES;
   return {
-    timestamp: Number(dv.getBigInt64(o + FIELD.TS, true)),
+    timestamp: tsAt(dv, i),
     open: dv.getInt32(o + FIELD.OPEN, true) / scale,
     high: dv.getInt32(o + FIELD.HIGH, true) / scale,
     low: dv.getInt32(o + FIELD.LOW, true) / scale,
