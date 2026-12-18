@@ -1,7 +1,7 @@
 // 控制台（默认首页）：读本地档案与挑战历史，渲染卡片，不做任何网络请求。
 // 外壳由 vela-ui 组件渲染（?ui=legacy 回到自建样式）。
 import { getProfiles, kvGet } from './db.js';
-import { dayKeyNow, HISTORY_KEY } from './challenge.js';
+import { dailyChallengeClock, dayKeyNow, HISTORY_KEY } from './challenge.js';
 import { instrumentRows, dailyCard, dashboardOverview, dashboardSession, sessionCapital, fmtDay, fmtR } from './dashboardModel.js';
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
 import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
@@ -32,6 +32,8 @@ let activeReport = null;
 let latestReviewId = null;
 let overviewRequest = 0;
 let clearingSessions = false;
+let displayedDailyDay = null;
+let dailyRefreshTimer = null;
 const money = v => {
   const n = Number(v) || 0;
   const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -50,7 +52,7 @@ const dailyMarkup = () => `
   <div class="db-daily-head"><span>🎯 每日一题</span><span id="dbDailyTagSlot"></span></div>
   <div id="dbDailyBody" class="db-daily-body"><p class="db-empty">今天还没有开始挑战。</p></div>
   <div class="db-scaleline" id="dbScale">
-    <span>09:30</span><div class="db-scale"><i></i></div><span>16:00</span>
+    <span>09:30 ET</span><div class="db-scale"><i></i></div><span>16:00 ET</span>
   </div>
   <div class="db-daily-foot" id="dbDailyFoot"></div>`;
 
@@ -104,7 +106,8 @@ function paintInstruments(profiles) {
 }
 
 function paintDaily(history, offline = false) {
-  const card = dailyCard(history, dayKeyNow());
+  displayedDailyDay = dayKeyNow();
+  const card = dailyCard(history, displayedDailyDay);
   const slot = $('dbDailyTagSlot') || $('dbDailyTag');
   const body = $('dbDailyBody');
   const setTag = (text, done) => {
@@ -140,7 +143,7 @@ function paintDaily(history, offline = false) {
     $('dbScale').style.opacity = '1';
   } else {
     setTag('未开始', false);
-    body.innerHTML = '<p class="db-empty">今天还没有开始挑战：09:30 开盘出题，16:00 结算。</p>';
+    body.innerHTML = '<p class="db-empty">今天还没有开始挑战，每日北京时间 00:00 换题。</p>';
     $('dbScale').style.opacity = '.55';
   }
   const stats = document.createElement('div');
@@ -150,6 +153,17 @@ function paintDaily(history, offline = false) {
     <div><b>${card.avgR == null ? '—' : fmtR(card.avgR)}</b><span>场均</span></div>
     <div><b>${card.record.wins} / ${card.record.total}</b><span>战绩</span></div>`;
   body.appendChild(stats);
+}
+
+function refreshDailyDate() {
+  const clock = dailyChallengeClock();
+  clearTimeout(dailyRefreshTimer);
+  dailyRefreshTimer = setTimeout(refreshDailyDate, Math.max(100, clock.nextResetAt - Date.now() + 100));
+  if (clock.issueDay === displayedDailyDay) return;
+  displayedDailyDay = clock.issueDay;
+  void kvGet(HISTORY_KEY).catch(() => []).then(history => {
+    if (dayKeyNow() === clock.issueDay) paintDaily(history, isOfflineStatus(licStatus));
+  });
 }
 
 function avatarHue(text) {
@@ -515,6 +529,10 @@ async function boot() {
     if (view === 'report' && activeReport) drawEquity($('reportEquity'), activeReport.points, { initial: activeReport.initial });
   });
   await loadDashboard();
+  refreshDailyDate();
+  window.addEventListener('focus', refreshDailyDate);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDailyDate(); });
+  window.addEventListener('pagehide', () => clearTimeout(dailyRefreshTimer));
   // 登录后检查在线升级（离线本地模式不联网检查）
   if (!isOfflineStatus(licStatus)) void promptUpdateIfAvailable({ interactive: false }).catch(() => {});
   const params = new URLSearchParams(location.search);
@@ -533,6 +551,7 @@ async function boot() {
     newRun = null;
     paintInstruments(profiles);
     paintDaily(history, isOfflineStatus(licStatus));
+    refreshDailyDate();
     await refreshOverview();
     void paintAvatar(licStatus);
   });

@@ -4,7 +4,7 @@
  * 规则：CR FLEX 50K 账户（本金 $50,000，ES/NQ/GC 合约手数，最多 4 手）；
  * 美东 09:30 开局、16:00 收盘自动平仓结算；开仓必须带止损；单笔风险不超过权益；
  * R = 净盈亏 ÷ 各笔风险之和。
- * 没有后端，题目按「ET 日期」种子生成，同一天打开就是同一题（可复现）。
+ * 每日题由服务端统一下发，每天北京时间 00:00 换题。
  */
 import { pfEasternTime } from './propFirm.js';
 import { addDays, etAt, snapForward, parseHM } from './replayModes.js';
@@ -35,11 +35,13 @@ export function rngFrom(seed) {
   };
 }
 
-export const dayKeyNow = (ts = Date.now()) => pfEasternTime(ts).day;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+export const dayKeyNow = (ts = Date.now()) => new Date(ts + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 
 export function dailyChallengeClock(now = Date.now()) {
   const issueDay = dayKeyNow(now);
-  return { issueDay, nextResetAt: etAt(addDays(issueDay, 1), 0) };
+  return { issueDay, nextResetAt: Date.parse(`${addDays(issueDay, 1)}T00:00:00+08:00`) };
 }
 
 /**

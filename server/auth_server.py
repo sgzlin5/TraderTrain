@@ -72,7 +72,14 @@ DAILY_QUESTION_VERSION = 1
 DEFAULT_CALENDAR_FILE = "daily-calendar.json"
 
 
-# ---------------------------------------------------------------- 纽约时间 / 每日题面
+# ---------------------------------------------------------------- 北京日期 / 纽约交易时段
+
+BEIJING_TZ = timezone(timedelta(hours=8))
+
+
+def beijing_day_of(ts):
+    """每日题、领取资格与排行榜统一使用北京时间自然日。"""
+    return datetime.fromtimestamp(int(ts), BEIJING_TZ).date().isoformat()
 
 def _second_sunday(year, month):
     first_weekday = datetime(year, month, 1).weekday()
@@ -988,8 +995,8 @@ class AuthService:
         if not isinstance(score, dict):
             raise AuthError(400, "bad_score", "成绩格式不正确")
         issue_day = str(score.get("issueDay") or "").strip()
-        if issue_day != et_day_of(now):
-            raise AuthError(409, "issue_day_mismatch", "只能提交当天（纽约时间）的每日挑战成绩")
+        if issue_day != beijing_day_of(now):
+            raise AuthError(409, "issue_day_mismatch", "只能提交当天（北京时间）的每日挑战成绩")
         q = self.get_daily_question(now)["question"]
         try:
             qv = int(score.get("questionVersion") if score.get("questionVersion") is not None
@@ -1073,7 +1080,7 @@ class AuthService:
         conn = self.connect()
         try:
             if scope == "day":
-                issue_day = str(day) if day else et_day_of(now)
+                issue_day = str(day) if day else beijing_day_of(now)
                 self._parse_day(issue_day)
                 qrow = conn.execute("SELECT question_version FROM daily_questions WHERE issue_day=?",
                                     (issue_day,)).fetchone()
@@ -1096,7 +1103,7 @@ class AuthService:
                     })
                 return {"ok": True, "scope": "day", "issueDay": issue_day,
                         "questionVersion": qv, "entries": entries}
-            base_day = self._parse_day(day) if day else date.fromisoformat(et_day_of(now))
+            base_day = self._parse_day(day) if day else date.fromisoformat(beijing_day_of(now))
             week_start = week_end = None
             if scope == "week":
                 week_start = (base_day - timedelta(days=base_day.weekday())).isoformat()
@@ -1170,9 +1177,9 @@ class AuthService:
         }
 
     def get_daily_question(self, now=None):
-        """返回（必要时生成并持久化）当天 ET 日期的全员同题题面。"""
+        """返回（必要时生成并持久化）北京时间当天的全员同题题面。"""
         now = int(self.now() if now is None else now)
-        issue_day = et_day_of(now)
+        issue_day = beijing_day_of(now)
         conn = self.connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1228,7 +1235,7 @@ class AuthService:
 
     def get_daily_status(self, sid, now=None):
         now = int(self.now() if now is None else now)
-        issue_day = et_day_of(now)
+        issue_day = beijing_day_of(now)
         unlocked = self.daily_unlocked()
         conn = self.connect()
         try:
@@ -1253,7 +1260,7 @@ class AuthService:
 
     def claim_daily_attempt(self, sid, now=None, *, attempt_id=None, expected_day=None, expected_version=None):
         now = int(self.now() if now is None else now)
-        issue_day = et_day_of(now)
+        issue_day = beijing_day_of(now)
         q = self.get_daily_question(now)["question"]
         qv = int(q.get("questionVersion") or DAILY_QUESTION_VERSION)
         if expected_day is not None and (expected_day != issue_day or expected_version != qv):

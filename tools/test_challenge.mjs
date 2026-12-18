@@ -9,13 +9,15 @@ const last = Date.parse('2026-03-31T23:59:00Z');
 const profile = { id: 'GC-1m', symbol: 'GC', first, last };
 const source = { async nextBars(after, n = 1) { return [{ timestamp: Math.floor(after / 60000) * 60000 + 60000 }]; } };
 
-test('daily challenge resets at New York midnight, including daylight saving time', () => {
-  const winter = Date.parse('2026-12-18T05:00:00Z');
+test('daily challenge resets at Beijing midnight, independently of New York daylight saving time', () => {
+  const winter = Date.parse('2026-12-17T16:00:00Z');
   assert.deepEqual(dailyChallengeClock(winter - 1), { issueDay: '2026-12-17', nextResetAt: winter });
   assert.deepEqual(dailyChallengeClock(winter), { issueDay: '2026-12-18', nextResetAt: winter + 86400000 });
-  const summer = Date.parse('2026-06-18T04:00:00Z');
+  const summer = Date.parse('2026-06-17T16:00:00Z');
   assert.deepEqual(dailyChallengeClock(summer - 1), { issueDay: '2026-06-17', nextResetAt: summer });
-  assert.equal(dailyChallengeClock(summer).issueDay, '2026-06-18');
+  assert.deepEqual(dailyChallengeClock(summer), { issueDay: '2026-06-18', nextResetAt: summer + 86400000 });
+  const newYear = Date.parse('2026-12-31T16:00:00Z');
+  assert.equal(dailyChallengeClock(newYear).issueDay, '2027-01-01');
 });
 
 test('seed and rng are stable for the same input', () => {
