@@ -23,6 +23,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -38,6 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 try:
     from .daily_score import DailyScoreVerifier, ScoreError
@@ -45,6 +47,7 @@ except ImportError:
     from daily_score import DailyScoreVerifier, ScoreError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = logging.getLogger("tradertrain.auth")
 try:
     import license_gate as lg
 except ImportError:
@@ -475,6 +478,15 @@ class AuthService:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         return conn
+
+    def check_health(self):
+        # 只读、短超时，数据库消失时不允许健康检查创建新的空库。
+        uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=1)
+        try:
+            conn.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+        finally:
+            conn.close()
 
     def init_db(self):
         conn = self.connect()
@@ -1404,7 +1416,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         try:
             if path == "/api/health":
-                return self._json({"ok": True, "app": "TraderTrainCloud", "time": int(time.time())})
+                return self._health()
             if path == "/api/auth/me":
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
@@ -1467,8 +1479,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "not_found", "未知接口")
         except AuthError as e:
             return self._error(e.status, e.code, e.message)
-        except Exception:
+        except Exception as exc:
+            LOG.warning("GET failed path=%s type=%s", path, type(exc).__name__)
             return self._error(500, "internal", "服务器内部错误")
+
+    def _health(self):
+        try:
+            self.server.service.check_health()
+        except (sqlite3.Error, OSError) as exc:
+            LOG.warning("health database unavailable type=%s", type(exc).__name__)
+            return self._json({"ok": False, "app": "TraderTrainCloud", "error": "database_unavailable",
+                               "message": "服务器数据库暂不可用", "time": int(time.time())}, 503)
+        return self._json({"ok": True, "app": "TraderTrainCloud", "time": int(time.time()),
+                           "uptimeSec": int(time.monotonic() - self.server.started_at), "database": "ready"})
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
@@ -1527,15 +1550,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "not_found", "未知接口")
         except AuthError as e:
             return self._error(e.status, e.code, e.message)
-        except Exception:
-            if os.environ.get("TT_AUTH_LOG"):
-                import traceback
-                traceback.print_exc()
+        except Exception as exc:
+            LOG.warning("POST failed path=%s type=%s", path, type(exc).__name__)
             return self._error(500, "internal", "服务器内部错误")
 
 
 class AuthHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
+    handshake_timeout = 8.0
+    request_timeout = 60.0
+    tls_context = None
+
+    def process_request_thread(self, request, client_address):
+        if self.tls_context is not None:
+            try:
+                request.settimeout(self.handshake_timeout)
+                request = self.tls_context.wrap_socket(request, server_side=True)
+                request.settimeout(self.request_timeout)
+            except OSError as exc:
+                LOG.warning("TLS handshake failed client=%s type=%s errno=%s reason=%s",
+                            client_address[0], type(exc).__name__, getattr(exc, "errno", None),
+                            getattr(exc, "reason", None))
+                self.shutdown_request(request)
+                return
+        super().process_request_thread(request, client_address)
 
 
 def make_server(host, port, service, cert=None, key=None):
@@ -1546,16 +1584,17 @@ def make_server(host, port, service, cert=None, key=None):
     else:
         ctx = None
     srv = AuthHTTPServer((host, port), Handler)
+    srv.started_at = time.monotonic()
+    srv.tls_context = ctx
     srv.service = service
     srv.rate_limiter = RateLimiter(limit=120, window=60.0)
     srv.mail_short_limiter = RateLimiter(limit=5, window=600.0)
     srv.mail_long_limiter = RateLimiter(limit=20, window=3600.0)
-    if ctx is not None:
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     return srv
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ap = argparse.ArgumentParser(description="TraderTrain 账号中心（ECS）")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8443)

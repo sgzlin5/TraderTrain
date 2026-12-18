@@ -21,6 +21,7 @@ import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
 import { confirmWithKit } from './confirmKit.js';
 import { promptUpdateIfAvailable } from './updater.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
+import { watchCloudHealth } from './cloudHealth.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
@@ -211,6 +212,11 @@ function paintMeta(build, offline = false) {
   const box = $('dbMeta');
   if (!box) return;
   const modeText = offline ? '离线模式' : '本地模式';
+  const health = document.createElement('span');
+  health.className = 'db-badge';
+  health.setAttribute('role', 'status');
+  health.textContent = '服务器检测中';
+  const showHealth = licStatus?.mode === 'online';
   const toggleTheme = async button => {
     const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
     applyThemeMode(next);
@@ -222,6 +228,10 @@ function paintMeta(build, offline = false) {
       <button class="db-icon" id="dbTheme" title="切换明暗">☾</button>
       <span class="db-build" id="dbBuild">${build}</span>`;
     box.appendChild(createAvatarLink());
+    if (showHealth) {
+      box.prepend(health);
+      watchCloudHealth(health);
+    }
     $('dbTheme')?.addEventListener('click', () => {
       toggleTheme($('dbTheme'));
     });
@@ -232,6 +242,10 @@ function paintMeta(build, offline = false) {
   const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
   const kbd = build ? createKbd({ text: build }) : null;
   box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []), createAvatarLink());
+  if (showHealth) {
+    box.prepend(health);
+    watchCloudHealth(health);
+  }
   themeBtn.el.addEventListener('click', () => {
     toggleTheme(themeBtn.el);
   });

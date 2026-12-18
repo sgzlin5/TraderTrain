@@ -1,6 +1,7 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { promptUpdateIfAvailable } from './updater.js';
+import { watchCloudHealth } from './cloudHealth.js';
 
 // 个人信息页：展示账号信息、修改昵称与头像（经本地 serve.py 代理到 ECS）。
 const $ = id => document.getElementById(id);
@@ -275,3 +276,4 @@ $('profOffLogout').addEventListener('click', async () => {
 });
 
 void loadStatus();
+watchCloudHealth($('cloudHealth'));

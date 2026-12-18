@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
 
@@ -411,20 +412,28 @@ def load_license_code(home):
         return ""
 
 
-def save_license_code(home, code):
-    os.makedirs(home, exist_ok=True)
-    target = license_path(home)
-    tmp = target + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "code": code, "savedAt": int(time.time())}, f, ensure_ascii=False)
-    os.replace(tmp, target)
+_license_write_lock = threading.Lock()
+
+
+def save_license_code(home, code, expected_code=None):
+    with _license_write_lock:
+        if expected_code is not None and load_license_code(home) != expected_code:
+            return False
+        os.makedirs(home, exist_ok=True)
+        target = license_path(home)
+        tmp = target + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "code": code, "savedAt": int(time.time())}, f, ensure_ascii=False)
+        os.replace(tmp, target)
+        return True
 
 
 def clear_license(home):
-    try:
-        os.remove(license_path(home))
-    except OSError:
-        pass
+    with _license_write_lock:
+        try:
+            os.remove(license_path(home))
+        except OSError:
+            pass
 
 
 def current_status(home, now=None, fp_seed=None):
