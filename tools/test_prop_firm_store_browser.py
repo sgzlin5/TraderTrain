@@ -439,6 +439,14 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
             for kind in ('session', 'random'):
                 await evaluate(212, f"import('{module}').then(m => m.prepareDayBacktest({json.dumps(kind)}))")
                 await click_and_wait('#newRunSubmit', 'Boolean(window.__UI_READY__ && window.__APP__?.session?.replayWindow && !document.getElementById("replayDayBar").hidden)')
+                if screenshot and kind == 'random':
+                    await evaluate(7000, "document.getElementById('btnTrade').click(); new Promise(r => setTimeout(r, 300))")
+                    await ws.send(json.dumps({'id': 7001, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
+                    while True:
+                        message = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                        if message.get('id') == 7001: break
+                    screenshot.write_bytes(base64.b64decode(message['result']['data']))
+                    await evaluate(7002, "document.getElementById('closeTrade').click()")
                 print(await evaluate(213, f"import('{module}').then(m => m.assertDayBacktest({json.dumps(kind)}))"))
                 await click_and_wait('#wsHome', home)
             await evaluate(214, f"import('{module}').then(m => m.prepareContinuousBacktest())")
