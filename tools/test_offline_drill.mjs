@@ -32,7 +32,7 @@ export async function setup() {
   const later = { year: 2027, key: 'drill/2027', bars: laterBars.length, first: laterBars[0].timestamp, last: laterBars.at(-1).timestamp };
   await putChunk(chunk.key, buffer);
   await putChunk(later.key, laterBuffer);
-  await saveProfile({ id: 'XAUUSD-1m', symbol: 'XAUUSD', period: { span: 1, type: 'minute' },
+  await saveProfile({ id: 'GC-1m', symbol: 'GC', period: { span: 1, type: 'minute' },
     recordBytes: 28, priceScale: 1000, zeroVolume: true, bars: bars.length + laterBars.length,
     bytes: buffer.byteLength + laterBuffer.byteLength, first: chunk.first, last: later.last, chunks: [chunk, later] });
   await kvSet('ui:live', false); await kvSet('ui:autogap', false); await kvSet('ui:replay', true);
@@ -41,7 +41,7 @@ export async function setup() {
 
 export async function run() {
   try { return await drill(); }
-  catch (error) { return { error: String(error?.message || error), stage: window.__DRILL_STAGE }; }
+  catch (error) { throw new Error(`${window.__DRILL_STAGE}: ${error?.message || error}`); }
 }
 
 async function drill() {
@@ -49,7 +49,7 @@ async function drill() {
   stage('boot');
   await waitFor(() => window.__UI_READY__, 'boot');
   const app = window.__APP__;
-  assert(app.profile?.symbol === 'XAUUSD', `drill profile not loaded: ${app.profile?.symbol}`);
+  assert(app.profile?.symbol === 'GC', `drill profile not loaded: ${app.profile?.symbol}`);
 
   const bars = genBars();
   const anchor = 300;                       // 波动起点，前面都是横盘
@@ -60,8 +60,9 @@ async function drill() {
 
   // 1) 括号单：限价买入 + SL/TP，几根内走完
   stage('bracket');
-  const entry = bars[anchor + 1].open;
-  const res = app.trade.placeBracket('long', 'limit', bars[anchor + 1], { price: entry, sl: entry - 1, tp: entry + 1, qty: 1 });
+  const current = app.app.lastBar();
+  const entry = current.close;
+  const res = app.trade.placeBracket('long', 'limit', current, { price: entry, sl: entry - 1, tp: entry + 1, qty: 1 });
   assert(res?.ok !== false, `bracket order rejected: ${JSON.stringify(res)}`);
   await app.replay.step(12);
   const closed = app.trade.trades.at(-1);
@@ -71,13 +72,13 @@ async function drill() {
 
   // 2) 报告 + Journal 复算一致
   stage('report');
-  const { reportSummary, equityPoints, journalReconcile } = await import('/app/src/report.js');
+  const { reportSummary, equityPoints, journalReconcile, journalReportSpec } = await import('/app/src/report.js');
   const initial = app.trade.equity;
   const summary = reportSummary(app.trade.trades, initial);
   const pts = equityPoints(app.trade.trades, initial);
   assert(summary.count === app.trade.trades.length, 'summary trade count differs');
   assert(pts.length === app.trade.trades.length + 1, 'equity curve missing a point');
-  const rec = journalReconcile(app.trade.trades, { symbol: 'XAUUSD', pointValue: 1, feePerSide: 0, initialBalance: initial });
+  const rec = journalReconcile(app.trade.trades, { ...journalReportSpec(app.trade, app.profile), initialBalance: initial });
   assert(rec.ok === true, `journal reconciliation failed: ${JSON.stringify(rec)}`);
 
   // 3) 旧考试记录迁移 + 备份 + 回退

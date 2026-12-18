@@ -64,33 +64,68 @@ export class VelaChartApp extends ChartCompat {
   get bars() {
     const feed = this.feed, app = this;
     if (!feed) return null;
+    if (this._businessBars?.feed === feed) return this._businessBars.view;
+    const bound = (ts, n, inclusive = false) => {
+      const bars = feed.mirror;
+      let lo = 0, hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        const time = bars[mid].time;
+        if (inclusive ? time <= ts : time < ts) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
     const count = () => {
       if (app._controlledRebuild) return 0;
       const cap = app._cursorCap(), bars = feed.mirror;
       if (cap == null) return bars.length;
-      let lo = 0, hi = bars.length;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].time <= cap) lo = mid + 1; else hi = mid; }
+      const lo = bound(cap, bars.length, true);
       // A higher-timeframe forming bar must not use the full future bucket.
       if (lo && app.spanIsForming() && app.replayRef?._rendered?.timestamp !== bars[lo - 1].time) return lo - 1;
       return lo;
     };
-    const allBars = () => {
-      const n = count(), bars = feed.mirror.slice(0, n).map(b => ({ timestamp: b.time, open: b.open,
-        high: b.high, low: b.low, close: b.close, volume: b.volume }));
-      const forming = app.replayRef?._rendered;
-      if (forming && bars.length && forming.timestamp === app._cursorCap() &&
-          forming.timestamp === bars[bars.length - 1].timestamp) bars[bars.length - 1] = { ...forming };
+    const read = (i, n) => {
+      if (i < 0 || i >= n) return null;
+      const b = feed.mirror[i];
+      if (i === n - 1) {
+        const forming = app.replayRef?._rendered;
+        if (forming?.timestamp === b.time && forming.timestamp === app._cursorCap()) return { ...forming };
+      }
+      return { timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume };
+    };
+    const range = (start, end, n) => {
+      const bars = new Array(end - start);
+      for (let i = start; i < end; i++) bars[i - start] = read(i, n);
       return bars;
     };
-    return {
-      get length() { return count(); }, allBars,
+    const view = {
+      get length() { return count(); },
+      allBars: () => { const n = count(); return range(0, n, n); },
       lastBar: () => app.lastBar(),
       indexAtOrAfter: ts => Math.min(feed.indexAtOrAfter(ts), count()),
-      barAt: ts => allBars().find(b => b.timestamp === ts) || null,
-      barAtOrBefore: ts => allBars().findLast(b => b.timestamp <= ts) || null,
-      barAtOrAfter: ts => allBars().find(b => b.timestamp >= ts) || null,
-      barsInRange: (from, to) => allBars().filter(b => b.timestamp >= from && b.timestamp <= to)
+      barAt: ts => {
+        const n = count(), i = bound(ts, n);
+        return feed.mirror[i]?.time === ts ? read(i, n) : null;
+      },
+      barAtOrBefore: ts => {
+        if (Number.isNaN(Number(ts))) return null;
+        const n = count();
+        return read(bound(ts, n, true) - 1, n);
+      },
+      barAtOrAfter: ts => {
+        if (Number.isNaN(Number(ts))) return null;
+        const n = count();
+        return read(bound(ts, n), n);
+      },
+      barsInRange: (from, to) => {
+        if (!(Number(from) <= Number(to))) return [];
+        const n = count(), start = bound(from, n), end = bound(to, n, true);
+        return range(start, Math.max(start, end), n);
+      }
     };
+    this._businessBars = { feed, view };
+    return view;
   }
 
   spanIsForming() {
@@ -478,6 +513,9 @@ export class VelaChartApp extends ChartCompat {
 
   dispose() {
     this.stopOlderWatch();
+    this._smcDispose?.();
+    this._smcDispose = null;
+    this._businessBars = null;
     try { this._offLoadStart?.(); } catch {}
     try { this._offLoadEnd?.(); } catch {}
     this._offLoadStart = null; this._offLoadEnd = null;

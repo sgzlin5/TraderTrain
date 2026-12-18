@@ -584,6 +584,7 @@ function max(sc) { return sc?.max; }
 
 /* ---------------- host 侧 FLOW 计算（喂给像素自绘层） ---------------- */
 const WIRED_CHARTS = new WeakSet();
+const FLOW_REFRESH = new WeakMap();
 
 /** 主作用域跑 FLOW calc → layerBus（layerBus 是主页面里的载荷通道，每帧读它）。
  *  SMC 结构不再走这条路（native 原语自己 emit），只有 flow 的三块像素画派还留在 host。
@@ -595,6 +596,12 @@ export function updateSmcLayers(app) {
   try { present = new Map((app.chart.indicators() || []).filter(h => h.visible !== false).map(h => [h.nativeType, h])); } catch { return; }
   let wrote = false;
   const cap = app._cursorCap?.();
+  const feed = app.feed;
+  const forming = app.replayRef?._rendered;
+  let refresh = FLOW_REFRESH.get(app.chart);
+  if (!refresh) { refresh = new Map(); FLOW_REFRESH.set(app.chart, refresh); }
+  const version = [app.periodKey, feed?.mirrorRevision, cap, app._controlledRebuild, app.spanIsForming?.(),
+    forming?.timestamp, forming?.open, forming?.high, forming?.low, forming?.close, forming?.volume];
   let bars;
   // FLOW_VP/WALL/DEPTH：像素层载荷（原始 __smc 直接给画派）
   for (const tpl of FLOW_INDS) {
@@ -603,20 +610,30 @@ export function updateSmcLayers(app) {
     const key = app.chart;
     const handle = present.get(type);
     if (!handle) {
+      refresh.delete(type);
       if (hasFlow(type, key)) { dropLayer(type, key); wrote = true; }
       continue;
     }
-    if (!bars) {
-      bars = app.bars?.allBars() || [];
-      if (cap != null && bars.at(-1)?.timestamp > cap) bars = bars.filter(bar => bar.timestamp <= cap);
-    }
-    if (!bars.length) { setFlow(type, null, app.chart); wrote = true; continue; }
     try {
       const inputs = handle.inputValues?.() || {};
       const params = (tpl.calcParams || []).map((value, i) => inputs[`p${i}`] ?? value);
-      const rows = tpl.calc(bars, { params, calcParams: params }) || [];
+      const stamp = [...version, ...params];
+      const previous = refresh.get(type);
+      if (feed?.mirrorRevision != null && previous?.feed === feed &&
+          hasFlow(type, key) && stamp.every((v, i) => Object.is(v, previous.stamp[i]))) continue;
+      if (!bars) {
+        bars = app.bars?.allBars() || [];
+        if (cap != null && bars.at(-1)?.timestamp > cap) bars = bars.filter(bar => bar.timestamp <= cap);
+      }
+      if (!bars.length) {
+        refresh.delete(type);
+        if (hasFlow(type, key)) { setFlow(type, null, key); wrote = true; }
+        continue;
+      }
+      const rows = tpl.calc(bars, { params, calcParams: params, payloadOnly: true }) || [];
       const payload = rows.__smc || null;
       setFlow(type, payload, key);
+      refresh.set(type, { feed, stamp });
       wrote = true;
     } catch (e) { console.warn('[vela-flow:host]', tpl.name, e?.message); }
   }
@@ -639,11 +656,21 @@ export function wireSmcLayerTriggers(app) {
       if (app.chart === c) updateSmcLayers(app);
     }, 200);
   };
+  const unsubscribes = [];
   for (const ev of ['load:end', 'bar', 'market:changed', 'replay:step', 'replay:tick']) {
-    try { c.on(ev, kick); } catch {}
+    try { unsubscribes.push(c.on(ev, kick)); } catch {}
   }
   app._smcKick = kick;
   setKick(kick, c);   // 面板添加/移除后手动触发
+  app._smcDispose = () => {
+    clearTimeout(timer);
+    timer = null;
+    for (const off of unsubscribes) { try { off?.(); } catch {} }
+    setKick(null, c);
+    FLOW_REFRESH.delete(c);
+    WIRED_CHARTS.delete(c);
+    app._smcKick = null;
+  };
 }
 
 /** SMC_FVG/ICT/HTF/MST + MACD/RSI/KDJ/ATR；FLOW_VP/WALL/DEPTH 走像素层，后续批次 */
@@ -684,19 +711,18 @@ export function registerSmcVelaIndicators() {
               const ctx = this._ctx;
               if (!ctx) return;
               const bars = ctx.bars() || [];
-              const biz = bars.map(b => ({ timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
               const params = (tpl.calcParams || []).map((d, i) => this._inputs?.['p' + i] ?? d);
               let rows = [];
-              try { rows = tpl.calc(biz, { params, calcParams: params }) || []; } catch (e) { console.warn('[vela-smc]', tpl.name, e?.message); }
+              try { rows = tpl.calc(bars, { params, calcParams: params, payloadOnly: isSmc }) || []; } catch (e) { console.warn('[vela-smc]', tpl.name, e?.message); }
               if (isSmc) {
                 // SMC 结构由指标自己 emit（boxes/lines/labels）；透明锚 series 只用来
                 // 撑起 overlay 标尺与图例行。R14 结案：native 原语在 0.9.3 上能稳定渲染。
-                const c = biz[biz.length - 1]?.close ?? 0;
+                const c = bars[bars.length - 1]?.close ?? 0;
                 const anchor = {
                   id: `tt-${tpl.name.toLowerCase()}-anchor`,
                   title: tpl.shortName || tpl.name,
                   kind: 'line',
-                  points: [{ time: biz[0]?.timestamp ?? 0, value: c }, { time: biz[biz.length - 1]?.timestamp ?? 0, value: c }],
+                  points: [{ time: bars[0]?.time ?? 0, value: c }, { time: bars[bars.length - 1]?.time ?? 0, value: c }],
                   style: { color: 'rgba(0,0,0,0)', width: 1, lineStyle: 'solid' }
                 };
                 const payload = rows.__smc || null;
@@ -716,7 +742,7 @@ export function registerSmcVelaIndicators() {
                     id: `tt-${tpl.name.toLowerCase()}-${fig.key}`,
                     title: (fig.title || fig.key).replace(/:\s*/, ''),
                     kind: fig.type === 'bar' || fig.type === 'histogram' ? 'histogram' : 'line',
-                    points: rows.map((r, i) => ({ time: biz[i].timestamp, value: r && r[fig.key] != null ? r[fig.key] : null })),
+                    points: rows.map((r, i) => ({ time: bars[i].time, value: r && r[fig.key] != null ? r[fig.key] : null })),
                     style: { color: styleOverride(ctx.data, tpl.name, fig.key)?.color || (typeof fig.styles === 'function' ? fig.styles() : fig.styles)?.color || '#8adeff', width: styleOverride(ctx.data, tpl.name, fig.key)?.size ?? 1, lineStyle: 'solid', ...(fig.type === 'bar' || fig.type === 'histogram' ? { base: 0 } : {}) }
                   });
                 }

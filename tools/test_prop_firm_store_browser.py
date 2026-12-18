@@ -20,6 +20,18 @@ DAILY_FIXTURE = {}
 
 
 class BrowserTestHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, baseline_root=None, **kwargs):
+        self.baseline_root = baseline_root
+        super().__init__(*args, **kwargs)
+
+    def translate_path(self, path):
+        local = pathlib.Path(super().translate_path(path))
+        if self.baseline_root:
+            relative = local.relative_to(ROOT)
+            if relative.parts and relative.parts[0] == 'app':
+                return str(self.baseline_root / relative)
+        return str(local)
+
     def _json(self, payload, status=200):
         body = json.dumps(payload).encode('utf-8')
         self.send_response(status)
@@ -64,7 +76,7 @@ class BrowserTestHandler(http.server.SimpleHTTPRequestHandler):
         return self._json({'ok': True, 'issueDay': question['issueDay'], 'questionVersion': question['questionVersion']})
 
 
-async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False, honors=False):
+async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, precommit=False, gap=False, drill=False, split=False, gap_fail=False, dashboard=False, audit_split=False, audit_heal=False, audit_symbol=False, audit_period=False, drawing_geometry=False, home_navigation=False, new_backtest=False, honors=False, performance=False):
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
         if screenshot:
             await ws.send(json.dumps({'id': 999, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {
@@ -107,7 +119,8 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
         if not app_test and not passing and not honors:
             print(await evaluate(1, "import('/tools/test_prop_firm_store_browser.mjs').then(m => m.run())"))
             return
-        module = ('/tools/test_prop_firm_pass_browser.mjs' if passing or honors
+        module = ('/tools/benchmark_chart_browser.mjs' if performance
+                  else '/tools/test_prop_firm_pass_browser.mjs' if passing or honors
                   else '/tools/test_offline_drill.mjs' if drill else '/tools/test_prop_firm_app_browser.mjs')
         setup_name = 'setupSymbols' if audit_symbol else 'setupSplit' if split or audit_split else 'setupGc' if gc else 'setup'
         run_name = 'runPeriodAudit' if audit_period else 'runSymbolAudit' if audit_symbol else 'runHealAudit' if audit_heal else 'runSplitAudit' if audit_split else 'runDashboard' if dashboard else 'runSplit' if split else 'runGapFailure' if gap_fail else 'runGap' if gap else 'runGc' if gc else 'run'
@@ -129,6 +142,33 @@ async def run(ws_url, app_test=False, screenshot=None, passing=False, gc=False, 
         else:
             diagnostic = await evaluate(601, "({stage:window.__BOOT_STAGE__,error:window.__BOOT_ERR__,url:location.href,ready:document.readyState})")
             raise RuntimeError(f'Application boot timed out: {diagnostic}')
+        if performance:
+            result = await evaluate(691, f"import('{module}').then(m => m.run())")
+            point = await evaluate(692, f"import('{module}').then(m => m.preparePointerProbe())")
+            x, y = point['x'], point['y']
+
+            async def pointer(request_id, kind, px, py, **options):
+                await ws.send(json.dumps({'id': request_id, 'method': 'Input.dispatchMouseEvent',
+                    'params': {'type': kind, 'x': px, 'y': py, **options}}))
+                while True:
+                    reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    if reply.get('id') == request_id:
+                        if reply.get('error'): raise RuntimeError(reply['error'])
+                        break
+
+            await pointer(700, 'mouseMoved', x, y)
+            await pointer(701, 'mousePressed', x, y, button='left', buttons=1, clickCount=1)
+            for i in range(1, 21):
+                await pointer(701 + i, 'mouseMoved', x + i * 6, y, button='left', buttons=1)
+                await asyncio.sleep(0.016)
+            await pointer(730, 'mouseReleased', x + 120, y, button='left', buttons=0, clickCount=1)
+            for i in range(12):
+                await pointer(731 + i, 'mouseWheel', x, y, deltaX=0, deltaY=-40)
+                await asyncio.sleep(0.020)
+            await asyncio.sleep(0.3)
+            result['pointer'] = await evaluate(750, f"import('{module}').then(m => m.finishPointerProbe())")
+            print(json.dumps(result, indent=2))
+            return
         if new_backtest:
             result = await evaluate(690, """(() => {
               document.getElementById('dbNewRun').click();
@@ -505,8 +545,14 @@ def main():
     parser.add_argument('--home-navigation', action='store_true')
     parser.add_argument('--new-backtest', action='store_true')
     parser.add_argument('--drill', action='store_true', help='offline end-to-end drill (replay → bracket → report → journal → migration)')
+    parser.add_argument('--performance', action='store_true', help='profile an early real ES replay with multiple native and Pine indicators')
+    parser.add_argument('--baseline-root', type=pathlib.Path, help='serve an archived app checkout in performance mode')
     args = parser.parse_args()
-    handler = functools.partial(BrowserTestHandler, directory=str(ROOT))
+    if args.baseline_root:
+        args.baseline_root = args.baseline_root.resolve()
+        if not args.performance or not (args.baseline_root / 'app/index.html').is_file():
+            parser.error('--baseline-root needs --performance and an archived app directory')
+    handler = functools.partial(BrowserTestHandler, directory=str(ROOT), baseline_root=args.baseline_root)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -515,7 +561,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='pf-browser-', dir=cache, ignore_cleanup_errors=True) as profile:
         if not pathlib.Path(profile).resolve().is_relative_to(cache):
             raise RuntimeError('Browser profile must remain inside the test cache')
-        chrome = subprocess.Popen([str(CHROME), '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
+        renderer_flags = ['--enable-precise-memory-info', '--js-flags=--expose-gc', '--window-size=1440,900'] if args.performance else ['--disable-gpu']
+        chrome = subprocess.Popen([str(CHROME), '--headless=new', *renderer_flags, '--no-sandbox', '--no-first-run',
             '--remote-debugging-port=0', f'--user-data-dir={profile}',
             f'http://127.0.0.1:{server.server_port}/app/fixtures/'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -542,8 +589,8 @@ def main():
                 time.sleep(0.1)
             if page is None: raise RuntimeError('Chrome did not load the test origin')
             screenshot = cache / 'pf-browser-preview.png' if args.screenshot else None
-            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period or args.drawing_geometry or args.home_navigation or args.new_backtest, screenshot,
-                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period, args.drawing_geometry, args.home_navigation, args.new_backtest, honors=args.honors))
+            asyncio.run(run(page['webSocketDebuggerUrl'], args.app or args.gc or args.gap or args.drill or args.split or args.gap_fail or args.dashboard or args.audit_split or args.audit_heal or args.audit_symbol or args.audit_period or args.drawing_geometry or args.home_navigation or args.new_backtest or args.performance, screenshot,
+                             args.passing, args.gc, args.precommit, args.gap, args.drill, args.split, args.gap_fail, args.dashboard, args.audit_split, args.audit_heal, args.audit_symbol, args.audit_period, args.drawing_geometry, args.home_navigation, args.new_backtest, honors=args.honors, performance=args.performance))
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=5)

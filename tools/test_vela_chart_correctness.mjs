@@ -89,6 +89,29 @@ test('host FLOW payload stops at replay cursor rather than future runway', () =>
   updateSmcLayers(app);
   assert.equal(flow('TT_FLOW_DEPTH', chart), null);
 });
+
+test('host FLOW reuses unchanged candles but refreshes on corrections, parameters and partial bars', () => {
+  let calls = 0, redraws = 0, param = 120;
+  const handle = { nativeType: 'TT_FLOW_DEPTH', inputValues: () => ({ p0: param }) };
+  const chart = { indicators: () => [handle], resize() { redraws++; } };
+  const data = Array.from({ length: 80 }, (_, i) => ({ ...bars[0], timestamp: (i + 1) * 1000 }));
+  const app = { chart, periodKey: '1m', feed: { mirrorRevision: 0 }, replayRef: {},
+    bars: { allBars: () => { calls++; return data; } }, _cursorCap: () => 80000 };
+  updateSmcLayers(app);
+  updateSmcLayers(app);
+  assert.equal(calls, 1);
+  assert.equal(redraws, 1);
+  app.feed.mirrorRevision++;
+  updateSmcLayers(app);
+  param = 60;
+  updateSmcLayers(app);
+  app.replayRef._rendered = { ...data.at(-1), close: 999 };
+  updateSmcLayers(app);
+  app.spanIsForming = () => true;
+  updateSmcLayers(app);
+  assert.equal(calls, 5);
+  assert.equal(redraws, 5);
+});
 test('renderer instances paint only payload from their own chart', () => {
   const layers = new Map();
   window.VelaSDK.registerRendererLayer = def => layers.set(def.id, def);

@@ -80,25 +80,54 @@ export function pfResult({ balance, floor, dailyProfits }) {
   return { status: balance <= floor ? 'failed' : profit >= target ? 'passed' : 'active', profit, target, floor };
 }
 
+/** Evaluate the ledger without copying the entire daily map on every minute. */
+export function pfExamResult(exam, balance) {
+  let best = 0;
+  const daily = exam.daily || {};
+  for (const day of Object.keys(daily)) {
+    if (exam.day && day === exam.day) continue;
+    const profit = daily[day];
+    if (!Number.isFinite(profit)) throw new RangeError('Invalid daily profits');
+    if (profit > best) best = profit;
+  }
+  if (exam.day) {
+    const current = cents((daily[exam.day] ?? 0) + balance - (exam.dayStartBalance ?? balance));
+    if (!Number.isFinite(current)) throw new RangeError('Invalid daily profits');
+    best = Math.max(best, current);
+  }
+  return pfResult({ balance, floor: exam.floor, dailyProfits: [best] });
+}
+
 const etClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 export function pfEasternTime(timestamp) {
   if (!Number.isFinite(timestamp)) throw new RangeError('Invalid timestamp');
-  const parts = Object.fromEntries(etClock.formatToParts(new Date(timestamp)).map(p => [p.type, p.value]));
-  return { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+  let year, month, day, hour, minute;
+  for (const part of etClock.formatToParts(timestamp)) {
+    switch (part.type) {
+      case 'year': year = part.value; break;
+      case 'month': month = part.value; break;
+      case 'day': day = part.value; break;
+      case 'hour': hour = part.value; break;
+      case 'minute': minute = part.value; break;
+    }
+  }
+  return { day: `${year}-${month}-${day}`, minutes: Number(hour) * 60 + Number(minute) };
 }
 
 // The evening session belongs to the following ET calendar day.
 export function pfTradingDay(timestamp) {
-  const { day, minutes } = pfEasternTime(timestamp);
+  return pfTradingDayFromEastern(pfEasternTime(timestamp));
+}
+export function pfTradingDayFromEastern({ day, minutes }) {
   if (minutes < 18 * 60) return day;
   const next = new Date(`${day}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   return next.toISOString().slice(0, 10);
 }
 export function pfTradingAllowed(timestamp) {
-  const { minutes } = pfEasternTime(timestamp);
-  return minutes < 16 * 60 + 45 || minutes >= 18 * 60;
+  return pfTradingAllowedFromEastern(pfEasternTime(timestamp));
 }
+export const pfTradingAllowedFromEastern = ({ minutes }) => minutes < 16 * 60 + 45 || minutes >= 18 * 60;

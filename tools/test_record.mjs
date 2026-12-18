@@ -55,5 +55,10 @@ ok('scale 参数', Math.abs(alt[0].open - 1.23456) < 1e-9, `${alt[0].open}`);
 // 默认精度是 1000（档案里的 priceScale 缺省值）
 ok('默认精度', PRICE_SCALE === 1000);
 
+// Signed timestamps and underlying buffer views use the same int64 contract.
+const signed = [-86400001, -1, 0, 0xffffffff, 0x100000000, 1712981760000];
+const signedBuffer = encode(signed.map(timestamp => ({ ...bars[0], timestamp })));
+ok('int64 timestamps across sign and word boundaries', decode(signedBuffer).every((b, i) => b.timestamp === signed[i]));
+
 console.log(fail ? `\n${fail} FAILED` : '\nALL OK');
 process.exit(fail ? 1 : 0);

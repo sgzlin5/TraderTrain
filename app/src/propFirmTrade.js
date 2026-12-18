@@ -1,7 +1,7 @@
 // Independent exam simulator. The chart symbol decides which contract applies;
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
-import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfDailyProfits, pfResult, pfTradingAllowed, pfTradingDay, pfEasternTime } from './propFirm.js';
+import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
@@ -14,7 +14,7 @@ export class PropFirmTrade extends TradeSim {
     if (!['random', 'range'].includes(mode) || (mode === 'range' && (!Number.isFinite(endTs) || endTs <= startTs))) throw new RangeError('Invalid exam interval');
     const sym = String(symbol || '').toUpperCase();
     if (!pfSymbolSupported(sym)) throw new RangeError(`Unsupported exam symbol: ${symbol}`);
-    this.onChange = onChange || (() => {});
+    this.onChange = onChange || null;
     this.micro = !!micro;
     this.symbol = sym;
     this.contract = pfContractFor(sym, this.micro);
@@ -30,7 +30,9 @@ export class PropFirmTrade extends TradeSim {
     this._batch = 0;
   }
 
-  emit() { if (!this._batch) super.emit(); }
+  // The transactional preview simulator has no UI listener. It still saves
+  // every minute through accountSnapshot(), without constructing discarded UI snapshots.
+  emit() { if (!this._batch && this.onChange) super.emit(); }
   setEquity() { return { ok: false, reason: '考试资金不可修改' }; }
   resetAccount() {
     if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
@@ -115,8 +117,7 @@ export class PropFirmTrade extends TradeSim {
     this.emit();
   }
   result() {
-    const balance = this.equity + this.realized;
-    return pfResult({ balance, floor: this.exam.floor, dailyProfits: Object.values(pfDailyProfits(this.exam, balance)) });
+    return pfExamResult(this.exam, this.equity + this.realized);
   }
   _canTrade(bar) {
     if (this.suspended) return '考试已暂停，请重新载入';
@@ -245,8 +246,9 @@ export class PropFirmTrade extends TradeSim {
     if (this.suspended || this.exam.status !== 'active') return null;
     if (!bar || !Number.isFinite(bar.timestamp) || bar.timestamp <= this.exam.cursor) return null;
     const last = this.exam.lastBar;
-    const nextDay = pfTradingDay(bar.timestamp);
     const et = pfEasternTime(bar.timestamp);
+    const nextDay = pfTradingDayFromEastern(et);
+    const tradingAllowed = pfTradingAllowedFromEastern(et);
     this._batch++;
     try {
       if (this.exam.mode === 'range' && bar.timestamp >= this.exam.endTs) {
@@ -257,7 +259,7 @@ export class PropFirmTrade extends TradeSim {
       }
       // If the cutoff bar is absent, use the last observed close. Never use an
       // unseen future price to close the previous trading day.
-      const cutoff = et.minutes >= 16 * 60 + 45 && et.minutes < 18 * 60;
+      const cutoff = !tradingAllowed;
       if (!this.exam.settled && (cutoff || nextDay !== this.exam.day) && last) {
         const price = cutoff && et.minutes === 16 * 60 + 45 ? bar.open : last.close;
         this._settle(bar.timestamp, price);
@@ -266,7 +268,7 @@ export class PropFirmTrade extends TradeSim {
       this.exam.cursor = bar.timestamp;
       this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
       if (this.exam.status !== 'active') return null;
-      if (!pfTradingAllowed(bar.timestamp)) { this._lastPrice = bar.close; return null; }
+      if (!tradingAllowed) { this._lastPrice = bar.close; return null; }
       if (this.pos) this._evaluateBarRisk(bar);
       if (this.exam.status !== 'active') return null;
       const before = this.pos;

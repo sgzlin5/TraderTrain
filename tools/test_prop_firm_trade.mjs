@@ -5,10 +5,39 @@ import { TradeSim } from '../app/src/trade.js';
 import { initSessionUi, activateAccount } from '../app/src/sessionUi.js';
 import { MultiReplay } from '../app/src/workspace.js';
 import { ReplayV } from '../app/src/replayV.js';
+import { pfDailyProfits, pfResult, pfEasternTime, pfTradingDay, pfTradingAllowed } from '../app/src/propFirm.js';
 
 const ts = s => Date.parse(s);
 const bar = (s, open = 2000, high = open, low = open, close = open) =>
   ({ timestamp: ts(s), open, high, low, close });
+
+test('exam ledger evaluation matches the full daily profit calculation and snapshots stay detached', () => {
+  const sim = new PropFirmTrade({ symbol: 'ES', startTs: ts('2024-03-11T15:00:00Z') });
+  sim.exam.daily = { '2024-03-08': 1400.01, '2024-03-11': -250.12 };
+  sim.exam.dayStartBalance = 51300.01;
+  for (const realized of [-2000, 0, 1500, 3000, 4000]) {
+    sim.realized = realized;
+    const balance = sim.equity + realized;
+    assert.deepEqual(sim.result(), pfResult({ balance, floor: sim.exam.floor,
+      dailyProfits: Object.values(pfDailyProfits(sim.exam, balance)) }));
+  }
+  const snapshot = sim.snapshot();
+  sim.exam.daily['2024-03-08'] = 9;
+  assert.equal(snapshot.exam.daily['2024-03-08'], 1400.01);
+});
+
+test('ET trading day and cutoff follow both sides of the daylight saving transition', () => {
+  for (const [timestamp, day, minutes, allowed, tradingDay] of [
+    ['2024-03-08T21:45:00Z', '2024-03-08', 1005, false, '2024-03-08'],
+    ['2024-03-11T20:45:00Z', '2024-03-11', 1005, false, '2024-03-11'],
+    ['2024-03-11T22:00:00Z', '2024-03-11', 1080, true, '2024-03-12'],
+    ['2024-11-04T23:00:00Z', '2024-11-04', 1080, true, '2024-11-05']
+  ]) {
+    assert.deepEqual(pfEasternTime(ts(timestamp)), { day, minutes });
+    assert.equal(pfTradingDay(ts(timestamp)), tradingDay);
+    assert.equal(pfTradingAllowed(ts(timestamp)), allowed);
+  }
+});
 
 test('exam contracts and both sides of GC fees are applied to settled P&L', () => {
   const start = bar('2026-01-05T15:00:00Z');

@@ -169,8 +169,13 @@ export async function run() {
   document.getElementById('ttQty').value = '2';
   document.getElementById('ttQty').dispatchEvent(new Event('change'));
   document.getElementById('ttBuy').click();
+  // Keep this position open through the quiet candles. The later opening
+  // gap must reach the exam drawdown floor before its protective stop.
+  const { updateOrderDraft } = await import('../app/src/trade-ui.js');
+  assert(updateOrderDraft({ sl: 1700, tp: null }), 'exam review draft missing');
   document.getElementById('ttOrderSubmit').click();
   assert(app.trade.pos?.qty === 2, 'order did not open with two contracts');
+  assert(app.trade.pos.sl === 1700 && app.trade.pos.tp == null, 'exam fixture protection was not applied');
   assert(app.trade.realized === -1.92, 'entry commission incorrect');
   assert(await app.replay.setStart(cursor) === false, 'setting the current start must not modify the ordinary session');
   const panel = document.getElementById('pfPreview').getBoundingClientRect();

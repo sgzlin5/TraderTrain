@@ -142,7 +142,7 @@ const VP = {
     const window = list.slice(from);
     const span = Math.max(1e-9, Math.max(...window.map(b => b.high)) - Math.min(...window.map(b => b.low)));
     const prof = profile(list, from, list.length - 1, niceStep(span, 70), hasVolume);
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: VP.name, prof, hasVolume, n: list.length, from });
   },
   draw: ({ ctx, bounding, xAxis, yAxis, indicator }) => {
@@ -222,7 +222,7 @@ const WALL = {
         if (h.n >= Math.max(3, avg * k * 0.5)) walls.push({ i: h.last, price: h.price, mult: h.n / Math.max(1, avg), side: 0, kind: 'TOUCH' });
       }
     }
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: WALL.name, walls: walls.slice(-10), hasVolume, n: list.length });
   },
   draw: ({ ctx, chart, bounding, xAxis, yAxis, indicator }) => {
@@ -261,7 +261,7 @@ const DEPTH = {
     const span = Math.max(1e-9, Math.max(...list.slice(from).map(b => b.high)) - Math.min(...list.slice(from).map(b => b.low)));
     const step = niceStep(span, 44);
     const prof = profile(list, from, list.length - 1, step, hasVolume);
-    const result = list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: DEPTH.name, prof, hasVolume, last: last?.close ?? null, n: list.length, from });
   },
   draw: ({ ctx, chart, bounding, yAxis, indicator }) => {
