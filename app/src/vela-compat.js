@@ -127,28 +127,26 @@ export class ChartCompat {
   /** 旧建指标口子：一律映射成注册过的 native 指标（TT_<name>） */
   createIndicator(cfg = {}) {
     const scope = this.chart?.data;
-    try {
-      const nm = typeof cfg === 'string' ? cfg : (cfg?.name || cfg?.nativeType);
-      if (nm) clearCalcLen(scope, String(nm).replace(/^TT_/, ''));
-    } catch {}
     const name = typeof cfg === 'string' ? cfg : (cfg.name || cfg.nativeType);
     if (!name) return null;
+    const key = String(name).replace(/^TT_/, '');
+    try { clearCalcLen(scope, key); } catch {}
     // 旧口径习惯在建指标时就把 calcParams / lines 一起塞进来，这里等价落到 inputs 与样式表
     if (typeof cfg === 'object' && cfg) {
       if (Array.isArray(cfg.calcParams) && cfg.calcParams.length) {
         cfg.inputs = Object.assign({}, cfg.inputs);
         cfg.calcParams.forEach((v, i) => { cfg.inputs['p' + i] = v; });
-        setCalcLen(scope, name, cfg.calcParams.length);
+        setCalcLen(scope, key, cfg.calcParams.length);
       }
       if (Array.isArray(cfg.styles?.lines) && cfg.styles.lines.length) {
-        const keys = figureKeys(name);
-        const bag = { ...(indStyles(scope, name) || {}) };
+        const keys = figureKeys(key);
+        const bag = { ...(indStyles(scope, key) || {}) };
         cfg.styles.lines.forEach((l, i) => {
           const k = l?.key || keys[i];
           if (!k || !l) return;
           bag[k] = { ...(bag[k] || {}), ...(l.hidden ? { color: 'rgba(0,0,0,0)' } : (l.c || l.color ? { color: l.c || l.color } : {})), ...(Number.isFinite(l.size || l.width) ? { size: l.size || l.width } : {}) };
         });
-        setStyles(scope, name, bag);
+        setStyles(scope, key, bag);
       }
     }
     // 先按自研指标（TT_<name>）找，找不到就用内核自带原生类型（MACD/RSI/KDJ/BOLL…）

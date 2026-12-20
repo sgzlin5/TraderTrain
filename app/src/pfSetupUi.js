@@ -265,6 +265,7 @@ export function mountPfSetup(root) {
       if (sequence !== readSequence || version !== pageVersion) return;
       say(message || `读取考试记录失败：${error.message}`, true);
       $('dbPfHistoryEmpty').textContent = '成绩暂时无法读取';
+      setBusy(false);
     }
   }
 

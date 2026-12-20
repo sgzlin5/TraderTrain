@@ -51,9 +51,14 @@ function pivots(list, lb) {
 /** 简易 ATR（用 SMA 近似，够做容差） */
 function atr(list, n = 14) {
   if (!list.length) return 0;
+  const start = Math.max(1, list.length - n);
   let sum = 0, cnt = 0;
-  for (let i = 1; i < list.length && cnt < n; i++, cnt++) sum += Math.max(list[i].high - list[i].low, Math.abs(list[i].high - list[i - 1].close));
-  return cnt ? sum / cnt : list[0].high - list[0].low;
+  for (let i = start; i < list.length; i++, cnt++) {
+    const b = list[i], prevClose = list[i - 1].close;
+    sum += Math.max(b.high - b.low, Math.abs(b.high - prevClose), Math.abs(b.low - prevClose));
+  }
+  const last = list[list.length - 1];
+  return cnt ? sum / cnt : last.high - last.low;
 }
 
 /** FVG：第 i 根与第 i-2 根之间的缺口；返回原始区间（未处理填补） */

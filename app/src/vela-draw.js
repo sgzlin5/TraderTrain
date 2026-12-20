@@ -62,7 +62,7 @@ export class DrawLayerV {
     this.pending = null;
     this.activeTool = null;
     this.ttNames = {};               // drawing id → 我们的工具名（内核 props 不放行自定义键，只能旁挂）
-    window.__TT_DRAW_NAMES__ = this.ttNames;   // overlayList（vela.js）也要认这份
+    this._syncNames();               // overlayList（vela.js）读取当前图自己的映射
     this.onChange = onChange || (() => {});
     this._wired = false;
     this._persistTimer = null;
@@ -70,6 +70,10 @@ export class DrawLayerV {
   }
 
   key() { return this.sessionId ? `draw-session:${this.sessionId}:${this.symbol}:${this.periodKey}` : `draw:${this.symbol}:${this.periodKey}`; }
+
+  _syncNames() {
+    if (this.chart) this.chart.__ttDrawNames = this.ttNames;
+  }
 
   _wire() {
     if (this._wired || !this.chart) return;
@@ -89,7 +93,7 @@ export class DrawLayerV {
         const st = styleFromLine(this.styleFor(tool)?.styles?.line);
         if (st) { try { d.update(doc.id, { style: { ...doc.style, ...st } }); } catch {} }
       }
-      // armed 名留着：内核有时先发 drawing:tool(null) 再发 drawing:created
+      this._armedTool = null;
       this.pending = null; this.activeTool = null;
       try { this._armCount = (d.toJSON().drawings || []).length; } catch {}
       this.capture(); this.persist(); this.onChange();
@@ -106,6 +110,7 @@ export class DrawLayerV {
     });
     this.chart.on('drawing:tool', ({ type }) => {
       this.activeTool = type ? (Object.keys(TOOL_MAP).find(k => TOOL_MAP[k] === type) || null) : null;
+      if (this._armedTool && type && TOOL_MAP[this._armedTool] !== type) this._armedTool = null;
       this.pending = type ? this.pending : null;
       this.onChange();
     });
@@ -145,6 +150,7 @@ export class DrawLayerV {
     if (d) { try { d.setTool(null); } catch {} }
     this.pending = null;
     this.activeTool = null;
+    this._armedTool = null;
     this.onChange();
   }
   cancel() { this.cancelPending(); }
@@ -198,7 +204,7 @@ export class DrawLayerV {
     const ids = d.toJSON().drawings.map(x => x.id);
     if (ids.length) { try { d.removeMany(ids); } catch {} }
     this.ttNames = {};
-    window.__TT_DRAW_NAMES__ = this.ttNames;
+    this._syncNames();
     this.capture(); this.persist(); this.onChange();
   }
 
@@ -260,6 +266,8 @@ export class DrawLayerV {
   async load() {
     const d = this.chart?.drawings;
     if (!d) return 0;
+    clearTimeout(this._persistTimer);
+    this._persistTimer = null;
     if (this._persistPromise) await this._persistPromise;
     const saved = await kvGet(this.key());
     if (Array.isArray(saved)) {
@@ -279,12 +287,19 @@ export class DrawLayerV {
           };
         })
       });
+      this.ttNames = {};
+      this._syncNames();
       try { d.fromJSON(doc); } catch (e) { console.warn('[vela-draw] 迁移失败', e?.message); }
     } else if (saved && Array.isArray(saved.drawings)) {
       const doc = userDrawingDoc(saved);
       this.ttNames = doc.__tt || {};
-      window.__TT_DRAW_NAMES__ = this.ttNames;
+      this._syncNames();
       try { d.fromJSON(doc); } catch (e) { console.warn('[vela-draw] 读档失败', e?.message); }
+    } else {
+      // 当前周期没有存档：必须清除上一周期留在 chart 上的绘图。
+      this.ttNames = {};
+      this._syncNames();
+      try { d.fromJSON(userDrawingDoc({ version: 1, drawings: [] })); } catch (e) { console.warn('[vela-draw] 清空失败', e?.message); }
     }
     const n = this.capture();
     this.onChange();

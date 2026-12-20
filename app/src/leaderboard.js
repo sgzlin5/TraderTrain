@@ -27,8 +27,11 @@ export async function submitDailyScore(entry, { fetchImpl = globalThis.fetch } =
         attemptId: entry.attemptId,
         symbol: entry.symbol,
         tradeDay: entry.tradeDay ?? entry.day,
-        trades: entry.trades?.map(({ side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp }) =>
-          ({ side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp })),
+        trades: entry.trades?.map(({ side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp, entryOrder, stopHistory }) => ({
+          side, entry, exit, qty, initialStop, openTs, closeTs, why, sl, tp,
+          entryOrder: entryOrder || null,
+          stopHistory: Array.isArray(stopHistory) ? stopHistory.map(e => ({ ts: e.ts, price: e.price })) : []
+        })),
       }),
     });
   } catch {

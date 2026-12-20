@@ -5,7 +5,7 @@
  * 正文一行没改；宿主依赖走模块级注入（store 是 main.js 那个 SessionStore 单例）。
  */
 
-import { computeStats, download, sessionToJson, tradesToCsv } from './session.js';
+import { computeStats, download, sessionInitialCapital, sessionToJson, tradesToCsv } from './session.js';
 import { fmtTs, fmtDay } from './fmt.js';
 import { fmtPrice } from './instruments.js';
 import { TradeSim } from './trade.js';
@@ -161,7 +161,7 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
 })[ch]);
 
 function renderStats(session) {
-  const st = computeStats(session.trades, session.initialCapital || 100000);
+  const st = computeStats(session.trades || [], sessionInitialCapital(session));
   const cell = (v, label) => `<div class="s"><b>${v}</b><span>${label}</span></div>`;
   $('statBox').innerHTML = [
     cell(st.count, '笔数'),
@@ -184,7 +184,7 @@ async function renderSession() {
   $('sessInfo').textContent = `${ses.name} · ${ses.symbol} · 创建 ${fmtTs(ses.createdAt)}${ses.endedAt ? ` · 结束 ${fmtTs(ses.endedAt)}` : ' · 进行中'} · 收官权益 ${st.finalEquity.toFixed(2)}`;
   $('sessTrades').innerHTML = ses.trades.length
     ? ses.trades.slice().reverse().map((t, i) => `
-      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
+      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, ses.symbol || state.profile?.symbol)} → ${fmtPrice(t.exit, ses.symbol || state.profile?.symbol)}
         <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
         <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('')
     : '<div class="muted">还没有已平仓交易</div>';
@@ -237,7 +237,10 @@ async function renderSessionList() {
         else if (full.id !== state.session?.id) await goHome(sessionChartUrl(full.id));
         return;
       }
-      if (full.profileId && full.profileId !== state.profile?.id) { const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return; }
+      if ((full.profileId && full.profileId !== state.profile?.id) ||
+          (full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol)) {
+        const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return;
+      }
       state._backtestReady = false;
       if (full.isolatedDrawings) $('chart').style.visibility = 'hidden';
       state.session = full;
@@ -351,7 +354,8 @@ function wireSession() {
   $('sessExportCsv').onclick = () => {
     if (!state.session) return;
     const ses = state.session;
-    download(`${ses.symbol}-${ses.id}.csv`, '\ufeff' + tradesToCsv(ses.trades), 'text/csv');
+    const unit = ses.account?.kind === 'futures' ? '手' : 'oz';
+    download(`${ses.symbol}-${ses.id}.csv`, '\ufeff' + tradesToCsv(ses.trades, unit), 'text/csv');
   };
 }
 

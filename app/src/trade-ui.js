@@ -17,6 +17,7 @@ const ORDER_LABELS = { market: '市价', limit: '限价', stop: '止损', stopLi
 const orderPriceText = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 });
 
 let ctxRef = null;        // { app, sim, toast }
+let _tradeUiCleanup = null;
 let panel = null;
 let panelDrag = null;
 let visible = false;
@@ -1016,6 +1017,8 @@ function bindTradeChart(chart) {
 }
 
 export function initTradeUI({ app, sim, toast: toastFn } = {}) {
+  try { _tradeUiCleanup?.(); } catch {}
+  _tradeUiCleanup = null;
   cancelOrderConfirmation();
   ctxRef = { app, sim, toast: toastFn };
   if (!app?.chart || !sim) return null;
@@ -1065,7 +1068,13 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
   buildHit(TAG_TP);
   buildHit(TAG_ORDER);
   const host = document.getElementById('chart');
-  host?.addEventListener('pointermove', (e) => {
+  const cleanups = [];
+  const listen = (target, type, fn, opts) => {
+    if (!target) return;
+    target.addEventListener(type, fn, opts);
+    cleanups.push(() => target.removeEventListener(type, fn, opts));
+  };
+  listen(host, 'pointermove', (e) => {
     lastPointerY = e.clientY;
     if (sampleTimer) clearTimeout(sampleTimer);
     sampleTimer = setTimeout(() => {
@@ -1074,18 +1083,25 @@ export function initTradeUI({ app, sim, toast: toastFn } = {}) {
       if (p != null && lastPointerY != null) feedSample(lastPointerY - host.getBoundingClientRect().top, p);
     }, 80);
   }, { passive: true });
-  host?.addEventListener('scroll', positionChip, { passive: true });
+  listen(host, 'scroll', positionChip, { passive: true });
   // 平移/缩放（拖拽、滚轮、双击复位）后胶囊与热区要跟着走：投影器变了 y 就变了
-  host?.addEventListener('wheel', () => repositionSoon(), { passive: true });
-  host?.addEventListener('pointerdown', () => repositionSoon(), { passive: true });
-  host?.addEventListener('pointerup', () => repositionSoon(), { passive: true });
-  window.addEventListener('resize', () => { refit(); positionChip(); });
+  listen(host, 'wheel', () => repositionSoon(), { passive: true });
+  listen(host, 'pointerdown', () => repositionSoon(), { passive: true });
+  listen(host, 'pointerup', () => repositionSoon(), { passive: true });
+  listen(window, 'resize', () => { refit(); positionChip(); });
   // 兜底轻量跟随（持仓/挂单存在时每 120 ms 校一次）：实时新增 bar、自动缩放、分屏改高都不会漏
-  setInterval(() => { try { if (orderDraft || ctxRef?.sim?.activeTrade?.()) { positionChip(); } } catch {} }, 120);
+  const followTimer = setInterval(() => { try { if (orderDraft || ctxRef?.sim?.activeTrade?.()) { positionChip(); } } catch {} }, 120);
+  cleanups.push(() => clearInterval(followTimer));
   dropOrphanLines();                                  // 图还没恢复完时先试一次
-  setTimeout(dropOrphanLines, 1500);                  // 图表存档异步恢复，再补一次
+  const orphanTimer = setTimeout(dropOrphanLines, 1500);  // 图表存档异步恢复，再补一次
+  cleanups.push(() => clearTimeout(orphanTimer));
+  _tradeUiCleanup = () => {
+    for (const fn of cleanups) { try { fn(); } catch {} }
+    if (sampleTimer) { clearTimeout(sampleTimer); sampleTimer = null; }
+  };
   syncTradeUI();
-  return { panel, sync: syncTradeUI, setVisible: setTradeUIVisible, reposition: positionChip };
+  return { panel, sync: syncTradeUI, setVisible: setTradeUIVisible, reposition: positionChip,
+    dispose: () => { try { _tradeUiCleanup?.(); } catch {} _tradeUiCleanup = null; } };
 }
 
 /* 平移/缩放后的下一帧再量（图表此时才把新 viewport 写进投影器） */

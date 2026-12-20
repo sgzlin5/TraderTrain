@@ -105,8 +105,11 @@ function pineWorker() {
     };
     _pw.onerror = (err) => {
       // Worker 起不来（CSP / 老浏览器）：退回主线程，不再重试
+      const broken = _pw;
+      _pw = null;
       _pwBroken = true;
       console.warn('[pine worker]', err?.message || err);
+      try { broken?.terminate(); } catch {}
       for (const [, slot] of _pwPending) { clearTimeout(slot.timer); slot.resolve(null); }
       _pwPending.clear();
       _pwBusy = null;
@@ -139,7 +142,8 @@ function pwDispatch() {
     _pw = null;
     try { w2?.terminate(); } catch {}
     item.resolve({ __timeout: true });
-    drainQueue({ __timeout: true });
+    // 只有正在运行的脚本超时；尚未开始的排队请求应由新的 worker 继续处理。
+    pwDispatch();
   }, item.timeout);
   _pwPending.set(item.id, { resolve: item.resolve, timer: item.timer });
   try { w.postMessage({ id: item.id, ...item.payload }); }
@@ -261,6 +265,15 @@ export async function compileBacktest({ src, bars, inputs = null, symbol = null,
   const payload = await new Promise((resolve) => {
     const timer = setTimeout(() => {
       _btPending.delete(id);
+      // 超时的 worker 仍在跑旧脚本：终止并重建，避免后续回测被堵死。
+      const dead = _btWorker;
+      _btWorker = null;
+      try { dead?.terminate(); } catch {}
+      for (const [, other] of _btPending) {
+        clearTimeout(other.timer);
+        other.resolve({ ok: false, error: `回测超时（${Math.round(timeoutMs / 1000)} s）` });
+      }
+      _btPending.clear();
       resolve({ ok: false, error: `回测超时（${Math.round(timeoutMs / 1000)} s）` });
     }, timeoutMs);
     _btPending.set(id, { resolve, timer, onPhase });

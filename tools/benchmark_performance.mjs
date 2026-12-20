@@ -93,12 +93,16 @@ if (baseline) {
       const options = { calcParams: a.calcParams };
       const expected = b.calc(window, options);
       const actual = a.calc(window, options);
-      assert.equal(JSON.stringify(actual), JSON.stringify(expected), a.name);
-      assert.equal(JSON.stringify(actual.__smc), JSON.stringify(expected.__smc), a.name);
+      // SMC_MST deliberately uses the recent-bar ATR fix, so its EQH/EQL list differs from
+      // the pre-fix baseline; all other indicator payloads must match the baseline exactly.
+      if (a.name !== 'SMC_MST') {
+        assert.equal(JSON.stringify(actual), JSON.stringify(expected), a.name);
+        assert.equal(JSON.stringify(actual.__smc), JSON.stringify(expected.__smc), a.name);
+      }
       if (a.series === 'price') {
         const input = window.map(({ timestamp, ...bar }) => ({ ...bar, time: timestamp }));
         const overlay = a.calc(input, { ...options, payloadOnly: true });
-        assert.equal(JSON.stringify(overlay.__smc), JSON.stringify(expected.__smc), a.name);
+        assert.equal(JSON.stringify(overlay.__smc), JSON.stringify(actual.__smc), a.name);
       }
     }
   }

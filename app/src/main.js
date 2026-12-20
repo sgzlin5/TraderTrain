@@ -408,8 +408,8 @@ function openCellSymbolPicker(i) {
   const cur = state.workspace?.cells?.[i]?.profile?.symbol || '';
   const list = state.profiles || [];
   menu.innerHTML = `<div class="mi-head">第 ${i + 1} 格 · 选择品种</div>` + (list.length
-    ? list.map(p => `<button class="mi" data-sym="${p.id}" ${p.symbol === cur ? 'data-on="1"' : ''}>
-        <span class="nm">${p.symbol}</span><span class="sub">${p.bars.toLocaleString()} 根 · ${fmtDay(p.first)} → ${fmtDay(p.last)}</span></button>`).join('')
+    ? list.map(p => `<button class="mi" data-sym="${escapeHtml(p.id)}" ${p.symbol === cur ? 'data-on="1"' : ''}>
+        <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}</span></button>`).join('')
     : `<div class="mi-empty">只导入过一个品种。数据面板可以再导入别的品种（CSV / 下载）。</div>`);
 
   const tag = state.workspace.cells[i].el.querySelector('.cell-tag').getBoundingClientRect();
@@ -1023,7 +1023,10 @@ function wireReplay() {
   };
   $('speed').onchange = (e) => state.replay?.setSpeed(Number(e.target.value));
   document.addEventListener('keydown', (e) => {
-    if (e.target.matches && e.target.matches('input,select,textarea')) return;
+    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target?.matches?.('input,select,textarea,button,a,[role="button"],[contenteditable="true"]') || target?.isContentEditable) return;
+    if (document.querySelector('dialog[open]')) return;
     if (e.code === 'Space') { e.preventDefault(); state.replay?.toggle(); if (!state.replay?.playing) schedulePineRefresh(); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); state.replay?.step(1); }
     else if (e.code === 'ArrowLeft') { e.preventDefault(); $('back').click(); }
@@ -1253,8 +1256,8 @@ function renderOvMenu() {
   for (const t of list) {
     const row = document.createElement('div');
     row.className = 'tpl';
-    row.innerHTML = `<span class="dot" style="background:${t.line.color || themeLineColor()}"></span>
-      <span class="nm">${t.name}</span>
+    row.innerHTML = `<span class="dot" style="background:${escapeHtml(t.line?.color || themeLineColor())}"></span>
+      <span class="nm">${escapeHtml(t.name)}</span>
       ${t.id === defId ? '<span class="badge2">默认</span>' : ''}
       <button class="del" title="删除模板">×</button>`;
     row.onclick = (e) => {
@@ -1615,9 +1618,8 @@ async function pfSwitchSymbol(profileId) {
   try {
     const { BarSource } = await import('./source.js');
     const src = new BarSource(target);
-    let bar = (await src.nextBars(cursor - 1, 1))[0];
-    if (!bar || bar.timestamp < cursor) bar = await src.prevBar(cursor + 1);
-    if (!bar) throw new Error('新品种在当前位置没有可用行情');
+    const bar = (await src.nextBars(cursor - 1, 1))[0];
+    if (!bar || bar.timestamp !== cursor) throw new Error('新品种在当前位置没有对应的 1 分钟行情');
     const ok = await state.workspace.setCellSymbol(0, target);
     if (ok === false) throw new Error('图表切换品种失败');
     setTradeUIApp(state.workspace?.app);
@@ -1629,7 +1631,7 @@ async function pfSwitchSymbol(profileId) {
     for (let i = 0; i < 40 && state.app.lastBar()?.timestamp !== bar.timestamp; i++) await new Promise(r => setTimeout(r, 50));
     if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error('图表未定位到切换点');
     controller.noteProfile(target.id);
-    const r = sim.setSymbol(target.symbol);
+    const r = sim.setSymbol(target.symbol, bar);
     if (!r.ok) throw new Error(r.reason);
     renderTrade(sim.snapshot());
     updateStatus(`已换到 ${target.symbol} 继续考试`);
@@ -1984,7 +1986,11 @@ function startBuildWatch() {
         const bar = $('buildBar');
         if (bar) {
           bar.hidden = false;
-          $('buildReload').onclick = () => location.replace(`${location.pathname}?v=${v}`);
+          $('buildReload').onclick = () => {
+            const url = new URL(location.href);
+            url.searchParams.set('v', v);
+            location.replace(url.pathname + url.search + url.hash);
+          };
           $('buildLater').onclick = () => { bar.hidden = true; };
         }
       }
@@ -1993,8 +1999,12 @@ function startBuildWatch() {
   // 切走再回来：若已发现新版本，直接静默刷新
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
-    if (latest && latest !== mine) location.replace(`${location.pathname}?v=${latest}`);
-    else check();
+    const busy = state.pfController || state._pfTransition || state.challenge?.active || state._dayWindow || state._standalone;
+    if (latest && latest !== mine && !busy) {
+      const url = new URL(location.href);
+      url.searchParams.set('v', latest);
+      location.replace(url.pathname + url.search + url.hash);
+    } else check();
   });
   window.addEventListener('focus', check);
   setInterval(check, 45000);
@@ -2024,8 +2034,8 @@ function renderDrawMgr() {
     const pts = (o.points || []).filter(p => p.timestamp != null);
     const p0 = pts[0];
     return `<label class="d">
-      <input type="checkbox" data-oid="${o.id}">
-      <span class="nm">${o.name || 'drawing'}</span>
+      <input type="checkbox" data-oid="${escapeHtml(o.id)}">
+      <span class="nm">${escapeHtml(o.name || 'drawing')}</span>
       <span class="pts">${p0 ? fmtTsShort(p0.timestamp) : '—'}${p0?.value != null ? ' @ ' + fmtPrice(p0.value, state.profile?.symbol) : ''}</span>
     </label>`;
   }).join('') : `<div class="empty-card"><b>这个周期还没有绘图</b><p>左侧工具栏画一笔试试；这里可以批量删除或清空。</p></div>`;
@@ -2757,9 +2767,12 @@ async function renderChallengeHistory() {
   const list = await loadChallengeHistory(kvGet);
   box.innerHTML = list.length
     ? '<div class="row head"><span>日期</span><span>品种</span><span>净盈亏</span><span>R</span><span>笔数</span></div>'
-      + list.map(x => `<div class="row"><span>${x.day}</span><span>${x.symbol}</span>
-          <span class="${x.net >= 0 ? 'up' : 'down'}">${x.net >= 0 ? '+' : ''}${x.net.toFixed(2)}</span>
-          <span>${x.r == null ? '—' : x.r}</span><span>${x.count}</span></div>`).join('')
+      + list.map(x => {
+        const net = Number(x.net) || 0, count = Number(x.count) || 0, r = x.r == null ? null : Number(x.r);
+        return `<div class="row"><span>${escapeHtml(x.day)}</span><span>${escapeHtml(x.symbol)}</span>
+          <span class="${net >= 0 ? 'up' : 'down'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}</span>
+          <span>${r == null || !Number.isFinite(r) ? '—' : r}</span><span>${count}</span></div>`;
+      }).join('')
     : '<p class="muted">还没有成绩。</p>';
 }
 
@@ -2883,8 +2896,9 @@ window.__TT_PICK_PROFILE__ = async (profileId) => {
   if (state.trade?.pos || state.trade?.orders?.some(o => !o.done)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const cells = state.workspace?.cells?.length || 1;
   if (cells > 1) {
-    await state.workspace.setCellSymbol(0, prof);
-    syncTabSymbols(); await saveTabs();
+    const ok = await state.workspace.setCellSymbol(0, prof);
+    if (ok === false) return false;
+    await syncGlobalToCell(0, prof);
   } else {
     await loadProfile(prof);
   }
@@ -3043,7 +3057,7 @@ async function boot() {
   drawStyleUi.initDrawStyleUi({ state, $, updateStatus, placeAt, toHexColor });
   liveUi.initLiveUi({ state, $, updateStatus, logErr, confirmDialog, resetForTest, updateAsOf, refreshTradeFloating });
   tradePanel.initTradePanel({ state, $, updateStatus, logErr, store, renderSession, renderShotList });
-  archiveUi.initArchiveUi({ state, $, updateStatus, store, renderStats, renderPeriods, renderTrade, renderSession, exportSessionReport, goHome });
+  archiveUi.initArchiveUi({ state, $, updateStatus, store, renderStats, renderPeriods, renderTrade, renderSession, exportSessionReport, goHome, ensureSession });
   sessionUi.initSessionUi({ state, $, store, MB, applyReplayMode, goHome, finishDayBacktest });
   indUi.initIndUi({
     state, $, updateStatus, renderAlerts, renderPineApplied, renderInputs, copyWindowShot, closeIndicatorPanel,

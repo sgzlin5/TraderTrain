@@ -2,7 +2,7 @@
 // 两个入口：
 //   importCsvSources  —— 整段导入（替换该品种档案）
 //   appendCsvSources  —— 增量续传（只重写受影响的年份分片，其余年份沿用旧 key）
-import { checkImportBudget, chunkKey, getChunk, getProfile, replaceProfileChunks, withProfileWriteLock } from './db.js';
+import { checkImportBudget, chunkKey, getChunk, getProfile, listChunkKeys, replaceProfileChunks, withProfileWriteLock } from './db.js';
 import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, firstTs, lastTs, tsAt, quantizePrice } from './record.js';
 
 /** 自动长块的紧凑行缓冲：ts(Float64) + 4×价格(Int32) + 量(Float32)，约 28 B/行 */
@@ -231,6 +231,10 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
   const prev = await getProfile(id);
   if (!prev) throw new Error(`没有 ${id} 的档案，先整段导入一次再续传`);
   if (opt.scale != null && opt.scale !== (prev.priceScale || PRICE_SCALE)) throw new Error('续传数据的价格精度与原档案不一致');
+  const price = opt.price ? String(opt.price).toUpperCase() : null;
+  if (price && prev.price && price !== String(prev.price).toUpperCase()) {
+    throw new Error(`续传数据的报价类型 ${price} 与原档案 ${prev.price} 不一致`);
+  }
   const built = await buildFromSources(sources, { ...opt, scale: prev.priceScale || PRICE_SCALE });
   const gate = checkImportBudget(built.bytes);          // 单次上限只算这次新增的字节
   if (!gate.ok) throw new Error(gate.message);
@@ -240,6 +244,14 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
   const allYears = [...new Set([...prev.chunks.map(c => String(c.year)), ...built.years.map(String)])]
     .map(Number).sort((a, b) => a - b);
 
+  let oldKeysCache = null;
+  const resolveOldKey = async (chunk, year) => {
+    if (chunk.key) return chunk.key;
+    if (!oldKeysCache) oldKeysCache = await listChunkKeys(built.id);
+    const prefix = built.id + '/', versionPrefix = built.id + '@';
+    const matches = oldKeysCache.filter(k => (k.startsWith(prefix) || k.startsWith(versionPrefix)) && k.endsWith('/' + year));
+    return matches.length === 1 ? matches[0] : null;
+  };
   const plan = allYears.map((y) => {
     const newBuf = built.bufs.get(y);
     const oldChunk = prevByYear.get(String(y));
@@ -251,8 +263,11 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
       write: async () => {
         if (!newBuf) throw new Error(`${y} 年既没有新数据也没有旧分片`);
         if (!oldChunk) return exactBuffer(newBuf);
-        const oldBuf = await getChunk(oldChunk.key);
-        return exactBuffer(oldBuf ? mergeYearBuffers(oldBuf, newBuf) : newBuf);
+        const oldKey = await resolveOldKey(oldChunk, y);
+        if (!oldKey) throw new Error(`${y} 年旧分片缺少定位信息，无法安全续传`);
+        const oldBuf = await getChunk(oldKey);
+        if (!oldBuf) throw new Error(`${y} 年旧分片缺失，无法安全续传（避免覆盖整年历史）`);
+        return exactBuffer(mergeYearBuffers(oldBuf, newBuf));
       }
     };
   });
@@ -268,7 +283,7 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
       bars, bytes, first, last,
       importedBytes: bytes,
       source: opt?.source || prev.source || 'csv',       // 续传记录本次源；老档案没有就沿用
-      ...(opt?.price || prev.price ? { price: opt?.price || prev.price } : {}),
+      ...(price || prev.price ? { price: price || prev.price } : {}),
       appendedAt: new Date().toISOString(),
       appendedBars: built.bars,
       importId, chunks

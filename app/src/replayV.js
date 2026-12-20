@@ -270,12 +270,9 @@ export class ReplayV {
       complete = true;
     } finally {
       this._seeking = false;
-      if (complete) {
-        if (container) container.style.visibility = this._seekVisibility;
-        this._seekVisibility = null;
-      } else {
-        this.cursor = previousCursor;
-      }
+      if (container) container.style.visibility = this._seekVisibility ?? '';
+      this._seekVisibility = null;
+      if (!complete) this.cursor = previousCursor;
     }
   }
 

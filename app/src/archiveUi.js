@@ -7,7 +7,7 @@
 
 import { fmtTs, fmtDay, fmtLocalInput } from './fmt.js';
 import { fmtPrice } from './instruments.js';
-import { download, sessionToJson } from './session.js';
+import { computeStats, download, sessionInitialCapital, sessionToJson } from './session.js';
 import { activateAccount } from './sessionUi.js';
 import { sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
 import { sessionReplayDay } from './replayModes.js';
@@ -20,24 +20,24 @@ let state = null;
 let $ = (id) => document.getElementById(id);
 let updateStatus = () => {};
 let store = null;
-let renderStats = () => {};
 let renderPeriods = () => {};
 let renderTrade = () => {};
 let renderSession = async () => {};
 let exportSessionReport = async () => {};
 let goHome = null;
+let ensureSession = null;
 
 export function initArchiveUi(deps) {
   state = deps.state;
   if (deps.$) $ = deps.$;
   if (deps.updateStatus) updateStatus = deps.updateStatus;
   if (deps.store) store = deps.store;
-  if (deps.renderStats) renderStats = deps.renderStats;
   if (deps.renderPeriods) renderPeriods = deps.renderPeriods;
   if (deps.renderTrade) renderTrade = deps.renderTrade;
   if (deps.renderSession) renderSession = deps.renderSession;
   if (deps.exportSessionReport) exportSessionReport = deps.exportSessionReport;
   if (deps.goHome) goHome = deps.goHome;
+  if (deps.ensureSession) ensureSession = deps.ensureSession;
 }
 
 /* ---------------- 复盘档案 ---------------- */
@@ -148,7 +148,13 @@ async function renderArchive() {
       }
       clearTimeout(timer);
       await store.remove(id);
-      if (state.session?.id === id) state.session = null;
+      if (state.session?.id === id) {
+        const symbol = state.profile?.symbol || state.session.symbol;
+        if (ensureSession && symbol) {
+          try { await ensureSession(symbol); } catch { state.session = null; }
+        } else state.session = null;
+        if (!state.session && state.trade) state.trade.readOnly = true;
+      }
       await renderArchive();
       updateStatus('档案已删除');
     };
@@ -156,11 +162,15 @@ async function renderArchive() {
 }
 
 async function detailHtml(full) {
-  const st = renderStats(full);
-  const rows = (full.trades || []).slice(-6).reverse().map((t, i) => `
-    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
+  const st = computeStats(full.trades || [], sessionInitialCapital(full));
+  const sym = full.symbol || state.profile?.symbol;
+  const rows = (full.trades || []).slice(-6).reverse().map((t, i) => {
+    const pnl = Number(t.pnl) || 0;
+    return `
+    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, sym)} → ${fmtPrice(t.exit, sym)}
       <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
-      <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
+      <span class="${pnl >= 0 ? 'pos' : 'neg'}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</span></div>`;
+  }).join('');
   return `
     <div class="ar-stats">
       <span><b class="${pnlCls(st.netProfit)}">${st.netProfit >= 0 ? '+' : ''}${st.netProfit}</b><i>净盈亏</i></span>
@@ -211,7 +221,11 @@ async function openArchive(brief) {
     await goHome(full.endedAt == null ? sessionChartUrl(full.id) : sessionReportUrl(full.id));
     return true;
   }
-  const symWarn = full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol;
+  if ((full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol) ||
+      (full.profileId && state.profile?.id && full.profileId !== state.profile.id)) {
+    updateStatus(`档案品种/行情（${full.symbol || full.profileId}）与当前图表不一致，请先切换到对应品种再打开`, true);
+    return false;
+  }
   if (full.period && state.app && full.period !== state.app.periodKey) {
     await state.app.switchPeriod(full.period);
     if (state.replay) state.replay.bucket = null;
@@ -233,7 +247,7 @@ async function openArchive(brief) {
   }
   await renderSession();
   closeArchive();
-  updateStatus(symWarn ? `已打开 ${full.name}（品种 ${full.symbol} 与当前不同，只还原周期与起点）` : `已打开档案 ${full.name}`);
+  updateStatus(`已打开档案 ${full.name}`);
   return true;
 }
 

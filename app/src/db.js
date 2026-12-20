@@ -230,18 +230,21 @@ export async function saveProfilesBatch(profiles) {
  * @param {{days:Array, last:number|null, volumeKind?:string}} meta
  */
 export async function putLiveMeta(profileId, meta) {
-  const all = await getProfiles();
-  const p = all.find(x => x.id === profileId);
-  if (p) {
-    if ((meta.days || []).length) p.live = { days: meta.days, last: meta.last, volumeKind: meta.volumeKind };
-    else delete p.live;
-  }
   const db = await openDB();
   return new Promise((res, rej) => {
     const t = db.transaction('kv', 'readwrite');
     const kv = t.objectStore('kv');
-    kv.put(meta, 'live:' + profileId);
-    kv.put(all, 'profiles');
+    const rq = kv.get('profiles');
+    rq.onsuccess = () => {
+      const all = rq.result || [];
+      const p = all.find(x => x.id === profileId);
+      if (p) {
+        if ((meta.days || []).length) p.live = { days: meta.days, last: meta.last, volumeKind: meta.volumeKind };
+        else delete p.live;
+      }
+      kv.put(meta, 'live:' + profileId);
+      kv.put(all, 'profiles');
+    };
     t.oncomplete = () => res(meta);
     t.onerror = () => rej(t.error);
     t.onabort = () => rej(t.error || new Error('putLiveMeta aborted'));
@@ -251,8 +254,19 @@ export async function putLiveMeta(profileId, meta) {
 export async function deleteProfile(id) {
   await deleteChunkKeys(id);
   await deleteLiveKeys(id);
-  const all = (await getProfiles()).filter(p => p.id !== id);
-  await kvSet('profiles', all);
+  const db = await openDB();
+  await new Promise((res, rej) => {
+    const t = db.transaction('kv', 'readwrite');
+    const kv = t.objectStore('kv');
+    const rq = kv.get('profiles');
+    rq.onsuccess = () => {
+      kv.put((rq.result || []).filter(p => p.id !== id), 'profiles');
+      kv.delete('live:' + id);
+    };
+    t.oncomplete = () => res();
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('删除档案失败'));
+  });
 }
 
 /** 实时分片（store 'live'）的键：`<profileId>|<YYYYMMDD>`，与 chunks 的 importId 命名空间完全分开 */

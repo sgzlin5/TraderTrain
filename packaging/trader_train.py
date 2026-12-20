@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraderTrain v0.3.13 —— 单文件 exe 入口。
+"""TraderTrain v0.3.14 —— 单文件 exe 入口。
 
 做什么：
   1) 把打包进来的 app/ 铺到 %LOCALAPPDATA%\\TraderTrain\\app（可写，带 BUILD 戳做版本升级）；
@@ -33,7 +33,7 @@ try:
 except Exception:      # 没装 pythonnet / cffi 时让 pywebview 自己报错
     pass
 
-VERSION = "0.3.13"         # 与 packaging/build.sh 的 VER 一致（exe 文件名同源）
+VERSION = "0.3.14"         # 与 packaging/build.sh 的 VER 一致（exe 文件名同源）
 APP_NAME = "TraderTrain"
 PORT = int(os.environ.get("TT_PORT", "8733"))   # 仅供冒烟测试改端口；正式用 8733
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 源码运行时用
@@ -240,7 +240,7 @@ def existing_server_ok(home, port=PORT):
     return http_ok(port, token=token)
 
 
-def start_server(home):
+def start_server(home, bin_dir=None):
     sys.path.insert(0, os.path.join(resource_root(), "tools"))
     import serve as tt_serve            # tools/serve.py：静态站 + 下载/导入 API
     import license_gate
@@ -254,7 +254,7 @@ def start_server(home):
     write_server_token(home, token)
     srv = Server(("127.0.0.1", PORT), tt_serve.Handler)
     srv.root = home
-    srv.bin_dir = None
+    srv.bin_dir = bin_dir
     srv.license_home = home
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = token
@@ -333,11 +333,10 @@ def launch_chrome_mode(home):
     ]
     exe = next((c for c in cands if os.path.exists(c)), None)
     if not exe:
-        return False
-    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}",
-                      "--no-first-run", "--no-default-browser-check",
-                      "--window-size=1520,940"])
-    return True
+        return None
+    return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}",
+                             "--no-first-run", "--no-default-browser-check",
+                             "--window-size=1520,940"])
 
 
 # ---------------------------------------------------------------- main
@@ -384,12 +383,17 @@ def main():
                 raise SystemExit(f"端口 {PORT} 已被其他程序占用，请先关掉它再启动。")
             log("端口已在服务中（已校验服务身份）")
         else:
-            srv = start_server(home)
-        if srv is not None and bin_dir:
-            srv.bin_dir = bin_dir
-        ok = launch_chrome_mode(home)
-        log("chrome mode:", "ok" if ok else "chrome 未找到")
-        time.sleep(1.2)
+            srv = start_server(home, bin_dir)
+        proc = launch_chrome_mode(home)
+        log("chrome mode:", "ok" if proc else "chrome 未找到")
+        if srv is not None and proc is not None:
+            # Keep the daemon HTTP server alive for as long as the launched Chrome app runs.
+            try:
+                proc.wait()
+            except KeyboardInterrupt:
+                pass
+        else:
+            time.sleep(1.2)
         return
 
     ensure_app(resource_root(), home)
@@ -400,9 +404,7 @@ def main():
             raise SystemExit(f"端口 {PORT} 被别的程序占用（服务身份校验未通过），请先关掉它再启动。")
         log("端口已在服务中，直接开窗")
     else:
-        srv = start_server(home)
-        if bin_dir:
-            srv.bin_dir = bin_dir
+        srv = start_server(home, bin_dir)
 
     import webview
 

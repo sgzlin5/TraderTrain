@@ -4,6 +4,8 @@
  * 布局本身在 styles.css 的 `body.desk` 段，去掉 body 上的 desk 类即可回到旧界面。
  */
 
+import { escapeHtml } from './html.js';
+
 export function initDesk({ state, $, logErr = () => {}, closeActiveTab = null }) {
   // 品牌区：＋ 新增图表、? 快捷键
   $('wsPlus')?.addEventListener('click', () => $('tabNew')?.click());
@@ -25,8 +27,8 @@ export function initDesk({ state, $, logErr = () => {}, closeActiveTab = null })
     const list = state.profiles || [];
     const curId = state.profile?.id || state.workspace?.cells?.[0]?.profile?.id || '';
     menu.innerHTML = '<div class="mi-head">选择标的</div>' + (list.length
-      ? list.map(p => `<button class="mi" data-prof="${p.id}" ${p.id === curId ? 'data-on="1"' : ''}>
-          <span class="nm">${p.symbol}</span><span class="sub">${p.id} · ${p.bars.toLocaleString()} 根</span></button>`).join('')
+      ? list.map(p => `<button class="mi" data-prof="${escapeHtml(p.id)}" ${p.id === curId ? 'data-on="1"' : ''}>
+          <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(p.id)} · ${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根</span></button>`).join('')
       : '<div class="mi-empty">还没有导入任何行情。用下面的「导入 / 管理数据」。</div>')
       + '<button class="mi" data-act="data"><span class="nm">＋ 导入 / 管理数据…</span></button>';
     const r = anchor.getBoundingClientRect();

@@ -89,3 +89,39 @@ test('same bar rule also applies to shorts', () => {
   assert.equal(sim.trades.at(-1).why, 'SL');
   assert.equal(sim.trades.at(-1).exit, 102);
 });
+
+test('gap fills that invert SL/TP geometry cancel the bracket instead of opening', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeLimit('long', 100, t0, { sl: 99, qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 98, 98.5, 97.5, 98));
+  assert.equal(sim.pos, null);
+  assert.equal(sim.trades.length, 0);
+  assert.equal(sim.orders[0].cancelled, true);
+});
+
+test('closed trades record their entry order and stop changes for server verification', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.openMarket('long', 100, t0, { sl: 95, qty: 1 });
+  assert.equal(sim.setStop(97).ok, true);
+  const closed = sim.closePos(102, bar('2026-06-01T15:01:00Z', 100, 103, 99, 102));
+  assert.deepEqual(closed.entryOrder, { kind: 'market' });
+  assert.deepEqual(closed.stopHistory, [{ ts: t0.timestamp, price: 97 }]);
+  assert.equal(closed.sl, 97);
+});
+
+test('intrabar fills do not use pre-entry extremes to trigger TP/SL', () => {
+  const sim = new TradeSim({});
+  const t0 = bar('2026-06-01T15:00:00Z', 100, 101, 99, 100);
+  sim.placeLimit('long', 99, t0, { sl: 90, tp: 101, qty: 1 });
+  sim.onBar(bar('2026-06-01T15:01:00Z', 100, 102, 98, 100));
+  assert.equal(sim.pos?.entry, 99);
+  assert.equal(sim.pos !== null, true);
+  assert.equal(sim.trades.length, 0, 'pre-entry high must not trigger same-bar TP');
+  const short = new TradeSim({});
+  short.placeOrder('short', 'stop', t0, { price: 110, sl: 111, qty: 1 });
+  short.onBar(bar('2026-06-01T15:01:00Z', 120, 125, 100, 101));
+  assert.equal(short.pos?.entry, 110);
+  assert.equal(short.trades.length, 0, 'pre-entry high must not trigger same-bar SL');
+});

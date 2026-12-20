@@ -103,10 +103,6 @@ def scan_symbol(profile):
             tm = time.gmtime(sec + off)
             day = f"{tm.tm_year:04d}-{tm.tm_mon:02d}-{tm.tm_mday:02d}"
             if day != cur_day:
-                if cur_day is not None:
-                    prev = states[cur_day]
-                    if ts_ms >= prev["end_ts"]:
-                        prev["after_close"] = True
                 cur_day = day
                 order.append(day)
                 st = states.get(day)

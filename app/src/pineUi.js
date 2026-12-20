@@ -10,6 +10,7 @@ import {
   loadPineMap, loadPineApplied, savePineApplied, migratePineApplied, scanCompat,
 } from './pine.js';
 import { updateIndBadge, refreshLegend } from './indUi.js';
+import { escapeHtml } from './html.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -98,8 +99,8 @@ function renderPineApplied() {
   const box = $('pineApplied');
   const list = state.pine ? state.pine.list() : [];
   box.innerHTML = list.length
-    ? list.map(it => `<div class="t"><span>${it.name} <span class="muted">${it.names.join('/') || '绘图对象'} · ${it.overlay ? '主图' : '子图'}</span></span>
-        <button class="ghost" data-rm="${it.id}">移除</button></div>`).join('')
+    ? list.map(it => `<div class="t"><span>${escapeHtml(it.name)} <span class="muted">${escapeHtml((it.names || []).join('/') || '绘图对象')} · ${it.overlay ? '主图' : '子图'}</span></span>
+        <button class="ghost" data-rm="${escapeHtml(it.id)}">移除</button></div>`).join('')
     : '<div class="muted">还没有上图的指标</div>';
   box.querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = async () => {
@@ -117,7 +118,7 @@ async function renderLib() {
   ul.innerHTML = list.length ? '' : '<li class="muted">（空）保存后出现在这里</li>';
   for (const e of list) {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${e.name}<div class="meta">${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符</div></span>`;
+    li.innerHTML = `<span>${escapeHtml(e.name)}<div class="meta">${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符</div></span>`;
     const box = document.createElement('span');
     const use = document.createElement('button');
     use.textContent = '载入';

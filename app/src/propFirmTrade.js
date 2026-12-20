@@ -63,6 +63,7 @@ export class PropFirmTrade extends TradeSim {
     const sym = String(symbol || '').toUpperCase();
     if (!pfSymbolSupported(sym)) return { ok: false, reason: `不支持的考试品种：${symbol}` };
     if (bar && (bar.timestamp !== this.exam.cursor || !validPrice(bar.close))) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
+    if (sym !== this.symbol && !bar) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
     if (bar) {
       this._lastPrice = bar.close;
       this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
@@ -261,8 +262,10 @@ export class PropFirmTrade extends TradeSim {
       // unseen future price to close the previous trading day.
       const cutoff = !tradingAllowed;
       if (!this.exam.settled && (cutoff || nextDay !== this.exam.day) && last) {
-        const price = cutoff && et.minutes === 16 * 60 + 45 ? bar.open : last.close;
-        this._settle(bar.timestamp, price);
+        const atCutoff = cutoff && et.minutes === 16 * 60 + 45;
+        const price = atCutoff ? bar.open : last.close;
+        const settleTs = atCutoff ? bar.timestamp : last.timestamp;
+        this._settle(settleTs, price);
       }
       if (nextDay !== this.exam.day) { this.exam.day = nextDay; this.exam.settled = false; }
       this.exam.cursor = bar.timestamp;

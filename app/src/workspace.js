@@ -164,12 +164,14 @@ export class Workspace {
       fresh.el.remove();
       throw error;
     }
+    const oldEmitter = this.multi?._emit || null;
     this.cells[i] = fresh;
     try { cell.app.dispose(); } catch {}
     cell.el.remove();
     fresh.el.style.visibility = '';
     this.applyGrid(layoutByKey(layout));
     this.multi = new MultiReplay(this.cells.slice(0, layoutByKey(layout).cells).map(c => c.replay), { canSeek: this.opts.canSeek, canAdvance: this.opts.canAdvance, onCursor: this.opts.onCursor });
+    if (oldEmitter) this.multi.setEmitter(oldEmitter);
     // 新格的数据区间可能不覆盖当前游标：落到它自己的最后一根，避免“空图”
     const cur = this.multi.cursor;
     if (cur && profile.last && cur > profile.last) {
@@ -231,8 +233,16 @@ export class MultiReplay {
   emit() { this._emit?.(this.state()); }
   setEmitter(fn) { this._emit = fn; }
 
-  async setStart(ts, opts = {}) {
-    this.pause();
+  async _waitIdle() {
+    // _seekBusy blocks new steps/period changes while we drain these in-flight operations.
+    // A seek requested by the step itself (e.g. challenge settlement) must not wait on itself.
+    const pending = [];
+    if (this._currentStep && !this._inStep) pending.push(this._currentStep.catch(() => {}));
+    if (this._periodChange && !this._inPeriod) pending.push(this._periodChange.catch(() => {}));
+    if (pending.length) await Promise.all(pending);
+  }
+
+  async _setStartNow(ts, opts = {}) {
     if (!this.canSeek(ts, opts)) return false;
     // [vela P1] 交给每格的 ReplayV：回放中 = 原生 seek；未在回放 = 重灌窗口
     // opts 必须透传：{enter:false} 是"退出回放/追实时"的语义，丢了它每格会重新进回放态
@@ -251,8 +261,23 @@ export class MultiReplay {
     return true;
   }
 
+  async setStart(ts, opts = {}) {
+    this.pause();
+    if (this._seekBusy) return false;
+    this._seekBusy = true;
+    try {
+      await this._waitIdle();
+      return await this._setStartNow(ts, opts);
+    } finally { this._seekBusy = false; }
+  }
+
   async changePeriod(change) {
-    const pending = Promise.allSettled([this._periodChange, this._currentStep]).then(change);
+    if (this._seekBusy) return false;
+    const pending = Promise.allSettled([this._periodChange, this._currentStep]).then(async () => {
+      this._inPeriod = true;
+      try { return await change(); }
+      finally { this._inPeriod = false; }
+    });
     this._periodChange = pending;
     this.pause();
     try { return await pending; }
@@ -260,11 +285,15 @@ export class MultiReplay {
   }
 
   async step(n = 1) {
-    if (this._stepBusy || this._periodChange || this._syncFailed || !this.canAdvance()) return 0;
+    if (this._stepBusy || this._seekBusy || this._periodChange || this._syncFailed || !this.canAdvance()) return 0;
     this._stepBusy = true;
-    this._currentStep = this._step(n);
-    try { return await this._currentStep; }
-    finally { this._stepBusy = false; this._currentStep = null; }
+    const run = (async () => {
+      this._inStep = true;
+      try { return await this._step(n); }
+      finally { this._inStep = false; this._stepBusy = false; this._currentStep = null; }
+    })();
+    this._currentStep = run;
+    return await run;
   }
 
   async _step(n) {
@@ -293,28 +322,42 @@ export class MultiReplay {
 
   async back(n = 1) {
     this.pause();
-    const p = this.primary;
-    if (!p) return;
-    let ts = p.cursor;
-    for (let i = 0; i < n; i++) {
-      const prev = await p.source.prevBar(ts);
-      if (!prev) break;
-      ts = prev.timestamp;
-    }
-    return this.setStart(ts);
+    if (this._seekBusy) return false;
+    this._seekBusy = true;
+    try {
+      await this._waitIdle();
+      const p = this.primary;
+      if (!p) return false;
+      let ts = p.cursor;
+      for (let i = 0; i < n; i++) {
+        const prev = await p.source.prevBar(ts);
+        if (!prev) break;
+        ts = prev.timestamp;
+      }
+      return await this._setStartNow(ts);
+    } finally { this._seekBusy = false; }
   }
 
   msPerBar() { return Math.max(16, 260 / Math.max(0.25, this.speed)); }
 
   play() {
-    if (this.playing || this._periodChange || !this.canAdvance()) return;
+    if (this.playing || this._seekBusy || this._periodChange || !this.canAdvance()) return;
     this.playing = true;
+    this._playGen = (this._playGen || 0) + 1;
+    const gen = this._playGen;
     this.emit();
     const tick = async () => {
-      if (!this.playing) return;
+      if (!this.playing || gen !== this._playGen) return;
       const n = await this.step(1);
-      if (!this.playing) return;
-      if (!n) { this.pause(); return; }
+      if (!this.playing || gen !== this._playGen) return;
+      if (!n) {
+        if (this._stepBusy || this._seekBusy || this._periodChange) {
+          this.timer = setTimeout(tick, Math.max(40, this.msPerBar()));
+          return;
+        }
+        this.pause();
+        return;
+      }
       this.timer = setTimeout(tick, this.msPerBar());
     };
     this.timer = setTimeout(tick, 0);
@@ -322,6 +365,7 @@ export class MultiReplay {
 
   pause() {
     this.playing = false;
+    this._playGen = (this._playGen || 0) + 1;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.list.forEach(r => r.pause());
     this.emit();

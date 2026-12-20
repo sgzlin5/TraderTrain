@@ -89,7 +89,8 @@ export function reportSummary(trades, initial = 100000) {
   for (const p of pts) {
     if (p.equity > peak) peak = p.equity;
     const dd = peak - p.equity;
-    if (dd > maxDD) { maxDD = dd; maxDDPct = peak ? (dd / peak) * 100 : 0; }
+    if (dd > maxDD) maxDD = dd;
+    if (peak) maxDDPct = Math.max(maxDDPct, (dd / peak) * 100);
   }
   const withRisk = list.filter(t => Number.isFinite(t.rMultiple));
   const rs = withRisk.map(t => t.rMultiple);

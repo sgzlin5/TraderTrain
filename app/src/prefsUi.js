@@ -5,7 +5,7 @@
 import { saveConfigSnapshot } from './config.js';
 import { THEMES, applyThemeMode, themeMeta, migrateLayoutColors, normalize, saveLayout, saveTheme } from './theme.js';
 import { isMagnetOn, setMagnetOn } from './magnet.js';
-import { normalizeDrawStyles } from './drawStyles.js';
+import { normalizeDrawStyles, normalizeTemplateStore } from './drawStyles.js';
 
 let state = null;
 let $ = null;
@@ -83,7 +83,7 @@ async function applyWorkspaceSnapshot(snap) {
     if (typeof snap.magnet === 'boolean') setMagnetOn(snap.magnet);
     if (snap.drawStyles) {
       state.drawStyles = normalizeDrawStyles(snap.drawStyles);
-      state.drawTemplates = snap.drawTemplates || state.drawTemplates;
+      state.drawTemplates = snap.drawTemplates ? normalizeTemplateStore(snap.drawTemplates) : state.drawTemplates;
     }
     if (snap.tools) { state.tools = snap.tools; toolsState(); placeTools(); }
     if (snap.split && state.workspace && snap.split.key && snap.split.key !== state.wsLayout) {

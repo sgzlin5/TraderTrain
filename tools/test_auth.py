@@ -300,7 +300,8 @@ class AuthServiceTests(unittest.TestCase):
         day = q["issueDay"]
         def trade(i):
             return {"side": "long", "entry": 100, "exit": prices[i] / 1000, "qty": 1, "initialStop": 98,
-                    "openTs": start, "closeTs": start + i * 60000, "why": "manual"}
+                    "sl": 98, "tp": None, "openTs": start, "closeTs": start + i * 60000, "why": "manual",
+                    "entryOrder": {"kind": "market"}, "stopHistory": []}
 
         token = "daily-test-attempt-0000001"
         sid = a["user"]["sid"]

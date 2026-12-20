@@ -6,6 +6,7 @@ import { deleteProfile, getProfiles, storageEstimate, MAX_IMPORT_BYTES } from '.
 import { importProfile } from './loader.js';
 import { fmtDay } from './fmt.js';
 import { pfSymbolSupported } from './propFirm.js';
+import { escapeHtml } from './html.js';
 
 let state = null;
 let $ = null;
@@ -29,7 +30,7 @@ async function renderProfiles() {
   for (const p of profiles) {
     const li = document.createElement('li');
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
-      <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.importedBytes || p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}</div></span>`;
+      <div class="meta">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(MB(p.importedBytes || p.bytes))} MB · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const box = document.createElement('span');
     if (loadProfile && pfSymbolSupported(p.symbol)) {
@@ -68,7 +69,7 @@ async function renderAvail() {
     const li = document.createElement('li');
     const tooBig = p.bytes > MAX_IMPORT_BYTES;
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
-      <div class="meta">${p.bars.toLocaleString()} 根 · ${MB(p.bytes)} MB · ${fmtDay(p.first)} → ${fmtDay(p.last)}
+      <div class="meta">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(MB(p.bytes))} MB · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}
       ${p.zeroVolume ? ' · volume 全 0' : ''}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const btn = document.createElement('button');

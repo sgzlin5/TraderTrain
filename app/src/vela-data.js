@@ -107,7 +107,8 @@ export class TTFeed {
   async loadRange(cfg = {}, range = {}) {
     if (this.calls.length < 80) this.calls.push({ fn: 'loadRange', tf: cfg.timeframe, ...range });
     const span = periodSpanMs(cfg.timeframe);
-    const to = range.to ?? this.app.profile.last ?? 0;
+    let to = range.to ?? this.app.profile.last ?? 0;
+    if (Number.isFinite(this.app.replayEndTs)) to = Math.min(to, this.app.replayEndTs - 1);
     const bars = await this._slice(range.from ?? to - 5000 * span, to, range.limit ?? 5000, span);
     const out = bars.map(toVela);
     this._mergeMirror(out);

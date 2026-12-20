@@ -28,6 +28,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import struct
 import sys
 import threading
@@ -80,6 +81,17 @@ BIQUOTE_ALIAS = {                      # 我们的代码 → biquote ticker
 
 _LIVE_STREAMS = {}
 _LIVE_STREAM_LOCK = threading.Lock()
+LIVE_MAX_STREAMS = 32
+LIVE_IDLE_SECONDS = 30.0
+
+
+def _live_symbol(symbol):
+    """Validate a live quote symbol against the published whitelist."""
+    sym = str(symbol or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{3,20}", sym):
+        return None
+    allowed = {item[0] for item in INSTRUMENTS} | set(BIQUOTE_ALIAS) | {"ES", "NQ", "GC", "MES", "MNQ", "MGC"}
+    return sym if sym in allowed else None
 
 
 def _live_stream_for(symbol):
@@ -89,28 +101,43 @@ def _live_stream_for(symbol):
         st = _LIVE_STREAMS.get(sym)
         if st:
             return st
-        st = {"subs": [], "bars": None, "err": None, "stop": False}
+        if len(_LIVE_STREAMS) >= LIVE_MAX_STREAMS:
+            return None
+        st = {"subs": [], "bars": None, "err": None, "stop": False, "idle_since": time.time()}
         _LIVE_STREAMS[sym] = st
 
     def loop():
         ticker = _biquote_ticker(sym)
-        while not st["stop"]:
-            t0 = time.time()
-            bars, err = _biquote_ohlc(ticker, "1m", 5)
-            if bars is not None:
-                st["bars"] = bars
-                st["err"] = None
-                payload = json.dumps({"symbol": sym, "ticker": ticker, "source": "biquote",
-                                      "at": int(time.time() * 1000), "bars": bars[-3:]}, ensure_ascii=False)
-                for q in list(st["subs"]):
-                    try:
-                        q.put_nowait(payload)
-                    except Exception:
-                        pass
-            else:
-                st["err"] = err
-            dt = 1.0 - (time.time() - t0)
-            time.sleep(max(0.15, dt))
+        try:
+            while not st["stop"]:
+                with _LIVE_STREAM_LOCK:
+                    subs = list(st["subs"])
+                    idle_expired = not subs and time.time() - st.get("idle_since", time.time()) >= LIVE_IDLE_SECONDS
+                if idle_expired:
+                    break
+                if not subs:
+                    time.sleep(0.2)
+                    continue
+                t0 = time.time()
+                bars, err = _biquote_ohlc(ticker, "1m", 5)
+                if bars is not None:
+                    st["bars"] = bars
+                    st["err"] = None
+                    payload = json.dumps({"symbol": sym, "ticker": ticker, "source": "biquote",
+                                          "at": int(time.time() * 1000), "bars": bars[-3:]}, ensure_ascii=False)
+                    for q in subs:
+                        try:
+                            q.put_nowait(payload)
+                        except Exception:
+                            pass
+                else:
+                    st["err"] = err
+                dt = 1.0 - (time.time() - t0)
+                time.sleep(max(0.15, dt))
+        finally:
+            with _LIVE_STREAM_LOCK:
+                if _LIVE_STREAMS.get(sym) is st:
+                    _LIVE_STREAMS.pop(sym, None)
 
     threading.Thread(target=loop, daemon=True, name=f"live-{sym}").start()
     return st
@@ -288,7 +315,7 @@ JOBS = {}
 JOB_LOCK = threading.Lock()
 
 
-def _new_job(symbol, tf, d0, d1, price, root, source="dukascopy"):
+def _new_job(symbol, tf, d0, d1, price, root, source="dukascopy", locked=False):
     jid = f"{int(time.time()*1000):x}{random.randint(10,99)}"
     if source == "binance":
         units = _months_between(d0, d1)
@@ -305,11 +332,14 @@ def _new_job(symbol, tf, d0, d1, price, root, source="dukascopy"):
         "from": d0.isoformat(), "to": d1.isoformat(),
         "state": "running", "total": len(units), "done": 0,
         "bars": 0, "skipped": 0, "failedDays": 0, "error": None, "cancel": False,
-        "csvPath": os.path.join(root, ".cache", "jobs", f"{symbol}_{tf}_{d0}_{d1}_{price}_{source}.csv"),
+        "csvPath": os.path.join(root, ".cache", "jobs", f"{symbol}_{tf}_{d0}_{d1}_{price}_{source}_{jid}.csv"),
         "root": root,
     }
-    with JOB_LOCK:
+    if locked:
         JOBS[jid] = job
+    else:
+        with JOB_LOCK:
+            JOBS[jid] = job
     target = _run_job_binance if source == "binance" else _run_job
     threading.Thread(target=target, args=(job, units), daemon=True).start()
     return job
@@ -363,8 +393,12 @@ def _run_job(job, days):
         os.replace(tmp, job["csvPath"])
         job["state"] = "done"
     except Exception as e:
-        job["state"] = "error"
-        job["error"] = str(e)
+        if job.get("cancel"):
+            job["state"] = "cancelled"
+            job["error"] = str(e) or "已取消"
+        else:
+            job["state"] = "error"
+            job["error"] = str(e)
         try:
             if os.path.exists(tmp):
                 os.remove(tmp)
@@ -510,8 +544,12 @@ def _run_job_binance(job, months):
         os.replace(tmp, job["csvPath"])
         job["state"] = "done"
     except Exception as e:
-        job["state"] = "error"
-        job["error"] = str(e)
+        if job.get("cancel"):
+            job["state"] = "cancelled"
+            job["error"] = str(e) or "已取消"
+        else:
+            job["state"] = "error"
+            job["error"] = str(e)
         try:
             if os.path.exists(tmp):
                 os.remove(tmp)
@@ -548,10 +586,13 @@ class Handler(SimpleHTTPRequestHandler):
             sys.stderr.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), (fmt % args)))
             sys.stderr.flush()
 
+    def _url_path(self):
+        """Decode the request path exactly once; gate and static lookup must agree on it."""
+        return urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+
     def _static_file(self):
         """Explicit public files only, rooted at server.root (never cwd or directory listings)."""
-        raw = urllib.parse.urlsplit(self.path).path
-        path = urllib.parse.unquote(raw)
+        path = self._url_path()
         parts = path.split("/")
         if (not path.startswith("/") or len(parts) < 3 or
                 any(not p or p in (".", "..") or "\\" in p or "\x00" in p or ":" in p
@@ -596,10 +637,11 @@ class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
         # Used by GET's SimpleHTTPRequestHandler path and inherited HEAD.
         url = urllib.parse.urlsplit(self.path)
-        blocked = self._license_gate_static(url.path)
+        path = self._url_path()
+        blocked = self._license_gate_static(path)
         if blocked:
             return blocked
-        if url.path in ("/", "/app", "/app/"):
+        if path in ("/", "/app", "/app/"):
             page = "register.html" if self._license_required() else "dashboard.html"
             destination = urllib.parse.urlunsplit(("", "", "/app/" + page, url.query, ""))
             self.send_response(302)
@@ -697,6 +739,22 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
         return origin in allowed
 
+    def _host_allowed(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        try:
+            port = self.server.server_address[1]
+        except Exception:
+            port = 8733
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        return bool(host) and host in allowed
+
+    def _stateful_get_origin_ok(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and not self._origin_allowed():
+            return False
+        site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        return not site or site in ("same-origin", "same-site", "none")
+
     def _read_json_body(self, limit=16 * 1024):
         try:
             length = int(self.headers.get("Content-Length") or "0")
@@ -748,6 +806,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._host_allowed():
+            return self._json({"ok": False, "error": "forbidden_host", "message": "Host 不合法"}, 403)
         path = self.path.split("?")[0]
         query = {}
         if "?" in self.path:
@@ -829,13 +889,19 @@ class Handler(SimpleHTTPRequestHandler):
                                    "message": "检查更新失败，请稍后重试"}, 500)
             return self._json(out)
 
+        if path in ("/api/job", "/api/duka/job", "/api/live/stream", "/api/live") and not self._stateful_get_origin_ok():
+            return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
+
         if path == "/api/live/stream":
-            code = (query.get("symbol") or "").upper()
+            code = _live_symbol(query.get("symbol"))
             if not code:
-                return self._json({"error": "缺少 symbol"}, 400)
+                return self._json({"error": "缺少或无效的 symbol"}, 400)
             st = _live_stream_for(code)
+            if st is None:
+                return self._json({"error": "实时订阅数量已达上限"}, 429)
             q = queue.Queue(maxsize=8)
-            st["subs"].append(q)
+            with _LIVE_STREAM_LOCK:
+                st["subs"].append(q)
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -863,16 +929,19 @@ class Handler(SimpleHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
             finally:
-                try:
-                    st["subs"].remove(q)
-                except ValueError:
-                    pass
+                with _LIVE_STREAM_LOCK:
+                    try:
+                        st["subs"].remove(q)
+                    except ValueError:
+                        pass
+                    if not st["subs"]:
+                        st["idle_since"] = time.time()
             return
 
         if path == "/api/live":
-            code = (query.get("symbol") or "").upper()
+            code = _live_symbol(query.get("symbol"))
             if not code:
-                return self._json({"error": "缺少 symbol"}, 400)
+                return self._json({"error": "缺少或无效的 symbol"}, 400)
             try:
                 limit = int(query.get("limit") or 5)
             except ValueError:
@@ -906,6 +975,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if not self._host_allowed():
+            return self._json({"ok": False, "error": "forbidden_host", "message": "Host 不合法"}, 403)
         path = urllib.parse.urlsplit(self.path).path
         if not self._origin_allowed():
             return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
@@ -1070,6 +1141,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json({"ok": False, "error": "not_found", "message": "未知接口"}, 404)
 
     def do_DELETE(self):
+        if not self._host_allowed():
+            return self._json({"ok": False, "error": "forbidden_host", "message": "Host 不合法"}, 403)
         m = re.match(r"^/api/(?:duka/)?job/([0-9a-f]+)$", self.path.split("?")[0])
         if not m:
             return self._json({"error": "bad path"}, 400)
@@ -1102,10 +1175,14 @@ class Handler(SimpleHTTPRequestHandler):
             if price not in ("BID", "ASK"):
                 raise ValueError("价格类型只支持 BID/ASK")
             with JOB_LOCK:
-                for j in JOBS.values():
-                    if j["state"] == "running":
-                        return self._json({"error": "已有下载任务在进行中，请等它结束或取消"}, 409)
-            job = _new_job(symbol, tf, d0, d1, price, self.server.root, source)
+                if any(j["state"] == "running" for j in JOBS.values()):
+                    busy = True
+                    job = None
+                else:
+                    busy = False
+                    job = _new_job(symbol, tf, d0, d1, price, self.server.root, source, locked=True)
+            if busy:
+                return self._json({"error": "已有下载任务在进行中，请等它结束或取消"}, 409)
             self._json({"id": job["id"], "total": job["total"], "source": source})
         except Exception as e:
             self._json({"error": str(e)}, 400)
@@ -1113,12 +1190,13 @@ class Handler(SimpleHTTPRequestHandler):
     def _send_csv(self, job):
         if job["state"] != "done" or job.get("failedDays", 0) or not os.path.exists(job["csvPath"]):
             return self._json({"error": f"任务状态 {job['state']}"}, 409)
-        data = open(job["csvPath"], "rb").read()
+        size = os.path.getsize(job["csvPath"])
         self.send_response(200)
         self.send_header("Content-Type", "text/csv; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(size))
         self.end_headers()
-        self.wfile.write(data)
+        with open(job["csvPath"], "rb") as f:
+            shutil.copyfileobj(f, self.wfile, 64 * 1024)
 
 
 def start_lease_renewal(home):

@@ -4,6 +4,12 @@ import { kvGet, kvTransaction, getBlob, listBlobKeys, blobBytes } from './db.js'
 const SESSIONS_KEY = 'sessions';
 const ACTIVE_KEY = 'session:active';
 
+/** 所有场次统计共用的初始资金口径：显式初始资金 → 持久化账户权益 → 兼容旧版默认值。 */
+export function sessionInitialCapital(session) {
+  const capital = session?.initialCapital ?? session?.account?.equity;
+  return Number.isFinite(capital) && capital > 0 ? capital : 100000;
+}
+
 /* ---------------- 统计 ---------------- */
 
 export function computeStats(trades, initialCapital = 100000) {
@@ -29,7 +35,8 @@ export function computeStats(trades, initialCapital = 100000) {
     equity.push(+eq.toFixed(2));
     if (eq > peak) peak = eq;
     const dd = peak - eq;
-    if (dd > maxDD) { maxDD = dd; maxDDPct = peak ? +(dd / peak * 100).toFixed(2) : 0; }
+    if (dd > maxDD) maxDD = dd;
+    if (peak) maxDDPct = Math.max(maxDDPct, +(dd / peak * 100).toFixed(2));
     if (p > 0) { consecW++; consecL = 0; maxW = Math.max(maxW, consecW); }
     else { consecL++; consecW = 0; maxL = Math.max(maxL, consecL); }
   }
@@ -62,7 +69,7 @@ export function tradesToCsv(trades, unit = 'oz') {
 }
 
 export function sessionToJson(session) {
-  const stats = computeStats(session.trades, session.initialCapital || 100000);
+  const stats = computeStats(session.trades, sessionInitialCapital(session));
   return JSON.stringify({ ...session, stats, exportedAt: new Date().toISOString() }, null, 1);
 }
 
@@ -207,13 +214,14 @@ export async function captureChart(host, quality = 0.82) {
 /* ---------------- 场次存储 ---------------- */
 
 function briefOf(session) {
-  const st = computeStats(session.trades || [], session.initialCapital || 100000);
+  const st = computeStats(session.trades || [], sessionInitialCapital(session));
   return {
     id: session.id, symbol: session.symbol, name: session.name,
     createdAt: session.createdAt, endedAt: session.endedAt,
     count: (session.trades || []).length,
     period: session.period || null, startTs: session.startTs || null,
     tags: session.tags || [], rating: session.rating || 0,
+    note: session.note || '', conclusion: session.conclusion || '',
     netProfit: st.netProfit, winRate: st.winRate, profitFactor: Number.isFinite(st.profitFactor) ? st.profitFactor : 0,
     shots: (session.shots || []).length
   };

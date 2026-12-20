@@ -131,13 +131,17 @@ test('an opening gap through the floor fails before a stop can fill at its trigg
   assert.equal(sim.trades[0].exit, 94);
 });
 
-test('an intrabar stop entry is not charged for the price before the position existed', () => {
+test('an intrabar stop entry ignores pre-entry extremes and stops on a later bar', () => {
   const start = bar('2026-01-05T15:00:00Z', 100);
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: 100 });
   sim.setQty(4);
   assert.ok(sim.placeOrder('long', 'stop', start, { price: 110, sl: 109 }).id);
   sim.onBar(bar('2026-01-05T15:01:00Z', 100, 112, 99, 110));
   assert.equal(sim.exam.status, 'active');
+  assert.equal(sim.trades.length, 0, 'pre-entry low must not trigger the stop');
+  assert.equal(sim.pos?.entry, 110);
+  assert.equal(sim.pos?.stopHistory !== undefined, true);
+  sim.onBar(bar('2026-01-05T15:02:00Z', 110, 111, 108, 109));
   assert.equal(sim.trades.length, 1);
   assert.equal(sim.trades[0].entry, 110);
   assert.equal(sim.trades[0].exit, 109);
@@ -173,11 +177,14 @@ test('a legacy position without initial risk does not invent risk from its curre
   assert.equal(trade.rMultiple, null);
 });
 
-test('limit fills and closes in the same bar charge both sides once', () => {
+test('intrabar limit fill defers TP until a later bar and charges both sides once', () => {
   const start = bar('2026-01-05T15:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close, micro: true });
   sim.placeLimit('long', 1999, start, { sl: 1900, tp: 2001 });
   sim.onBar(bar('2026-01-05T15:01:00Z', 2000, 2002, 1998, 2001));
+  assert.equal(sim.trades.length, 0, 'intrabar entry cannot claim same-bar TP');
+  assert.equal(sim.pos?.entry, 1999);
+  sim.onBar(bar('2026-01-05T15:02:00Z', 2000, 2002, 1999, 2001));
   assert.equal(sim.trades.length, 1);
   assert.equal(sim.trades[0].pnl, 18.08);
   assert.equal(sim.realized, 18.08);
@@ -463,4 +470,10 @@ test('symbol switching needs a flat book and keeps the ledger', () => {
   assert.equal(sim.snapshot().symbol, 'GC');
   assert.equal(sim.setSymbol('GC').unchanged, true);
   assert.equal(sim.setSymbol('BTCUSDT').ok, false);
+  // Switching to a different symbol cannot silently keep the old symbol's quote.
+  assert.equal(sim.setSymbol('ES').ok, false);
+  const esBar = bar('2026-01-05T15:01:00Z', 5000);
+  assert.equal(sim.setSymbol('ES', esBar).ok, true);
+  assert.equal(sim.exam.lastBar.close, 5000);
+  assert.equal(sim.accountSnapshot().lastPrice, 5000);
 });

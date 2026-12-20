@@ -223,9 +223,14 @@ async function dlStart() {
 }
 
 function dlPoll(total) {
+  if (DL.timer) { clearInterval(DL.timer); DL.timer = null; }
   DL.timer = setInterval(async () => {
+    if (DL._polling || DL._finishing || !DL.jobId) return;
+    const jobId = DL.jobId;
+    DL._polling = true;
     try {
-      const j = await pollJob(DL.jobId);
+      const j = await pollJob(jobId);
+      if (DL.jobId !== jobId) return;
       const pct = j.total ? (j.done / j.total) * 100 : 0;
       dlSetProgress(pct * 0.85, `下载 ${j.done}/${j.total} ${DL.unit || '天'} · ${j.bars.toLocaleString()} 根`);
       // 旧服务可能把部分日期失败标为 done；防御性地拒绝导入任何不完整任务。
@@ -237,8 +242,10 @@ function dlPoll(total) {
         dlStop();
         dlMsg(DL.failed, true);
         dlSyncAppendBtn();
-      } else if (j.state === 'done') { clearInterval(DL.timer); DL.timer = null; await dlFinish(j); }
-      else if (j.state === 'error' || j.state === 'cancelled') {
+      } else if (j.state === 'done') {
+        clearInterval(DL.timer); DL.timer = null;
+        await dlFinish(j, jobId);
+      } else if (j.state === 'error' || j.state === 'cancelled') {
         // 失败/取消必须把 jobId 释放掉，否则 dlStart/dlAppend 会被永久挡住，补洞流程也会死等
         const failed = j.state === 'error';
         DL.failed = failed ? (j.error || `下载失败${j.failedDays ? `（${j.failedDays} ${DL.unit || '天'}失败）` : ''}`) : null;
@@ -251,6 +258,7 @@ function dlPoll(total) {
         dlSyncAppendBtn();
       }
     } catch (err) {
+      if (DL.jobId !== jobId) return;
       DL.failed = `进度获取失败：${err.message}`;
       DL.jobId = null;
       DL.appendMode = false;
@@ -259,27 +267,31 @@ function dlPoll(total) {
       dlMsg(DL.failed, true);
       DL.notify = null;
       dlSyncAppendBtn();
+    } finally {
+      DL._polling = false;
     }
   }, 1200);
 }
 
-async function dlFinish(job) {
+async function dlFinish(job, jobId = DL.jobId) {
+  DL._finishing = true;
   const sym = DL.picked.code;
+  const appendMode = DL.appendMode;
   // 区间以任务实际参数为准（补洞时 UI 日期框可能还是别的区间）
   const from = DL.jobFrom || document.getElementById('dlFrom').value;
   const to = DL.jobTo || document.getElementById('dlTo').value;
   dlSetProgress(88, '读取 CSV…');
   try {
-    const text = await fetchJobCsv(DL.jobId);
-    dlSetProgress(92, DL.appendMode ? '合并入库…' : '解析并入库…');
+    const text = await fetchJobCsv(jobId);
+    dlSetProgress(92, appendMode ? '合并入库…' : '解析并入库…');
     const ing = await import('./ingest.js');
     const src = [{ name: `${sym}_${from}_${to}.csv`, getText: async () => text }];
     const opt = { symbol: sym, source: DL.picked?.source || null, price: DL.jobPrice || null };   // 记进档案，下次补洞沿用同一数据源/价格类型
-    const saved = DL.appendMode
+    const saved = appendMode
       ? await ing.appendCsvSources(src, opt)
       : await ing.importCsvSources(src, opt);
     dlSetProgress(100, '完成');
-    if (DL.appendMode) {
+    if (appendMode) {
       const delta = saved.bars - (DL.prevBars || 0);
       dlMsg(`已续传 ${saved.symbol}：新增 ${delta.toLocaleString()} 根（下载 ${(job.bars || 0).toLocaleString()} 根，重叠部分已去重）· 现共 ${saved.bars.toLocaleString()} 根 · 到 ${isoDay(new Date(saved.last))}`);
     } else {
@@ -290,10 +302,11 @@ async function dlFinish(job) {
     DL.failed = `导入失败：${err.message}`;
     dlMsg(DL.failed, true);
   } finally {
-    await cancelJob(DL.jobId);
+    await cancelJob(jobId);
     DL.jobId = null;
     DL.appendMode = false;
     DL.notify = null;
+    DL._finishing = false;
     dlStop();
     dlSyncAppendBtn();
   }
@@ -516,8 +529,10 @@ export function wireDownload() {
   dlSyncAppendBtn();
   document.getElementById('dlCancel').onclick = async () => {
     DL.cancelled = true;                       // 补洞流程看到这个标记就整轮停下，而不是跳下一段
-    if (!DL.jobId) return;
-    await cancelJob(DL.jobId);
+    if (!DL.jobId || DL._finishing) return;
+    const jobId = DL.jobId;
+    await cancelJob(jobId);
+    if (DL._finishing || DL.jobId !== jobId) return;
     dlStop();
     DL.jobId = null;
     DL.appendMode = false;

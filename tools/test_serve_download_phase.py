@@ -158,6 +158,43 @@ class StaticSurfaceTests(unittest.TestCase):
                         self.assertEqual(request(base, path)[0], 404)
                         self.assertEqual(request(base, path, "HEAD")[0], 404)
 
+    def test_percent_encoded_paths_do_not_bypass_license_gate(self):
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        opener = urllib.request.build_opener(NoRedirect)
+        def status_of(url):
+            try:
+                with opener.open(url, timeout=3) as res:
+                    return res.status
+            except urllib.error.HTTPError as exc:
+                with exc:
+                    return exc.code
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as home:
+            for name in ("app/dashboard.html", "app/src/main.js", "data/manifest.json", "data/bin/market.bin"):
+                p = Path(root) / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(name)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+            server.daemon_threads = True
+            server.root = root
+            server.bin_dir = None
+            server.license_home = home
+            server.license_enforced = True
+            server.server_token = "test-token"
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                for path, expected in (("/data%2Fmanifest.json", 403), ("/data%2Fbin%2Fmarket.bin", 403),
+                                       ("/data/manifest.json", 403), ("/app%2Fdashboard.html", 302)):
+                    with self.subTest(path=path):
+                        self.assertEqual(status_of(base + path), expected)
+            finally:
+                server.shutdown()
+                server.server_close()
+                worker.join(timeout=2)
+
     def test_symlink_cannot_escape_public_root_or_external_bin_directory(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as external:
             secret = Path(external) / "secret.js"

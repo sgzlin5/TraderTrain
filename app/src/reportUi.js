@@ -4,6 +4,7 @@
 import { equityPoints, calendarByDay, reportSummary, drawEquity, reportInitialCapital, journalReconcile, journalReportSpec } from './report.js';
 import { pfContractFor } from './propFirm.js';
 import { uiEnabled, createFigure, createDataTable } from './uiKit.js';
+import { escapeHtml } from './html.js';
 
 let ctx = null;
 let reportTable = null;
@@ -176,12 +177,12 @@ export function renderSessionReport($, { trades, initial, journal, mixedContract
   const rows = rowsData.map(t => {
     const cls = (t.pnl || 0) >= 0 ? 'up' : 'down';
     return `<div class="row">
-      <span>${when(t)}</span><span>${t.side === 'long' ? '多' : '空'}</span><span>${t.qty}</span>
-      <span>${t.entry}</span><span>${t.exit}</span>
-      <span class="${cls}">${money(t.pnl)}</span>
-      <span>${t.rMultiple == null ? '—' : `${t.rMultiple}R`}</span>
-      <span>${t.maeR == null ? '—' : `${t.maeR}R`}</span>
-      <span>${t.mfeR == null ? '—' : `${t.mfeR}R`}</span>
+      <span>${escapeHtml(when(t))}</span><span>${t.side === 'long' ? '多' : '空'}</span><span>${escapeHtml(t.qty)}</span>
+      <span>${escapeHtml(t.entry)}</span><span>${escapeHtml(t.exit)}</span>
+      <span class="${cls}">${escapeHtml(money(t.pnl))}</span>
+      <span>${t.rMultiple == null ? '—' : `${escapeHtml(t.rMultiple)}R`}</span>
+      <span>${t.maeR == null ? '—' : `${escapeHtml(t.maeR)}R`}</span>
+      <span>${t.mfeR == null ? '—' : `${escapeHtml(t.mfeR)}R`}</span>
     </div>`;
   }).join('');
   $('reportTrades').innerHTML = head + rows;

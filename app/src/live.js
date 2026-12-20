@@ -221,23 +221,29 @@ export class LiveFeed {
   }
 
   async _flush() {
+    if (this._flushing) return this._flushing.then(() => this._flush());
     if (!this.buffer.length) return null;
     const bars = this.buffer.splice(0, this.buffer.length);
-    try {
-      const w = await appendLiveBars(this.profile.id, bars, { source: 'biquote', volumeKind: 'tickCount' });
-      this.lastTs = w.last;
-      this.stats.written += bars.length;
-      this.stats.lastErr = null;
-      this.onClosed(bars);
-      this.onStatus(this.status());
-      return w;
-    } catch (e) {
-      this.buffer.unshift(...bars);          // 写失败放回去，下轮再试
-      this.stats.lastErr = String(e.message || e);
-      if (this.buffer.length > 500) this.buffer = this.buffer.slice(-500);
-      this.onStatus(this.status({ err: this.stats.lastErr }));
-      return null;
-    }
+    this._flushing = (async () => {
+      try {
+        const w = await appendLiveBars(this.profile.id, bars, { source: 'biquote', volumeKind: 'tickCount' });
+        this.lastTs = w.last;
+        this.stats.written += bars.length;
+        this.stats.lastErr = null;
+        this.onClosed(bars);
+        this.onStatus(this.status());
+        return w;
+      } catch (e) {
+        this.buffer.unshift(...bars);          // 写失败放回去，下轮再试
+        this.stats.lastErr = String(e.message || e);
+        if (this.buffer.length > 500) this.buffer = this.buffer.slice(-500);
+        this.onStatus(this.status({ err: this.stats.lastErr }));
+        return null;
+      } finally {
+        this._flushing = null;
+      }
+    })();
+    return this._flushing;
   }
 }
 

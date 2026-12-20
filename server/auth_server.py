@@ -668,6 +668,8 @@ class AuthService:
         nick = normalize_nickname(nickname) if nickname not in (None, "") else None
         username_norm = username.casefold()
         invite_norm = normalize_invite(invite_code)
+        if str(invite_code or "").strip() and not invite_norm:
+            raise AuthError(400, "bad_invite", "邀请码无效")
         conn = self.connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1321,7 +1323,7 @@ class AuthService:
             raise AuthError(404, "not_found", "更新包不存在")
         return path
 
-    def me(self, lease):
+    def me(self, lease, fp=None, require_fp=False):
         now = int(self.now())
         if not isinstance(lease, str) or not lease.strip():
             raise AuthError(401, "bad_lease", "缺少租约")
@@ -1330,6 +1332,11 @@ class AuthService:
         if not res["ok"]:
             raise AuthError(401, "bad_lease", "租约无效，请重新登录")
         payload = res["payload"]
+        if fp is not None and str(fp).strip():
+            if normalize_fp(fp) != normalize_fp(payload.get("fp")):
+                raise AuthError(401, "bad_lease", "设备指纹不匹配，请重新登录")
+        elif require_fp:
+            raise AuthError(401, "bad_lease", "缺少设备指纹")
         conn = self.connect()
         try:
             row = conn.execute("SELECT * FROM users WHERE sid=?", (payload.get("sid"),)).fetchone()
@@ -1342,6 +1349,7 @@ class AuthService:
                 "leaseExpiresAt": payload.get("exp"),
                 "leaseValid": int(payload.get("exp") or 0) > now,
                 "leaseRevoked": bool(lease_row and lease_row["revoked"]),
+                "accountActive": int(row["expires_at"]) > now,
             }
         finally:
             conn.close()
@@ -1427,15 +1435,21 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/auth/me":
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                info = self.server.service.me(lease)
+                info = self.server.service.me(lease, self.headers.get("X-TT-FP"), require_fp=True)
+                if info.get("leaseRevoked") or not info.get("leaseValid"):
+                    raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
+                if not info.get("accountActive"):
+                    raise AuthError(403, "account_expired", "账号已过期")
                 return self._json(info)
             if path == "/api/cloud/daily-question":
                 self._rate_ok("daily_question")
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                info = self.server.service.me(lease)
+                info = self.server.service.me(lease, self.headers.get("X-TT-FP"), require_fp=True)
                 if info.get("leaseRevoked") or not info.get("leaseValid"):
                     raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
+                if not info.get("accountActive"):
+                    raise AuthError(403, "account_expired", "账号已过期")
                 if info.get("user", {}).get("status") != "active":
                     raise AuthError(403, "account_disabled", "账号已被停用")
                 return self._json(self.server.service.get_daily_question())
@@ -1443,9 +1457,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._rate_ok("daily_status")
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                info = self.server.service.me(lease)
+                info = self.server.service.me(lease, self.headers.get("X-TT-FP"), require_fp=True)
                 if info.get("leaseRevoked") or not info.get("leaseValid"):
                     raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
+                if not info.get("accountActive"):
+                    raise AuthError(403, "account_expired", "账号已过期")
                 if info.get("user", {}).get("status") != "active":
                     raise AuthError(403, "account_disabled", "账号已被停用")
                 return self._json(self.server.service.get_daily_status(info["user"]["sid"]))
@@ -1453,9 +1469,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._rate_ok("leaderboard")
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                info = self.server.service.me(lease)
+                info = self.server.service.me(lease, self.headers.get("X-TT-FP"), require_fp=True)
                 if info.get("leaseRevoked") or not info.get("leaseValid"):
                     raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
+                if not info.get("accountActive"):
+                    raise AuthError(403, "account_expired", "账号已过期")
                 if info.get("user", {}).get("status") != "active":
                     raise AuthError(403, "account_disabled", "账号已被停用")
                 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -1507,9 +1525,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._rate_ok("daily_start")
                 auth = self.headers.get("Authorization") or ""
                 lease = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                info = self.server.service.me(lease)
+                info = self.server.service.me(lease, self.headers.get("X-TT-FP"), require_fp=True)
                 if info.get("leaseRevoked") or not info.get("leaseValid"):
                     raise AuthError(401, "bad_lease", "租约已失效，请重新登录")
+                if not info.get("accountActive"):
+                    raise AuthError(403, "account_expired", "账号已过期")
                 if info.get("user", {}).get("status") != "active":
                     raise AuthError(403, "account_disabled", "账号已被停用")
                 body = self._read_json(limit=4096)

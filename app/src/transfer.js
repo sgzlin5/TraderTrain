@@ -4,16 +4,94 @@
 // 说明：配置里**不含行情清单**（'profiles'），避免导入配置把目标机的行情索引清空；
 //       行情清单随行情包一起走。
 import {
-  openDB, kvGet, kvSet, kvDel, getProfiles, saveProfilesBatch, chunkKey,
+  openDB, kvGet, kvSet, kvDel, getProfiles, saveProfilesBatch, chunkKey, kvTransaction,
   listChunkKeys, listAllChunkKeys, getChunk, withChunkWrite, reclaimUnreferencedChunks, withProfileWriteLock
 } from './db.js';
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
+import { normalizeTemplateStore } from './drawStyles.js';
 
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
 const GC_PENDING_KEY = 'transfer:gc-pending';
 const SKIP_KV = new Set(['profiles', GC_PENDING_KEY]); // internal GC state must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
+const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace']);
+const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:'];
+const PROFILE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const SYMBOL_RE = /^[A-Za-z0-9._-]{0,32}$/;
+
+function configKeyAllowed(key) {
+  return typeof key === 'string' && (CONFIG_EXACT_KEYS.has(key) ||
+    CONFIG_PREFIXES.some(prefix => key.startsWith(prefix) && key.length > prefix.length));
+}
+
+function validateConfigValue(key, value) {
+  if (key === 'ui:drawTemplates') return normalizeTemplateStore(value);
+  if (key === 'sessions') {
+    if (!Array.isArray(value) || value.some(row => !row || typeof row !== 'object' || typeof row.id !== 'string')) {
+      throw new Error('配置文件中的 sessions 结构无效');
+    }
+    return value;
+  }
+  if (key.startsWith('session:')) {
+    if (key === 'session:active') {
+      if (value !== null && typeof value !== 'string') throw new Error('配置文件中的 session:active 无效');
+      return value;
+    }
+    if (value === null) return null;
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        (value.trades != null && !Array.isArray(value.trades)) ||
+        (value.shots != null && !Array.isArray(value.shots))) {
+      throw new Error(`配置文件中的 ${key} 结构无效`);
+    }
+    return value;
+  }
+  if (key === 'challenge:history') {
+    if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error('配置文件中的挑战历史无效');
+    return value;
+  }
+  if (key === 'bt:runs') {
+    if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error('配置文件中的回测存档无效');
+    return value;
+  }
+  if (key === 'pine:lib' || key === 'pine:applied') {
+    if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error(`配置文件中的 ${key} 结构无效`);
+    return value;
+  }
+  if (key === 'ui:tabs') {
+    if (!Array.isArray(value)) throw new Error('配置文件中的标签页存档无效');
+    return value;
+  }
+  if (key === 'pine:map' || key === 'ui:split' || key === 'ui:tools' || key === 'ui:legend' || key === 'ind:prefs' ||
+      key === 'cfg:workspace') {
+    if (value !== null && (typeof value !== 'object' || Array.isArray(value))) throw new Error(`配置文件中的 ${key} 结构无效`);
+    return value;
+  }
+  if (key === 'ui:profile' || key === 'ui:theme') {
+    if (value !== null && typeof value !== 'string') throw new Error(`配置文件中的 ${key} 无效`);
+    return value;
+  }
+  return value;
+}
+
+function validateProfileDescriptor(p) {
+  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !PROFILE_ID_RE.test(p.id) || !Array.isArray(p.chunks)) {
+    throw new Error('行情包头损坏（档案描述无效）');
+  }
+  if (p.symbol != null && (typeof p.symbol !== 'string' || !SYMBOL_RE.test(p.symbol))) {
+    throw new Error('行情包头损坏（品种名称无效）');
+  }
+  for (const field of ['bars', 'bytes', 'importedBytes']) {
+    if (p[field] != null && (!Number.isSafeInteger(p[field]) || p[field] < 0)) {
+      throw new Error(`行情包头损坏（档案 ${p.id} 的 ${field} 无效）`);
+    }
+  }
+  for (const field of ['first', 'last']) {
+    if (p[field] != null && !Number.isFinite(p[field])) throw new Error(`行情包头损坏（档案 ${p.id} 的 ${field} 无效）`);
+  }
+  if (p.priceScale != null && (!Number.isSafeInteger(p.priceScale) || p.priceScale <= 0)) throw new Error('行情包头损坏（价格精度无效）');
+  if (p.recordBytes != null && p.recordBytes !== 28) throw new Error('行情包头损坏（记录长度无效）');
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 function stamp() {
@@ -53,16 +131,23 @@ export async function importConfig(file) {
   const text = await file.text();
   let obj = null;
   try { obj = JSON.parse(text); } catch { throw new Error('不是合法的 JSON 配置文件'); }
-  if (obj?.app !== CFG_APP || obj?.type !== 'config' || !obj.kv) {
+  if (obj?.app !== CFG_APP || obj?.type !== 'config' || !obj.kv ||
+      typeof obj.kv !== 'object' || Array.isArray(obj.kv)) {
     throw new Error('不是 TraderTrain 的配置文件（缺少 app/type/kv）');
   }
-  let n = 0, bytes = 0;
-  for (const [k, v] of Object.entries(obj.kv)) {
-    if (SKIP_KV.has(k)) continue;
-    await kvSet(k, v);
-    n++; bytes += JSON.stringify(v ?? null).length;
+  const entries = [];
+  const skipped = [];
+  let bytes = 0;
+  for (const [k, raw] of Object.entries(obj.kv)) {
+    if (SKIP_KV.has(k) || !configKeyAllowed(k)) { skipped.push(k); continue; }
+    const v = validateConfigValue(k, raw);
+    entries.push([k, v]);
+    bytes += JSON.stringify(v ?? null).length;
   }
-  return { keys: n, bytes, exportedAt: obj.exportedAt || null, skipped: Object.keys(obj.kv).filter(k => SKIP_KV.has(k)) };
+  await kvTransaction(async kv => {
+    for (const [k, v] of entries) await kv.set(k, v);
+  });
+  return { keys: entries.length, bytes, exportedAt: obj.exportedAt || null, skipped };
 }
 
 /* ------------------------------------------------ 行情 */
@@ -211,11 +296,22 @@ async function importDataUnlocked(file, onProgress) {
   const chunks = header.chunks || [];
   const profiles = header.profiles || [];
   if (!Array.isArray(chunks) || !Array.isArray(profiles) ||
-      profiles.some(p => !p || typeof p.id !== 'string' || !p.id || !Array.isArray(p.chunks)) ||
+      profiles.some(p => !p || !Array.isArray(p.chunks)) ||
       new Set(profiles.map(p => p.id)).size !== profiles.length ||
       chunks.some(c => !c || typeof c.key !== 'string' || !c.key || !Number.isSafeInteger(c.bytes) || c.bytes <= 0) ||
       new Set(chunks.map(c => c.key)).size !== chunks.length) {
     throw new Error('行情包头损坏（档案或分片清单无效）');
+  }
+  for (const p of profiles) validateProfileDescriptor(p);
+  for (const ch of profiles.flatMap(p => p.chunks)) {
+    if (!ch || typeof ch !== 'object' || Array.isArray(ch)) throw new Error('行情包头损坏（分片描述无效）');
+    if (ch.key != null && (typeof ch.key !== 'string' || !ch.key || ch.key.length > 256)) {
+      throw new Error('行情包头损坏（分片键无效）');
+    }
+    if (ch.bars != null && (!Number.isSafeInteger(ch.bars) || ch.bars < 0)) throw new Error('行情包头损坏（分片根数无效）');
+    if (ch.bytes != null && (!Number.isSafeInteger(ch.bytes) || ch.bytes < 0)) throw new Error('行情包头损坏（分片字节数无效）');
+    if (ch.first != null && !Number.isFinite(ch.first)) throw new Error('行情包头损坏（分片起始时间无效）');
+    if (ch.last != null && !Number.isFinite(ch.last)) throw new Error('行情包头损坏（分片结束时间无效）');
   }
   const total = chunks.reduce((s, c) => s + c.bytes, 0);
   if (total > MAX_PACK) throw new Error('行情包超过单包上限');

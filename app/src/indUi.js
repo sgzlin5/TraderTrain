@@ -144,15 +144,16 @@ function renderLegend() {
         const color = given[k]?.color || palette[k % palette.length];
         const raw = rawOf(f);
         const title = (f.title || f.key || '').trim() || f.key;
-        return `<span class="lg-val" style="color:${transparentColor(color) ? 'var(--dimmer)' : color}">${title} ${fmtLegendValue(raw, ind.precision ?? 2)}</span>`;
+        return `<span class="lg-val" style="color:${transparentColor(color) ? 'var(--dimmer)' : escapeHtml(color)}">${escapeHtml(title)} ${fmtLegendValue(raw, ind.precision ?? 2)}</span>`;
       }).join('');
-    return `<div class="lg-item ${off ? 'off' : ''}" data-ind="${ind.name}">
-      <span class="lg-name">${indLabel(ind.name)}${cp}</span>
+    const safeName = escapeHtml(ind.name);
+    return `<div class="lg-item ${off ? 'off' : ''}" data-ind="${safeName}">
+      <span class="lg-name">${escapeHtml(indLabel(ind.name))}${cp}</span>
       ${vals}
       <span class="lg-act">
-        <button class="lg-btn" data-eye="${ind.name}" title="${off ? '显示' : '隐藏'}">${off ? '◌' : '◉'}</button>
-        <button class="lg-btn" data-cfg="${ind.name}" title="参数与颜色">⚙</button>
-        <button class="lg-btn" data-rm="${ind.name}" title="移除">✕</button>
+        <button class="lg-btn" data-eye="${safeName}" title="${off ? '显示' : '隐藏'}">${off ? '◌' : '◉'}</button>
+        <button class="lg-btn" data-cfg="${safeName}" title="参数与颜色">⚙</button>
+        <button class="lg-btn" data-rm="${safeName}" title="移除">✕</button>
       </span>
     </div>`;
   }).join('');
@@ -379,36 +380,37 @@ async function openPineSettings(rec, ind) {
       const v = cur[d.name] ?? d.def;
       const id = `pi_${i}`;
       let ctl = '';
+      const nameAttr = escapeHtml(d.name), typeAttr = escapeHtml(d.type);
       if (Array.isArray(d.options) && d.options.length) {
         // Pine 的 input.string(..., options=[...]) 用下拉
         const cur = String(v ?? d.def ?? '');
         const list = d.options.includes(cur) ? d.options : [cur, ...d.options];
-        ctl = `<select data-piname="${d.name}" data-pitype="string" id="${id}">${list
-          .map(o => `<option value="${String(o).replace(/"/g, '&quot;')}" ${o === cur ? 'selected' : ''}>${o}</option>`)
+        ctl = `<select data-piname="${nameAttr}" data-pitype="string" id="${id}">${list
+          .map(o => `<option value="${escapeHtml(o)}" ${o === cur ? 'selected' : ''}>${escapeHtml(o)}</option>`)
           .join('')}</select>`;
       } else if (d.type === 'bool') {
-        ctl = `<input type="checkbox" data-piname="${d.name}" data-pitype="bool" id="${id}" ${v ? 'checked' : ''}>`;
+        ctl = `<input type="checkbox" data-piname="${nameAttr}" data-pitype="bool" id="${id}" ${v ? 'checked' : ''}>`;
       } else if (d.type === 'int' || d.type === 'float') {
-        const min = d.min != null ? `min="${d.min}"` : '';
-        const max = d.max != null ? `max="${d.max}"` : '';
-        const step = d.step != null ? `step="${d.step}"` : (d.type === 'int' ? 'step="1"' : 'step="any"');
-        ctl = `<input type="number" ${min} ${max} ${step} data-piname="${d.name}" data-pitype="${d.type}" id="${id}" value="${v ?? ''}" placeholder="${d.def ?? ''}">`;
+        const min = d.min != null ? `min="${escapeHtml(d.min)}"` : '';
+        const max = d.max != null ? `max="${escapeHtml(d.max)}"` : '';
+        const step = d.step != null ? `step="${escapeHtml(d.step)}"` : (d.type === 'int' ? 'step="1"' : 'step="any"');
+        ctl = `<input type="number" ${min} ${max} ${step} data-piname="${nameAttr}" data-pitype="${typeAttr}" id="${id}" value="${escapeHtml(v ?? '')}" placeholder="${escapeHtml(d.def ?? '')}">`;
       } else if (d.type === 'source') {
         const opts = SOURCES.includes(String(v)) ? SOURCES : [String(v), ...SOURCES];
-        ctl = `<select data-piname="${d.name}" data-pitype="source" id="${id}">${[...new Set(opts)]
-          .map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+        ctl = `<select data-piname="${nameAttr}" data-pitype="source" id="${id}">${[...new Set(opts)]
+          .map(o => `<option ${o === v ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>`;
       } else if (d.type === 'timeframe') {
-        ctl = `<input type="text" data-piname="${d.name}" data-pitype="timeframe" id="${id}" value="${String(v ?? '').replace(/"/g, '&quot;')}" placeholder="如 5 / 15 / 60 / 240 / D（留空=当前周期）">`;
+        ctl = `<input type="text" data-piname="${nameAttr}" data-pitype="timeframe" id="${id}" value="${escapeHtml(v ?? '')}" placeholder="如 5 / 15 / 60 / 240 / D（留空=当前周期）">`;
       } else if (d.type === 'color') {
-        ctl = `<input type="color" data-piname="${d.name}" data-pitype="color" id="${id}" value="${toHex(colorConstants[String(v)] || String(v || '#aceaff'))}">`;
+        ctl = `<input type="color" data-piname="${nameAttr}" data-pitype="color" id="${id}" value="${escapeHtml(toHex(colorConstants[String(v)] || String(v || '#aceaff')))}">`;
       } else {
-        ctl = `<input type="text" data-piname="${d.name}" data-pitype="string" id="${id}" value="${String(v ?? '').replace(/"/g, '&quot;')}" placeholder="${d.def ?? ''}">`;
+        ctl = `<input type="text" data-piname="${nameAttr}" data-pitype="string" id="${id}" value="${escapeHtml(v ?? '')}" placeholder="${escapeHtml(d.def ?? '')}">`;
       }
       let range = '';
-      if (d.min != null && d.max != null) range = ` <span class="t">${d.min}~${d.max}</span>`;
-      else if (d.min != null) range = ` <span class="t">≥${d.min}</span>`;
-      else if (d.max != null) range = ` <span class="t">≤${d.max}</span>`;
-      return `<div class="ind-set-in"><span title="${d.tooltip || d.title}">${d.title}</span>${ctl}${range}</div>`;
+      if (d.min != null && d.max != null) range = ` <span class="t">${escapeHtml(d.min)}~${escapeHtml(d.max)}</span>`;
+      else if (d.min != null) range = ` <span class="t">≥${escapeHtml(d.min)}</span>`;
+      else if (d.max != null) range = ` <span class="t">≤${escapeHtml(d.max)}</span>`;
+      return `<div class="ind-set-in"><span title="${escapeHtml(d.tooltip || d.title)}">${escapeHtml(d.title)}</span>${ctl}${range}</div>`;
     }).join('');
   }
 
@@ -487,7 +489,7 @@ function renderIndSetLines(lines, params) {
       <input type="color" value="${toHex(l.color)}">
       <input type="number" min="0.5" max="6" step="0.5" value="${l.size ?? 1}">
       <select>${styles.map(([v, t]) => `<option value="${v}" ${l.style === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <span class="sep">${typeof params[i] === 'string' ? params[i] : (params[i] != null ? `(${params[i]})` : '')}</span>
+      <span class="sep">${escapeHtml(typeof params[i] === 'string' ? params[i] : (params[i] != null ? `(${params[i]})` : ''))}</span>
     </div>`).join('');
   box.querySelectorAll('.eye').forEach(b => {
     b.onclick = () => {
@@ -764,7 +766,7 @@ async function renderIndicatorPanel() {
     $('indTotal2').textContent = label;
     $('indTotal')?.remove?.();
     const meta = document.querySelector('.ind-meta-txt');
-    if (meta) meta.innerHTML = `${label} · <b id="indTotal">${n}</b> ${unit}`;
+    if (meta) meta.innerHTML = `${escapeHtml(label)} · <b id="indTotal">${escapeHtml(n)}</b> ${escapeHtml(unit)}`;
   };
 
   // Pine / 自编
@@ -787,10 +789,10 @@ async function renderIndicatorPanel() {
       const row = document.createElement('div');
       row.className = 'ind-item ind-pine-row' + (on ? ' on' : '');
       row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${IND_CAT_ICONS.pine}</span><span class="ind-tag">PINE</span><span class="rate">★★★★<span class="off">☆</span></span></div>
-        <span class="nm"><b>${e.name}</b><small>${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符${e.savedAt ? ' · ' + new Date(e.savedAt).toLocaleDateString('zh-CN') : ''}</small></span>
+        <span class="nm"><b>${escapeHtml(e.name)}</b><small>${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符${e.savedAt ? ' · ' + new Date(e.savedAt).toLocaleDateString('zh-CN') : ''}</small></span>
         <span class="act">
-          <button class="star" data-edit="${e.id}" title="在编辑器里打开">✎</button>
-          <button class="add ${on ? 'on' : ''}" data-add="${e.id}">${on ? '已添加' : '+ 添加'}</button>
+          <button class="star" data-edit="${escapeHtml(e.id)}" title="在编辑器里打开">✎</button>
+          <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(e.id)}">${on ? '已添加' : '+ 添加'}</button>
         </span>`;
       row.querySelector('[data-add]').onclick = async () => {
         const pine = state.pine;
@@ -832,9 +834,9 @@ async function renderIndicatorPanel() {
       const row = document.createElement('div');
       row.className = 'ind-item combo-row';
       row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">▤</span><span class="ind-tag">COMBO</span><span class="rate">★★★★<span class="off">☆</span></span></div>
-        <span class="nm"><b>${c.name}</b><small>${c.items.map(indLabel).join(' · ')}</small></span>
-        <span class="act"><button class="add" data-use="${c.id}">应用</button>
-        <button class="add" data-del="${c.id}">删除</button></span>`;
+        <span class="nm"><b>${escapeHtml(c.name)}</b><small>${escapeHtml((c.items || []).map(indLabel).join(' · '))}</small></span>
+        <span class="act"><button class="add" data-use="${escapeHtml(c.id)}">应用</button>
+        <button class="add" data-del="${escapeHtml(c.id)}">删除</button></span>`;
       row.querySelector('[data-use]').onclick = () => applyIndicatorCombo(chart, c);
       let armed = false;
       row.querySelector('[data-del]').onclick = async (e) => {
@@ -862,7 +864,7 @@ async function renderIndicatorPanel() {
       : cat === 'fav' ? '还没有收藏，点指标卡片上的 ☆ 收藏。'
       : cat === 'flow' ? '订单流指标需要逐笔/成交量数据；当前数据源 volume 为 0，暂不可用。'
       : '这一分类还没有指标';
-    box.innerHTML = `<div class="ind-empty">${emptyText}</div>`;
+    box.innerHTML = `<div class="ind-empty">${escapeHtml(emptyText)}</div>`;
     return;
   }
 
@@ -876,11 +878,11 @@ async function renderIndicatorPanel() {
     const icon = it.native ? (IND_CAT_ICONS[it.cat] || '◈') : it.pine ? (IND_CAT_ICONS.smc || '◆') : (IND_CAT_ICONS[it.cat] || '•');
     const row = document.createElement('div');
     row.className = 'ind-item' + (on ? ' on' : '') + (it.native ? ' ind-native' : '');
-    row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${icon}</span><span class="ind-tag">${tag}</span><span class="rate">${'★'.repeat(full)}<span class="off">${'☆'.repeat(5 - full)}</span></span></div>
-      <span class="nm"><b>${it.label}</b><small>${it.desc || it.name}</small></span>
+    row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${escapeHtml(icon)}</span><span class="ind-tag">${escapeHtml(tag)}</span><span class="rate">${'★'.repeat(full)}<span class="off">${'☆'.repeat(5 - full)}</span></span></div>
+      <span class="nm"><b>${escapeHtml(it.label)}</b><small>${escapeHtml(it.desc || it.name)}</small></span>
       <span class="act">
-        <button class="star ${fav ? 'on' : ''}" data-fav="${it.name}" title="${fav ? '取消收藏' : '收藏'}">${fav ? '★' : '☆'}</button>
-        <button class="add ${on ? 'on' : ''}" data-add="${it.name}" title="${on ? '点击移除' : '添加到图上'}">${on ? '已添加' : '+ 添加'}</button>
+        <button class="star ${fav ? 'on' : ''}" data-fav="${escapeHtml(it.name)}" title="${fav ? '取消收藏' : '收藏'}">${fav ? '★' : '☆'}</button>
+        <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(it.name)}" title="${on ? '点击移除' : '添加到图上'}">${on ? '已添加' : '+ 添加'}</button>
       </span>`;
     row.querySelector('[data-fav]').onclick = async (e) => {
       e.stopPropagation();

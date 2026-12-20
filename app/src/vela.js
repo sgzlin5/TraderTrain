@@ -144,7 +144,7 @@ export class VelaChartApp extends ChartCompat {
     try { list = d.toJSON().drawings || []; } catch {}
     return list.map(x => ({
       id: x.id,
-      name: (window.__TT_DRAW_NAMES__ || {})[x.id] || x.props?.tt || REV[x.type] || x.type,
+      name: (this.chart?.__ttDrawNames || window.__TT_DRAW_NAMES__ || {})[x.id] || x.props?.tt || REV[x.type] || x.type,
       points: (x.anchors || []).map(a => ({ timestamp: a.time, value: a.price })),
       styles: { line: { color: x.style?.lineColor, size: x.style?.lineWidth, style: x.style?.lineStyle,
         dashedValue: x.style?.lineStyle === 'dashed' ? [4, 4] : [1, 0] } },
@@ -513,6 +513,8 @@ export class VelaChartApp extends ChartCompat {
 
   dispose() {
     this.stopOlderWatch();
+    try { this._drawKeyOff?.(); } catch {}
+    this._drawKeyOff = null;
     this._smcDispose?.();
     this._smcDispose = null;
     this._businessBars = null;

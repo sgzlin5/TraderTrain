@@ -341,19 +341,23 @@ def accept_lease(home, code, fp=None, now=None, expected_code=None):
     return res["payload"]
 
 
+def _lease_headers(lease):
+    return {"Authorization": f"Bearer {lease}", "X-TT-FP": lg.fingerprint_code()}
+
+
 def get_daily_question(lease, cfg=None):
     return request("GET", "/api/cloud/daily-question", cfg=cfg,
-                   headers={"Authorization": f"Bearer {lease}"})
+                   headers=_lease_headers(lease))
 
 
 def get_daily_status(lease, cfg=None):
     return request("GET", "/api/cloud/daily-status", cfg=cfg,
-                   headers={"Authorization": f"Bearer {lease}"})
+                   headers=_lease_headers(lease))
 
 
 def claim_daily_attempt(lease, attempt, cfg=None):
     return request("POST", "/api/cloud/daily-start", attempt, cfg=cfg,
-                   headers={"Authorization": f"Bearer {lease}"},
+                   headers=_lease_headers(lease),
                    retry_safe=isinstance(attempt, dict) and all(attempt.get(k) for k in ("attemptId", "issueDay", "questionVersion")))
 
 
@@ -368,7 +372,7 @@ def get_leaderboard(lease, scope="day", day=None, cfg=None):
     if day:
         q["day"] = day
     return request("GET", "/api/leaderboard?" + urlencode(q), cfg=cfg,
-                   headers={"Authorization": f"Bearer {lease}"})
+                   headers=_lease_headers(lease))
 
 
 def can_refresh_expired_lease(code, fp, now=None):

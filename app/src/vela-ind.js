@@ -866,24 +866,35 @@ export class PineManagerV {
   async apply(entry) {
     if (!this.chart) return { ok: false, error: '图表未就绪' };
     await this.ensureEngine();
-    // 同一个脚本 id 重复 runScript 会被内核拒绝（返回 null）→ 先摘掉上一版
+    // 同一个脚本 id 重复 runScript 会被内核拒绝（返回 null）→ 新版成功后再摘掉上一版
     this._resById = this._resById || {};
-    const prev = this._resById[entry.id];
-    if (prev) { try { await (prev.remove || prev.run?.remove)?.(); } catch {} delete this._resById[entry.id]; }
+    const prev = entry.id ? this._resById[entry.id] : null;
+    const prevItem = entry.id ? this.items.find(x => x.id === entry.id) : null;
     const src = preprocessPineV(entry.src);
     try {
+      const scriptId = prev && entry.id
+        ? `${entry.id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+        : (entry.id || `pine${Date.now().toString(36)}`);
       const res = await this.chart.runScript(src, {
-        id: entry.id || `pine${Date.now().toString(36)}`,
+        id: scriptId,
         ...(entry.inputs ? { inputs: entry.inputs } : {})
       });
       if (!res || res.ok === false) {
         const msg = String((res && (res.error?.message || res.error)) || 'runScript 失败');
         return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
       }
+      if (prev) {
+        try { await (prev.remove || prev.run?.remove)?.(); } catch {}
+        delete this._resById[entry.id];
+      }
+      if (prevItem) {
+        try { prevItem._off?.(); } catch {}
+        if (!prev) this.items = this.items.filter(x => x.id !== prevItem.id);
+      }
       // Vela 的 runScript 只回最新一根：{ ok, run:{ id, title, plots:{...} }, onUpdate, remove }
       const run = res.run || {};
       const names = Object.keys(run.plots || {});
-      const kid = run.id || res.id || entry.id;
+      const kid = run.id || res.id || scriptId;
       const item = {
         id: entry.id || kid,
         name: entry.name || 'PINE 指标',

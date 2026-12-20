@@ -21,6 +21,7 @@ import { normalize, saveLayout } from './theme.js';
 import { setBtTrades, btTradesOf } from './layerBus.js';
 import { download } from './session.js';
 import { placeLimitAtPrice, applyStopAtPrice, flatAtMarket, cancelAllOrders } from './trade-ui.js';
+import { escapeHtml } from './html.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -325,18 +326,19 @@ async function renderBtRuns() {
   const runs = mode === 'all' ? all : all.filter((r) => !cur || !r.symbol || r.symbol === cur);
   if (!runs.length) {
     box.innerHTML = `<div class="empty">${all.length
-      ? `当前品种（${cur || '—'}）没有历史回测；切到「全部品种」看其他 ${all.length} 条`
+      ? `当前品种（${escapeHtml(cur || '—')}）没有历史回测；切到「全部品种」看其他 ${all.length} 条`
       : '还没有保存过回测（跑完点「保存本次」）'}</div>`;
     return;
   }
   box.innerHTML = runs.map((r) => {
     const m = btMetricsOf(r);
     const sel = _bt.compare.includes(r.id);
-    const nm = String(r.name || '策略').replace(/[<>&]/g, '');
+    const nm = escapeHtml(r.name || '策略');
+    const rid = escapeHtml(r.id);
     const warn = r.repaint ? '<span class="warn" title="脚本含 request.security：HTF 数据可能重绘">⚠ </span>' : '';
-    return `<div class="r${sel ? ' sel' : ''}" data-id="${r.id}" title="${fmtTs(r.from)} → ${fmtTs(r.to)} · ${m.bars} 根 · ${m.periodMin}m${r.repaint ? ' · 含 request.security' : ''}">
-      <input type="checkbox" data-cmp="${r.id}"${sel ? ' checked' : ''}>
-      <span class="nm">${warn}${nm}<span class="muted">${r.symbol || '—'} · ${m.periodMin}m · ${fmtTsShort(r.from)} → ${fmtTsShort(r.to)} · ${Number(m.bars || 0).toLocaleString()} 根</span></span>
+    return `<div class="r${sel ? ' sel' : ''}" data-id="${rid}" title="${fmtTs(r.from)} → ${fmtTs(r.to)} · ${m.bars} 根 · ${m.periodMin}m${r.repaint ? ' · 含 request.security' : ''}">
+      <input type="checkbox" data-cmp="${rid}"${sel ? ' checked' : ''}>
+      <span class="nm">${warn}${nm}<span class="muted">${escapeHtml(r.symbol || '—')} · ${m.periodMin}m · ${fmtTsShort(r.from)} → ${fmtTsShort(r.to)} · ${Number(m.bars || 0).toLocaleString()} 根</span></span>
       <span class="num ${m.net >= 0 ? 'pos' : 'neg'}">${m.net >= 0 ? '+' : ''}${Number(m.net).toFixed(2)}</span>
       <span class="num">${(m.winRate * 100).toFixed(0)}%</span>
       <span class="num">${(m.maxDDpct * 100).toFixed(1)}%</span>
@@ -590,14 +592,14 @@ async function drawBtCompare() {
     }
     return `<div class="row"><span>${label}</span><span class="num">${fmt(va)}</span><span class="num">${fmt(vb)}</span><span class="num">${d}</span></div>`;
   }).join('');
-  const meta = `<div class="row head"><span class="nm" style="grid-column:1 / -1">A：${String(a.name).slice(0, 20)} · ${fmtTsShort(a.from)}→${fmtTsShort(a.to)} ｜ B：${String(b.name).slice(0, 20)} · ${fmtTsShort(b.from)}→${fmtTsShort(b.to)}</span></div>`;
+  const meta = `<div class="row head"><span class="nm" style="grid-column:1 / -1">A：${escapeHtml(String(a.name).slice(0, 20))} · ${fmtTsShort(a.from)}→${fmtTsShort(a.to)} ｜ B：${escapeHtml(String(b.name).slice(0, 20))} · ${fmtTsShort(b.from)}→${fmtTsShort(b.to)}</span></div>`;
   const inA = btInputSummary(a.inputs) || '—';
   const inB = btInputSummary(b.inputs) || '—';
-  const inputRow = `<div class="row"><span>参数 A</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${inA}">${inA.slice(0, 58)}</span></div>`
-    + `<div class="row"><span>参数 B</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${inB}">${inB.slice(0, 58)}</span></div>`
+  const inputRow = `<div class="row"><span>参数 A</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${escapeHtml(inA)}">${escapeHtml(inA.slice(0, 58))}</span></div>`
+    + `<div class="row"><span>参数 B</span><span class="num" style="text-align:left;grid-column:2 / -1" title="${escapeHtml(inB)}">${escapeHtml(inB.slice(0, 58))}</span></div>`
     + (inA !== inB ? '<div class="row"><span class="warn">参数不同（数字不可直接比）</span><span class="num" style="grid-column:2 / -1"></span></div>' : '');
-  const pa = a.parity ? parityLabel(a.parity) : '未记录';
-  const pb = b.parity ? parityLabel(b.parity) : '未记录';
+  const pa = escapeHtml(a.parity ? parityLabel(a.parity) : '未记录');
+  const pb = escapeHtml(b.parity ? parityLabel(b.parity) : '未记录');
   const parityRow = `<div class="row"><span>口径 A</span><span class="num" style="text-align:left;grid-column:2 / -1">${pa}</span></div>`
     + `<div class="row"><span>口径 B</span><span class="num" style="text-align:left;grid-column:2 / -1">${pb}</span></div>`
     + (pa !== pb ? '<div class="row"><span class="warn">口径不同（数字不可直接比）</span><span class="num" style="grid-column:2 / -1"></span></div>' : '');
@@ -644,7 +646,7 @@ function renderStratPanel(result, name) {
     ['持仓时间', pct(sum.exposure, 0)],
     ['年化 CAGR', pct(sum.cagr)]
   ];
-  stats.innerHTML = items.map(([k, v]) => `<div class="it"><span>${k}</span><b>${v}</b></div>`).join('');
+  stats.innerHTML = items.map(([k, v]) => `<div class="it"><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join('');
 
   const r = wrap.range || null;
   const bits = [wrap.name || '策略', wrap.symbol || state.profile?.symbol || ''];
@@ -671,7 +673,7 @@ function renderStratPanel(result, name) {
   if (monthlyBox) {
     const ms = (sum.monthly || []).slice(-24);
     monthlyBox.innerHTML = ms.length
-      ? ms.map((m) => `<span class="m ${m.pnl >= 0 ? 'pos' : 'neg'}">${m.ym} ${m.pnl >= 0 ? '+' : ''}${m.pnl.toFixed(0)}</span>`).join('')
+      ? ms.map((m) => `<span class="m ${m.pnl >= 0 ? 'pos' : 'neg'}">${escapeHtml(m.ym)} ${m.pnl >= 0 ? '+' : ''}${m.pnl.toFixed(0)}</span>`).join('')
       : '<span class="m">无月度数据（存档或未平仓）</span>';
   }
 
@@ -724,7 +726,7 @@ async function renderCopyDrawList() {
   for (const f of found) {
     const b = document.createElement('button');
     b.className = 'sub-item';
-    b.innerHTML = `<span>${f.label} 周期</span><small>${f.items.length} 条</small>`;
+    b.innerHTML = `<span>${escapeHtml(f.label)} 周期</span><small>${f.items.length} 条</small>`;
     b.onclick = () => copyDrawings(f);
     box.appendChild(b);
   }
