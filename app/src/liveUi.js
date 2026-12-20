@@ -178,7 +178,13 @@ async function liveSourceReady(symbol, { timeout = 8000, tries = 2 } = {}) {
     try {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeout);
-      const res = await fetch(`/api/live?symbol=${encodeURIComponent(symbol)}&limit=2`, { cache: 'no-store', signal: ctl.signal });
+      const res = await fetch('/api/live', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal: ctl.signal,
+        body: JSON.stringify({ symbol, limit: 2 })
+      });
       clearTimeout(timer);
       if (res.ok) {
         const j = await res.json();

@@ -34,7 +34,7 @@ globalThis.fetch = async (url, opts) => {
   requested.push(url);
   if (opts?.method === 'DELETE') return { ok: true };
   if (url === '/api/instruments') return { ok: true };
-  if (url.startsWith('/api/job?')) return { ok: true, json: async () => ({ id: 'abc123', total: 2, source: 'dukascopy' }) };
+  if (url === '/api/job' && opts?.method === 'POST') return { ok: true, json: async () => ({ id: 'abc123', total: 2, source: 'dukascopy' }) };
   if (url === '/api/job/abc123') return { ok: true, json: async () => ({
     id: 'abc123', state: 'done', total: 2, done: 2, bars: 1, failedDays: 1, skipped: 0,
   }) };

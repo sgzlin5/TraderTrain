@@ -13,7 +13,8 @@ import { normalizeTemplateStore } from './drawStyles.js';
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
 const GC_PENDING_KEY = 'transfer:gc-pending';
-const SKIP_KV = new Set(['profiles', GC_PENDING_KEY]); // internal GC state must not travel in config
+const CONFIG_BACKUP_KEY = 'transfer:config-backup';
+const SKIP_KV = new Set(['profiles', GC_PENDING_KEY, CONFIG_BACKUP_KEY]); // internal states must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
 const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace']);
 const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:'];
@@ -144,10 +145,26 @@ export async function importConfig(file) {
     entries.push([k, v]);
     bytes += JSON.stringify(v ?? null).length;
   }
+  let backedUpAt = null;
   await kvTransaction(async kv => {
+    const previous = {};
+    for (const [k] of entries) {
+      const old = await kv.get(k);
+      if (old !== undefined) previous[k] = old;
+    }
+    backedUpAt = new Date().toISOString();
+    await kv.set(CONFIG_BACKUP_KEY, {
+      app: CFG_APP, type: 'config-backup', version: 1, at: backedUpAt, kv: previous
+    });
     for (const [k, v] of entries) await kv.set(k, v);
   });
-  return { keys: entries.length, bytes, exportedAt: obj.exportedAt || null, skipped };
+  return { keys: entries.length, bytes, exportedAt: obj.exportedAt || null, skipped, backupKey: CONFIG_BACKUP_KEY, backedUpAt };
+
+}
+
+/** 最近一次配置导入前的旧配置快照（无则 null）。 */
+export async function loadConfigBackup() {
+  try { return (await kvGet(CONFIG_BACKUP_KEY)) || null; } catch { return null; }
 }
 
 /* ------------------------------------------------ 行情 */

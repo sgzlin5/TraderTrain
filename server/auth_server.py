@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -1358,22 +1359,32 @@ class AuthService:
 # ---------------------------------------------------------------- HTTP 层
 
 class RateLimiter:
-    def __init__(self, limit=60, window=60.0):
+    def __init__(self, limit=60, window=60.0, max_keys=20000):
         self.limit = limit
         self.window = window
-        self._hits = {}
+        self.max_keys = max(1, int(max_keys))
+        self._hits = OrderedDict()
+        self._last_sweep = 0.0
         self._lock = threading.Lock()
 
     def allow(self, key, now=None):
         now = time.time() if now is None else now
         with self._lock:
+            if now - self._last_sweep >= self.window:
+                stale = [k for k, times in self._hits.items()
+                         if not any(now - t < self.window for t in times)]
+                for k in stale:
+                    del self._hits[k]
+                self._last_sweep = now
             bucket = [t for t in self._hits.get(key, []) if now - t < self.window]
-            if len(bucket) >= self.limit:
-                self._hits[key] = bucket
-                return False
-            bucket.append(now)
+            allowed = len(bucket) < self.limit
+            if allowed:
+                bucket.append(now)
             self._hits[key] = bucket
-            return True
+            self._hits.move_to_end(key)
+            while len(self._hits) > self.max_keys:
+                self._hits.popitem(last=False)
+            return allowed
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1600,10 +1611,20 @@ class AuthHTTPServer(ThreadingHTTPServer):
                             getattr(exc, "reason", None))
                 self.shutdown_request(request)
                 return
+        else:
+            try:
+                request.settimeout(self.request_timeout)
+            except OSError as exc:
+                LOG.warning("plaintext request setup failed client=%s type=%s",
+                            client_address[0], type(exc).__name__)
+                self.shutdown_request(request)
+                return
         super().process_request_thread(request, client_address)
 
 
 def make_server(host, port, service, cert=None, key=None):
+    if bool(cert) != bool(key):
+        raise ValueError("TLS 需要同时提供证书和私钥")
     if cert and key:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -1636,7 +1657,9 @@ def main():
     service = AuthService(args.db, args.key, lease_days=args.lease_days, account_days=args.account_days,
                           daily_data_dir=args.daily_data_dir)
     srv = make_server(args.host, args.port, service, cert=args.tls_cert, key=args.tls_key)
-    scheme = "https" if args.tls_cert else "http"
+    if srv.tls_context is None and args.host not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("对外监听必须同时配置 --tls-cert 与 --tls-key")
+    scheme = "https" if srv.tls_context is not None else "http"
     print(f"TraderTrain cloud auth {scheme}://{args.host}:{args.port} db={service.db_path} kid={service.key.get('kid')}")
     try:
         srv.serve_forever()

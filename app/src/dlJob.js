@@ -8,10 +8,12 @@ export const jobUnitOf = (source) => (source === 'binance' ? '个月' : '天');
 
 /** 建任务 → { id, total, source, ... }，失败抛错（带服务端给的 error） */
 export async function startJob({ symbol, source, tf = 'M1', from, to, price }) {
-  const q = `symbol=${encodeURIComponent(symbol)}&source=${encodeURIComponent(source || '')}`
-    + `&tf=${encodeURIComponent(tf)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
-    + `&price=${encodeURIComponent(price || '')}`;
-  const res = await fetch(`/api/job?${q}`);
+  const res = await fetch('/api/job', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: JSON.stringify({ symbol, source, tf, from, to, price })
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;

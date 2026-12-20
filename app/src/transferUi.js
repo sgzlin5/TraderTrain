@@ -47,7 +47,8 @@ function wireTransfer() {
     try {
       const T = await import('./transfer.js');
       const r = await T.importConfig(f);
-      say(`配置已导入：${r.keys} 项 · 页面即将重载…`, 'ok');
+      const skipped = Array.isArray(r.skipped) && r.skipped.length ? ` · 跳过 ${r.skipped.length} 项不支持配置` : '';
+      say(`配置已导入：${r.keys} 项${skipped} · 旧配置已备份 · 页面即将重载…`, 'ok');
       setTimeout(() => location.reload(), 900);
     } catch (e) { say(`导入配置失败：${e.message}`, 'err'); busy(false); }
   });

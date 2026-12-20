@@ -111,13 +111,18 @@ export class LiveFeed {
   }
 
   async _fetch(limit) {
-    const url = `/api/live?symbol=${encodeURIComponent(this.profile.symbol)}&limit=${limit}`;
     // 上游 biquote 实测 1.3–6 s；不带超时的话一次卡住的请求会把整条轮询链拖死（表现为"实时卡住"）
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS) : null;
     let r;
     try {
-      r = await fetch(url, { cache: 'no-store', signal: ctl?.signal });
+      r = await fetch('/api/live', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal: ctl?.signal,
+        body: JSON.stringify({ symbol: this.profile.symbol, limit })
+      });
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -170,29 +175,41 @@ export class LiveFeed {
 
   /** SSE 快路径：服务端单例订阅 biquote，1 s 推一次；失败自动退回轮询 */
   _openStream() {
-    if (typeof EventSource === 'undefined' || !this.profile) return;
-    try { this._closeStream(); } catch {}
-    try {
-      const es = new EventSource(`/api/live/stream?symbol=${encodeURIComponent(this.profile.symbol)}`);
-      this.es = es;
-      es.onmessage = (ev) => {
-        try {
-          const j = JSON.parse(ev.data);
-          const bars = (j.bars || []).map(b => ({
-            timestamp: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v, forming: !!b.open
-          }));
-          if (!bars.length) return;
-          this.stats.streamTicks = (this.stats.streamTicks || 0) + 1;
-          this.stats.lastStreamAt = Date.now();
-          this._ingest(bars);
-        } catch (e) { /* 单条坏包忽略 */ }
-      };
-      es.onerror = () => {
-        this.stats.streamErr = (this.stats.streamErr || 0) + 1;
-        // 连续失败就把 ES 关掉，回到轮询；下一轮 poll 成功后会重试打开
-        if (this.stats.streamErr >= 3) { try { es.close(); } catch {} this.es = null; }
-      };
-    } catch (e) { this.es = null; }
+    if (typeof EventSource === 'undefined' || !this.profile || this._openingStream) return;
+    const opening = (async () => {
+      try { this._closeStream(); } catch {}
+      let token = '';
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (res.ok) token = String((await res.json())?.token || '');
+      } catch {}
+      if (!this.running) return;
+      try {
+        const qs = new URLSearchParams({ symbol: this.profile.symbol });
+        if (token) qs.set('token', token);
+        const es = new EventSource(`/api/live/stream?${qs}`);
+        this.es = es;
+        es.onmessage = (ev) => {
+          try {
+            const j = JSON.parse(ev.data);
+            const bars = (j.bars || []).map(b => ({
+              timestamp: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v, forming: !!b.open
+            }));
+            if (!bars.length) return;
+            this.stats.streamTicks = (this.stats.streamTicks || 0) + 1;
+            this.stats.lastStreamAt = Date.now();
+            this._ingest(bars);
+          } catch (e) { /* 单条坏包忽略 */ }
+        };
+        es.onerror = () => {
+          this.stats.streamErr = (this.stats.streamErr || 0) + 1;
+          // 连续失败就把 ES 关掉，回到轮询；下一轮 poll 成功后会重试打开
+          if (this.stats.streamErr >= 3) { try { es.close(); } catch {} this.es = null; }
+        };
+      } catch (e) { this.es = null; }
+    })();
+    this._openingStream = opening;
+    opening.finally(() => { if (this._openingStream === opening) this._openingStream = null; });
   }
 
   _closeStream() {

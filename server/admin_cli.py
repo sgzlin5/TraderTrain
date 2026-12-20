@@ -33,6 +33,38 @@ import license_gate as lg  # noqa: E402
 DEFAULT_DB = os.environ.get("TT_AUTH_DB") or os.path.join(HERE, "data", "auth.db")
 
 
+def _repo_root(path):
+    cur = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(cur, ".git")):
+            return os.path.normcase(cur)
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return None
+        cur = parent
+
+
+REPO_ROOT = _repo_root(HERE)
+
+
+def _inside_repo(path):
+    if not REPO_ROOT:
+        return False
+    target = os.path.normcase(os.path.abspath(path))
+    try:
+        return os.path.commonpath([target, REPO_ROOT]) == REPO_ROOT
+    except ValueError:
+        return False
+
+
+def _default_keygen_out():
+    default = os.path.join(HERE, "server.key")
+    if not _inside_repo(default):
+        return default
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "TraderTrain-server", "server.key")
+
+
 def _plain_conn(db_path):
     _ensure_schema(db_path)
     conn = auth.sqlite3.connect(db_path, timeout=15)
@@ -235,6 +267,8 @@ def cmd_lease_revoke_user(args):
 
 def cmd_keygen(args):
     out = os.path.abspath(args.out)
+    if _inside_repo(out):
+        raise SystemExit("拒绝把服务器签名私钥写入代码仓库，请使用仓库外路径")
     if os.path.exists(out) and not args.force:
         raise SystemExit(f"{out} 已存在；覆盖请加 --force")
     seed_hex, pub_b64 = lg.generate_keypair()
@@ -301,7 +335,7 @@ def main():
     p.set_defaults(func=cmd_lease_revoke_user)
 
     p = sub.add_parser("keygen")
-    p.add_argument("--out", default=os.path.join(HERE, "server.key"))
+    p.add_argument("--out", default=_default_keygen_out())
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_keygen)
 

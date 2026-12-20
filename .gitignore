@@ -34,4 +34,6 @@ __pycache__/
 # ECS 账号中心运行数据 / 密钥（只存在服务器或本机仓库外）
 server/data/
 server/*.key
+server.key
+packaging/server.key
 tools/private.key

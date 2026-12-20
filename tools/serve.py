@@ -889,10 +889,12 @@ class Handler(SimpleHTTPRequestHandler):
                                    "message": "检查更新失败，请稍后重试"}, 500)
             return self._json(out)
 
-        if path in ("/api/job", "/api/duka/job", "/api/live/stream", "/api/live") and not self._stateful_get_origin_ok():
-            return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
-
         if path == "/api/live/stream":
+            if not self._stateful_get_origin_ok():
+                return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
+            expected_token = getattr(self.server, "server_token", "")
+            if expected_token and (query.get("token") or "") != expected_token:
+                return self._json({"ok": False, "error": "forbidden_token", "message": "缺少本地服务令牌"}, 403)
             code = _live_symbol(query.get("symbol"))
             if not code:
                 return self._json({"error": "缺少或无效的 symbol"}, 400)
@@ -938,29 +940,9 @@ class Handler(SimpleHTTPRequestHandler):
                         st["idle_since"] = time.time()
             return
 
-        if path == "/api/live":
-            code = _live_symbol(query.get("symbol"))
-            if not code:
-                return self._json({"error": "缺少或无效的 symbol"}, 400)
-            try:
-                limit = int(query.get("limit") or 5)
-            except ValueError:
-                limit = 5
-            ticker = _biquote_ticker(code)
-            bars, err = _biquote_ohlc(ticker, "1m", limit)
-            if bars is None:
-                return self._json({"error": f"上游取数失败：{err}", "symbol": code, "ticker": ticker}, 503)
-            return self._json({
-                "symbol": code, "ticker": ticker, "source": "biquote",
-                "at": int(time.time() * 1000), "bars": bars
-            })
-
         if path == "/api/instruments":
             return self._json([{"code": c, "name": n, "category": cat, "point": p, "source": src}
                                for c, n, cat, p, src in INSTRUMENTS])
-
-        if path in ("/api/job", "/api/duka/job"):
-            return self._create_job(query)
 
         m = re.match(r"^/api/(?:duka/)?job/([0-9a-f]+)(/csv)?$", path)
         if m:
@@ -980,6 +962,39 @@ class Handler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if not self._origin_allowed():
             return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
+
+        if path in ("/api/job", "/api/duka/job", "/api/live") and self._license_required():
+            return self._json({"ok": False, "error": "unlicensed", "needLicense": True,
+                               "message": "尚未注册"}, 403)
+
+        if path in ("/api/job", "/api/duka/job"):
+            try:
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            return self._create_job(body)
+
+        if path == "/api/live":
+            try:
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            code = _live_symbol(body.get("symbol"))
+            if not code:
+                return self._json({"error": "缺少或无效的 symbol"}, 400)
+            try:
+                limit = int(body.get("limit") or 5)
+            except (TypeError, ValueError):
+                limit = 5
+            limit = max(1, min(1000, limit))
+            ticker = _biquote_ticker(code)
+            bars, err = _biquote_ohlc(ticker, "1m", limit)
+            if bars is None:
+                return self._json({"error": f"上游取数失败：{err}", "symbol": code, "ticker": ticker}, 503)
+            return self._json({
+                "symbol": code, "ticker": ticker, "source": "biquote",
+                "at": int(time.time() * 1000), "bars": bars
+            })
 
         if path == "/api/license/apply":
             try:

@@ -3,13 +3,13 @@
 #   用法：
 #     bash packaging/build.sh                  # 默认：不带历史数据（清单为空），给外部测试
 #     WITH_DATA=1 bash packaging/build.sh      # 把 data/bin 一起打进包（+108 MB，本机演示用）
-#     VER=0.3.14 bash packaging/build.sh   # 显式版本须与入口 VERSION 相同
+#     VER=0.3.15 bash packaging/build.sh   # 显式版本须与入口 VERSION 相同
 set -e
 set -o pipefail
 cd "$(dirname "$0")"
 ROOT="$(cygpath -m "$(pwd)/..")"
 
-VER="${VER:-0.3.14}"
+VER="${VER:-0.3.15}"
 WITH_DATA="${WITH_DATA:-0}"
 PY="py -3.12"
 # 入口 VERSION 写在冻结的 Python 代码里，不能只改文件名/BUILD 戳。
@@ -35,7 +35,7 @@ else
 fi
 
 # 私钥绝不能进仓库/安装包（默认放 %LOCALAPPDATA%\TraderTrain-issuer）
-if [ -e "$ROOT/tools/private.key" ] || [ -e "$ROOT/packaging/private.key" ] || [ -e "$ROOT/private.key" ]; then
+if [ -e "$ROOT/tools/private.key" ] || [ -e "$ROOT/packaging/private.key" ] || [ -e "$ROOT/private.key" ] || [ -e "$ROOT/server.key" ] || [ -e "$ROOT/server/server.key" ] || [ -e "$ROOT/packaging/server.key" ]; then
   echo "发现私钥文件落在仓库里，拒绝打包：请移到仓库外再构建。" >&2
   exit 1
 fi
