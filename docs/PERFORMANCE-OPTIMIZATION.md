@@ -130,3 +130,28 @@ python tools/test_prop_firm_store_browser.py --passing
 python tools/test_prop_firm_store_browser.py --drill
 npm run lint
 ```
+
+## 第二轮 P2 优化
+
+基线为 `fc36719`（0.3.16），使用本地真实期货行情及同一 Node 环境执行对拍。
+
+| 优化项目 | 基线 | 优化后 |
+| --- | ---: | ---: |
+| 100,000 次美东时间/交易日转换 | 632.55 ms | 8.66 ms |
+| ICT 杀区与 FVG 载荷（270 次计算） | 26.71 ms | 15.58 ms |
+| 四个原生 SMC/ICT 指标，2,404 根尾根更新 P50 | 0.82 ms | 0.57 ms |
+| 四个原生 SMC/ICT 指标，8,000 根尾根更新 P50 | 0.93 ms | 0.63 ms |
+| 四个原生 SMC/ICT 指标，20,000 根尾根更新 P50 | 2.23 ms | 1.57 ms |
+
+美东时间转换按 UTC 日缓存 ICU 计算出的偏移区间，DST 切换日定位实际转换分钟；缓存最多保留 512 天，1970–2100 年之外继续调用原始格式化器。晚盘交易日同时缓存下一日日期。1974、1975、2006、2007、2012、2024、2026、2100 年切换日共 23,040 分钟对拍，交易日、休市边界及时间全部一致。
+
+SMC 结构指标在确认摆动点时更新事件，保留末根之前的检查点；HTF 仅重建末桶及新增桶。参数变更、历史更正、回退、补历史、遗漏输入版本均走完整计算。FVG/ICT 从最新缺口倒序寻找所需数量，避免为不会显示的旧区间计算填补状态。真实 ES/NQ/GC 的 2,404、8,000、20,000 根窗口及多组参数、真实 NQ 的 30 次更新，载荷和绘制原语与 0.3.16 基线一致。
+
+最终 Node 回归 266 项全部通过，ESLint 0 error、41 项既有 warning。隔离 Chrome 的 PF 预提交、成功/失败及到期、报告、周期切换、离线演练均通过；真实行情多指标交互约 60 FPS，实际鼠标拖动及滚轮 P95 为 16.9 ms，重复切周期的堆内存稳定在 58–59 MB。
+
+```powershell
+New-Item -ItemType Directory -Force .cache/p2-baseline-fc36719
+git archive --format=tar --output=.cache/p2-baseline-fc36719.tar fc36719 app package.json
+tar -xf .cache/p2-baseline-fc36719.tar -C .cache/p2-baseline-fc36719
+node --expose-gc tools/benchmark_p2.mjs .cache/p2-baseline-fc36719
+```

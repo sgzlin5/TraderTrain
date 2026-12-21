@@ -12,14 +12,15 @@ const barTime = bar => bar.timestamp ?? bar.time;
 /* ---------------------------------- 工具 ---------------------------------- */
 
 /** 拆成各自独立的一根柱子时间桶（用于把 1m 聚合成 1h 等） */
-function bucket(list, span) {
-  const out = [];
-  let cur = null;
-  for (const b of list) {
+function appendBuckets(list, span, out, start) {
+  let cur = null, tailStart = start;
+  for (let i = start; i < list.length; i++) {
+    const b = list[i];
     const k = Math.floor(barTime(b) / span);
     if (!cur || cur.k !== k) {
       cur = { k, timestamp: k * span, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, i0: out.length };
       out.push(cur);
+      tailStart = i;
     } else {
       cur.high = Math.max(cur.high, b.high);
       cur.low = Math.min(cur.low, b.low);
@@ -27,25 +28,26 @@ function bucket(list, span) {
       cur.volume += b.volume || 0;
     }
   }
+  return tailStart;
+}
+
+function bucket(list, span) {
+  const out = [];
+  appendBuckets(list, span, out, 0);
   return out;
 }
 
-/** 摆动点：左右各 lb 根都不超过它 */
-function pivots(list, lb) {
-  const out = [];
-  for (let i = lb; i < list.length - lb; i++) {
-    const { high, low } = list[i];
-    let hi = true, lo = true;
-    for (let k = 1; k <= lb; k++) {
-      const left = list[i - k], right = list[i + k];
-      if (left.high >= high || right.high >= high) hi = false;
-      if (left.low <= low || right.low <= low) lo = false;
-      if (!hi && !lo) break;
-    }
-    if (hi) out.push({ i, price: high, type: 'H' });
-    if (lo) out.push({ i, price: low, type: 'L' });
+/** 摆动点：左右各 lb 根都不超过它；在右侧第 lb 根出现时确认。 */
+function pivotKind(list, i, lb) {
+  const { high, low } = list[i];
+  let hi = true, lo = true;
+  for (let k = 1; k <= lb; k++) {
+    const left = list[i - k], right = list[i + k];
+    if (left.high >= high || right.high >= high) hi = false;
+    if (left.low <= low || right.low <= low) lo = false;
+    if (!hi && !lo) break;
   }
-  return out;
+  return (hi ? 1 : 0) | (lo ? 2 : 0);
 }
 
 /** 简易 ATR（用 SMA 近似，够做容差） */
@@ -61,34 +63,42 @@ function atr(list, n = 14) {
   return cnt ? sum / cnt : last.high - last.low;
 }
 
-/** FVG：第 i 根与第 i-2 根之间的缺口；返回原始区间（未处理填补） */
-function findFvgs(list, minTo = 2) {
-  const zones = [];
-  for (let i = Math.max(2, minTo); i < list.length; i++) {
-    const a = list[i - 2], c = list[i];
-    if (c.low > a.high) zones.push({ dir: 1, top: c.low, bottom: a.high, from: i - 2, to: i });
-    else if (c.high < a.low) zones.push({ dir: -1, top: a.low, bottom: c.high, from: i - 2, to: i });
-  }
-  return zones;
+/** FVG：第 i 根与第 i-2 根之间的缺口。 */
+function fvgAt(list, i) {
+  const a = list[i - 2], c = list[i];
+  if (c.low > a.high) return { dir: 1, top: c.low, bottom: a.high, from: i - 2, to: i };
+  if (c.high < a.low) return { dir: -1, top: a.low, bottom: c.high, from: i - 2, to: i };
+  return null;
 }
 
 /** 回填：被完全填补 → 记为 inverse（IFVG）；inverse 再被反向吃掉 → 关闭 */
-function resolveFvgs(zones, list) {
-  for (const z of zones) {
-    for (let i = z.to + 1; i < list.length; i++) {
-      const b = list[i];
-      const touched = z.dir === 1 ? b.low <= z.bottom : b.high >= z.top;
-      if (!touched) continue;
-      if (!z.touched) { z.touched = i; }
-      const eaten = z.dir === 1 ? b.close < z.bottom : b.close > z.top;
-      if (eaten && !z.filled) { z.filled = i; z.inverse = true; z.flip = i; }
-      if (z.inverse) {
-        const back = z.dir === 1 ? b.close > z.top : b.close < z.bottom;
-        if (back) { z.closed = i; break; }
-      }
+function resolveFvg(z, list) {
+  for (let i = z.to + 1; i < list.length; i++) {
+    const b = list[i];
+    const touched = z.dir === 1 ? b.low <= z.bottom : b.high >= z.top;
+    if (!touched) continue;
+    if (!z.touched) z.touched = i;
+    const eaten = z.dir === 1 ? b.close < z.bottom : b.close > z.top;
+    if (eaten && !z.filled) { z.filled = i; z.inverse = true; z.flip = i; }
+    if (z.inverse) {
+      const back = z.dir === 1 ? b.close > z.top : b.close < z.bottom;
+      if (back) { z.closed = i; break; }
     }
   }
-  return zones;
+  return z;
+}
+
+// The payload only displays the newest zones. Walk backwards and stop once
+// the requested number of qualifying zones is known.
+function recentFvgs(list, minTo, limit, openOnly = false) {
+  const zones = [];
+  for (let i = list.length - 1; i >= Math.max(2, minTo) && zones.length < limit; i--) {
+    const z = fvgAt(list, i);
+    if (!z) continue;
+    resolveFvg(z, list);
+    if (!openOnly || !z.closed) zones.push(z);
+  }
+  return zones.reverse();
 }
 
 /** 订单块：突破前最后一根反向 K 线（多头取最后一根阴线） */
@@ -100,16 +110,30 @@ function findOb(list, from, to, dir) {
   return null;
 }
 
-/** 结构：BOS / CHoCH 序列 */
-function structure(list, lb) {
-  const pv = pivots(list, lb);
-  const events = [];
-  let next = 0;
-  let lastH = null, lastL = null, trend = 0;
-  for (let i = 0; i < list.length; i++) {
-    while (next < pv.length && pv[next].i + lb <= i) {
-      const p = pv[next++];
-      if (p.type === 'H') lastH = p; else lastL = p;
+/** 结构：BOS / CHoCH 序列。已确认的历史仅在更正或回退时重算。 */
+function structure(list, lb, cache, changedFrom = 0) {
+  let state = cache?.structure;
+  const tail = state?.length - 1;
+  if (!state || state.lb !== lb || list.length < state.length || changedFrom < tail || !Number.isInteger(lb)) {
+    state = { lb, length: 0, events: [], pivots: [], lastH: null, lastL: null, trend: 0, beforeTail: null };
+  } else if (changedFrom === tail && state.beforeTail) {
+    const saved = state.beforeTail;
+    state.length = tail;
+    state.events.length = saved.events;
+    state.pivots.length = saved.pivots;
+    state.lastH = saved.lastH;
+    state.lastL = saved.lastL;
+    state.trend = saved.trend;
+  }
+  const { events, pivots } = state;
+  let { lastH, lastL, trend } = state;
+  for (let i = state.length; i < list.length; i++) {
+    if (i === list.length - 1) state.beforeTail = { events: events.length, pivots: pivots.length, lastH, lastL, trend };
+    const center = i - lb;
+    if (center >= lb) {
+      const kind = pivotKind(list, center, lb);
+      if (kind & 1) { lastH = { i: center, price: list[center].high, type: 'H' }; pivots.push(lastH); }
+      if (kind & 2) { lastL = { i: center, price: list[center].low, type: 'L' }; pivots.push(lastL); }
     }
     const b = list[i];
     if (lastH && b.close > lastH.price) {
@@ -120,7 +144,23 @@ function structure(list, lb) {
       trend = -1; lastL = null;
     }
   }
-  return { events, pivots: pv, trend };
+  Object.assign(state, { length: list.length, lastH, lastL, trend });
+  if (cache) cache.structure = state;
+  return state;
+}
+
+// The active HTF bucket may still be forming. Rebuild that bucket and any
+// appended buckets, keeping earlier ones stable for the structure checkpoint.
+function htfBuckets(list, span, cache, changedFrom) {
+  const previous = cache?.buckets;
+  const reusable = previous && previous.span === span && previous.bars.length &&
+    list.length >= previous.rawLength && changedFrom >= previous.rawLength - 1;
+  const bars = reusable ? previous.bars : [];
+  const from = reusable ? bars.length - 1 : 0;
+  if (reusable) bars.pop();
+  const tailStart = appendBuckets(list, span, bars, reusable ? previous.tailStart : 0);
+  if (cache) cache.buckets = { span, rawLength: list.length, bars, tailStart };
+  return { bars, from };
 }
 
 /* ------------------------------ 绘制工具 ------------------------------ */
@@ -205,8 +245,7 @@ const FVG = {
   figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: 'rgba(0,0,0,0)' }) }],
   calc: (list, indicator) => {
     const maxN = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 8));
-    const zones = resolveFvgs(findFvgs(list, list.length - 600).slice(-maxN), list)
-      .filter(z => z.to >= list.length - 600);
+    const zones = recentFvgs(list, list.length - 600, Math.trunc(maxN));
     const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: FVG.name, zones, n: list.length });
   },
@@ -223,7 +262,7 @@ const MST = {
   figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: 'rgba(0,0,0,0)' }) }],
   calc: (list, indicator) => {
     const lb = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 5));
-    const { events, pivots: pv } = structure(list, lb);
+    const { events, pivots: pv } = structure(list, lb, indicator.calculationState, indicator.changedFrom);
     const tol = atr(list) * 0.15;
 
     // 只留最近的结构事件 + 对应订单块
@@ -239,13 +278,13 @@ const MST = {
 
     // EQH / EQL：同型摆动点价格接近
     const eq = [];
-    for (let i = 1; i < pv.length; i++) {
+    for (let i = pv.length - 1; i >= 1 && eq.length < 6; i--) {
       const a = pv[i - 1], b = pv[i];
       if (a.type === b.type && Math.abs(a.price - b.price) <= tol) eq.push({ type: b.type, price: (a.price + b.price) / 2, from: a.i, to: b.i });
     }
 
     const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
-    return stash(list, result, { name: MST.name, events: recent, eq: eq.slice(-6), n: list.length });
+    return stash(list, result, { name: MST.name, events: recent, eq: eq.reverse(), n: list.length });
   },
 };
 
@@ -292,7 +331,7 @@ const ICT = {
         }
       }
     }
-    const fvgs = resolveFvgs(findFvgs(list, n - 300), list).filter(z => z.to >= n - 300 && !z.closed).slice(-4);
+    const fvgs = recentFvgs(list, n - 300, 4, true);
     const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
     return stash(list, result, { name: ICT.name, zones: zones.slice(-12), fvgs, n });
   },
@@ -309,8 +348,8 @@ const HTF = {
   figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: 'rgba(0,0,0,0)' }) }],
   calc: (list, indicator) => {
     const hours = Math.max(1, Math.min(24, Number(indicator.calcParams?.[0]) || 1));
-    const htf = bucket(list, hours * HOUR);
-    const { events, pivots: pv } = structure(htf, 3);
+    const { bars: htf, from } = htfBuckets(list, hours * HOUR, indicator.calculationState, indicator.changedFrom);
+    const { events, pivots: pv } = structure(htf, 3, indicator.calculationState, from);
     // HTF 时间 → 当前周期 index
     const tsToIndex = (ts) => {
       let lo = 0, hi = list.length - 1, best = 0;

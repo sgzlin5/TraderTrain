@@ -221,7 +221,7 @@ export async function afterReload() {
   document.getElementById('btnPfPreview').click();
   await waitFor(() => !document.getElementById('pfResume').disabled, 'resume available after reload');
   document.getElementById('pfResume').click();
-  await waitFor(() => app.pfController?.sim, 'resume after reload');
+  await waitFor(() => app.pfController?.sim && !app._pfTransition, 'resume after reload');
   assert(app.trade.pos?.qty === 2 && app.trade.realized === -1.92, 'position lost after reload');
   assert(app.trade.exam.cursor === start + 104 * 60000, 'cursor lost after reload');
   const current = app.trade.exam.cursor;

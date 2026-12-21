@@ -41,11 +41,10 @@ const LINE_STYLE_MAP = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', das
 // snapshot. Vela may replace or mutate the canonical array, so compare the
 // actual fields even when it returns the same array reference.
 const nativeInputs = new WeakMap();
-function nativeInput(ctx, previous) {
+function nativeInput(ctx, previous, bars = ctx.bars() || []) {
   const scope = ctx.data;
   const shared = scope && (typeof scope === 'object' || typeof scope === 'function');
   const old = shared ? nativeInputs.get(scope) : previous;
-  const bars = ctx.bars() || [];
   const oldBars = old?.bars || [];
   const limit = Math.min(bars.length, oldBars.length);
   let from = 0;
@@ -754,6 +753,7 @@ export function registerSmcVelaIndicators() {
   let n = 0;
   for (const tpl of [...SMC_INDS, ...FLOW_INDS, ...OSC_INDS]) {
     const isSmc = tpl.name.startsWith('SMC_');
+    const stateful = tpl.name === 'SMC_MST' || tpl.name === 'SMC_HTF';
     const hostFlow = tpl.name.startsWith('FLOW_') && tpl.name !== 'FLOW_VOL';
     try {
       registerNativeIndicator({
@@ -774,20 +774,42 @@ export function registerSmcVelaIndicators() {
         create() {
           return {
             start(ctx, inputs) {
+              this.stop();
               this._ctx = ctx;
               this._inputs = inputs;
               if (hostFlow) { ctx.emit({ series: [] }); return; }
               this._run();
             },
-            stop() { this._ctx = null; this._inputs = null; },
+            stop() {
+              this._ctx = null; this._inputs = null; this._input = null;
+              this._params = null; this._calculationState = null;
+            },
             onBars() { if (this._ctx && !hostFlow) this._run(); },
-            _run() {
+            setInputs(inputs) { this._inputs = inputs; if (!hostFlow) this._run(true); },
+            resume() { if (!hostFlow) this._run(true); },
+            _run(force = false) {
               const ctx = this._ctx;
               if (!ctx) return;
               const bars = ctx.bars() || [];
               const params = (tpl.calcParams || []).map((d, i) => this._inputs?.['p' + i] ?? d);
+              const old = this._input;
+              const input = stateful ? nativeInput(ctx, old, bars) : null;
+              const sameParams = this._params && params.every((value, i) => Object.is(value, this._params[i]));
+              if (stateful && !force && sameParams && old === input && this._calculationState) return;
+              const reusable = stateful && sameParams && this._calculationState && old &&
+                (old === input || (input.revision === old.revision + 1 && input.bars.length >= old.bars.length &&
+                  input.from >= old.bars.length - 1 && input.times[old.bars.length - 1] === old.times.at(-1)));
+              const calculationState = stateful ? (reusable ? this._calculationState : {}) : null;
+              const changedFrom = reusable ? (old === input ? input.bars.length : input.from) : 0;
               let rows = [];
-              try { rows = tpl.calc(bars, { params, calcParams: params, payloadOnly: isSmc }) || []; } catch (e) { console.warn('[vela-smc]', tpl.name, e?.message); }
+              try {
+                rows = tpl.calc(input?.bars ?? bars, { params, calcParams: params, payloadOnly: isSmc, calculationState, changedFrom }) || [];
+                this._calculationState = calculationState;
+              } catch (e) {
+                this._calculationState = null;
+                console.warn('[vela-smc]', tpl.name, e?.message);
+              }
+              this._input = input; this._params = params;
               if (isSmc) {
                 // SMC 结构由指标自己 emit（boxes/lines/labels）；透明锚 series 只用来
                 // 撑起 overlay 标尺与图例行。R14 结案：native 原语在 0.9.3 上能稳定渲染。

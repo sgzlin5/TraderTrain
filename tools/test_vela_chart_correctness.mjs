@@ -111,6 +111,55 @@ test('ordinary native indicator tails match full calculations through correction
   entries.forEach(({ instance }) => instance.stop());
 });
 
+test('SMC structure and higher-timeframe checkpoints match fresh indicators through replay changes', () => {
+  const minute = 60000, start = Date.UTC(2024, 0, 2);
+  const candle = (i, time = start + i * minute) => {
+    const close = 3000 + 25 * Math.sin(i / 25) + 9 * Math.sin(i / 7) + i / 30;
+    return { time, open: close - Math.sin(i), high: close + 2, low: close - 2, close, volume: i % 17 + 1 };
+  };
+  let market = Array.from({ length: 1200 }, (_, i) => candle(i));
+  const scope = {}, entries = ['TT_SMC_MST', 'TT_SMC_HTF', 'TT_SMC_ICT', 'TT_SMC_FVG'].map(type => {
+    const def = registered.get(type);
+    const entry = { type, def, instance: def.create(), inputs: def.defaultInputs(), output: null, emissions: 0 };
+    entry.instance.start({ data: scope, bars: () => market, emit: value => { entry.output = value; entry.emissions++; } }, entry.inputs);
+    return entry;
+  });
+  const verify = () => {
+    for (const entry of entries) {
+      let reference;
+      const instance = entry.def.create();
+      instance.start({ bars: () => market, emit: value => { reference = value; } }, entry.inputs);
+      assert.deepEqual(entry.output, reference, entry.type);
+      instance.stop();
+    }
+  };
+  const tick = () => { entries.forEach(({ instance }) => instance.onBars()); verify(); };
+  verify();
+  const emissions = entries[0].emissions;
+  tick();
+  assert.equal(entries[0].emissions, emissions, 'unchanged MST data should reuse its structure');
+  const published = structuredClone(entries[0].output), oldOutput = entries[0].output;
+  market.at(-1).high += 25; market.at(-1).close += 1; tick();
+  assert.deepEqual(oldOutput, published, 'new checkpoint mutated previously emitted primitives');
+  for (let i = 1200; i < 1220; i++) { market.push(candle(i)); tick(); }
+  market[30].low -= 30; tick();
+  market.push(candle(1220, Date.UTC(2024, 0, 6))); tick();
+  market.at(-1).low -= 40;
+  entries.slice(1).forEach(({ instance }) => instance.onBars());
+  market.at(-1).high += 50; tick();
+  market = market.slice(0, 450); tick();
+  market = [candle(-1), ...market]; tick();
+  market = []; tick();
+  market = Array.from({ length: 500 }, (_, i) => candle(i)); tick();
+  for (const entry of entries) {
+    entry.inputs = { p0: entry.type === 'TT_SMC_HTF' ? 4 : 8 };
+    entry.instance.setInputs(entry.inputs);
+  }
+  verify();
+  market.push(candle(500)); tick();
+  entries.forEach(({ instance }) => instance.stop());
+});
+
 test('coarse initial replay requests a bounded history and runway', async () => {
   const day = 86400000, anchor = Date.UTC(2007, 5, 15), source = Object.create(BarSource.prototype);
   let request;

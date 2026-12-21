@@ -39,6 +39,29 @@ test('ET trading day and cutoff follow both sides of the daylight saving transit
   }
 });
 
+test('cached ET conversion matches ICU through historical and modern DST and cache eviction', () => {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const check = timestamp => {
+    const parts = Object.fromEntries(clock.formatToParts(timestamp).map(p => [p.type, p.value]));
+    const expected = { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+    assert.deepEqual(pfEasternTime(timestamp), expected, new Date(timestamp).toISOString());
+    assert.equal(pfTradingAllowed(timestamp), expected.minutes < 1005 || expected.minutes >= 1080);
+  };
+  for (const date of ['1883-11-18', '1969-12-31', '1974-01-06', '1975-02-23', '2006-04-02', '2006-10-29',
+    '2007-03-11', '2007-11-04', '2024-03-10', '2024-11-03', '2100-03-14', '2101-01-01']) {
+    const start = Date.parse(`${date}T00:00:00Z`);
+    for (let minute = 0; minute < 1440; minute++) check(start + minute * 60000 + 59999);
+  }
+  const start = Date.UTC(2005, 0, 1);
+  for (let day = 0; day < 800; day++) check(start + day * 86400000 + 3 * 3600000);
+  check(start);
+  const result = pfEasternTime(start); result.day = 'modified';
+  check(start);
+  assert.throws(() => pfEasternTime(NaN), RangeError);
+  assert.throws(() => pfEasternTime(9e15), RangeError);
+});
+
 test('exam contracts and both sides of GC fees are applied to settled P&L', () => {
   const start = bar('2026-01-05T15:00:00Z');
   const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });

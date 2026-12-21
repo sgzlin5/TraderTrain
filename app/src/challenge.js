@@ -60,11 +60,12 @@ export async function makeChallenge({ profile, source, day = dayKeyNow(), symbol
     const openTs = etAt(cursorDay, openMin);
     if (Number.isFinite(openTs) && openTs >= first && openTs <= last) {
       const hit = await snapForward(source, openTs);
-      if (hit && hit <= last && pfEasternTime(hit).day === cursorDay && pfEasternTime(hit).minutes < closeMin) {
-        const closeTs = etAt(pfEasternTime(hit).day, closeMin) ?? hit + 6 * 3600000;
+      const et = hit && hit <= last ? pfEasternTime(hit) : null;
+      if (et?.day === cursorDay && et.minutes < closeMin) {
+        const closeTs = etAt(et.day, closeMin) ?? hit + 6 * 3600000;
         const afterClose = await snapForward(source, closeTs);
         if (afterClose && afterClose <= last) {
-          return { day: pfEasternTime(hit).day, symbol: symbol || profile?.symbol || '', startTs: hit, endTs: closeTs, openMin, closeMin };
+          return { day: et.day, symbol: symbol || profile?.symbol || '', startTs: hit, endTs: closeTs, openMin, closeMin };
         }
       }
     }

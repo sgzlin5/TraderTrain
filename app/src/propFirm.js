@@ -102,8 +102,7 @@ const etClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
-export function pfEasternTime(timestamp) {
-  if (!Number.isFinite(timestamp)) throw new RangeError('Invalid timestamp');
+function readEasternTime(timestamp) {
   let year, month, day, hour, minute;
   for (const part of etClock.formatToParts(timestamp)) {
     switch (part.type) {
@@ -117,15 +116,71 @@ export function pfEasternTime(timestamp) {
   return { day: `${year}-${month}-${day}`, minutes: Number(hour) * 60 + Number(minute) };
 }
 
+const ET_MINUTE = 60_000;
+const ET_DAY = 86_400_000;
+const ET_CACHE_LIMIT = 512;
+const ET_CACHE_START = Date.UTC(1970, 0, 1);
+const ET_CACHE_END = Date.UTC(2101, 0, 1);
+const etDays = new Map();
+let recentEtDay = null;
+
+// New York's modern UTC offsets and transitions are minute-aligned. Build
+// each UTC day's offset intervals from ICU, including historical DST rules.
+// Other historical dates keep the original formatter (older offsets could
+// include seconds). Returning a new object keeps callers independent.
+function easternDay(utcDay) {
+  if (recentEtDay?.utcDay === utcDay) return recentEtDay;
+  let entry = etDays.get(utcDay);
+  if (entry) {
+    etDays.delete(utcDay);
+    etDays.set(utcDay, entry);
+    return recentEtDay = entry;
+  }
+  const first = readEasternTime(utcDay);
+  const last = readEasternTime(utcDay + ET_DAY - ET_MINUTE);
+  const before = first.minutes - 1440;
+  const after = last.minutes - 1439;
+  let change = 1440;
+  if (before !== after) {
+    let lo = 1, hi = 1439;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const local = readEasternTime(utcDay + mid * ET_MINUTE);
+      const offset = local.minutes - mid - (local.day === first.day ? 1440 : 0);
+      if (offset === before) lo = mid + 1;
+      else hi = mid;
+    }
+    change = lo;
+  }
+  entry = { utcDay, firstDay: first.day, lastDay: last.day, before, after, change };
+  etDays.set(utcDay, entry);
+  if (etDays.size > ET_CACHE_LIMIT) etDays.delete(etDays.keys().next().value);
+  return recentEtDay = entry;
+}
+
+export function pfEasternTime(timestamp) {
+  if (!Number.isFinite(timestamp)) throw new RangeError('Invalid timestamp');
+  if (timestamp < ET_CACHE_START || timestamp >= ET_CACHE_END) return readEasternTime(timestamp);
+  const utcDay = Math.floor(timestamp / ET_DAY) * ET_DAY;
+  const entry = easternDay(utcDay);
+  const minute = Math.floor((timestamp - utcDay) / ET_MINUTE);
+  const local = minute + (minute < entry.change ? entry.before : entry.after);
+  return local < 0 ? { day: entry.firstDay, minutes: local + 1440 } : { day: entry.lastDay, minutes: local };
+}
+
 // The evening session belongs to the following ET calendar day.
 export function pfTradingDay(timestamp) {
   return pfTradingDayFromEastern(pfEasternTime(timestamp));
 }
+let eveningDay = null, eveningNext = null;
 export function pfTradingDayFromEastern({ day, minutes }) {
   if (minutes < 18 * 60) return day;
+  if (typeof day === 'string' && day === eveningDay) return eveningNext;
   const next = new Date(`${day}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
-  return next.toISOString().slice(0, 10);
+  const nextDay = next.toISOString().slice(0, 10);
+  if (typeof day === 'string') { eveningDay = day; eveningNext = nextDay; }
+  return nextDay;
 }
 export function pfTradingAllowed(timestamp) {
   return pfTradingAllowedFromEastern(pfEasternTime(timestamp));
