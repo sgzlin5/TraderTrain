@@ -13,6 +13,12 @@ const MAX_DEPTH = 20_000;          // 单次 load 的 store 深度上限（回�
 const MIRROR_CAP = 40_000;         // 镜像封顶 = 2×MAX_DEPTH，超出丢最老的
 const REPLAY_HISTORY_LOOKBACK = 7 * 86_400_000;
 
+/** Bound coarse replay windows without reducing the requested visible history. */
+export function windowDepthFor(span, requestedDepth, viewportBars) {
+  const depth = Math.min(requestedDepth ?? MAX_DEPTH, MAX_DEPTH);
+  return span >= 14_400_000 ? Math.min(depth, Math.max(1500, viewportBars * 3)) : depth;
+}
+
 /** BarSource 的 1m 形状 {timestamp,...} → Vela 形状 {time,...} */
 const toVela = (b) => ({ time: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
 /** Vela 形状 → 1m 形状（业务层 48 处 .timestamp 零改动） */
@@ -42,7 +48,7 @@ export class TTFeed {
     try {
       bars = span === 60_000
         ? await this.source.frame1m(to, cap)
-        : await this.source.frame(to, span, cap);
+        : await this.source.frame(to, span, cap, from);
     } catch (e) {
       console.error('[vela-data:slice]', e?.message || e);
       this.app.dataError = e;
@@ -68,18 +74,20 @@ export class TTFeed {
   async load(cfg = {}) {
     if (this.calls.length < 80) this.calls.push({ tf: cfg.timeframe, from: cfg.visibleRange?.from, to: cfg.visibleRange?.to, bars: cfg.bars });
     const span = periodSpanMs(cfg.timeframe);
-    const depth = Math.min(cfg.bars ?? MAX_DEPTH, MAX_DEPTH);
     const vr = cfg.visibleRange;
-    const last = this.app.profile.last ?? 0;
+    const last = Math.max(this.app.profile.last ?? 0, this.app.profile.live?.last ?? 0);
+    const viewportBars = vr?.from != null && vr?.to != null ? Math.max(0, Math.ceil((vr.to - vr.from) / span) + 1) : 0;
+    // A daily 20k runway spans decades. Keep a generous viewport-relative
+    // window for coarse periods; replay already extends a depleted runway.
+    const depth = windowDepthFor(span, cfg.bars, viewportBars);
     let storeTo;
     let storeFrom;
-    let viewportBars = 0;
     if (vr && vr.to != null) {
-      viewportBars = vr.from != null ? Math.ceil((vr.to - vr.from) / span) + 1 : 0;
       storeTo = vr.to + Math.max(depth - viewportBars, 0) * span;
     } else {
       storeTo = last;
     }
+    if (span >= 14_400_000 && last > 0 && storeTo > last) storeTo = last;
     if (Number.isFinite(this.app.replayEndTs)) storeTo = Math.min(storeTo, this.app.replayEndTs - 1);
     storeFrom = storeTo - (depth - 1) * span;
     let bars = await this._slice(storeFrom, storeTo, depth, span);

@@ -19,7 +19,7 @@ const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.lo
  * - onTick(bar1m) 每 1m 步触发一次（交易撮合/状态栏依赖它，bar 为 klinecharts 形状）。
  */
 export class ReplayV {
-  constructor(app, { onTick, onState, canAdvance, beforeAdvance, controlledAdvance, minuteCutoff } = {}) {
+  constructor(app, { onTick, onState, canAdvance, beforeAdvance, controlledAdvance, controlledReplay, minuteCutoff } = {}) {
     this.app = app;
     this.source = app.source;
     this.cursor = app.profile.last;
@@ -31,6 +31,7 @@ export class ReplayV {
     this.canAdvance = canAdvance || (() => true);
     this.beforeAdvance = beforeAdvance || null;
     this.controlledAdvance = controlledAdvance || null;
+    this.controlledReplay = controlledReplay || (() => false);
     this.minuteCutoff = minuteCutoff || (() => null);
     this._tickMap = new Map();          // bar.time → 该桶的 1m 组成（tick 源会被预取，必须按桶键控）
     this._startTs = null;               // 回放起点（起点桶的 ≤ 起点部分要折成预置 tick）
@@ -347,6 +348,8 @@ export class ReplayV {
   /** store 跑道耗尽（remaining=0 且还没到档案最后一根）：以 cursor 为锚重建窗口再续。
    *  （Vela 回放只揭示已在内存里的根 —— P0-c；跑道 = store 在游标右侧的余量） */
   async _extendIfNeeded() {
+    // Exams may only reveal the next candle through their committed-bar gate.
+    if (this.controlledReplay()) return false;
     const r = this.app.chart.replay;
     const s = r.state;
     // Vela may set active=false as soon as the current window runs out even

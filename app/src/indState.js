@@ -59,10 +59,10 @@ export function lastValues(scope, name) {
 }
 
 /** 逐根结果快照（旧口径按 ind.result[i] 读值） */
-export function setRows(scope, name, bars, rows) {
+export function setRows(scope, name, bars, rows, times = null) {
   const s = slot(scope, name, true);
   if (!s) return;
-  s.times = bars.map(bar => bar.time);
+  s.times = times ?? bars.map(bar => bar.time);
   s.rows = rows;
   s.last = null;
 }

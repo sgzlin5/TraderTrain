@@ -412,6 +412,17 @@ test('parked replay does not extend into future data', async () => {
   assert.equal(reads, 0);
 });
 
+test('exam replay never extends a sparse window outside the committed-bar gate', async () => {
+  let reads = 0;
+  const app = { profile: { last: 999999 }, periodKey: '1m', chart: { replay: { state: { active: false, remaining: 0 } }, on() {} },
+    source: { async nextBars() { reads++; return [{ timestamp: 600000 }]; } } };
+  const replay = new ReplayV(app, { controlledReplay: () => true });
+  replay.cursor = 60000;
+  assert.equal(await replay._extendIfNeeded(), false);
+  assert.equal(replay.cursor, 60000);
+  assert.equal(reads, 0);
+});
+
 test('exam symbol decides the contract and survives a restore', () => {
   const start = bar('2026-01-05T15:00:00Z', 5000);
   const es = new PropFirmTrade({ startTs: start.timestamp, startPrice: 5000, symbol: 'ES' });
@@ -476,4 +487,25 @@ test('symbol switching needs a flat book and keeps the ledger', () => {
   assert.equal(sim.setSymbol('ES', esBar).ok, true);
   assert.equal(sim.exam.lastBar.close, 5000);
   assert.equal(sim.accountSnapshot().lastPrice, 5000);
+});
+
+test('daily settlement leaves completed history in place when no order is pending', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  sim.orders = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, done: true }));
+  const before = sim.orders;
+  sim._settle(start.timestamp + 60000, 2000);
+  assert.equal(sim.orders, before);
+  assert.equal(sim.orders.length, 5000);
+});
+
+test('daily settlement still drops pending orders and keeps completed ones', () => {
+  const start = bar('2026-01-05T15:00:00Z');
+  const sim = new PropFirmTrade({ startTs: start.timestamp, startPrice: start.close });
+  const done = { id: 1, done: true };
+  const pending = { id: 2, done: false };
+  sim.orders = [done, pending];
+  sim._settle(start.timestamp + 60000, 2000);
+  assert.deepEqual(sim.orders, [done]);
+  assert.equal(sim.pendingOrders().length, 0);
 });

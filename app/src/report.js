@@ -17,7 +17,7 @@ export function reportInitialCapital(sim) {
 export function equityPoints(trades, initial = 100000) {
   const list = (trades || [])
     .filter(t => Number.isFinite(t.pnl))
-    .map(t => ({ ...t, ts: t.closeTs ?? t.openTs ?? null }))
+    .map(t => ({ pnl: t.pnl, ts: t.closeTs ?? t.openTs ?? null }))
     .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
   let eq = initial;
   const out = [{ ts: list.length ? list[0].ts : null, equity: +initial.toFixed(2), idx: 0 }];
@@ -82,9 +82,8 @@ export function journalReconcile(trades, opts = {}) {
 }
 
 /** 汇总（报告页头部用）；R 相关只统计设了止损的单 */
-export function reportSummary(trades, initial = 100000) {
+export function reportSummary(trades, initial = 100000, pts = equityPoints(trades, initial)) {
   const list = trades || [];
-  const pts = equityPoints(list, initial);
   let peak = initial, maxDD = 0, maxDDPct = 0;
   for (const p of pts) {
     if (p.equity > peak) peak = p.equity;
@@ -92,26 +91,47 @@ export function reportSummary(trades, initial = 100000) {
     if (dd > maxDD) maxDD = dd;
     if (peak) maxDDPct = Math.max(maxDDPct, (dd / peak) * 100);
   }
-  const withRisk = list.filter(t => Number.isFinite(t.rMultiple));
-  const rs = withRisk.map(t => t.rMultiple);
-  const pnls = list.map(t => t.pnl || 0);
-  const wins = pnls.filter(p => p > 0), losses = pnls.filter(p => p <= 0);
-  const grossProfit = wins.reduce((s, v) => s + v, 0);
-  const grossLoss = Math.abs(losses.reduce((s, v) => s + v, 0));
+  let grossProfit = 0, grossLoss = 0, wins = 0, rCount = 0, rSum = 0, maeSum = 0, mfeSum = 0;
+  for (const t of list) {
+    const pnl = t.pnl || 0;
+    if (pnl > 0) { grossProfit += pnl; wins++; }
+    else grossLoss -= pnl;
+    if (Number.isFinite(t.rMultiple)) {
+      rCount++;
+      rSum += t.rMultiple;
+      maeSum += t.maeR ?? 0;
+      mfeSum += t.mfeR ?? 0;
+    }
+  }
   return {
     count: list.length,
     net: +(grossProfit - grossLoss).toFixed(2),
     finalEquity: pts[pts.length - 1].equity,
-    winRate: list.length ? +((wins.length / list.length) * 100).toFixed(1) : 0,
+    winRate: list.length ? +((wins / list.length) * 100).toFixed(1) : 0,
     profitFactor: grossLoss ? +(grossProfit / grossLoss).toFixed(2) : (grossProfit ? Infinity : 0),
     expectancy: list.length ? +((grossProfit - grossLoss) / list.length).toFixed(2) : 0,
     maxDrawdown: +maxDD.toFixed(2),
     maxDrawdownPct: +maxDDPct.toFixed(2),
-    avgR: rs.length ? +(rs.reduce((s, v) => s + v, 0) / rs.length).toFixed(2) : null,
-    rCount: rs.length,
-    avgMaeR: withRisk.length ? +(withRisk.reduce((s, t) => s + (t.maeR ?? 0), 0) / withRisk.length).toFixed(2) : null,
-    avgMfeR: withRisk.length ? +(withRisk.reduce((s, t) => s + (t.mfeR ?? 0), 0) / withRisk.length).toFixed(2) : null
+    avgR: rCount ? +(rSum / rCount).toFixed(2) : null,
+    rCount,
+    avgMaeR: rCount ? +(maeSum / rCount).toFixed(2) : null,
+    avgMfeR: rCount ? +(mfeSum / rCount).toFixed(2) : null
   };
+}
+
+/** Shared calculation for the synchronous report and the report worker. */
+export function computeReportData(trades, initial, journal, mixedContracts = false) {
+  const points = equityPoints(trades, initial);
+  const summary = reportSummary(trades, initial, points);
+  const days = calendarByDay(trades);
+  let reconciliation = null, journalError = null;
+  if (trades.length) {
+    try {
+      reconciliation = mixedContracts ? { ok: null, reason: 'mixed contracts' }
+        : journalReconcile(trades, { ...journal, initialBalance: initial });
+    } catch (e) { journalError = String(e?.message || e); }
+  }
+  return { points, summary, days, reconciliation, journalError };
 }
 
 /** 在 canvas 上画权益曲线（含基准线、最大回撤标注）；返回绘制用的坐标范围 */

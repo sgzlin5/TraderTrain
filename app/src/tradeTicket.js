@@ -224,7 +224,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
       field.input.input.disabled = disabled;
     }
     flat.setDisabled(locked || !snapshot?.pos);
-    cancelOrders.setDisabled(locked || !snapshot?.orders.some(order => !order.done));
+    cancelOrders.setDisabled(locked || !(snapshot?.pendingOrders?.length ?? snapshot?.orders.some(order => !order.done)));
   }
 
   function refreshState() {
@@ -233,7 +233,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     if (next === locked) return;
     locked = next;
     refreshActions();
-    if (snapshot) orderTable.setRows(snapshot.orders.filter(order => !order.done));
+    if (snapshot) orderTable.setRows((snapshot.pendingOrders ?? snapshot.orders.filter(order => !order.done)));
   }
 
   // A chart can replace several drafts in one turn. Coalesce programmatic selection
@@ -289,7 +289,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     mode.setText(accountLabel || '模拟');
     quantity.caption.textContent = snap.futures || snap.exam ? '数量（手）' : '数量';
     if (!draft && document.activeElement !== quantity.input.input) showNumber(quantity, snap.qty);
-    const activeOrders = snap.orders.filter(order => !order.done);
+    const activeOrders = (snap.pendingOrders ?? snap.orders.filter(order => !order.done));
     tabs.setCount('positions', snap.pos ? 1 : 0);
     tabs.setCount('orders', activeOrders.length);
     tabs.setCount('trades', snap.trades.length);
@@ -304,7 +304,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     }
     updateFloating(snap);
     orderTable.setRows(activeOrders);
-    tradeTable.setRows(snap.trades.map((trade, index) => ({ ...trade, index })).reverse().slice(0, 30));
+    tradeTable.setRows(snap.trades.slice(-30).map((trade, index) => ({ ...trade, index: Math.max(0, snap.trades.length - 30) + index })).reverse());
     updateFields(); refreshActions();
   }
 

@@ -61,3 +61,72 @@ python tools/test_prop_firm_store_browser.py --performance
 ```
 
 这两组基准依赖本地 `data/bin` 的 ES、NQ、GC 行情。浏览器基准使用临时 IndexedDB 和临时 Chrome 配置。
+
+## 第二轮 P0 优化
+
+本轮以 0.3.15 的提交 `80042e0` 为基线，处理高周期重复加载和原生普通指标整窗重算。
+
+| 优化项目 | 基线 | 优化后 |
+| --- | ---: | ---: |
+| 早期日线冷加载 | 385.47 ms / 读取 20 个年分片 | 103.76 ms / 读取 5 个年分片 |
+| 相同日线窗口重复加载 | 347.56 / 366.50 ms | 1.03 / 0.89 ms |
+| 全 20 年日线重复加载 | 381.05 ms / 184.95 MiB | 0.27 ms / 0 MiB |
+| 6 个原生指标，2,404 根尾根更新 P50 | 5.22 ms | 0.56 ms |
+| 6 个原生指标，8,000 根尾根更新 P50 | 17.54 ms | 0.91 ms |
+| 6 个原生指标，20,000 根尾根更新 P50 | 49.96 ms | 3.00 ms |
+| 6 个原生指标，20,000 根尾根更新 P95 | 86.68 ms | 6.20 ms |
+
+日线测试使用真实 ES 2007–2026 行情及文件读取替代 IndexedDB 存储接口。完整 20 年日线输出和相同可见窗口输出均通过 SHA-256 对拍。原始年分片与解码器保留三年 LRU，高周期聚合使用独立的 8 MiB 估算内存预算，其他聚合周期使用独立的 24 MiB 预算。高周期首载按视口大小调整回放跑道，耗尽时走原有回放续载逻辑。
+
+普通原生指标使用共享 K 线快照和时间索引，尾根变化按实际指标规则更新结果，重用未发生变化的序列点。历史更正、回退、补充更早历史与参数变化会重新完整计算。压力测试使用真实 NQ 行情、6 个普通指标和 30 次尾根更新，验证优化前后全部序列点完全一致。指标时间测量包含宿主 JavaScript 计算及 Vela 输出构建。
+
+隔离 Chrome 真实行情测试的拖动和滚轮达到约 60 FPS，重复切换周期后堆内存稳定在 58 MB。原生指标在实际图表中的回放推进和周期切换值对拍、PF 考试恢复及预提交回归通过。
+
+基线目录可复用已有归档。以下命令复测本轮 P0。
+
+```powershell
+New-Item -ItemType Directory -Force .cache/p0-baseline-80042e0
+git archive --format=tar --output=.cache/p0-baseline-80042e0.tar 80042e0 app package.json
+tar -xf .cache/p0-baseline-80042e0.tar -C .cache/p0-baseline-80042e0
+node --expose-gc tools/benchmark_p0.mjs .cache/p0-baseline-80042e0
+python tools/test_prop_firm_store_browser.py --audit-period
+python tools/test_prop_firm_store_browser.py --performance
+```
+
+高周期（4h/1d）首载深度按视口限制为至少 1500 根；继续左移/缩放超过该窗口时由 `_checkOlder` 以新锚点重载更早窗口并恢复视口，不会截断更早历史。
+
+## 第二轮 P1 优化
+
+沿用 `80042e0` 基线，处理 PF 考试长账本、撮合扫描与报告页阻塞问题。
+
+| 优化项目 | 基线 | 优化后 |
+| --- | ---: | ---: |
+| PF 预提交，100 笔历史成交及完成挂单 | 1.12 ms/分钟 | 0.07 ms/分钟 |
+| PF 预提交，1,000 笔历史成交及完成挂单 | 10.82 ms/分钟 | 0.09 ms/分钟 |
+| PF 预提交，5,000 笔历史成交及完成挂单 | 52.82 ms/分钟 | 0.07 ms/分钟 |
+| 撮合 20,000 根 NQ K 线，1,000 笔已完成挂单 | 170.98 ms | 1.32 ms |
+| 撮合 20,000 根 NQ K 线，10,000 笔已完成挂单 | 1,745.49 ms | 1.01 ms |
+
+PF JavaScript 基准使用相同的真实 NQ 分钟数据及构造账本，存储接口使用内存模拟。优化前后的完整账户状态逐字段对拍一致。Chrome 临时 IndexedDB 上，含 1,000 笔历史成交、1,000 笔完成挂单及 2 笔活动挂单的平静行情，实际 20 次预提交平均约 0.89 ms/分钟（含事务提交）。
+
+- 考试账本 schema 升至 3。每分钟仅提交当前账户状态、活动挂单及新增成交/完成挂单。历史基账本按追加事件分片保存，达到 128 个事件分片时合并。所有分片、游标、版本号及考试结束时的活动指针在同一事务中更新。原 schema 1/2 记录迁移时保留备份。
+- 撮合通过活动挂单集合按原有下单顺序处理；完成历史仍可查询。成交、触发、撤销及恢复保持原有止损、止盈、跳空及手续费规则。平静行情仅刷新浮动盈亏和考试状态，不重建交易表格。回放交易面板只构建最近 30 笔明细。
+- 报告共享权益曲线和统计计算；500 笔及以上成交通过 Web Worker 计算统计、日历和 Journal 对账。逐笔交易每页 100 笔，支持全账本排序。交易日历每页 90 天；数据变化会更新缓存，过期任务结果会被丢弃。
+- 回归中补齐考试跨缺口跑道的保护，普通回放的内部续载入口不能绕过考试预提交，考试只通过已保存行情的揭示流程推进。
+
+10,000 笔报告的基线同步计算耗时 266.22 ms。本轮 Node CPU 对拍中优化后的完整计算函数耗时 306.42 ms，统计、曲线、日历和 Journal 结果完全一致。Chrome 中同规模报告首屏同步渲染耗时 18.60 ms，重复查看耗时 5.80 ms；后台计算期间可继续翻页和排序，因此完整计算耗时不等同于界面阻塞时间。
+
+最终 Node 回归 258 项通过，ESLint 0 error、41 项既有 warning。Chrome 通过增量账本、版本迁移与回退、事件分片压缩、预提交中断恢复、成功/失败/到期、跨缺口、GC、证书、拆分图表、控制台报告及离线演练等回归。
+
+复测命令（复用第二轮 P0 的归档目录）：
+
+```powershell
+node --expose-gc tools/benchmark_p1.mjs .cache/p0-baseline-80042e0
+python tools/test_prop_firm_store_browser.py
+python tools/test_prop_firm_store_browser.py --precommit
+python tools/test_prop_firm_store_browser.py --app
+python tools/test_prop_firm_store_browser.py --dashboard
+python tools/test_prop_firm_store_browser.py --passing
+python tools/test_prop_firm_store_browser.py --drill
+npm run lint
+```

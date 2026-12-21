@@ -2,7 +2,7 @@
 // 对 main.js / workspace.js 暴露与旧 ChartApp / Replay 相同的公开面，业务层零改动（D4：本分支只有 Vela）。
 import { PERIODS, periodSpanMs } from './aggregate.js';
 import { BarSource } from './source.js';
-import { TTFeed } from './vela-data.js';
+import { TTFeed, windowDepthFor } from './vela-data.js';
 import { decimalsFor } from './instruments.js';
 import { registerVelaZhHans } from './vela-locale-zh.js';
 import { buildVelaTheme, currentThemeMode } from './chart.js';
@@ -229,7 +229,7 @@ export class VelaChartApp extends ChartCompat {
     return {
       symbol: this.profile.symbol,
       timeframe: this.periodKey,
-      bars: this.depth,
+      bars: windowDepthFor(span, this.depth, page + 2),
       visibleRange: { from: anchorTs - page * span, to: anchorTs + span - 1 }
     };
   }

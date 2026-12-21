@@ -91,7 +91,7 @@ async function drill() {
       exam: { version: 1, symbol: 'GC', status: 'active', startTs: start, cursor: start + M, mode: 'current', endTs: null } }
   });
   const migrated = await store.getExam('drill-legacy');
-  assert(migrated?.schema === 2 && migrated.migratedFrom === 1, 'legacy exam was not migrated');
+  assert(migrated?.schema === 3 && migrated.migratedFrom === 1, 'legacy exam was not migrated');
   assert((await db.kvGet('pf:backup:drill-legacy'))?.revision === 3, 'migration backup missing');
   const restored = await store.restoreExamBackup('drill-legacy');
   assert((restored?.schema ?? 1) === 1 && restored.revision === 5, 'backup restore did not roll back');

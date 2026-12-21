@@ -20,7 +20,7 @@ import { FuturesTrade } from './futuresTrade.js';
 import { PF_START_EQUITY, pfContractFor } from './propFirm.js';
 import { PropFirmController } from './propFirmController.js';
 import { PropFirmReplayGate } from './propFirmReplayGate.js';
-import { getActiveExam, listExams } from './propFirmStore.js';
+import { getExam, getActiveExam, getActiveExamSummary, listExamSummaries } from './propFirmStore.js';
 import { preparePfStart } from './propFirmDates.js';
 import { pfEasternTime, pfSymbolSupported, pfContractLabel, pfMaxQty, PF_TRADABLE } from './propFirm.js';
 import { filterExams, summarizeExams } from './propFirmStats.js';
@@ -140,6 +140,11 @@ const DEBUG = new URLSearchParams(location.search).has('debug');
 
 /** 自检用：把会互相污染的运行态清干净（?fresh=1 时每个用例前执行） */
 /** 超时兜不住就当它没完成（自检重置不能让页面卡死） */
+function hasPendingOrders(sim) {
+  if (typeof sim?.pendingOrders === 'function') return sim.pendingOrders().length > 0;
+  return !!sim?.orders?.some(o => !o.done);
+}
+
 function withTimeout(p, ms, tag) {
   return Promise.race([
     Promise.resolve(p).catch((e) => logErr(tag, e)),
@@ -159,7 +164,7 @@ async function resetForTest() {
       if (dm) { dm.items = []; if (dm.persist) await withTimeout(dm.persist(), 1500, 'reset:draw'); }
     } catch (e) { logErr('reset:draw', e); }
     if (state.session) state.session.trades = [];
-    if (state.trade) { state.trade.trades = []; state.trade.realized = 0; try { state.trade.orders?.forEach?.(o => (o.done = true)); } catch {} }
+    if (state.trade) { state.trade.trades = []; state.trade.realized = 0; try { (typeof state.trade.pendingOrders === 'function' ? state.trade.pendingOrders() : state.trade.orders || []).forEach(o => (o.done = true)); } catch {} }
     try { window.__TT_RENDER_ALERTS__?.([], 'selftest'); } catch (e) { logErr('reset:alerts', e); }
     try { state.app?.chart?.getOverlays?.()?.forEach(o => { try { state.app.chart.removeOverlay({ id: o.id }); } catch {} }); } catch {}
     for (const n of ['SMC_FVG', 'SMC_MST', 'SMC_ICT', 'SMC_HTF']) { try { state.app?.chart?.removeIndicator({ name: n }); } catch {} }
@@ -228,6 +233,7 @@ function wsOptions(tabId = null) {
       const sim = state.pfController?.sim;
       return !sim || (!sim.suspended && sim.exam.status === 'active');
     },
+    controlledReplay: () => !!state.pfController,
     controlledAdvance: replay => {
       const controller = state.pfController;
       if (!controller) return null;
@@ -391,7 +397,7 @@ async function syncGlobalToCell(i, prof) {
 function openCellSymbolPicker(i) {
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
-  if (i === 0 && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
+  if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
   if ((state.workspace?.cells?.length || 0) > 1 && i === 0) {
     updateStatus('第 1 格是主图（时间与回放跟着它走），请点右侧对照图的品种名来换');
     return;
@@ -424,7 +430,7 @@ function openCellSymbolPicker(i) {
       menu.hidden = true;
       if (!prof) return;
       if (i === 0 && state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return; }
-      if (i === 0 && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
+      if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
       updateStatus(`第 ${i + 1} 格切到 ${prof.symbol}…`);
       const ok = await state.workspace.setCellSymbol(i, prof);
       if (ok === false) { updateStatus(`切换到 ${prof.symbol} 失败`); return; }
@@ -1571,7 +1577,7 @@ function renderPfSwitch() {
     if (p.id === cur?.id) o.selected = true;
     return o;
   }));
-  const pending = (sim?.orders || []).some(o => !o.done);
+  const pending = !!sim?.pendingOrders().length;
   sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
   sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
     : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
@@ -1582,7 +1588,7 @@ function syncPfSwitchEnabled() {
   const sel = $('pfSwitchSymbol');
   if (!sel) return;
   const sim = state.pfController?.sim;
-  const pending = (sim?.orders || []).some(o => !o.done);
+  const pending = !!sim?.pendingOrders().length;
   sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
   sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
     : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
@@ -1604,7 +1610,7 @@ async function pfSwitchSymbol(profileId) {
   }
   const target = (state.profiles || []).find(p => p.id === profileId);
   if (!target || target.symbol === sim.symbol) { renderPfSwitch(); return; }
-  const pending = (sim.orders || []).some(o => !o.done);
+  const pending = !!sim.pendingOrders().length;
   if (sim.pos || pending) {
     $('pfPreviewStatus').textContent = sim.pos ? '有持仓时不能换品种，请先平仓' : '有挂单时不能换品种，请先撤单';
     renderPfSwitch();
@@ -1665,7 +1671,7 @@ function lockPfUi(locked) {
 }
 
 async function refreshPfList() {
-  const [active, history] = await Promise.all([getActiveExam(), listExams()]);
+  const [active, history] = await Promise.all([getActiveExamSummary(), listExamSummaries()]);
   state.pfAvailable = !!active;
   state.pfHistory = history;
   renderPfHistory();
@@ -1690,7 +1696,7 @@ function renderPfHistory() {
     const label = { active: '进行中', passed: '通过', failed: '失败' }[e.status];
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'pf-history-item';
-    button.textContent = `${label} · ${e.symbol || '—'} · ${r.account.micro ? 'Micro' : '标准'} · 已记账 ${fmt(r.account.realized)} · ${r.account.trades.length} 笔${r.tag ? ` · ${r.tag}` : ''}`;
+    button.textContent = `${label} · ${e.symbol || '—'} · ${r.account.micro ? 'Micro' : '标准'} · 已记账 ${fmt(r.account.realized)} · ${(Number.isInteger(r.tradeCount) ? r.tradeCount : r.account.trades?.length || 0)} 笔${r.tag ? ` · ${r.tag}` : ''}`;
     button.onclick = () => renderPfDetails(r);
     list.appendChild(button);
   }
@@ -1700,9 +1706,19 @@ function renderPfHistory() {
 
 function renderPfDetails(record) {
   state.pfSelectedId = record.id;
-  const account = record.account, exam = account.exam;
   const details = $('pfDetails');
   details.hidden = false;
+  if (record.summary) {
+    details.textContent = '正在读取考试明细…';
+    return getExam(record.id).then(full => {
+      if (!full) throw new Error('考试记录不存在');
+      if (state.pfSelectedId !== record.id) return;
+      renderPfDetails(full);
+    }).catch(error => {
+      if (state.pfSelectedId === record.id) details.textContent = `读取考试明细失败：${error.message}`;
+    });
+  }
+  const account = record.account, exam = account.exam;
   const title = document.createElement('strong');
   title.textContent = `考试 ${record.id}`;
   const meta = document.createElement('p');
@@ -1772,8 +1788,8 @@ function wirePfPreview() {
     lockPfUi(true);
     $('pfPreviewCreate').disabled = true; $('pfResume').disabled = true;
     const controller = new PropFirmController({
-      onChange: snap => {
-        renderTrade(snap);
+      onChange: (snap, { tradeChanged = true } = {}) => {
+        renderTrade(snap, { quiet: !tradeChanged });
         try { state.tradeUI?.sync?.(snap); } catch {}
         renderPfPreview();
         if (snap.exam.status !== 'active') {
@@ -1798,7 +1814,7 @@ function wirePfPreview() {
         const cursor = active.account.exam.cursor;
         const bar = await state.replay.source.prevBar(cursor + 1);
         if (!bar || bar.timestamp !== cursor) throw new Error('考试游标对应的行情不存在，无法安全恢复');
-        const restored = await controller.resume();
+        const restored = await controller.resume(active);
         if (restored.record.id !== active.id || restored.record.profileId !== active.profileId || restored.record.account.exam.cursor !== cursor) throw new Error('考试状态已变化，请重试');
         const ok = await state.replay.setStart(cursor, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!expectedId });
         if (ok === false) throw new Error('无法恢复回放位置');
@@ -2390,7 +2406,7 @@ async function loadProfile(profile, { replayStart, selectedSession = null } = {}
   if (!pfSymbolSupported(profile?.symbol)) { updateStatus(`当前支持 ${PF_SYMBOL_HINT}`); return false; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
   if (state.session?.isolatedDrawings && state.profile?.id !== profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
-  if (state.profile?.id !== profile?.id && (state.trade?.pos || state.trade?.orders?.some(o => !o.done))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
+  if (state.profile?.id !== profile?.id && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const previousProfileId = state.profile?.id;
   try { if (state.live) { await state.live.stop(); state.live = null; paintLive({ state: 'idle' }); } } catch {}
   // 换数据源：回测成交层是上一个品种的，先清掉（开关也复位）
@@ -2544,7 +2560,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
   if (state._standalone?.kind === 'challenge' && state.challenge?.score) return refuse('请返回挑战页面抽取新题');
   if (state.challenge?.active || state._challengeStarting || state._challengeRestoring) return refuse('挑战正在进行中');
   if (!state.replayMode || state.app?.periodKey !== '1m' || state.workspace?.cells?.length !== 1) return refuse('请先在单图 1 分钟模式打开回放');
-  if (state.trade?.readOnly || state.trade?.pos || state.trade?.orders?.some(o => !o.done)) return refuse('请使用未归档的空仓账户开始挑战');
+  if (state.trade?.readOnly || state.trade?.pos || hasPendingOrders(state.trade)) return refuse('请使用未归档的空仓账户开始挑战');
   const profile = state.profile, replay = state.replay, trade = state.trade;
   const previousReplayEndTs = replay?.primary?.app?.replayEndTs;
   if (!pfSymbolSupported(profile?.symbol)) return refuse('挑战仅支持 ES、NQ、GC');
@@ -2580,7 +2596,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
       if (run.result) throw new Error('今日挑战已结算，请返回挑战页面查看或重试提交');
     }
     if (state.pfController || state._pfTransition || state.profile !== profile || state.replay !== replay || state.trade !== trade ||
-        trade?.pos || trade?.orders?.some(o => !o.done)) return refuse('账户或行情已变化，请重新开始挑战');
+        trade?.pos || hasPendingOrders(trade)) return refuse('账户或行情已变化，请重新开始挑战');
     // 落位时才放行挑战自己的 seek。
     const cursor = run?.cursor ?? ch.startTs;
     replay.primary.app.replayEndTs = ch.endTs;
@@ -2821,7 +2837,7 @@ function jumpBlockedReason() {
   const sim = state.trade;
   if (state.pfController) return '考试进行中不能跳转';
   if (sim?.pos) return '有持仓时不能跳转';
-  if ((sim?.orders || []).some(o => !o.done)) return '有挂单时不能跳转';
+  if (sim?.pendingOrders().length) return '有挂单时不能跳转';
   return null;
 }
 
@@ -2893,7 +2909,7 @@ window.__TT_PICK_PROFILE__ = async (profileId) => {
   if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return false; }
   if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
   if (state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
-  if (state.trade?.pos || state.trade?.orders?.some(o => !o.done)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
+  if (state.trade?.pos || hasPendingOrders(state.trade)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
   const cells = state.workspace?.cells?.length || 1;
   if (cells > 1) {
     const ok = await state.workspace.setCellSymbol(0, prof);
@@ -3124,7 +3140,7 @@ async function boot() {
     try {
       let profileId, replayStart;
       if (examId) {
-        const exam = await getActiveExam();
+        const exam = await getActiveExamSummary();
         if (exam?.id !== examId) throw new Error('此考试已结束或不存在');
         profileId = exam.profileId;
         if (query.has('pfProfile') && query.get('pfProfile') !== profileId) throw new Error('考试品种已变化，请重新选择');

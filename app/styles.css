@@ -1717,3 +1717,9 @@ body.desk .replay-only{padding-top:2px;padding-bottom:2px}
 .tt-leg-dots i:nth-child(3){animation-delay:-.52s}
 .tt-legend-loading > .tt-leg-values,.tt-legend-loading > .tt-leg-ctrls{display:none !important}
 @keyframes tt-leg-dot{from{opacity:.12}to{opacity:.55}}
+
+.report-pager{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:8px 0;color:var(--muted);font-size:11px;flex-wrap:wrap}
+.report-pager button,.report-pager select{min-height:25px;padding:3px 8px;border:1px solid var(--line);border-radius:5px;background:var(--vela-surface-2,var(--panel-2,#171b21));color:var(--text);font:inherit}
+.report-pager button{cursor:pointer}.report-pager button:disabled{opacity:.45;cursor:default}
+.report-pager button:hover:not(:disabled),.report-pager select:hover{background:var(--vela-hover,var(--surface-2,#26282c))}
+.report-pager span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}

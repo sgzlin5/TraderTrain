@@ -104,3 +104,26 @@ test('account snapshot is detached and restores pending orders and position', ()
   sim.orders[0].price = 1;
   assert.equal(saved.orders[0].price, 95);
 });
+
+
+test('restored completed order history does not affect pending matching or notifications', () => {
+  let notifications = 0;
+  const sim = new TradeSim({ onChange: () => notifications++ });
+  const first = sim.placeLimit('long', 100, bar(60_000, 101, 102, 101), { sl: 95 });
+  const second = sim.placeLimit('long', 99, bar(60_000, 101, 102, 101), { sl: 94 });
+  const saved = sim.accountSnapshot();
+  saved.orders = [...Array.from({ length: 10000 }, (_, i) => ({ id: i + 100, done: true })), ...saved.orders];
+  sim.restoreAccount(saved);
+  notifications = 0;
+  sim.onBar(bar(120_000, 101, 103, 101));
+  assert.equal(notifications, 0);
+  sim.onBar(bar(180_000, 101, 102, 98, 100));
+  assert.equal(notifications, 1);
+  assert.equal(sim.pos.entry, 100);
+  assert.equal(sim.orders.at(-2).id, first.id);
+  assert.equal(sim.orders.at(-2).done, true);
+  assert.deepEqual(sim.pendingOrders().map(o => o.id), [second.id]);
+  sim.cancelOrder(second.id);
+  assert.equal(sim.pendingOrders().length, 0);
+  assert.equal(sim.orders.length, 10001);
+});

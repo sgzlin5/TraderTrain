@@ -68,8 +68,8 @@ export function dashboardSession(session, profiles) {
       (cursor == null || (cursor >= profile.first && cursor <= profile.last)), initialCapital, trades };
 }
 
-function dashboardStats(trades, initial) {
-  const stats = reportSummary(trades, initial);
+function dashboardStats(trades, initial, points) {
+  const stats = reportSummary(trades, initial, points);
   let wins = 0, losses = 0, grossWin = 0, grossLoss = 0, best = null;
   for (const { pnl } of trades) {
     if (pnl > 0) { wins++; grossWin += pnl; }
@@ -83,8 +83,11 @@ function dashboardStats(trades, initial) {
 export function dashboardOverview(records) {
   const rows = records.filter(Boolean).sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0));
   const trades = rows.flatMap(session => session.trades);
-  const sessions = rows.map(({ trades, ...session }) => ({ ...session,
-    stats: dashboardStats(trades, session.initialCapital), points: equityPoints(trades, session.initialCapital) }));
+  const sessions = rows.map(({ trades, ...session }) => {
+    const points = equityPoints(trades, session.initialCapital);
+    return { ...session, stats: dashboardStats(trades, session.initialCapital, points), points };
+  });
+  const points = equityPoints(trades, 0);
   return { sessions, recent: sessions.find(session => session.canResume) || sessions[0] || null,
-    totals: { stats: dashboardStats(trades, 0), points: equityPoints(trades, 0) } };
+    totals: { stats: dashboardStats(trades, 0, points), points } };
 }

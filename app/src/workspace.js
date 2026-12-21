@@ -96,6 +96,7 @@ export class Workspace {
       canAdvance: () => this.opts.canAdvance?.() !== false,
       beforeAdvance: i === 0 ? cursor => this.opts.beforeAdvance?.(cursor) : null,
       controlledAdvance: i === 0 ? replay => this.opts.controlledAdvance?.(replay) : null,
+      controlledReplay: () => this.opts.controlledReplay?.() === true,
       minuteCutoff: i === 0 ? () => this.opts.minuteCutoff?.() : null,
       onTick: (bar) => { if (i === 0) this.opts.onTick?.(bar); },
       onState: () => { if (i === 0) this.opts.onState?.(this.multi.state()); }

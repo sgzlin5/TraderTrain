@@ -598,7 +598,7 @@ export function syncTradeUI(snap) {
         pl.textContent = `${s.pos.side === 'long' ? '多' : '空'} ${s.pos.qty} @ ${money(s.pos.entry)}`;
         pl.className = s.pos.side === 'long' ? 'up' : 'down';
       } else {
-        const pend = (s.orders || []).filter((o) => !o.done);
+        const pend = s.pendingOrders ?? (s.orders || []).filter((o) => !o.done);
         pl.textContent = pend.length ? `挂单 ${pend.length}` : '空仓';
         pl.className = '';
       }
@@ -954,8 +954,10 @@ export function flatAtMarket() {
 }
 
 export function cancelAllOrders() {
-  const n = ctxRef?.sim?.orders?.filter((o) => !o.done).length || 0;
-  ctxRef?.sim?.cancelOrders?.();
+  const sim = ctxRef?.sim;
+  const n = typeof sim?.pendingOrders === 'function' ? sim.pendingOrders().length
+    : sim?.orders?.filter((o) => !o.done).length || 0;
+  sim?.cancelOrders?.();
   syncTradeUI();
   toast(n ? `已撤销 ${n} 笔挂单` : '没有挂单', n ? 'info' : 'error');
 }
@@ -965,7 +967,9 @@ export function tradeMenuState() {
   const sim = ctxRef?.sim;
   if (sim?.readOnly) return { hasSim: false, hasTrade: false, hasPos: false, pending: 0 };
   const t = sim?.activeTrade?.();
-  return { hasSim: !!sim, hasTrade: !!t, hasPos: !!sim?.pos, pending: (sim?.orders || []).filter((o) => !o.done).length };
+  return { hasSim: !!sim, hasTrade: !!t, hasPos: !!sim?.pos,
+    pending: typeof sim?.pendingOrders === 'function' ? sim.pendingOrders().length
+      : (sim?.orders || []).filter((o) => !o.done).length };
 }
 
 /* ---------------- 接线 ---------------- */

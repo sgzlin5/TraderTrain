@@ -37,8 +37,58 @@ function chartForCanvas(canvas) {
 }
 const LINE_STYLE_MAP = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dash: 'dashed', dot: 'dotted' };
 
+// All ordinary indicator instances on a chart share the normalized bar
+// snapshot. Vela may replace or mutate the canonical array, so compare the
+// actual fields even when it returns the same array reference.
+const nativeInputs = new WeakMap();
+function nativeInput(ctx, previous) {
+  const scope = ctx.data;
+  const shared = scope && (typeof scope === 'object' || typeof scope === 'function');
+  const old = shared ? nativeInputs.get(scope) : previous;
+  const bars = ctx.bars() || [];
+  const oldBars = old?.bars || [];
+  const limit = Math.min(bars.length, oldBars.length);
+  let from = 0;
+  for (; from < limit; from++) {
+    const a = bars[from], b = oldBars[from];
+    if (a.time !== b.timestamp || a.open !== b.open || a.high !== b.high ||
+        a.low !== b.low || a.close !== b.close || (a.volume || 0) !== b.volume) break;
+  }
+  if (old && from === bars.length && from === oldBars.length) return old;
+  const normalized = oldBars.slice(0, from);
+  let timeChanged = !old || bars.length !== oldBars.length;
+  for (let i = from; i < bars.length; i++) {
+    const b = bars[i];
+    if (b.time !== oldBars[i]?.timestamp) timeChanged = true;
+    normalized.push({ timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
+  }
+  const input = { bars: normalized, times: timeChanged ? normalized.map(b => b.timestamp) : old.times,
+    revision: (old?.revision || 0) + 1, from };
+  if (shared) nativeInputs.set(scope, input);
+  return input;
+}
+
+// Vela 0.11's emit takes a full, index-aligned series. Reuse unchanged point
+// objects and shallow-copy only a series whose data actually changed.
+function seriesPoints(times, rows, key, previous, from) {
+  const start = previous ? Math.min(from, previous.length, rows.length) : 0;
+  let points = previous?.length === rows.length ? previous : (previous?.slice(0, start) || []);
+  if (points !== previous) points.length = rows.length;
+  for (let i = start; i < rows.length; i++) {
+    const time = times[i], value = rows[i]?.[key] ?? null;
+    const old = previous?.[i];
+    if (old && old.time === time && Object.is(old.value, value)) {
+      if (points !== previous) points[i] = old;
+      continue;
+    }
+    if (points === previous) points = previous.slice();
+    points[i] = { time, value };
+  }
+  return points;
+}
+
 /** klinecharts figure → SeriesSpec（线/圆点） */
-function figToSeries(scope, tpl, fig, biz, rows, paramsHash) {
+function figToSeries(scope, tpl, fig, times, rows, paramsHash, previous, from) {
   const st = (typeof fig.styles === 'function' ? fig.styles(undefined, undefined) : fig.styles) || {};
   const kind = fig.type === 'circle' ? 'circles' : (fig.type === 'bar' ? 'histogram' : 'line');
   publishLast(scope, tpl, fig, rows);
@@ -46,11 +96,7 @@ function figToSeries(scope, tpl, fig, biz, rows, paramsHash) {
     id: `tt-${tpl.name.toLowerCase()}-${fig.key}-${paramsHash}`,
     title: (fig.title || fig.key).replace(/:\s*$/, '').replace(/:\s*/, ''),
     kind,
-    points: rows.map((r, i) => ({
-      time: biz[i].timestamp,
-      value: r && r[fig.key] != null ? r[fig.key] : null,
-      ...(st.color ? {} : {})
-    })),
+    points: seriesPoints(times, rows, fig.key, previous, from),
     style: {
       color: styleOverride(scope, tpl.name, fig.key)?.color || st.color || '#8adeff',
       width: styleOverride(scope, tpl.name, fig.key)?.size ?? st.size ?? 1,
@@ -116,26 +162,54 @@ export function registerNativeVelaIndicators() {
         },
         create() {
           return {
-            start(ctx, inputs) { this._ctx = ctx; this._inputs = inputs; this._run(); },
-            stop() { this._ctx = null; this._inputs = null; },
+            start(ctx, inputs) { this.stop(); this._ctx = ctx; this._inputs = inputs; this._run(); },
+            stop() {
+              this._ctx = null; this._inputs = null; this._input = null;
+              this._params = null; this._rows = null; this._points = null;
+            },
             onBars() { if (this._ctx) this._run(); },
-            _run() {
+            setInputs(inputs) { this._inputs = inputs; this._run(true); },
+            resume() { this._run(true); },
+            _run(force = false) {
               const ctx = this._ctx;
               if (!ctx) return;
-              const bars = ctx.bars() || [];
-              // calc 吃 klinecharts 形状 {timestamp,...}
-              const biz = bars.map(b => ({ timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 }));
+              const old = this._input;
+              const input = nativeInput(ctx, old);
               const params = (tpl.calcParams || []).map((d, i) => this._inputs?.['p' + i] ?? d);
-              let rows = [];
-              try { rows = tpl.calc(biz, { params, calcParams: params }) || []; } catch (e) { console.warn('[vela-ind]', tpl.name, e?.message); }
+              const sameParams = this._params && params.length === this._params.length &&
+                params.every((value, i) => Object.is(value, this._params[i]));
+              if (!force && sameParams && old === input && this._rows) return;
+              const options = { params, calcParams: params };
+              let rows = [], from = 0, valid = false;
+              try {
+                if (sameParams && old === input && this._rows) {
+                  rows = this._rows;
+                  from = rows.length;
+                } else if (sameParams && this._rows && old?.bars.length &&
+                    typeof tpl.calcTail === 'function' && input.revision === old.revision + 1 &&
+                    input.bars.length >= old.bars.length && input.from >= old.bars.length - 1 &&
+                    input.from < input.bars.length && input.times[old.bars.length - 1] === old.times.at(-1)) {
+                  ({ rows, from } = tpl.calcTail(input.bars, options, this._rows, input.from));
+                } else {
+                  rows = tpl.calc(input.bars, options) || [];
+                }
+                valid = true;
+              } catch (e) { console.warn('[vela-ind]', tpl.name, e?.message); }
               const ph = params.join('-').replace(/\./g, '_') || 'd';
               // 逐根结果快照：旧口径按 ind.result[i] 读值，内核句柄不给，这里自己留一份
-              setRows(ctx.data, tpl.name, bars, rows);
+              setRows(ctx.data, tpl.name, null, rows, input.times);
               const series = [];
+              const points = new Map();
               for (const fig of sliceFigs(ctx.data, tpl)) {
                 if (!fig?.key) continue;
-                try { series.push(figToSeries(ctx.data, tpl, fig, biz, rows, ph)); } catch (e) { console.warn('[vela-ind:fig]', tpl.name, fig.key, e?.message); }
+                try {
+                  const spec = figToSeries(ctx.data, tpl, fig, input.times, rows, ph, this._points?.get(fig.key), from);
+                  points.set(fig.key, spec.points);
+                  series.push(spec);
+                } catch (e) { console.warn('[vela-ind:fig]', tpl.name, fig.key, e?.message); }
               }
+              this._input = input; this._params = params;
+              this._rows = valid ? rows : null; this._points = points;
               ctx.emit({ series });
             }
           };

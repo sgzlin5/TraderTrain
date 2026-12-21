@@ -1,7 +1,7 @@
 import { BarSource } from './source.js';
 import { getProfiles } from './db.js';
 import { PropFirmController } from './propFirmController.js';
-import { getActiveExam, listExams } from './propFirmStore.js';
+import { getActiveExam, getActiveExamSummary, listExamSummaries } from './propFirmStore.js';
 import { pfRange, preparePfStart } from './propFirmDates.js';
 import { PF_TRADABLE, pfContractFor, pfContractLabel, pfDailyProfits, pfEasternTime, pfMaxQty, pfSymbolSupported, pfTarget } from './propFirm.js';
 import { pfAccountCode, pfTradeDays } from './propFirmStats.js';
@@ -227,8 +227,7 @@ export function mountPfSetup(root) {
     setBusy(true);
     say('正在读取本地考试记录…');
     try {
-      const [saved, existing] = await Promise.all([getProfiles(), getActiveExam()]);
-      const history = await listExams();
+      const [saved, existing, history] = await Promise.all([getProfiles(), getActiveExam(), listExamSummaries()]);
       if (sequence !== readSequence || version !== pageVersion) return;
       profiles = saved.filter(p => PF_TRADABLE.includes(p.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last) && p.last >= p.first);
       active = existing;
@@ -349,7 +348,7 @@ export function mountPfSetup(root) {
     } catch (error) {
       await controller.close().catch(() => {});
       if (version !== pageVersion) return;
-      const existing = await getActiveExam().catch(() => null);
+      const existing = await getActiveExamSummary().catch(() => null);
       if (version !== pageVersion) return;
       if (existing) {
         rules.close();
@@ -374,7 +373,7 @@ export function mountPfSetup(root) {
     say(`正在定位 ${profile.symbol} 的考试行情…`);
     const controller = new PropFirmController();
     try {
-      const { sim, record } = await controller.resume();
+      const { sim, record } = await controller.resume(active);
       if (record.id !== expected.id || record.revision !== expected.revision) throw new Error('考试已在其他窗口更新，请重新选择品种');
       const cursor = sim.exam.cursor;
       const bar = await new BarSource(profile).prevBar(cursor + 1);

@@ -85,3 +85,31 @@ test('live tail remains inside the same bounded mirror window as history loads',
   assert.equal(feed.mirror[0].time, 60000);
   assert.equal(feed.mirrorRevision, revision + 1);
 });
+
+
+test('coarse period older-history watch reloads an earlier window and restores the view', async () => {
+  for (const [period, page, span] of [['4h', 360, 14_400_000], ['1d', 300, 86_400_000]]) {
+    const app = Object.create(VelaChartApp.prototype);
+    const first = Date.UTC(2010, 0, 1);
+    const visible = { from: first + 10 * span, to: first + (page + 2) * span };
+    let requested = null, restored = null;
+    app.periodKey = period;
+    app.profile = { first: first - 3000 * span, last: Date.UTC(2026, 0, 1) };
+    app.feed = { mirror: [{ time: first }] };
+    app.chart = {
+      replay: { state: { playing: false } },
+      getVisibleRange: () => visible,
+      setVisibleRange: range => { restored = range; }
+    };
+    app._suppressOlder = false; app._olderBusy = false; app._reloading = 0; app._draggingHistory = false;
+    app._userPanAt = performance.now() - 300;
+    app.reloadWindow = async anchorTs => {
+      requested = anchorTs;
+      app.feed.mirror = [{ time: anchorTs - page * span }];
+    };
+    await app._checkOlder();
+    assert.equal(requested, Math.max(app.profile.first, visible.from - span * page * 2), `${period} older anchor`);
+    assert.ok(app.feed.mirror[0].time < first, `${period} window did not move earlier`);
+    assert.equal(restored, visible, `${period} view was not restored`);
+  }
+});

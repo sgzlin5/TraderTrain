@@ -10,6 +10,7 @@ test('statistics include only completed exams in pass rate, booked P&L and trade
     passRate: 0.5, bookedPnl: 1500, averagePnl: 750, closedTrades: 3 });
   assert.equal(summarizeExams([data[2]]).passRate, null);
   assert.equal(summarizeExams([data[2]]).averagePnl, null);
+  assert.equal(summarizeExams([{ account: { exam: { status: 'passed' }, realized: 10 }, tradeCount: 7 }]).closedTrades, 7);
 });
 
 test('filters compose status, contract and case-insensitive tag', () => {

@@ -5,6 +5,11 @@ import { aggregate, aggregateBuffer } from './aggregate.js';
 import { readLiveRange } from './liveStore.js';
 
 const MIN = 60_000;
+// Coarse aggregates are small enough to keep across many years. Give them
+// a separate budget so loading fine-grained periods cannot evict them all.
+const AGG_CACHE_BUDGET = [24 * 1024 * 1024, 8 * 1024 * 1024];
+const AGG_CACHE_ENTRY_LIMIT = 128;
+const AGG_BAR_BYTES = 128; // estimated JS candle object and array slot
 const NQ_BAD_BAR = 1191506220000; // 2007-10-04 13:57 UTC，原始最低价高于开高收。
 let reportedBadNqBar = false;
 
@@ -26,7 +31,9 @@ export class BarSource {
     this.scale = profile.priceScale || 1000;
     this.bufCache = new Map();       // year -> ArrayBuffer
     this.decCache = new Map();       // year -> decoder
-    this.aggCache = new Map();       // year -> Map(spanMs -> 聚合数组)
+    this.aggCache = new Map();       // year/span -> aggregated candles (independent LRU)
+    this.aggCacheBytes = [0, 0];
+    this.aggCacheEntries = [0, 0];
     this.order = [];
     this.lastReadMs = 0;
   }
@@ -38,7 +45,6 @@ export class BarSource {
       const ev = this.order.shift();
       this.bufCache.delete(ev);
       this.decCache.delete(ev);
-      this.aggCache.delete(ev);
     }
   }
 
@@ -144,7 +150,7 @@ export class BarSource {
   }
 
   /** 取以 anchorTs 结尾的聚合窗口（升序）；聚合按年块缓存，切周期后是二分+切片 */
-  async frame(anchorTs, spanMs, page) {
+  async frame(anchorTs, spanMs, page, fromTs = null) {
     if (spanMs === 60_000) return this.frame1m(anchorTs, page);
     const t0 = performance.now();
     const segs = [];
@@ -152,7 +158,9 @@ export class BarSource {
     let ci = this.chunkIndexFor(anchorTs);
     let guard = 0;
     while (ci >= 0 && count < page && guard++ < 32) {
-      const agg = await this.aggFor(this.chunks[ci].year, spanMs);
+      const chunk = this.chunks[ci];
+      if (fromTs != null && chunk.last != null && chunk.last < fromTs) break;
+      const agg = await this.aggFor(chunk.year, spanMs);
       // 二分：最后一个 timestamp <= anchorTs 的位置
       let lo = 0, hi = agg.length - 1, idx = 0;
       while (lo <= hi) {
@@ -189,18 +197,49 @@ export class BarSource {
 
   /** 年块聚合缓存：直接从 ArrayBuffer 聚合，不建中间 1m 对象 */
   async aggFor(year, spanMs) {
-    const cached = this.aggCache.get(year)?.get(spanMs);
-    if (cached) { this._touch(year); return cached; }
+    const key = `${year}:${spanMs}`;
+    const cached = this._cachedAggregate(key);
+    if (cached) return cached;
     const buf = await this.bufFor(year);
-    let m = this.aggCache.get(year);
-    if (m?.has(spanMs)) return m.get(spanMs);
+    const loaded = this._cachedAggregate(key);
+    if (loaded) return loaded;
     const agg = aggregateBuffer(buf, spanMs, this.scale);
-    // Another load might have evicted this year while its buffer was awaited.
-    if (this.bufCache.get(year) === buf) {
-      if (!m) { m = new Map(); this.aggCache.set(year, m); }
-      m.set(spanMs, agg);
-    }
+    // Chunks in a BarSource are immutable; the aggregate can survive raw-buffer eviction.
+    this._cacheAggregate(key, spanMs, agg);
     return agg;
+  }
+
+  _cachedAggregate(key) {
+    const entry = this.aggCache.get(key);
+    if (!entry) return null;
+    this.aggCache.delete(key);
+    this.aggCache.set(key, entry);
+    return entry.bars;
+  }
+
+  _cacheAggregate(key, spanMs, bars) {
+    const tier = spanMs >= 4 * 60 * MIN ? 1 : 0;
+    const bytes = 256 + bars.length * AGG_BAR_BYTES;
+    const budget = AGG_CACHE_BUDGET[tier];
+    const existing = this.aggCache.get(key);
+    if (existing) {
+      this.aggCache.delete(key);
+      this.aggCacheBytes[existing.tier] -= existing.bytes;
+      this.aggCacheEntries[existing.tier]--;
+    }
+    if (bytes > budget) return;
+    this.aggCache.set(key, { bars, tier, bytes });
+    this.aggCacheBytes[tier] += bytes;
+    this.aggCacheEntries[tier]++;
+    while (this.aggCacheBytes[tier] > budget || this.aggCacheEntries[tier] > AGG_CACHE_ENTRY_LIMIT) {
+      for (const [oldKey, entry] of this.aggCache) {
+        if (entry.tier !== tier) continue;
+        this.aggCache.delete(oldKey);
+        this.aggCacheBytes[tier] -= entry.bytes;
+        this.aggCacheEntries[tier]--;
+        break;
+      }
+    }
   }
 
   /** 时间戳之后（不含）的下一批 1m 根，升序 */

@@ -1,6 +1,6 @@
 import { PropFirmTrade } from './propFirmTrade.js';
 import { PropFirmWriter } from './propFirmWriter.js';
-import { createExam, getActiveExam, saveExam } from './propFirmStore.js';
+import { createExam, getActiveExam, saveExam, saveExamCheckpoint, verifyActiveExam } from './propFirmStore.js';
 
 // Keep a browser-wide exclusive lock for the complete editing session. IndexedDB
 // revisions remain a second line of defense when a stale writer is resumed.
@@ -20,8 +20,18 @@ export async function acquireExamLease(locks = globalThis.navigator?.locks) {
   return async () => { release(); await request; };
 }
 
+// A quiet replay minute changes market/account marks, but does not require
+// rebuilding the order and closed-trade panels.
+function checkpointChangesTrades(before, after) {
+  if (after.trades.length || before.exam.status !== after.exam.status || before.realized !== after.realized ||
+      before.orders.length !== after.orders.length) return true;
+  if (before.orders.some((order, i) => ['id', 'done', 'triggered', 'price', 'qty', 'sl', 'tp', 'limit'].some(
+    key => order[key] !== after.orders[i][key]))) return true;
+  return ['side', 'entry', 'qty', 'sl', 'tp', 'openTs'].some(key => before.pos?.[key] !== after.pos?.[key]);
+}
+
 export class PropFirmController {
-  constructor({ store = { createExam, getActiveExam, saveExam }, acquire = acquireExamLease,
+  constructor({ store = { createExam, getActiveExam, saveExam, saveExamCheckpoint, verifyActiveExam }, acquire = acquireExamLease,
     onChange = () => {}, onError = () => {} } = {}) {
     this.store = store; this.acquire = acquire;
     this.onChange = onChange; this.onError = onError;
@@ -46,9 +56,12 @@ export class PropFirmController {
     });
   }
 
-  async resume() {
+  async resume(record = null) {
     return this._withLease(async () => {
-      const record = await this.store.getActiveExam();
+      if (record) {
+        if (typeof this.store.verifyActiveExam === 'function') record = await this.store.verifyActiveExam(record);
+        else record = await this.store.getActiveExam();
+      } else record = await this.store.getActiveExam();
       if (!record) throw new Error('没有进行中的考试');
       const sim = new PropFirmTrade({
         startTs: record.account.exam.startTs,
@@ -63,14 +76,14 @@ export class PropFirmController {
 
   _attach(record, sim) {
     this.sim = sim;
-    this.writer = new PropFirmWriter(record, { save: this.store.saveExam, onError: error => {
+    this.writer = new PropFirmWriter(record, { save: this.store.saveExam, saveCheckpoint: this.store.saveExamCheckpoint, onError: error => {
       sim.suspended = true;
       sim.suspendReason = `保存失败：${error.message}`;
       this.onError(error);
     } });
     let terminalQueued = false;
     sim.onChange = snapshot => {
-      if (this._applyingCommitted) { this.onChange(snapshot); return; }
+      if (this._applyingCommitted) { this.onChange(snapshot, this._applyingCommitted); return; }
       if (terminalQueued || sim.suspended) return;
       const terminal = snapshot.exam.status !== 'active';
       if (terminal) terminalQueued = true;
@@ -98,16 +111,21 @@ export class PropFirmController {
     sim.suspended = true;
     const task = (async () => {
       await writer.flush();
-      const account = sim.accountSnapshot();
+      const account = sim.checkpointSnapshot();
       const preview = new PropFirmTrade({ startTs: account.exam.startTs, micro: account.micro, symbol: account.exam.symbol });
       preview.restoreAccount(account);
+      const orderIndices = new Map(preview.orders.map((order, i) => [order, i]));
       preview.onBar(next);
       if (preview.exam.cursor !== next.timestamp) throw new Error('考试游标未正确推进');
-      const committed = await writer.enqueue(preview.accountSnapshot());
+      const checkpoint = { account: preview.accountSnapshot(), orderIndices: preview.orders.map(order => orderIndices.get(order)) };
+      const committed = await writer.enqueueCheckpoint(checkpoint);
       if (this.sim !== sim || this.writer !== writer) throw new Error('考试控制器已变化');
       this._pendingReveal = { bar: next, terminal: committed.account.exam.status !== 'active' };
-      this._applyingCommitted = true;
-      try { sim.restoreAccount(committed.account); }
+      this._applyingCommitted = { tradeChanged: checkpointChangesTrades(account, checkpoint.account) };
+      try {
+        if (writer.saveCheckpoint) sim.applyCheckpoint(checkpoint);
+        else sim.restoreAccount(committed.account);
+      }
       finally { this._applyingCommitted = false; }
       return { timestamp: next.timestamp, status: committed.account.exam.status, revision: committed.revision };
     })();

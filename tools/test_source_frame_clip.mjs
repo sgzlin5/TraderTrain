@@ -53,31 +53,62 @@ test('complete trailing bucket is left untouched', () => {
   });
 });
 
-test('year cache retains aggregation hits and evicts all derived data together', async () => {
+test('coarse aggregation retains all twenty years independently of the raw cache', async () => {
   const source = new BarSource({});
   const buffer = encode([bar(0, 10), bar(1, 11)]);
+  let reads = 0;
   // Simulate IndexedDB loading on a cold year while keeping the real eviction logic.
   source.bufFor = async year => {
+    reads++;
     source.bufCache.set(year, buffer);
     source._touch(year);
     return buffer;
   };
-  for (const year of [2007, 2008, 2009]) {
+  const day = 1440 * M, aggregates = [];
+  for (let year = 2007; year <= 2026; year++) aggregates.push(await source.aggFor(year, day));
+  assert.equal(reads, 20);
+  assert.deepEqual(source.order, [2024, 2025, 2026]);
+  assert.equal(source.aggCache.size, 20);
+  for (let year = 2007; year <= 2026; year++) assert.equal(await source.aggFor(year, day), aggregates[year - 2007]);
+  assert.equal(reads, 20);
+  assert.deepEqual(source.order, [2024, 2025, 2026], 'aggregate hits must not displace raw years');
+  for (let year = 2007; year <= 2026; year++) {
     await source.decoder(year);
-    await source.aggFor(year, 5 * M);
-  }
-  const oldYear = await source.aggFor(2007, 5 * M);
-  await source.aggFor(2010, 5 * M);
-  assert.deepEqual(source.order, [2009, 2007, 2010]);
-  assert.ok(!source.bufCache.has(2008) && !source.decCache.has(2008) && !source.aggCache.has(2008));
-  assert.equal(await source.aggFor(2007, 5 * M), oldYear);
-  for (let year = 2011; year <= 2026; year++) {
-    await source.decoder(year);
-    await source.aggFor(year, 5 * M);
-    assert.ok(source.bufCache.size <= 3 && source.decCache.size <= 3 && source.aggCache.size <= 3);
+    assert.ok(source.bufCache.size <= 3 && source.decCache.size <= 3);
   }
 });
 
+test('fine aggregates are evicted within their own byte budget and leave coarse data cached', async () => {
+  const source = new BarSource({});
+  const coarse = [bar(0, 10)];
+  source._cacheAggregate('daily', 1440 * M, coarse);
+  const fine = Array(90000).fill(bar(0, 10));
+  source._cacheAggregate('fine-1', 5 * M, fine);
+  source._cacheAggregate('fine-2', 5 * M, fine);
+  source._cachedAggregate('fine-1');
+  source._cacheAggregate('fine-3', 5 * M, fine);
+  assert.equal(source._cachedAggregate('fine-2'), null);
+  assert.equal(source._cachedAggregate('fine-1'), fine);
+  assert.equal(source._cachedAggregate('daily'), coarse);
+  assert.ok(source.aggCacheBytes[0] <= 24 * 1024 * 1024);
+  assert.ok(source.aggCacheBytes[1] <= 8 * 1024 * 1024);
+});
+
+test('bounded aggregation stops reading years before the requested range', async () => {
+  const day = 1440 * M, old = Date.UTC(2024, 0, 1), next = Date.UTC(2025, 0, 1);
+  const source = new BarSource({ chunks: [
+    { year: 2024, first: old, last: next - M },
+    { year: 2025, first: next, last: next + day }
+  ] });
+  const readYears = [];
+  source.aggFor = async year => {
+    readYears.push(year);
+    return [{ ...bar(0, 10), timestamp: year === 2024 ? old : next }];
+  };
+  const out = await source.frame(next + day - M, day, 20000, next);
+  assert.deepEqual(readYears, [2025]);
+  assert.equal(out.length, 1);
+});
 // 跨年边界：anchor 在 1 月 1 日，尾桶属于新年份，聚合必须跨年取块且仍按 anchor 截断。
 test('cross-year trailing bucket is clipped and reads both chunks', async () => {
   const M5 = 5 * M;
@@ -112,4 +143,15 @@ test('cross-year trailing bucket is clipped and reads both chunks', async () => 
   assert.equal(last.high, 206, 'high 不能吃到 00:03/00:04 的 230/240');
   assert.equal(last.low, 198);
   assert.equal(last.volume, 3, '只算 00:00..00:02 三根');
+});
+
+test('re-caching an aggregate key replaces its accounting instead of double counting', () => {
+  const source = new BarSource({});
+  const bars = Array(90000).fill(bar(0, 10));
+  source._cacheAggregate('same-key', 5 * M, bars);
+  const bytes = source.aggCacheBytes[0], entries = source.aggCacheEntries[0];
+  source._cacheAggregate('same-key', 5 * M, bars);
+  assert.equal(source.aggCacheBytes[0], bytes);
+  assert.equal(source.aggCacheEntries[0], entries);
+  assert.equal(source._cachedAggregate('same-key'), bars);
 });

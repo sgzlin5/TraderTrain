@@ -1,5 +1,6 @@
 import { kvGet, kvSet } from './db.js';
 import { pfAccountCode, pfCertificate, pfPassDate } from './propFirmStats.js';
+import { getExam } from './propFirmStore.js';
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const signedDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
@@ -100,6 +101,10 @@ export function mountPfHonors(section) {
 
   async function openCertificate(record) {
     if (dialog.open) return;
+    if (record?.summary) {
+      try { record = await getExam(record.id); } catch { record = null; }
+      if (!record || dialog.open) return;
+    }
     const details = pfCertificate(record);
     if (!details) return;
     const entry = { id: details.id, paper: makeCertificate(details), name: '' };

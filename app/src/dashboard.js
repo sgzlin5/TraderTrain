@@ -14,8 +14,7 @@ import { printSessionReport } from './sessionPrint.js';
 import { wireTransfer } from './transferUi.js';
 import { shortcutRows } from './helpContent.js';
 import { renderDashboardSessions } from './dashboardSessionsUi.js';
-import { drawEquity, equityPoints } from './report.js';
-import { renderSessionReport } from './reportUi.js';
+import { renderSessionReport, redrawReport, cancelReport } from './reportUi.js';
 import { pfContractFor, pfSymbolSupported } from './propFirm.js';
 import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
 import { confirmWithKit } from './confirmKit.js';
@@ -437,6 +436,7 @@ async function openSessionReport(id, hash) {
   $('dbReportStatus').textContent = '正在读取会话…';
   reportActionStatus();
   activeReport = null;
+  cancelReport($);
   try {
     const session = await sessions.get(id);
     if (location.hash !== hash) return;
@@ -446,7 +446,7 @@ async function openSessionReport(id, hash) {
     const initial = sessionCapital(session);
     const isFutures = account?.kind === 'futures';
     const contract = isFutures ? pfContractFor(account.symbol || symbol, account.micro) : null;
-    activeReport = { id, hash, initial, points: equityPoints(trades, initial) };
+    activeReport = { id, hash };
     $('dbReportTitle').textContent = session.name || '会话报告';
     $('dbReportStatus').textContent = `${symbol} · ${session.period || '1m'} · ${session.endedAt ? '已归档' : '回测报告'}`;
     $('dbSessionName').value = session.name || '';
@@ -514,7 +514,7 @@ async function boot() {
     if (reportId) {
       try { openSessionReport(decodeURIComponent(reportId), location.hash); }
       catch { $('dbReportStatus').textContent = '会话地址无效'; }
-    } else activeReport = null;
+    } else { activeReport = null; cancelReport($); }
     if (focus) document.querySelector(`main[data-view="${view}"] h1`).focus();
   };
   for (const file of Object.values(setupPages)) document.querySelector(`.db-nav a[href="${file}"]`).href = launchSetup(file);
@@ -526,7 +526,7 @@ async function boot() {
     $('dbNewRun')?.click();
   });
   window.addEventListener('resize', () => {
-    if (view === 'report' && activeReport) drawEquity($('reportEquity'), activeReport.points, { initial: activeReport.initial });
+    if (view === 'report' && activeReport) redrawReport($);
   });
   await loadDashboard();
   refreshDailyDate();

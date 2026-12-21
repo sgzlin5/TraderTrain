@@ -4,6 +4,8 @@ import { registerNativeVelaIndicators, registerSmcVelaIndicators, registerSmcLay
 import { flow, setTradeMarks, setBtTrades, setFlow } from '../app/src/layerBus.js';
 import { BarSource } from '../app/src/source.js';
 import { TTFeed } from '../app/src/vela-data.js';
+import { CUSTOM_INDS } from '../app/src/customIndicators.js';
+import { rowAt } from '../app/src/indState.js';
 
 const registered = new Map();
 globalThis.window = { VelaSDK: { registerNativeIndicator: (definition) => registered.set(definition.type, definition) } };
@@ -51,6 +53,73 @@ test('native indicator instances can be stopped before a market reset', () => {
 test('native figure series retains chart time', () => {
   const s = run('TT_EMA').series[0];
   assert.deepEqual(s.points.map(p => p.time), bars.map(b => b.time));
+});
+
+test('ordinary native indicator tails match full calculations through corrections, append and seek', () => {
+  const minute = 60000, start = Date.UTC(2024, 0, 1, 21, 0);
+  const candle = (i, time = start + i * minute) => ({ time, open: 3000 + Math.sin(i), high: 3002 + Math.sin(i),
+    low: 2998 + Math.sin(i), close: 3000 + Math.sin(i * 0.8), volume: i % 3 ? 5 + i : 0 });
+  let market = Array.from({ length: 230 }, (_, i) => candle(i));
+  const scope = {}, entries = [];
+  for (const tpl of CUSTOM_INDS) {
+    const def = registered.get('TT_' + tpl.name);
+    const entry = { tpl, instance: def.create(), inputs: def.defaultInputs(), output: null };
+    entry.instance.start({ data: scope, bars: () => market, emit: value => { entry.output = value; } }, entry.inputs);
+    entries.push(entry);
+  }
+  function verify() {
+    const business = market.map(({ time, ...bar }) => ({ ...bar, timestamp: time }));
+    for (const { tpl, inputs, output } of entries) {
+      const params = (tpl.calcParams || []).map((d, i) => inputs['p' + i] ?? d);
+      const expected = tpl.calc(business, { calcParams: params });
+      for (const [i, fig] of tpl.figures.entries()) {
+        assert.deepEqual(output.series[i].points, expected.map((row, j) => ({
+          time: market[j].time, value: row[fig.key] ?? null
+        })), tpl.name + ':' + fig.key);
+      }
+      assert.deepEqual(rowAt(scope, tpl.name, market.at(-1).time), expected.at(-1), tpl.name);
+    }
+  }
+  const tick = () => { for (const { instance } of entries) instance.onBars(); verify(); };
+  verify();
+  const oldOutput = entries[3].output;
+  const oldTail = { ...oldOutput.series[0].points.at(-1) };
+  market.at(-1).close += 1; market.at(-1).volume += 3;
+  tick();
+  assert.deepEqual(oldOutput.series[0].points.at(-1), oldTail, 'published point was mutated');
+  market.push(candle(230)); tick();
+  // Correct an earlier candle in place, then append a day with a market gap.
+  market[10].close += 0.5; tick();
+  market.push(candle(231, Date.UTC(2024, 0, 4, 0, 0))); tick();
+  market.push(candle(232, Date.UTC(2024, 0, 4, 0, 1))); tick();
+  // A hidden instance can miss one or more input revisions.
+  market.at(-1).volume += 2;
+  entries.slice(1).forEach(({ instance }) => instance.onBars());
+  market.at(-1).close += 0.4;
+  tick();
+  // Rewind and prepend are not tail updates.
+  market = market.slice(0, 50); tick();
+  market = [candle(-1), ...market]; tick();
+  for (const entry of entries) {
+    if (entry.tpl.calcParams?.length) {
+      entry.inputs = { ...entry.inputs, p0: entry.tpl.name === 'AVWAP' ? 0 : 9 };
+      entry.instance.setInputs(entry.inputs);
+    }
+  }
+  verify();
+  market.push(candle(50)); tick();
+  entries.forEach(({ instance }) => instance.stop());
+});
+
+test('coarse initial replay requests a bounded history and runway', async () => {
+  const day = 86400000, anchor = Date.UTC(2007, 5, 15), source = Object.create(BarSource.prototype);
+  let request;
+  source.frame = async (to, span, depth, from) => { request = { to, span, depth, from }; return []; };
+  const feed = new TTFeed({ profile: { last: Date.UTC(2026, 11, 1) } }, source);
+  await feed.load({ timeframe: '1d', bars: 20000, visibleRange: { from: anchor - 600 * day, to: anchor } });
+  assert.equal(request.depth, 1803);
+  assert.ok(request.from <= anchor - 600 * day && request.to > anchor);
+  assert.ok(request.to < Date.UTC(2012, 0, 1));
 });
 test('FLOW_VOL is histogram with chart timestamps and zero base', () => {
   const series = run('TT_FLOW_VOL').series;

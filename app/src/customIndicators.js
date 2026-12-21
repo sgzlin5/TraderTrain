@@ -5,6 +5,28 @@ const NEAR_RATIO = 0.015;        // 离现价 1.5% 以外的参考位不画（�
 
 function dayStart(ts) { return Math.floor(ts / DAY) * DAY; }
 
+function firstInGroup(list, index, group) {
+  const key = group(list[index].timestamp);
+  while (index > 0 && group(list[index - 1].timestamp) === key) index--;
+  return index;
+}
+
+// The last close can change visibility of every level on the current UTC day.
+// Recompute that day and its preceding day using the same full-calculation code.
+function dailyLevelsTail(calc, list, indicator, previous) {
+  const day = firstInGroup(list, list.length - 1, dayStart);
+  const oldDay = firstInGroup(list, previous.length - 1, dayStart);
+  const from = Math.min(day, oldDay);
+  const previousDay = day > 0 ? firstInGroup(list, day - 1, dayStart) : 0;
+  const start = Math.min(from, previousDay);
+  const tail = calc(list.slice(start), indicator);
+  return { from, rows: previous.slice(0, from).concat(tail.slice(from - start)) };
+}
+
+function vwapAnchor(indicator) {
+  return Number(indicator.calcParams?.[0] ?? 1) !== 0 ? dayStart : ts => Math.floor(ts / (DAY * 7));
+}
+
 /* ---------------- 1. 前日高/低/收（只画当天） ---------------- */
 const PDHL = {
   name: 'PDHL',
@@ -16,6 +38,7 @@ const PDHL = {
     { key: 'pdl', title: 'PDL: ', type: 'line', styles: () => ({ color: '#5fe3c0', size: 1, style: 'dashed' }) },
     { key: 'pdc', title: 'PDC: ', type: 'line', styles: () => ({ color: '#8fa7b8', size: 1, style: 'dashed' }) }
   ],
+  calcTail: (list, indicator, previous) => dailyLevelsTail(PDHL.calc, list, indicator, previous),
   calc: (dataList) => {
     const levels = new Array(dataList.length);
     let curDay = null, prevH = null, prevL = null, prevC = null;
@@ -50,6 +73,7 @@ const ORB = {
     { key: 'orh', title: 'ORH: ', type: 'line', styles: () => ({ color: '#aceaff', size: 1, style: 'dashed' }) },
     { key: 'orl', title: 'ORL: ', type: 'line', styles: () => ({ color: '#aceaff', size: 1, style: 'dashed' }) }
   ],
+  calcTail: (list, indicator, previous) => dailyLevelsTail(ORB.calc, list, indicator, previous),
   calc: (dataList, indicator) => {
     const mins = Math.max(1, Number(indicator.calcParams?.[0]) || 30);
     const out = new Array(dataList.length);
@@ -81,13 +105,18 @@ const AVWAP = {
   precision: 2,
   figures: [{ key: 'vwap', title: 'VWAP: ', type: 'line', styles: () => ({ color: '#c9a0ff', size: 1.4 }) }],
   calcParams: [1],
+  calcTail(list, indicator, previous, from) {
+    const start = firstInGroup(list, from, vwapAnchor(indicator));
+    const tail = AVWAP.calc(list.slice(start), indicator);
+    return { from, rows: previous.slice(0, from).concat(tail.slice(from - start)) };
+  },
   calc: (dataList, indicator) => {
-    const perDay = Number(indicator.calcParams?.[0] ?? 1) !== 0;
+    const group = vwapAnchor(indicator);
     const out = new Array(dataList.length);
     let anchor = null, pv = 0, vv = 0, count = 0, sum = 0, last = null;
     for (let i = 0; i < dataList.length; i++) {
       const b = dataList[i];
-      const key = perDay ? dayStart(b.timestamp) : Math.floor(b.timestamp / (DAY * 7));
+      const key = group(b.timestamp);
       if (key !== anchor) { anchor = key; pv = 0; vv = 0; count = 0; sum = 0; }
       const tp = (b.high + b.low + b.close) / 3;
       if (b.volume > 0) { pv += tp * b.volume; vv += b.volume; last = vv ? pv / vv : tp; }
@@ -103,6 +132,7 @@ const AVWAP = {
 // 这里按 Pine 口径实现，保证跟 LuxAlgo 的库算出来逐点一致。
 
 /** 指数均线：alpha = 2/(N+1)，前 N 根用 SMA 做种子（ta.ema） */
+const smoothValue = (value, previous, k) => value * k + previous * (1 - k);
 function emaSeries(src, period) {
   const p = Math.max(1, Math.floor(Number(period) || 20));
   const k = 2 / (p + 1);
@@ -113,7 +143,7 @@ function emaSeries(src, period) {
     if (v == null || !Number.isFinite(v)) { out[i] = prev; continue; }
     if (i < p - 1) { sum += v; continue; }
     if (prev === null) { sum += v; prev = sum / p; }
-    else prev = v * k + prev * (1 - k);
+    else prev = smoothValue(v, prev, k);
     out[i] = prev;
   }
   return out;
@@ -130,7 +160,7 @@ function rmaSeries(src, period) {
     if (v == null || !Number.isFinite(v)) { out[i] = prev; continue; }
     if (i < p - 1) { sum += v; continue; }
     if (prev === null) { sum += v; prev = sum / p; }
-    else prev = v * k + prev * (1 - k);
+    else prev = smoothValue(v, prev, k);
     out[i] = prev;
   }
   return out;
@@ -140,17 +170,19 @@ function rmaSeries(src, period) {
 function zlemaSeries(dataList, period) {
   const p = Math.max(1, Math.floor(Number(period) || 20));
   const lag = Math.floor((p - 1) / 2);
-  const src = dataList.map((b, i) => (i >= lag ? 2 * b.close - dataList[i - lag].close : b.close));
+  const src = dataList.map((_, i) => zlemaValue(dataList, i, lag));
   return emaSeries(src, p);
 }
 
 const closesOf = (dataList) => dataList.map(b => b.close);
+const closeValue = (list, i) => list[i].close;
+const zlemaValue = (list, i, lag) => i >= lag ? 2 * list[i].close - list[i - lag].close : list[i].close;
 const paramList = (indicator, dflt) => (indicator?.calcParams || dflt)
   .slice(0, 3)
   .map(v => Math.max(1, Math.floor(Number(v) || dflt[0])));
 
-function maLike(name, shortName, dflt, colors, calcFn) {
-  return {
+function maLike(name, shortName, dflt, colors, calcFn, factor, valueAt = closeValue) {
+  const tpl = {
     name,
     shortName,
     series: 'price',
@@ -165,18 +197,40 @@ function maLike(name, shortName, dflt, colors, calcFn) {
         z2: cols[1] ? cols[1][i] : null,
         z3: cols[2] ? cols[2][i] : null
       }));
+    },
+    calcTail(list, indicator, previous, from) {
+      const params = paramList(indicator, dflt);
+      const rows = previous.slice(0, from);
+      for (let i = from; i < list.length; i++) {
+        const row = { z1: null, z2: null, z3: null };
+        for (let j = 0; j < params.length; j++) {
+          const p = params[j], key = `z${j + 1}`;
+          const prev = rows[i - 1]?.[key] ?? null;
+          const value = valueAt(list, i, Math.floor((p - 1) / 2));
+          if (value == null || !Number.isFinite(value)) row[key] = prev;
+          else if (i >= p - 1) {
+            // The SMA seed has not formed yet. Full calculation retains its
+            // original missing-value and seeding semantics.
+            if (prev === null) return { from: 0, rows: tpl.calc(list, indicator) };
+            row[key] = smoothValue(value, prev, factor(p));
+          }
+        }
+        rows.push(row);
+      }
+      return { from, rows };
     }
   };
+  return tpl;
 }
 
 const EMA = maLike('EMA', 'EMA', [20, 50, 200], ['#7fd1ff', '#f0b25b', '#c9a0ff'],
-  (dataList, p) => emaSeries(closesOf(dataList), p));
+  (dataList, p) => emaSeries(closesOf(dataList), p), p => 2 / (p + 1));
 
 const RMA = maLike('RMA', 'RMA', [14, 50, 200], ['#ffb270', '#7fd1ff', '#9fe3b0'],
-  (dataList, p) => rmaSeries(closesOf(dataList), p));
+  (dataList, p) => rmaSeries(closesOf(dataList), p), p => 1 / p);
 
 const ZLEMA = maLike('ZLEMA', 'ZLEMA', [20, 50, 200], ['#aceaff', '#f0b25b', '#c9a0ff'],
-  (dataList, p) => zlemaSeries(dataList, p));
+  (dataList, p) => zlemaSeries(dataList, p), p => 2 / (p + 1), zlemaValue);
 
 export const CUSTOM_INDS = [PDHL, ORB, AVWAP, EMA, RMA, ZLEMA];
 

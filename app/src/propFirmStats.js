@@ -52,6 +52,6 @@ export function summarizeExams(records) {
     total: records.length, active: records.length - completed.length, passed, failed,
     passRate: completed.length ? passed / completed.length : null,
     bookedPnl, averagePnl: completed.length ? round(bookedPnl / completed.length) : null,
-    closedTrades: completed.reduce((n, r) => n + (r.account.trades?.length || 0), 0)
+    closedTrades: completed.reduce((n, r) => n + (Number.isInteger(r.tradeCount) ? r.tradeCount : r.account.trades?.length || 0), 0)
   };
 }

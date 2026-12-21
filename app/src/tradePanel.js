@@ -131,6 +131,10 @@ function refreshTradeFloating() {
   try { snap = t.snapshot(); } catch { return; }
   if (!snap) return;
   try { state.tradeUI?.sync?.(snap); } catch {}
+  renderTradeFloatingSnapshot(snap);
+}
+
+function renderTradeFloatingSnapshot(snap) {
   updateAccountStats(snap);
   nativeTicket?.updateFloating(snap);
   const b = $('posBox')?.querySelector('b');
@@ -141,9 +145,10 @@ function refreshTradeFloating() {
   // 面板上的余额/浮动由 trade-ui 的 sync(snap) 负责，这里只补侧栏「03 交易」里的浮动数字
 }
 
-function renderTrade(snap) {
+function renderTrade(snap, { quiet = false } = {}) {
   const s = snap || (state.trade ? state.trade.snapshot() : null);
   if (!s) return;
+  if (quiet) { renderTradeFloatingSnapshot(s); return; }
   updateAccountStats(s);
   const label = $('tradeQtyLabel'), qty = $('qty');
   if (label) label.textContent = s.exam || s.futures ? '数量 (手)' : '数量 (oz)';
@@ -165,10 +170,11 @@ function renderTrade(snap) {
       <br>浮动 <b class="${(fl ?? 0) >= 0 ? 'pos' : 'neg'}">${fl == null ? '-' : fl.toFixed(2)}</b>`;
   } else {
     box.className = 'box';
-    const pend = s.orders.filter(o => !o.done).length;
+    const pend = (s.pendingOrders ?? s.orders.filter(o => !o.done)).length;
     box.textContent = pend ? `无持仓 · 挂单 ${pend} 笔` : '无持仓';
   }
-  const wins = s.trades.filter(t => t.pnl > 0).length;
+  let wins = 0;
+  for (const t of s.trades) if (t.pnl > 0) wins++;
   $('tradeStats').textContent = s.trades.length
     ? `${s.trades.length} 笔 · 胜 ${wins} · 已实现 ${s.realized.toFixed(2)}`
     : '暂无成交';
@@ -176,7 +182,7 @@ function renderTrade(snap) {
     $('tradeList').innerHTML = `<div class="empty-card">
       <b>还没有成交</b><p>点上面的「市价买/卖」或「限价挂单」下单，成交后会出现在这里。</p></div>`;
   } else
-  $('tradeList').innerHTML = s.trades.slice().reverse().slice(0, 30).map(t => `
+  $('tradeList').innerHTML = s.trades.slice(-30).reverse().map(t => `
     <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
       <span class="muted">${escapeHtml(t.why)}</span></span>
       <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
@@ -341,7 +347,10 @@ function wireTrade() {
       closePosition: () => $('flat').click(), cancelAll: () => $('cancelOrders').click(),
       cancelOrder: id => {
         state.trade?.cancelOrder(id);
-        if (!state.trade?.orders.some(order => order.id === id && !order.done)) updateStatus('已撤销挂单');
+        const stillPending = typeof state.trade?.pendingOrders === 'function'
+          ? state.trade.pendingOrders().some(order => order.id === id)
+          : state.trade?.orders?.some(order => order.id === id && !order.done);
+        if (!stillPending) updateStatus('已撤销挂单');
       },
     });
     $('legacyTradeActions').hidden = true;

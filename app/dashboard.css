@@ -334,3 +334,9 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 .upd-btn:hover{background:var(--vela-hover,var(--panel-2))}
 .upd-btn.primary{background:var(--vela-accent,var(--cyan));border-color:var(--vela-accent,var(--cyan));color:#fff}
 .upd-btn:disabled{opacity:.55;cursor:not-allowed}
+
+.report-pager{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:8px 0;color:var(--muted);font-size:11px;flex-wrap:wrap}
+.report-pager button,.report-pager select{min-height:25px;padding:3px 8px;border:1px solid var(--line);border-radius:5px;background:var(--vela-surface-2,var(--panel-2,#171b21));color:var(--text);font:inherit}
+.report-pager button{cursor:pointer}.report-pager button:disabled{opacity:.45;cursor:default}
+.report-pager button:hover:not(:disabled),.report-pager select:hover{background:var(--vela-hover,var(--surface-2,#26282c))}
+.report-pager span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}

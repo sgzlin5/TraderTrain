@@ -15,11 +15,11 @@ const legacy = () => ({
   }
 });
 
-test('v1 record gains schema 2 and the normalized fields', () => {
+test('v1 record gains the current schema and the normalized fields', () => {
   const before = legacy();
   const after = migrateRecord(before);
-  assert.equal(after.schema, 2);
-  assert.equal(EXAM_SCHEMA, 2);
+  assert.equal(after.schema, 3);
+  assert.equal(EXAM_SCHEMA, 3);
   assert.deepEqual(after.account.exam.switches, []);
   assert.equal(after.account.exam.riskPolicy, 'stop-first-v1');
   assert.equal(needsMigration(before), true);
@@ -46,7 +46,7 @@ test('existing switches list survives the upgrade', () => {
 });
 
 test('a newer schema is refused instead of being rewritten', () => {
-  const rec = { ...legacy(), schema: 3 };
+  const rec = { ...legacy(), schema: 4 };
   assert.throws(() => migrateRecord(rec), /不认识的考试记录版本/);
 });
 

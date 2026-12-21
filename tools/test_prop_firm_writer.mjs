@@ -31,3 +31,39 @@ test('a failed write stops subsequent writes and is reported on flush', async ()
   assert.equal(calls, 1);
   assert.equal(errors, 1);
 });
+
+test('checkpoint writer updates active orders without copying completed history', async () => {
+  const completed = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, done: true }));
+  const pending = { id: 5001, done: false, triggered: false, price: 100 };
+  const orders = [...completed, pending];
+  const writer = new PropFirmWriter({ id: 'a', revision: 1, profileId: 'p', account: { orders, trades: [] } }, {
+    save: async () => { throw Error('unexpected full save'); },
+    saveCheckpoint: async (_meta, _checkpoint, revision) => ({ revision: revision + 1, schema: 3 })
+  });
+  const before = writer.record.account.orders;
+  const trade = { pnl: 12, closeTs: 60000 };
+  const updated = { ...pending, triggered: true };
+  await writer.enqueueCheckpoint({
+    account: { ...writer.record.account, orders: [updated], trades: [trade], cursor: 2 }, orderIndices: [0]
+  });
+  assert.equal(writer.record.account.orders, before, 'completed order array must not be copied');
+  assert.equal(before.length, 5001);
+  assert.equal(before[5000].triggered, true);
+  assert.deepEqual(writer.record.account.trades, [trade]);
+  assert.equal(writer.record.revision, 2);
+});
+
+test('failed checkpoint save leaves the writer order history untouched', async () => {
+  const pending = { id: 1, done: false, triggered: false };
+  const writer = new PropFirmWriter({ id: 'a', revision: 1, account: { orders: [pending], trades: [] } }, {
+    save: async () => { throw Error('unexpected full save'); },
+    saveCheckpoint: async () => { throw Error('disk failed'); }
+  });
+  const before = writer.record.account.orders;
+  const updated = { ...pending, triggered: true };
+  await assert.rejects(writer.enqueueCheckpoint({
+    account: { ...writer.record.account, orders: [updated], trades: [], cursor: 2 }, orderIndices: [0]
+  }), /disk failed/);
+  assert.equal(writer.record.account.orders, before);
+  assert.equal(before[0].triggered, false);
+});

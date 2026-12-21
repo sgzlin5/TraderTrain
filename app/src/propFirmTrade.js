@@ -1,6 +1,7 @@
 // Independent exam simulator. The chart symbol decides which contract applies;
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
+import { splitCheckpoint } from './propFirmCheckpoint.js';
 import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -59,7 +60,7 @@ export class PropFirmTrade extends TradeSim {
   setSymbol(symbol, bar = null) {
     if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
     if (this.pos) return { ok: false, reason: '有持仓时不能换品种' };
-    if ((this.orders || []).some(o => !o.done)) return { ok: false, reason: '有挂单时不能换品种' };
+    if (this.pendingOrders().length) return { ok: false, reason: '有挂单时不能换品种' };
     const sym = String(symbol || '').toUpperCase();
     if (!pfSymbolSupported(sym)) return { ok: false, reason: `不支持的考试品种：${symbol}` };
     if (bar && (bar.timestamp !== this.exam.cursor || !validPrice(bar.close))) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
@@ -103,17 +104,46 @@ export class PropFirmTrade extends TradeSim {
   accountSnapshot() {
     return { ...super.accountSnapshot(), exam: structuredClone(this.exam), micro: this.micro };
   }
-  restoreAccount(saved) {
+  checkpointSnapshot() {
+    return { ...this._accountState(), orders: this.pendingOrders().map(o => ({ ...o })), trades: [],
+      exam: structuredClone(this.exam), micro: this.micro };
+  }
+  _restoreExamState(saved) {
     if (!saved?.exam || saved.exam.version !== 1) throw new Error('Invalid exam account');
+    this.micro = !!saved.micro;
+    const sym = String(saved.exam.symbol || 'XAUUSD').toUpperCase();
+    this.symbol = sym;
+    this.contract = pfContractFor(sym, this.micro);
+    this.exam = structuredClone(saved.exam);
+    this.exam.symbol = sym;
+  }
+  restoreAccount(saved) {
     this._batch++;
     try {
-      this.micro = !!saved.micro;
-      const sym = String(saved.exam.symbol || 'XAUUSD').toUpperCase();
-      this.symbol = sym;
-      this.contract = pfContractFor(sym, this.micro);
-      this.exam = structuredClone(saved.exam);
-      this.exam.symbol = sym;
+      this._restoreExamState(saved);
       super.restoreAccount(saved);
+    } finally { this._batch--; }
+    this.emit();
+  }
+  /** Apply only the state and events from a successfully persisted minute. */
+  applyCheckpoint(checkpoint) {
+    const before = this.pendingOrders();
+    splitCheckpoint(before, checkpoint);
+    const { account, orderIndices } = checkpoint;
+    const updates = new Map(orderIndices.map((index, i) => [index, account.orders[i]]));
+    const removed = new Set();
+    this._batch++;
+    try {
+      for (let i = 0; i < before.length; i++) {
+        const update = updates.get(i), order = before[i];
+        if (!update) { removed.add(order); continue; }
+        Object.assign(order, update);
+        if (order.done) this._completeOrder(order);
+      }
+      if (removed.size) this.orders = this.orders.filter(order => !removed.has(order));
+      this.trades.push(...structuredClone(account.trades));
+      this._restoreExamState(account);
+      this._restoreAccountState(account);
     } finally { this._batch--; }
     this.emit();
   }
@@ -189,13 +219,13 @@ export class PropFirmTrade extends TradeSim {
         record.rMultiple = record.risk ? +(record.pnl / record.risk).toFixed(2) : null;
       }
       this.exam.status = 'failed'; this.exam.reason = 'drawdown'; this.exam.finishedAt = timestamp;
-      this.orders = this.orders.filter(o => o.done);
+      this.dropPendingOrders();
       return;
     }
     // Profit is assessed on settled balance, not an unrealized intrabar high.
     if (!this.pos && this.result().status === 'passed') {
       this.exam.status = 'passed'; this.exam.reason = 'target'; this.exam.finishedAt = timestamp;
-      this.orders = this.orders.filter(o => o.done);
+      this.dropPendingOrders();
     }
   }
 
@@ -219,7 +249,7 @@ export class PropFirmTrade extends TradeSim {
   }
   _settle(timestamp, price) {
     if (this.pos) this.closePos(price, { timestamp }, '强平');
-    this.orders = this.orders.filter(o => o.done);
+    this.dropPendingOrders();
     const balance = money(this.equity + this.realized);
     this.exam.daily[this.exam.day] = money(balance - this.exam.dayStartBalance);
     this.exam.dayStartBalance = balance;
@@ -236,7 +266,7 @@ export class PropFirmTrade extends TradeSim {
     this._batch++;
     try {
       if (this.pos) this.closePos(price, { timestamp: this.exam.endTs }, '区间结束');
-      this.orders = this.orders.filter(o => o.done);
+      this.dropPendingOrders();
       if (this.exam.status === 'active') {
         this.exam.status = 'failed'; this.exam.reason = 'range_expired'; this.exam.finishedAt = this.exam.endTs;
       }

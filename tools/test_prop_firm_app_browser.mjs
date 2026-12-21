@@ -233,7 +233,8 @@ export async function afterReload() {
       terminalCommitted = app.pfController.writer.record.account.exam.status === 'failed';
     }
   });
-  assert(await app.replay.step(1) === 1 && terminalEvent && terminalCommitted, 'terminal candle was not committed before disclosure');
+  const terminalStep = await app.replay.step(1);
+  assert(terminalStep === 1 && terminalEvent && terminalCommitted, `terminal candle was not committed before disclosure (step=${terminalStep}, event=${terminalEvent}, committed=${terminalCommitted}, status=${app.trade.exam.status}, cursor=${app.replay.cursor}, suspended=${app.trade.suspended}, reason=${app.trade.suspendReason})`);
   await app.pfController.writer.flush();
   assert(app.trade.exam.status === 'failed', 'failed result did not settle');
   assert(await app.replay.step(1) === 0, 'replay advanced after exam failure');
@@ -248,7 +249,7 @@ export async function afterReload() {
   assert(document.getElementById('pfHistory').querySelectorAll('button').length === 1, 'history filter failed');
   assert(!document.getElementById('pfHistory').querySelector('img'), 'history tag injected HTML');
   document.getElementById('pfHistory').querySelector('button').click();
-  assert(document.getElementById('pfDetails').textContent.includes('回撤强平'), 'trade detail missing');
+  await waitFor(() => document.getElementById('pfDetails').textContent.includes('回撤强平'), 'trade detail missing');
   assert(document.getElementById('pfStats').textContent.includes('失败 1'), 'local statistics incorrect');
   document.getElementById('pfFilterStatus').value = 'all';
   document.getElementById('pfFilterStatus').dispatchEvent(new Event('input'));
@@ -291,8 +292,8 @@ export async function afterReload() {
   await waitFor(() => !app.pfController, 'leave range exam');
   await waitFor(() => !document.getElementById('pfPreviewCreate').disabled, 'random exam available');
   document.getElementById('pfHistory').querySelector('button').click();
-  assert(document.getElementById('pfDetails').textContent.includes('行情扫描'), 'coverage is missing from exam details');
-  assert(document.getElementById('pfDetails').textContent.includes('超过 2 小时'), 'coverage intervals are not described');
+  await waitFor(() => document.getElementById('pfDetails').textContent.includes('行情扫描'), 'coverage is missing from exam details');
+  await waitFor(() => document.getElementById('pfDetails').textContent.includes('超过 2 小时'), 'coverage intervals are not described');
   document.getElementById('pfMode').value = 'random';
   const originalRandom = Math.random;
   Math.random = () => 0.999;
@@ -304,7 +305,7 @@ export async function afterReload() {
   assert(app.trade.exam.startTs === Date.parse('2027-01-06T05:00:00Z'), 'random start must be New York midnight');
   await app.pfController.writer.flush();
   const savedCursor = app.replay.cursor;
-  app.pfController.writer.save = async () => { throw Error('模拟存储失败'); };
+  app.pfController.writer.saveCheckpoint = async () => { throw Error('模拟存储失败'); };
   assert(await app.replay.step(1) === 0, 'failed precommit was counted as a replay step');
   assert(app.replay.cursor === savedCursor && app.trade.exam.cursor === savedCursor, 'failed precommit disclosed or applied a new bar');
   assert(app.trade.suspended && await app.replay.step(1) === 0, 'save failure did not freeze exam replay');
@@ -496,6 +497,30 @@ export async function runPeriodAudit() {
   assert(app.app.periodKey === '5m' && app.draw.periodKey === '5m' &&
     app.tabs.find(tab => tab.id === app.activeTab)?.period === '5m', 'rapid switching saved the wrong period');
   await choose('1m');
+  const { CUSTOM_INDS } = await import('../app/src/customIndicators.js');
+  for (const tpl of CUSTOM_INDS) app.app.createIndicator({ name: tpl.name });
+  async function verifyOrdinaryIndicators() {
+    await waitFor(() => {
+      const bars = app.app.bars.allBars(), time = bars.at(-1)?.timestamp;
+      const indicators = app.app.indicators();
+      return bars.length && CUSTOM_INDS.every(tpl => {
+        const indicator = indicators.find(h => h.nativeType === 'TT_' + tpl.name);
+        const expected = tpl.calc(bars, { calcParams: tpl.calcParams || [] }).at(-1);
+        return JSON.stringify(indicator?.valueAt(time)) === JSON.stringify(expected);
+      });
+    }, 'ordinary native indicator values agree with disclosed bars');
+    const mounted = app.app.chart.inspect().indicators;
+    assert(CUSTOM_INDS.every(tpl => mounted.some(h => h.nativeType === 'TT_' + tpl.name && h.series.line === tpl.figures.length)),
+      'native ordinary indicator series were not mounted');
+  }
+  await verifyOrdinaryIndicators();
+  assert(await app.replay.step(2) === 2, 'replay stalled with ordinary native indicators');
+  await verifyOrdinaryIndicators();
+  await choose('5m');
+  await verifyOrdinaryIndicators();
+  await choose('1m');
+  await verifyOrdinaryIndicators();
+  for (const tpl of CUSTOM_INDS) app.app.removeIndicator({ name: tpl.name });
   const end = start + 1499 * 60000;
   const [next] = await app.replay.source.nextBars(end, 1);
   await app.replay.setStart(end, { enter: true });
@@ -513,7 +538,7 @@ export async function runPeriodAudit() {
     const view = app.app.chart.getVisibleRange();
     return view && view.from <= next.timestamp && view.to >= next.timestamp;
   }, 'replay viewport shows the first candle after the gap');
-  return 'PASS: period switching, rapid selection, and the ordinary gap viewport';
+  return 'PASS: period switching, rapid selection, ordinary native indicator values, and the gap viewport';
 }
 
 export async function runDashboard() {

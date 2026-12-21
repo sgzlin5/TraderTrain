@@ -27,6 +27,40 @@ export class TradeSim {
     this._lastTs = null;
   }
 
+  // The public array is still the complete ordered history. Matching only
+  // walks the active set, whose insertion order is the placement order.
+  get orders() { return this._orders; }
+  set orders(orders) {
+    this._orders = orders;
+    this._pendingOrders = new Set(orders.filter(o => !o.done));
+    this._orderCount = orders.length;
+  }
+
+  _activeOrders() {
+    // Account restoration and older callers may replace or append to the
+    // public array. A direct completion also leaves no stale active order.
+    if (this._orderCount !== this._orders.length) this.orders = this._orders;
+    for (const order of this._pendingOrders) if (order.done) this._pendingOrders.delete(order);
+    return this._pendingOrders;
+  }
+
+  pendingOrders() { return [...this._activeOrders()]; }
+
+  _completeOrder(order) {
+    order.done = true;
+    this._pendingOrders.delete(order);
+  }
+
+  /** Drop active orders without rescanning/reallocating completed history when
+   * there is nothing pending (daily settlement runs on every day boundary). */
+  dropPendingOrders() {
+    if (!this._activeOrders().size) return;
+    const kept = this.orders.filter(o => o.done);
+    this._orders = kept;
+    this._pendingOrders = new Set();
+    this._orderCount = kept.length;
+  }
+
   // 抽屉里手填数量 = 明确指定盎司数，口径随之切到 oz（面板的 %权益 走 setQtyMode）
   setQty(q) {
     if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
@@ -65,7 +99,7 @@ export class TradeSim {
     const floating = this.pos && this._lastPrice != null ? +this._pnl(this._lastPrice).toFixed(2) : null;
     return {
       equity: this.equity, qtyMode: this.qtyMode, pct: this.pct,
-      qty: this.qty, pos: this.pos, orders: this.orders, trades: this.trades,
+      qty: this.qty, pos: this.pos, orders: this.orders, pendingOrders: this.pendingOrders(), trades: this.trades,
       realized: +this.realized.toFixed(2),
       floating,
       balance: this.balance,
@@ -83,28 +117,35 @@ export class TradeSim {
     };
   }
 
-  accountSnapshot() {
+  _accountState() {
     return {
       equity: this.equity, qtyMode: this.qtyMode, qty: this.qty, pct: this.pct,
-      pos: this._clonePos(this.pos),
-      orders: this.orders.map(o => ({ ...o })),
-      trades: this.trades.map(t => ({ ...t })), realized: this.realized,
+      pos: this._clonePos(this.pos), realized: this.realized,
       seq: this._seq, lastPrice: this._lastPrice ?? null, lastTs: this._lastTs ?? null
     };
   }
 
-  restoreAccount(saved) {
+  accountSnapshot() {
+    return { ...this._accountState(), orders: this.orders.map(o => ({ ...o })),
+      trades: this.trades.map(t => ({ ...t })) };
+  }
+
+  _restoreAccountState(saved) {
     this.equity = saved.equity;
     this.qtyMode = saved.qtyMode;
     this.qty = saved.qty;
     this.pct = saved.pct;
     this.pos = this._clonePos(saved.pos);
-    this.orders = saved.orders.map(o => ({ ...o }));
-    this.trades = saved.trades.map(t => ({ ...t }));
     this.realized = saved.realized;
-    this._seq = saved.seq ?? Math.max(0, ...this.orders.map(o => o.id));
+    this._seq = saved.seq ?? this.orders.reduce((max, o) => Math.max(max, o.id), 0);
     this._lastPrice = saved.lastPrice ?? null;
     this._lastTs = Number.isFinite(saved.lastTs) ? saved.lastTs : null;
+  }
+
+  restoreAccount(saved) {
+    this.orders = saved.orders.map(o => ({ ...o }));
+    this.trades = saved.trades.map(t => ({ ...t }));
+    this._restoreAccountState(saved);
     this.emit();
   }
 
@@ -193,7 +234,10 @@ export class TradeSim {
       id: ++this._seq, side, kind, price: px, limit: lim, qty: q, sl: slN, tp: tpN,
       ts: bar?.timestamp ?? null, done: false, triggered: false
     };
+    this._activeOrders();
     this.orders.push(o);
+    this._pendingOrders.add(o);
+    this._orderCount = this.orders.length;
     this.emit();
     return o;
   }
@@ -265,16 +309,16 @@ export class TradeSim {
 
   _stopTarget() {
     if (this.pos) return this.pos;
-    const pend = this.orders.filter(o => !o.done);
-    return pend.length ? pend[pend.length - 1] : null;
+    let latest = null;
+    for (const order of this._activeOrders()) latest = order;
+    return latest;
   }
 
   /** 当前 SL/TP 生效对象（图上画线用）：持仓优先，其次最近挂单 */
   activeTrade() {
     if (this.pos) return { kind: 'position', side: this.pos.side, entry: this.pos.entry, qty: this.pos.qty, sl: this.pos.sl, tp: this.pos.tp, ref: this.pos };
-    const pend = this.orders.filter(o => !o.done);
-    if (pend.length) {
-      const o = pend[pend.length - 1];
+    const o = this._stopTarget();
+    if (o) {
       return { kind: 'order', id: o.id, side: o.side, entry: o.price, qty: o.qty, sl: o.sl, tp: o.tp, ref: o };
     }
     return null;
@@ -313,10 +357,10 @@ export class TradeSim {
     if (this.pos?.openTs != null && bar.timestamp != null && bar.timestamp < this.pos.openTs) return null;
     if (Number.isFinite(bar.timestamp)) this._lastTs = bar.timestamp;
     this._lastPrice = bar.close;
-    const sigBefore = this._sig();
+    let changed = false;
     let intrabarKind = null;
     // 1) 限价撮合（成交时带上挂单里的 SL/TP）
-    for (const o of this.orders) {
+    for (const o of this._activeOrders()) {
       if (o.done) continue;
       if (o.ts != null && bar.timestamp != null && bar.timestamp <= o.ts) continue;
       if (this.pos) continue;            // 已有持仓：挂单继续挂着（标 done 会让这笔单凭空消失）
@@ -333,8 +377,9 @@ export class TradeSim {
         if (!hit) continue;
         // 跳空穿过触发价：按更差的开盘价成交（真实成交不会比触发价更优）
         const fill = o.side === 'long' ? Math.max(o.price, open) : Math.min(o.price, open);
-        if (!this._validFill(o, fill) || !this._allowFill(o, fill)) continue;
-        o.done = true;
+        if (!this._validFill(o, fill) || !this._allowFill(o, fill)) { changed = true; continue; }
+        this._completeOrder(o);
+        changed = true;
         if (fill !== open) intrabarKind = 'stop';
         this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialStop: o.sl,
           initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0,
@@ -347,14 +392,16 @@ export class TradeSim {
         const hit = o.side === 'long' ? bar.high >= o.price : bar.low <= o.price;
         if (!hit) continue;
         o.triggered = true;              // 已触发，变成限价单，从下一根起撮合
+        changed = true;
         continue;
       }
 
       const hit = o.side === 'long' ? bar.low <= reference : bar.high >= reference;
       if (!hit) continue;
       const fill = o.side === 'long' ? Math.min(reference, open) : Math.max(reference, open);
-      if (!this._validFill(o, fill) || !this._allowFill(o, fill)) continue;
-      o.done = true;
+      if (!this._validFill(o, fill) || !this._allowFill(o, fill)) { changed = true; continue; }
+      this._completeOrder(o);
+      changed = true;
       if (fill !== open) intrabarKind = 'limit';
       this.pos = { side: o.side, entry: fill, qty: o.qty, sl: o.sl ?? null, tp: o.tp ?? null, initialStop: o.sl,
         initialRisk: this._initialRisk(o.side, fill, o.sl, o.qty), openTs: bar.timestamp, mae: 0, mfe: 0,
@@ -387,19 +434,19 @@ export class TradeSim {
       }
     }
     // 只有状态真的变了才通知 UI（回放每根都 emit 会把图表 overlay 重建成瓶颈）
-    if (this._sig() !== sigBefore) this.emit();
+    if (changed) this.emit();
     return null;
   }
 
   _validFill(order, fill) {
     if (entryStopError(order.side, fill, order.sl ?? null)) {
-      order.done = true;
+      this._completeOrder(order);
       order.cancelled = true;
       order.cancelReason = '成交价与止损价方向不符';
       return false;
     }
     if (order.tp != null && !(order.side === 'long' ? order.tp > fill : order.tp < fill)) {
-      order.done = true;
+      this._completeOrder(order);
       order.cancelled = true;
       order.cancelReason = '成交价与止盈价方向不符';
       return false;
@@ -423,17 +470,10 @@ export class TradeSim {
   _allowFill(order, price) {
     const reason = this.tradeGuard?.({ action: 'entry', sim: this, side: order.side, price, qty: order.qty, sl: order.sl });
     if (!reason) return true;
-    order.done = true;
+    this._completeOrder(order);
     order.cancelled = true;
     order.cancelReason = reason;
     return false;
   }
 
-  /** 状态签名：pos/挂单数/成交数/SL-TP 不变时不触发 UI 重建 */
-  _sig() {
-    const p = this.pos;
-    const pend = this.orders.filter(o => !o.done);
-    const trig = pend.filter(o => o.triggered).length;
-    return `${p ? `${p.side}@${p.entry}/${p.sl}/${p.tp}` : '-'}|${this.trades.length}|${pend.length}|${trig}`;
-  }
 }

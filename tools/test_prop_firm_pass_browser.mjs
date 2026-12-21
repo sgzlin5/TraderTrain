@@ -85,7 +85,7 @@ export async function run() {
   document.getElementById('pfLeave').click();
   await waitFor(() => !app.pfController && document.getElementById('pfStats').textContent.includes('通过 1'), 'passed history');
   document.getElementById('pfHistory').querySelector('button').click();
-  assert(document.getElementById('pfDetails').textContent.includes('盈利目标'), 'passed detail is missing');
+  await waitFor(() => document.getElementById('pfDetails').textContent.includes('盈利目标'), 'passed detail is missing');
   const secondStart = stamp('2026-01-07T15:02:00Z');
   await app.replay.setStart(secondStart, { enter: true });
   await waitFor(() => app.app.lastBar()?.timestamp === secondStart, 'second exam start');
@@ -111,7 +111,7 @@ export async function run() {
   const advanced = await app.replay.step(609);
   assert(advanced === 609, 'range replay did not reach the last pre-gap bar');
   const beforeGap = app.replay.cursor;
-  assert(await app.replay.primary._extendIfNeeded(), 'sparse replay window did not extend');
+  assert(await app.replay.primary._extendIfNeeded() === false, 'exam must refuse uncommitted sparse replay extension');
   const visible = app.app.lastBar();
   assert(!visible || visible.timestamp <= beforeGap, 'future bar became visible before replay step');
   const engineCursor = app.app.chart.replay.state.cursorTime;
