@@ -1,5 +1,7 @@
 # TraderTrain · Vela
 
+**简体中文** | [English](README.en.md)
+
 在本地用历史 K 线做手动回测、模拟期货交易和 PF 考试。交易台使用 Vela 图表，支持分屏、原生绘图和 Pine 指标；指标库内置 107 个 Vela 原生指标，并接入 LuxAlgo SMC / ICT Concepts / ICT Unicorn Model。账户、绘图、成交和考试成绩保存在本机浏览器的 IndexedDB 中。
 
 ![控制台首页](docs/screenshots/dashboard.jpg)
