@@ -484,13 +484,21 @@
   </header>
   <div class="strat-workspace">
     <section class="strat-col strat-col-config" aria-label="策略与回测设置">
-      <div class="strat-card strat-source-card">
+      <div class="strat-card strat-strategy-card">
         <div class="strat-card-head">
-          <div><span class="strat-card-kicker">SOURCE</span><h3>策略源码</h3></div>
-          <button id="stratSample" class="btn ghost strat-mini-btn" type="button">填入示例</button>
+          <div><span class="strat-card-kicker">STRATEGY</span><h3>策略</h3></div>
+          <span id="stratSourceBadge" class="strat-source-badge" data-state="empty">未设置</span>
         </div>
-        <input id="stratName" class="grow strat-name-input" placeholder="策略名称">
-        <textarea id="stratSrc" spellcheck="false" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
+        <div class="strat-strategy-info">
+          <strong id="stratCardName">尚未选择策略</strong>
+          <p id="stratCardMeta">粘贴 Pine 源码后即可运行回测</p>
+        </div>
+        <div class="strat-strategy-actions">
+          <button id="stratEdit" class="btn primary" type="button">编辑代码</button>
+          <button id="stratSample" class="btn ghost" type="button">填入示例</button>
+        </div>
+        <input id="stratName" type="hidden">
+        <textarea id="stratSrc" hidden></textarea>
       </div>
       <div class="strat-card strat-config-card">
         <div class="strat-card-head">
@@ -881,6 +889,40 @@
 </aside>
 
 <script src="vendor/vela/vela.bundle.js"></script>
+
+<!-- 策略源码编辑覆盖层：从回测面板「编辑代码」进入，不离开当前图表上下文 -->
+<div id="stratEditorOverlay" class="strat-editor-overlay" hidden>
+  <div class="strat-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="stratEditorTitle" aria-describedby="stratEditorHint">
+    <header class="strat-editor-head">
+      <div class="strat-editor-title">
+        <span class="no">STRATEGY EDITOR</span>
+        <div class="strat-editor-title-row">
+          <h2 id="stratEditorTitle">编辑策略源码</h2>
+          <span id="stratEditorDirty" class="strat-editor-dirty" hidden>● 未保存</span>
+        </div>
+        <p id="stratEditorHint" class="strat-editor-hint">Pine v5/v6 · 需要包含 strategy() 声明</p>
+      </div>
+      <button type="button" id="stratEditorClose" class="icon" aria-label="关闭编辑器" title="关闭">✕</button>
+    </header>
+    <div class="strat-editor-toolbar">
+      <label class="strat-editor-name-field"><span>策略名称</span><input id="stratEditorName" maxlength="80" placeholder="例如：SMA Cross" autocomplete="off"></label>
+      <button type="button" id="stratEditorSample" class="btn ghost">填入示例</button>
+    </div>
+    <div class="strat-editor-code">
+      <pre id="stratEditorGutter" class="strat-editor-gutter" aria-hidden="true"></pre>
+      <textarea id="stratEditorSrc" spellcheck="false" wrap="off" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
+    </div>
+    <p id="stratEditorMsg" class="strat-editor-msg" role="status"></p>
+    <footer class="strat-editor-foot">
+      <span class="strat-editor-shortcut">Ctrl / Cmd + Enter 保存并运行</span>
+      <div class="strat-editor-actions">
+        <button type="button" id="stratEditorCancel" class="btn ghost">取消</button>
+        <button type="button" id="stratEditorSave" class="btn">保存</button>
+        <button type="button" id="stratEditorSaveRun" class="btn primary">保存并运行</button>
+      </div>
+    </footer>
+  </div>
+</div>
 
 <!-- 通用二次确认（回放进出等破坏性/状态切换动作用它；不要用原生 confirm，会阻塞渲染进程） -->
 <div id="ttModal" class="tt-modal" hidden>

@@ -20,6 +20,8 @@
 
 ![策略对比](docs/screenshots/strategy-compare.jpg)
 
+![策略源码编辑器](docs/screenshots/strategy-editor.jpg)
+
 > 策略回测截图使用本地 ES 1m 行情聚合 1h（2020–2024）及 GitHub 开源策略示例（Supertrend + RSI、DMI Winner），仓位参数按 1 手 / 10 万本金调整。
 
 ## 快速开始

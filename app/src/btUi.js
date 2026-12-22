@@ -18,7 +18,8 @@ import { fmtTs, fmtTsShort, fmtLocalInput } from './fmt.js';
 import { BT_ARCHIVE_SCHEMA_VERSION, readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives,
   marketDataSnapshot, tickDataSnapshot } from './btArchive.js';
 import { pineDataSymbol } from './pineCore.js';
-import { SAMPLE_STRATEGY, parseUtcLocal } from './strategyLaunch.js';
+import { hasStrategyDeclaration, parseUtcLocal } from './strategyLaunch.js';
+import { createStrategyEditor } from './strategyEditor.js';
 import { normalize, saveLayout } from './theme.js';
 import { kvGet, getProfiles } from './db.js';
 import { setBtTrades, btTradesOf } from './layerBus.js';
@@ -69,6 +70,7 @@ export function initBtUi(deps) {
 /* ---------------- 策略回测（区间 + 进度/取消 + 存档对比） ---------------- */
 
 const _bt = { busy: false, cancelled: false, controller: null, result: null, compare: [], plotOn: false };
+let strategyEditor = null;
 function strategySource() {
   const own = $('stratSrc')?.value ?? '';
   if (own.trim()) return own;
@@ -80,6 +82,27 @@ function strategyName() {
   if (own) return own;
   const legacy = $('pineSrc')?.value ?? '';
   return /\bstrategy\s*\(/.test(legacy) ? ($('pineName')?.value?.trim() || '策略') : '';
+}
+function renderStrategyCard() {
+  const src = strategySource();
+  const name = strategyName() || '';
+  const cardName = $('stratCardName');
+  const cardMeta = $('stratCardMeta');
+  const badge = $('stratSourceBadge');
+  if (!cardName && !cardMeta && !badge) return;
+  const hasSrc = !!src.trim();
+  const ok = hasStrategyDeclaration(src);
+  const ver = /@version\s*=?\s*(\d+)/i.exec(src);
+  if (cardName) cardName.textContent = hasSrc ? (name || '策略') : '尚未选择策略';
+  if (cardMeta) {
+    cardMeta.textContent = hasSrc
+      ? [ver ? `Pine v${ver[1]}` : 'Pine', ok ? '含 strategy()' : '缺少 strategy()', `${src.length} 字符`].join(' · ')
+      : '粘贴 Pine 源码后即可运行回测';
+  }
+  if (badge) {
+    badge.dataset.state = !hasSrc ? 'empty' : ok ? 'ready' : 'warn';
+    badge.textContent = !hasSrc ? '未设置' : ok ? '就绪' : '缺少 strategy()';
+  }
 }
 const formatPeriod = value => {
   const period = Number(value) || 1;
@@ -149,6 +172,7 @@ function startBtPulse(from, label = '计算中') {
 async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {}) {
   const src = srcOverride ?? strategySource();
   const name = nameOverride ?? (strategyName() || '策略');
+  renderStrategyCard();
   if (!src.trim()) { setStratStatus('error', '缺少源码'); updateStatus('先粘贴脚本', true); return null; }
   if (!/\bstrategy\s*\(/.test(src)) {
     setStratStatus('error', '缺少 strategy()');
@@ -320,6 +344,7 @@ async function applyStrategyLaunch(config) {
   if ($('btCapital')) $('btCapital').value = String(Number.isFinite(capital) && capital > 0 ? capital : 100000);
   if ($('btMagnifier')) $('btMagnifier').checked = !!config.magnifier;
   if ($('btTick')) $('btTick').checked = !!config.tick;
+  renderStrategyCard();
   $('indicatorPanel').hidden = true;
   $('btnIndicator')?.classList.remove('on');
   $('pinePanel').hidden = true;
@@ -783,6 +808,7 @@ async function btRestoreConfig() {
       changed ||= JSON.stringify(current) !== JSON.stringify(result.tickData);
     }
   } catch { changed = true; }
+  renderStrategyCard();
   $('indicatorPanel').hidden = true;
   $('btnIndicator')?.classList.remove('on');
   $('pinePanel').hidden = true;
@@ -1154,9 +1180,24 @@ function wireBacktest() {
   };
   account?.addEventListener('change', syncCapital);
   syncCapital();
+  strategyEditor = createStrategyEditor({
+    $,
+    confirmDialog,
+    isBusy: () => _bt.busy,
+    onSave: ({ name, src }) => {
+      if ($('stratSrc')) $('stratSrc').value = src;
+      if ($('stratName')) $('stratName').value = name;
+      renderStrategyCard();
+      updateStatus(`已保存策略：${name}`);
+    },
+    onRun: () => { void runPineBacktest(); },
+  });
+  $('stratEdit')?.addEventListener('click', () => {
+    strategyEditor?.open({ name: strategyName(), src: strategySource() });
+  });
   $('stratSample')?.addEventListener('click', () => {
-    if ($('stratSrc')) $('stratSrc').value = SAMPLE_STRATEGY;
-    if ($('stratName') && !$('stratName').value.trim()) $('stratName').value = 'SMA Cross';
+    strategyEditor?.open({ name: strategyName(), src: strategySource() });
+    strategyEditor?.sample();
   });
   $('btRun').onclick = () => runPineBacktest();
   $('btCancel').onclick = () => btCancel();
@@ -1171,6 +1212,7 @@ function wireBacktest() {
   });
   setStratTab('trades');
   setStratStatus('idle', '待运行');
+  renderStrategyCard();
   // 面板第一次打开时把历史列表读出来
   renderBtRuns();
   window.addEventListener('resize', () => {
@@ -1181,6 +1223,7 @@ function wireBacktest() {
   window.__TT_BT__ = {
     run: (opts) => runPineBacktest(null, null, opts || {}),
     applyLaunch: (config) => applyStrategyLaunch(config),
+    openEditor: () => strategyEditor?.open({ name: strategyName(), src: strategySource() }),
     cancel: () => btCancel(),
     save: () => btSaveCurrent(),
     runs: () => btLoadRuns(),

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   SAMPLE_STRATEGY, STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY, hasStrategyDeclaration, parseUtcLocal, strategyRangeFor,
 } from '../app/src/strategyLaunch.js';
+import { validateStrategyDraft } from '../app/src/strategyEditor.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -40,6 +41,9 @@ test('strategy setup rejects invalid or non-overlapping ranges and non-strategy 
   assert.equal(hasStrategyDeclaration('//@version=5\nindicator("x")\nplot(close)'), false);
   assert.equal(STRATEGY_LAUNCH_KEY, 'tt:strategy-launch');
   assert.equal(STRATEGY_LAUNCH_ERROR, 'tt:strategy-launch-error');
+  assert.match(validateStrategyDraft(''), /粘贴/);
+  assert.match(validateStrategyDraft('//@version=5\nindicator("x")'), /strategy\(\)/);
+  assert.equal(validateStrategyDraft(SAMPLE_STRATEGY), '');
 });
 
 test('strategy panel is separate from the indicator panel and receives setup config', () => {
@@ -56,8 +60,21 @@ test('strategy panel is separate from the indicator panel and receives setup con
   assert.match(strat, /id="stratTabs"/);
   assert.match(strat, /id="stratCustomDates"/);
   assert.match(strat, /data-strat-tab="history"/);
+  assert.match(strat, /id="stratEdit"/);
+  assert.match(strat, /id="stratCardName"/);
+  assert.match(strat, /id="stratCardMeta"/);
+  assert.match(strat, /id="stratSourceBadge"/);
+  assert.match(strat, /<textarea id="stratSrc"[^>]*hidden/);
+  assert.match(html, /id="stratEditorOverlay"/);
+  assert.match(html, /id="stratEditorName"/);
+  assert.match(html, /id="stratEditorSrc"/);
+  assert.match(html, /id="stratEditorGutter"/);
+  assert.match(html, /id="stratEditorSave"/);
+  assert.match(html, /id="stratEditorSaveRun"/);
+  assert.match(html, /id="stratEditorCancel"/);
   assert.match(read('app/src/btUi.js'), /applyStrategyLaunch/);
   assert.match(read('app/src/btUi.js'), /setStratTab/);
+  assert.match(read('app/src/btUi.js'), /createStrategyEditor/);
   assert.match(read('app/src/main.js'), /strategyLaunchRequested/);
   assert.match(read('app/src/main.js'), /STRATEGY_LAUNCH_KEY/);
 });

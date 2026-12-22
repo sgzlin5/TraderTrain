@@ -20,6 +20,8 @@ TraderTrain is a Vela-powered futures trading simulator for manual backtesting, 
 
 ![Strategy comparison](docs/screenshots/strategy-compare.jpg)
 
+![Strategy editor](docs/screenshots/strategy-editor.jpg)
+
 > Backtest screenshots use local ES 1m data aggregated to 1h (2020–2024) and open-source strategies from GitHub (Supertrend + RSI, DMI Winner), sized at 1 contract with $100k initial capital.
 
 ## Quick Start
