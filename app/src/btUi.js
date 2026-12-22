@@ -8,7 +8,7 @@
 
 import { PERIODS } from './aggregate.js';
 import {
-  fetchStrategyRange, analyze as analyzeBacktest, btParity, parityLabel,
+  fetchStrategyRange, analyze as analyzeBacktest, barsInExecutionRange, btParity, parityLabel,
   BT_MAX_BARS, BT_SLOW_BARS, parseStrategyParams, periodTimeframe,
 } from './backtest.js';
 import { compileBacktest, cancelBacktest, parseInputs } from './pine.js';
@@ -193,7 +193,10 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     }
 
     btProgress(true, 0.95, '汇总统计…');
-    const sum = r.sum || analyzeBacktest({ bars: fetched.bars, strategy: r.strategy, spanMs, src, symbol: prof.symbol });
+    const executionRange = r.exam?.execution && Number.isFinite(r.exam.execution.from)
+      ? { ...r.exam.execution } : null;
+    const sum = r.sum || analyzeBacktest({ bars: executionRange ? barsInExecutionRange(fetched.bars, executionRange) : fetched.bars,
+      strategy: r.strategy, spanMs, src, symbol: prof.symbol });
     const repaint = /\bbarmerge\.lookahead_on\b/.test(src);
     const range = {
       from: fetched.from, to: fetched.to, bars: fetched.total, spanMs,
@@ -208,7 +211,7 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     const params = parseStrategyParams(src);
     if (pf) Object.assign(params, { initial_capital: '50000', commission_type: 'strategy.commission.cash_per_contract',
       commission_value: String(parity.commissionValue), default_qty_type: 'strategy.fixed', currency: 'USD' });
-    _bt.result = { sum, name, src, range, symbol: prof.symbol, contractSymbol: symbol, exam: r.exam, journal: r.journal,
+    _bt.result = { sum, name, src, range, executionRange, symbol: prof.symbol, contractSymbol: symbol, exam: r.exam, journal: r.journal,
       strategy: r.strategy, request: { ...spec, profileId: prof.id, micro, pf, magnifier, tick },
       tickData: r.tickData,
       marketData: r.marketData || [{ id: prof.id, symbol: prof.symbol, chunks: prof.chunks || [], live: prof.live || null }],
@@ -793,10 +796,14 @@ function renderStratPanel(result, name) {
   stats.innerHTML = items.map(([k, v]) => `<div class="it"><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join('');
 
   const r = wrap.range || null;
+  const er = wrap.executionRange || null;
   const bits = [wrap.name || '策略', wrap.contractSymbol || wrap.symbol || state.profile?.symbol || ''];
   if (r) {
-    bits.push(formatPeriod(r.periodMin), `${Number(r.bars || sum.bars || 0).toLocaleString()} 根`,
-      `${fmtTs(r.from)} → ${fmtTs(r.to)}`);
+    const rangeFrom = er?.from ?? r.from, rangeTo = er?.to ?? r.to;
+    const rangeBars = er?.bars ?? r.bars ?? sum.bars;
+    bits.push(formatPeriod(r.periodMin), `${Number(rangeBars || 0).toLocaleString()} 根`,
+      `${er ? '实际 ' : ''}${fmtTs(rangeFrom)} → ${fmtTs(rangeTo)}`);
+    if (er?.endReason) bits.push(`结束 ${er.endReason}`);
     if (r.truncated) bits.push(`已按上限 ${BT_MAX_BARS.toLocaleString()} 根截断`);
     if (r.archived) bits.push('存档');
     else if (r.totalMs != null) bits.push(`取数 ${r.fetchMs ?? '—'} ms · 计算 ${((r.computeMs ?? 0) / 1000).toFixed(1)} s`);

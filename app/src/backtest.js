@@ -181,6 +181,32 @@ function idxAtOrBefore(bars, ts) {
   return ans;
 }
 
+export function barsInExecutionRange(bars, execution) {
+  if (!bars || !execution || !Number.isFinite(execution.from) || !Number.isFinite(execution.to)) return bars;
+  let lo = 0, hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].timestamp < execution.from) lo = mid + 1; else hi = mid;
+  }
+  const start = lo;
+  lo = start; hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].timestamp <= execution.to) lo = mid + 1; else hi = mid;
+  }
+  const end = lo;
+  if (start === 0 && end === bars.length) return bars;
+  const length = Math.max(0, end - start);
+  const indexKey = key => typeof key === 'string' && /^(?:0|[1-9]\d*)$/.test(key);
+  return new Proxy({ length }, {
+    get(target, key) {
+      if (key === 'length') return length;
+      if (indexKey(key)) return bars[start + Number(key)];
+      return Reflect.get(target, key);
+    }
+  });
+}
+
 /** 从脚本头解析 strategy(...) 的常用参数（存档/对比要显示口径） */
 export function parseStrategyParams(src = '') {
   const head = String(src).match(/strategy\s*\(([\s\S]{0,600}?)\)/);

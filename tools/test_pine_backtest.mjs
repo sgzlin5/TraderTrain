@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
 import { runInThread, toPineBars, preprocessBacktestPine, packPineBars, unpackPineBars } from '../app/src/pineCore.js';
-import { fetchStrategyRange, futuresCalendarBounds, analyze, btParity } from '../app/src/backtest.js';
+import { fetchStrategyRange, futuresCalendarBounds, analyze, btParity, barsInExecutionRange } from '../app/src/backtest.js';
 import { journalReconcileStrategy } from '../app/src/report.js';
 import { PropFirmTrade } from '../app/src/propFirmTrade.js';
 import { pfEasternTimestamp } from '../app/src/propFirm.js';
@@ -206,6 +206,70 @@ test('archive schema v2 carries executionRange and validates legacy records', ()
   validateArchiveDetail({ src: 'x', summary: {} });
   assert.throws(() => validateArchiveRecord({ id: 'bad', executionRange: { from: 2, to: 1, bars: 1 } }), /区间/);
   assert.throws(() => validateArchiveDetail({ src: 'x', summary: {}, tickData: [{ id: 't', pages: [{ key: 1 }] }] }), /Tick/);
+});
+
+test('PF protection rejects a target that consumes the stop quantity', async () => {
+  const prices = [bar(0, 100), bar(1, 100, 100, 90, 90)];
+  const blocked = `//@version=5
+strategy("PF protection", process_orders_on_close=true)
+if bar_index == 0
+    strategy.entry("L", strategy.long, qty=1)
+    strategy.exit("TP", "L", limit=200, qty=1)
+    strategy.exit("SL", "L", stop=96, qty=1)`;
+  const rejected = await run(blocked, prices, { pf: true });
+  assert.equal(rejected.exam.rejected, 1);
+  assert.equal(rejected.strategy.closed.length, 0);
+  const allowed = `//@version=5
+strategy("PF protection", process_orders_on_close=true)
+if bar_index == 0
+    strategy.entry("L", strategy.long, qty=1)
+    strategy.exit("SL", "L", stop=96, qty=1)
+    strategy.exit("TP", "L", limit=200, qty=1)`;
+  const accepted = await run(allowed, prices, { pf: true });
+  assert.equal(accepted.strategy.closed[0].exit_price, 96);
+  assert.equal(accepted.strategy.closed[0].profit, -203.5);
+});
+
+test('PF partial stops fill at their own levels instead of liquidating the whole position', async () => {
+  const src = `//@version=5
+strategy("PF partial", process_orders_on_close=true, pyramiding=2)
+if bar_index == 0
+    strategy.entry("A", strategy.long, qty=1)
+    strategy.entry("B", strategy.long, qty=1)
+    strategy.exit("XA", "A", stop=99)
+    strategy.exit("XB", "B", stop=70)`;
+  const r = await run(src, [bar(0, 100), bar(1, 100, 100, 70, 70), bar(2, 70)], { pf: true });
+  assert.equal(r.strategy.closed.length, 2);
+  assert.deepEqual(r.strategy.closed.map(t => t.exit_price), [99, 70]);
+  assert.equal(r.strategy.closed.reduce((sum, t) => sum + t.profit, 0), -1557);
+  assert.equal(r.exam.status, 'failed');
+  assert.equal(r.exam.reason, 'range_expired');
+});
+
+test('PF passes only after multi-day profits and stops its execution range at the target bar', async () => {
+  const prices = [];
+  for (let day = 0; day < 4; day++) {
+    const t = Date.UTC(2020, 0, 6 + day, 14, 30);
+    prices.push({ ...bar(0, 100), timestamp: t }, { ...bar(1, 106), timestamp: t + MIN },
+      { ...bar(2, 106), timestamp: t + 435 * MIN });
+  }
+  prices.push({ ...bar(0, 106), timestamp: Date.UTC(2020, 11, 31, 14, 30) });
+  const src = `//@version=5
+strategy("PF",pyramiding=1,process_orders_on_close=true)
+if bar_index % 3 == 0
+    strategy.entry("L",strategy.long,qty=4)
+    strategy.exit("X","L",stop=90)
+if bar_index % 3 == 1
+    strategy.close("L")`;
+  const r = await run(src, prices, { pf: true });
+  assert.equal(r.exam.status, 'passed');
+  assert.equal(r.exam.execution.endReason, 'target');
+  assert.equal(r.exam.execution.bars, 7);
+  assert.equal(r.exam.day, '2020-01-08');
+  const bars = barsInExecutionRange(prices, r.exam.execution);
+  const report = analyze({ bars, strategy: r.strategy, symbol: 'ES' });
+  assert.equal(report.bars, 7);
+  assert.equal(report.spanDays, 2);
 });
 
 test('historical barstate is confirmed even on the last bar and uses New York time', async () => {

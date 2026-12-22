@@ -118,13 +118,14 @@ test('floor crossing on the adverse path liquidates before a lower stop', () => 
     baseEquity: 50000 - 1.75,
     pointValue: 50,
     feePerContract: 1.75,
-    floor: 48000
+    floor: 48000,
+    mintick: 0.25
   });
   assert.equal(result.status, 'failed');
   assert.equal(result.failureReason, 'drawdown');
   assert.equal(result.events.length, 1);
   assert.equal(result.events[0].reason, 'drawdown');
-  assert.ok(Math.abs(result.events[0].price - 60.035) < 1e-9);
+  assert.equal(result.events[0].price, 60);
   assert.equal(result.remainingPositions.length, 0);
 });
 

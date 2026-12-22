@@ -25,7 +25,7 @@ const runtime = 'PineTS.class.ts';
 const broker = 'namespaces/strategy/utils.ts';
 const revision = createHash('sha256');
 for (const file of ['tools/build_pinets_backtest.mjs', 'app/src/pineCore.js', 'app/src/pineBacktestBroker.js',
-  'app/src/pineHistoryBuffer.js', 'app/src/longBacktest.js', 'app/src/backtest.js', 'app/src/propFirm.js']) {
+  'app/src/pineHistoryBuffer.js', 'app/src/longBacktest.js', 'app/src/backtest.js', 'app/src/propFirm.js', 'app/src/pfRules.js']) {
   revision.update(readFileSync(resolve(root, file)));
 }
 sources.set(runtime, sources.get(runtime) + `\nexport const TRADERTRAIN_BACKTEST_REVISION = "${revision.digest('hex').slice(0, 16)}";\n`);
@@ -224,7 +224,7 @@ change(`        for (let k = 0; k < path.length; k++) {
             const to = host.beforePoint(context, point, api);`);
 change('(context as any)._excSeg = k === 0 ? { offset: 0, scale: 0 } : { offset: k - 1, scale: 1 / 3 };',
   '(context as any)._excSeg = k === 0 ? { offset: 0, scale: 0 } : { offset: (k - 1) * 3 / (pointCount - 1), scale: 1 / (pointCount - 1) };');
-change('            processBarOrders(context);', `            processBarOrders(context);
+change('            processBarOrders(context);', `            if (!(context.traderTrainBroker?.conservative && point.first)) processBarOrders(context);
             host.afterPoint(context, { ...point, to: d.close.data[last] }, api);
             d.openTime.data[last] = chartTime;`);
 change('if (k === path.length - 1 || (strategy._fillCount ?? 0) === fills) continue;',
@@ -299,6 +299,8 @@ patch(broker, '            const { tp, sl } = exitBracket(order, entry, isLong ?
             if (currentTime < ((t as any)._ttDeferredProfitUntil ?? 0)) tp = undefined;`);
 patch(broker, "if (kind === 'profit') tpEvents.push({ qty: tQty, price: openPastTp ? openPrice : (tp as number), kind: 'profit', tradeId: t.id });",
   "if (kind === 'profit') tpEvents.push({ qty: tQty, price: openPastTp && !context.traderTrainBroker?.conservative ? openPrice : (tp as number), kind: 'profit', tradeId: t.id });");
+patch(broker, "if (tpHit && slHit) kind = openPastSl ? 'loss' : openPastTp ? 'profit' : favorableFirst ? 'profit' : 'loss';",
+  "if (tpHit && slHit) kind = context.traderTrainBroker?.conservative ? 'loss' : openPastSl ? 'loss' : openPastTp ? 'profit' : favorableFirst ? 'profit' : 'loss';");
 
 // Recheck the floor after entries and before later intrabar exits.
 patch(broker, `    processStrategyOrders(context);

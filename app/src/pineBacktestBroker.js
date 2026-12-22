@@ -1,5 +1,5 @@
-import { PF_CONTRACTS, PF_START_EQUITY, PF_TRAILING_DRAWDOWN, pfClosingFloor, pfRiskMark, pfConservativePath,
-  pfEasternTime, pfExamResult, pfMaxQty, pfTradingAllowedFromEastern, pfTradingDayFromEastern } from './propFirm.js';
+import { PF_CONTRACTS, PF_START_EQUITY, PF_TRAILING_DRAWDOWN, pfClosingFloor, pfEasternTime, pfExamResult, pfMaxQty, pfTradingAllowedFromEastern, pfTradingDayFromEastern } from './propFirm.js';
+import { allocateExitOrders, pathForCandle, planPfBar } from './pfRules.js';
 
 const MIN = 60_000;
 const WINDOW = 7 * 86_400_000;
@@ -13,21 +13,30 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
   if (pf && !contract) throw new Error('PF 模拟仅支持 ES、NQ、GC 及微型合约');
   if (loadTicks && spanMs > 60 * MIN) throw new Error('Tick 撮合目前支持 1h 及以下主周期');
   const exam = pf ? { status: 'active', floor: PF_START_EQUITY - PF_TRAILING_DRAWDOWN,
-    day: null, dayStartBalance: PF_START_EQUITY, daily: {}, rejected: 0, reason: null } : null;
+    day: null, dayStartBalance: PF_START_EQUITY, daily: {}, rejected: 0, reason: null,
+    execution: { from: null, to: null, bars: 0, endedAt: null, endReason: null, finalPrice: null } } : null;
   let windowStart = -Infinity, windowEnd = -Infinity, minutes = [], cursor = 0;
   let lastPoint = null;
   let beforePosition = 0;
+  let lastExecutionBar = null;
   let minuteStart = null, minuteOpen = null;
 
   const balance = context => money(context.strategy.initial_capital + context.strategy.netprofit);
+  const finishExam = (status, reason, time, price) => {
+    if (!exam || exam.status !== 'active') return;
+    exam.status = status; exam.reason = reason; exam.finishedAt = time;
+    exam.execution.endedAt = time;
+    exam.execution.endReason = reason;
+    exam.execution.finalPrice = price;
+  };
   const evaluate = (context, price, time, api) => {
     if (!exam || exam.status !== 'active') return;
     if (money(api.equity(price)) <= exam.floor) {
       api.close(price, time, 'PF 回撤强平');
-      exam.status = 'failed'; exam.reason = 'drawdown'; exam.finishedAt = time;
+      finishExam('failed', 'drawdown', time, price);
     } else if (!context.strategy.position_size && pfExamResult(exam, balance(context)).status === 'passed') {
       api.close(price, time, 'PF 达标');
-      exam.status = 'passed'; exam.reason = 'target'; exam.finishedAt = time;
+      finishExam('passed', 'target', time, price);
     }
   };
   const settle = (context, price, time, api) => {
@@ -51,6 +60,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     return Math.min(Math.max(crossing, Math.min(from, to)), Math.max(from, to));
   }
   function updateDay(context, point, api) {
+    if (!exam || exam.status !== 'active') return false;
     const et = pfEasternTime(point.time);
     const day = pfTradingDayFromEastern(et);
     const allowed = pfTradingAllowedFromEastern(et);
@@ -66,38 +76,51 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     return allowed;
   }
 
-  function hasStop(strategy, id, qty, direction, entryPrice, newEntry = false) {
-    let covered = 0;
-    for (const order of strategy.pending_orders) {
-      if (order.status !== 'pending' || order.category !== 'exit' ||
-          (order.from_entry && order.from_entry !== id)) continue;
-      if (!(positive(order.loss) || positive(order.stop) && (!newEntry ||
-          (direction > 0 ? order.stop < entryPrice : order.stop > entryPrice)))) continue;
-      covered += positive(order.qty) ? order.qty : positive(order.qty_percent) ? qty * order.qty_percent / 100 : qty;
-    }
-    return covered + 1e-9 >= qty;
+  function protectionCoverage(context, id, qty, direction, entryPrice, newEntry = false) {
+    return allocateExitOrders({
+      positions: [{ id, side: direction > 0 ? 'long' : 'short', qty, entryPrice }],
+      orders: context.strategy.pending_orders,
+      mintick: context.pine.syminfo.mintick,
+      newEntry
+    }).fullyCovered;
   }
 
-  function protectiveStop(context) {
-    const s = context.strategy, dir = Math.sign(s.position_size);
-    const stops = [];
-    for (const trade of s.opentrades) {
-      const prices = s.pending_orders.filter(o => o.status === 'pending' && o.category === 'exit' &&
-          (!o.from_entry || o.from_entry === trade.entry_id))
-        .map(o => positive(o.stop) ? o.stop : positive(o.loss) ? trade.entry_price - dir * o.loss * context.pine.syminfo.mintick : null)
-        .filter(positive);
-      if (!prices.length) return null;
-      stops.push(dir > 0 ? Math.min(...prices) : Math.max(...prices));
-    }
-    return stops.length ? (dir > 0 ? Math.min(...stops) : Math.max(...stops)) : null;
+  function allOpenProtected(context) {
+    const positions = context.strategy.opentrades
+      .filter(trade => Math.abs(trade.size) > 0)
+      .map(trade => ({ id: trade.entry_id, side: trade.size > 0 ? 'long' : 'short',
+        qty: Math.abs(trade.size), entryPrice: trade.entry_price }));
+    if (!positions.length) return true;
+    return allocateExitOrders({ positions, orders: context.strategy.pending_orders,
+      mintick: context.pine.syminfo.mintick }).fullyCovered;
   }
 
-  function conservativeRisk(context, opening, adverse, time, api) {
-    if (!exam || exam.status !== 'active' || !context.strategy.position_size) return;
-    const side = context.strategy.position_size > 0 ? 'long' : 'short';
-    const mark = pfRiskMark({ opening, adverse, stop: protectiveStop(context), side,
-      floor: exam.floor, equityAt: api.equity });
-    if (mark != null) evaluate(context, mark, time, api);
+  function segmentLiquidation(context, point, api, start = point.from) {
+    if (!exam || exam.status !== 'active' || !context.strategy.position_size) return null;
+    const positions = context.strategy.opentrades
+      .filter(trade => Math.abs(trade.size) > 0)
+      .map(trade => ({ id: trade.entry_id, side: trade.size > 0 ? 'long' : 'short',
+        qty: Math.abs(trade.size), entryPrice: trade.entry_price }));
+    if (!positions.length) return null;
+    const open = start, close = point.to;
+    const candle = { open, high: Math.max(open, close), low: Math.min(open, close), close };
+    const pointValue = context.pine.syminfo.pointvalue ?? 1;
+    const floating = positions.reduce((sum, position) =>
+      sum + (open - position.entryPrice) * (position.side === 'long' ? 1 : -1) * position.qty * pointValue, 0);
+    const baseEquity = api.equity(open) - floating;
+    const result = planPfBar({
+      positions, orders: context.strategy.pending_orders, candle, baseEquity, pointValue,
+      feePerContract: contract?.fee ?? 0, floor: exam.floor, mintick: context.pine.syminfo.mintick
+    });
+    return result.events.find(event => event.reason === 'drawdown')?.price ?? null;
+  }
+
+  function liquidateIfNeeded(context, point, api, start = point.from) {
+    const price = segmentLiquidation(context, point, api, start);
+    if (price == null || exam.status !== 'active') return false;
+    api.close(price, point.time, 'PF 回撤强平');
+    finishExam('failed', 'drawdown', point.time, price);
+    return true;
   }
 
   function verifyOHLC(bars, bar) {
@@ -138,7 +161,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       const order = context.strategy.pending_orders.find(o => o.status === 'pending' && o.category !== 'exit');
       const direction = Math.sign(context.strategy.position_size) ||
         (order?.direction === 'long' ? 1 : order?.direction === 'short' ? -1 : order?.direction);
-      return pfConservativePath(candle, direction === 1 ? 'long' : direction === -1 ? 'short' : null);
+      return pathForCandle(candle, direction === 1 ? 'long' : direction === -1 ? 'short' : null);
     },
     strategyConfig() {
       return exam ? { initial_capital: PF_START_EQUITY, currency: 'USD',
@@ -159,7 +182,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
         const opening = Math.max(0, projected) - Math.max(0, pending[dir]);
         const entry = positive(order.limit) ? order.limit : positive(order.stop) ? order.stop : price;
         if (!allowed || !Number.isInteger(order.qty) || ![1, -1].includes(dir) || projected > room ||
-            (opening > 0 && !hasStop(s, order.id, opening, dir, entry, true))) {
+            (opening > 0 && !protectionCoverage(context, order.id, opening, dir, entry, true))) {
           order.status = 'cancelled';
           if (exam.status === 'active') exam.rejected++;
           continue;
@@ -205,20 +228,25 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
         .reduce((sum, t) => sum + Math.abs(t.size), 0);
       if (pfTradingAllowedFromEastern(et) &&
           Number.isInteger(order.qty) && Math.abs(after) <= pfMaxQty(symbol.startsWith('M')) &&
-          (opening === 0 || hasStop(s, order.id, existing + opening, direction, price, true))) return true;
+          (opening === 0 || protectionCoverage(context, order.id, existing + opening, direction, price, true))) return true;
       exam.rejected++;
       return false;
     },
     beforePoint(context, point, api) {
       if (!exam) return point.to;
+      if (exam.status !== 'active') return point.to;
+      const barKey = context.idx ?? point.time;
+      if (barKey !== lastExecutionBar) {
+        lastExecutionBar = barKey;
+        if (exam.execution.from == null) exam.execution.from = point.time;
+        exam.execution.to = point.time;
+        exam.execution.bars++;
+      }
       if (point.first) { minuteStart = point.time; minuteOpen = point.from; }
       const allowed = updateDay(context, point, api);
       if (!allowed || exam.status !== 'active') api.close(point.from, point.time, 'PF 休市');
       evaluate(context, point.from, point.time, api);
-      if (!loadTicks && point.first && context.strategy.position_size) {
-        const adverse = context.strategy.position_size > 0 ? point.low : point.high;
-        conservativeRisk(context, point.from, adverse, point.time, api);
-      }
+      if (liquidateIfNeeded(context, point, api)) return point.from;
       beforePosition = context.strategy.position_size;
       // Stop at the first available exchange tick at or beyond the floor.
       return loadTicks ? clipToFloor(context, point.from, point.to, api.equity) : point.to;
@@ -226,9 +254,9 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     beforeSegmentExits(context, from, to, time, api) {
       if (!exam || loadTicks || !context.strategy.position_size) return;
       const changed = context.strategy.position_size !== beforePosition;
-      const opening = changed ? context.strategy.position_avg_price : from;
-      const adverse = context.strategy.position_size > 0 ? Math.min(opening, to) : Math.max(opening, to);
-      conservativeRisk(context, opening, adverse, time, api);
+      const avg = context.strategy.position_avg_price;
+      const start = changed && Number.isFinite(avg) ? avg : from;
+      liquidateIfNeeded(context, { from: start, to, time }, api, start);
     },
     afterPoint(context, point, api) {
       if (exam) {
@@ -240,24 +268,22 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       if (exam) evaluate(context, price, time, api);
     },
     afterClose(context, time, price, api, isLast) {
-      if (!exam) return;
+      if (!exam || exam.status !== 'active') return;
       if (!exam.day) exam.day = pfTradingDayFromEastern(pfEasternTime(time));
       if (!lastPoint) lastPoint = { time, to: price };
       evaluate(context, price, time, api);
-      if (context.strategy.position_size && !context.strategy.opentrades.every(t =>
-        hasStop(context.strategy, t.entry_id, Math.abs(t.size), Math.sign(t.size), t.entry_price))) {
+      if (exam.status !== 'active') return;
+      if (context.strategy.position_size && !allOpenProtected(context)) {
         // A strategy must maintain protection after entry as well.
         api.close(price, time, 'PF 止损缺失强平');
         evaluate(context, price, time, api);
+        if (exam.status !== 'active') return;
       }
-      if (isLast && exam.status === 'active') {
+      if (isLast) {
         api.close(price, time, 'PF 区间结束');
         evaluate(context, price, time, api);
-        if (exam.status === 'active') {
-          exam.status = 'failed'; exam.reason = 'range_expired'; exam.finishedAt = time;
-        }
+        if (exam.status === 'active') finishExam('failed', 'range_expired', time, price);
       }
-      if (exam.status !== 'active') api.close(price, time, 'PF 考试结束');
     }
   };
 }

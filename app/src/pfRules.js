@@ -229,8 +229,13 @@ export function planPfBar({
     const slope = normalized.reduce((sum, position) =>
       sum + position.side * (remaining.get(position.index) || 0) * pointValue, 0);
     if (!Number.isFinite(slope) || Math.abs(slope) < EPSILON) return null;
-    const crossing = currentPrice + (floor - startEquity) / slope;
-    return Math.min(Math.max(crossing, Math.min(currentPrice, extreme)), Math.max(currentPrice, extreme));
+    const raw = currentPrice + (floor - startEquity) / slope;
+    let crossing = Math.min(Math.max(raw, Math.min(currentPrice, extreme)), Math.max(currentPrice, extreme));
+    if (Number.isFinite(mintick) && mintick > 0) {
+      crossing = direction > 0 ? Math.floor(crossing / mintick) * mintick : Math.ceil(crossing / mintick) * mintick;
+      crossing = Math.min(Math.max(crossing, Math.min(currentPrice, extreme)), Math.max(currentPrice, extreme));
+    }
+    return crossing;
   };
 
   const activeStop = () => {

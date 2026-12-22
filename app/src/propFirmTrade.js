@@ -2,11 +2,14 @@
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
 import { splitCheckpoint } from './propFirmCheckpoint.js';
+import { planPfBar } from './pfRules.js';
 import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfRiskMark, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
 const validOptionalPrice = n => n == null || validPrice(n);
+
+const PF_TICK = { ES: 0.25, NQ: 0.25, GC: 0.1, MES: 0.25, MNQ: 0.25, MGC: 0.1 };
 
 export class PropFirmTrade extends TradeSim {
   constructor({ micro = false, symbol = 'GC', startTs, startPrice = null, mode = 'random', endTs = null, onChange } = {}) {
@@ -237,6 +240,17 @@ export class PropFirmTrade extends TradeSim {
     // Older persisted exams keep their original adverse-extreme-first rule.
     if (this.exam.riskPolicy !== 'stop-first-v2') {
       this._evaluate(bar.timestamp, pos.side === 'long' ? bar.low : bar.high);
+      return;
+    }
+    if (!newEntry && ['open', 'high', 'low', 'close'].every(key => Number.isFinite(bar[key]))) {
+      const plan = planPfBar({
+        positions: [{ id: 'position', side: pos.side, qty: pos.qty, entryPrice: pos.entry }],
+        orders: [{ id: 'bracket', category: 'exit', qty: pos.qty, stop: pos.sl, limit: pos.tp }],
+        candle: bar, baseEquity: this.equity + this.realized, pointValue: this._pointValue(),
+        feePerContract: this.contract.fee, floor: this.exam.floor, mintick: PF_TICK[this.symbol] ?? 0.01
+      });
+      const liquidation = plan.events.find(event => event.reason === 'drawdown');
+      if (liquidation) this._evaluate(bar.timestamp, liquidation.price);
       return;
     }
     const initialMark = newEntry ? pos.entry : bar.open;

@@ -2,7 +2,7 @@
 // 协议：{ id, src, bars, inputs, symbol } → { id, ok, names, overlay, series, title, plots, strategy }
 import { runInThread, pineDataSymbol, unpackPineBars } from './pineCore.js';
 import { getProfiles } from './db.js';
-import { fetchStrategyRange, analyze, BT_MAX_BARS } from './backtest.js';
+import { fetchStrategyRange, analyze, barsInExecutionRange, BT_MAX_BARS } from './backtest.js';
 import { BarSource } from './source.js';
 import { fetchLongMinuteRange } from './longBacktest.js';
 import { createTickReader } from './tickStore.js';
@@ -74,7 +74,7 @@ self.onmessage = async (e) => {
       // 回测只回 strategy（series/plots 用不上）—— 但 alert() 要给（体积小、面板要显示）
       const { journalReconcileStrategy } = await import('./report.js');
       const journal = journalReconcileStrategy(out.strategy, symbol);
-      const sum = fetched ? analyze({ bars: fetched.bars, strategy: out.strategy, spanMs, src,
+      const sum = fetched ? analyze({ bars: barsInExecutionRange(fetched.bars, out.exam?.execution), strategy: out.strategy, spanMs, src,
         symbol: pineDataSymbol(symbol), includePerBar: false }) : null;
       self.postMessage({
         id, ok: true,
