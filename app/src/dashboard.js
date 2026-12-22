@@ -518,6 +518,12 @@ async function boot() {
     if (focus) document.querySelector(`main[data-view="${view}"] h1`).focus();
   };
   for (const file of Object.values(setupPages)) document.querySelector(`.db-nav a[href="${file}"]`).href = launchSetup(file);
+  for (const link of document.querySelectorAll('.db-nav a[data-strategy-backtest]')) {
+    const url = new URL('index.html', location.href);
+    url.search = location.search;
+    url.searchParams.set('panel', 'strat');
+    link.href = url.href;
+  }
   showView();
   window.addEventListener('hashchange', () => showView(true));
   document.addEventListener('keydown', event => {

@@ -422,15 +422,15 @@
 
 <aside id="pinePanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">02 / PINE</span><strong>自编指标</strong></div>
+    <div><span class="no">02 / PINE</span><strong>策略 / 指标</strong></div>
     <button aria-label="关闭" id="closePine" class="icon" title="关闭">✕</button>
   </header>
   <section>
     <div class="row">
-      <input id="pineName" class="grow" placeholder="指标名称">
+      <input id="pineName" class="grow" placeholder="策略 / 指标名称">
       <button id="pineSample" class="btn ghost">示例</button>
     </div>
-    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，初版只支持 indicator）"></textarea>
+    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，支持 indicator 与 strategy()）"></textarea>
     <div class="row">
       <button id="pineCheck" class="btn">检查代码</button>
       <button id="pineApply" class="btn primary">保存并加图</button>

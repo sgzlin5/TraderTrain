@@ -76,6 +76,13 @@ test('backtest panel renders trade fields and monthly labels as escaped text', a
   }
 });
 
+test('dashboard navigation exposes strategy backtest next to PF exam', () => {
+  const html = read('app/dashboard.html');
+  assert.match(html, /href="propfirm\.html">PF 考试<\/a>\s*<a[^>]*data-strategy-backtest>策略回测<\/a>/);
+  assert.match(read('app/src/dashboard.js'), /data-strategy-backtest/);
+  assert.match(read('app/src/main.js'), /panel === 'strat'/);
+});
+
 test('stored session report keeps name, note and trade reason as text', async t => {
   const host = { innerHTML: '', querySelectorAll: () => [] };
   globalThis.document = { getElementById: () => host, body: { classList: { add() {} } } };

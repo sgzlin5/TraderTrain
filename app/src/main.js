@@ -3341,7 +3341,15 @@ async function boot() {
   // 图表面板的旧直达链接仍可使用。
   const panel = query.get('panel');
   const PANEL_BTN = { challenge: 'wsChallenge', help: 'wsHelp', data: 'btnData', pf: 'btnPfPreview' };
-  if (panel && PANEL_BTN[panel]) {
+  if (panel === 'strat' || panel === 'pine') {
+    $('indicatorPanel').hidden = true;
+    $('btnIndicator')?.classList.remove('on');
+    $('stratPanel').hidden = true;
+    $('pinePanel').hidden = false;
+    renderInputs(parseInputs($('pineSrc').value), {});
+    $('pineSrc')?.focus();
+    updateStatus('策略回测：粘贴 Pine v5/v6 strategy() 脚本后点击「回测」');
+  } else if (panel && PANEL_BTN[panel]) {
     try { $(PANEL_BTN[panel])?.click(); } catch (e) { logErr('panel:deeplink', e); }
   }
 }
