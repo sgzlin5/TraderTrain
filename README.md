@@ -14,6 +14,14 @@
 
 > 截图使用示例数据。
 
+| 策略回测：Supertrend + RSI | 策略回测：DMI Winner |
+| --- | --- |
+| ![策略回测 Supertrend + RSI](docs/screenshots/strategy-backtest.jpg) | ![策略回测 DMI Winner](docs/screenshots/strategy-backtest-dmi.jpg) |
+
+![策略对比](docs/screenshots/strategy-compare.jpg)
+
+> 策略回测截图使用本地 ES 1m 行情聚合 1h（2020–2024）及 GitHub 开源策略示例（Supertrend + RSI、DMI Winner），仓位参数按 1 手 / 10 万本金调整。
+
 ## 快速开始
 
 Windows 下使用 Python 3 和 Chrome 或 Edge。用下面的命令启动应用。

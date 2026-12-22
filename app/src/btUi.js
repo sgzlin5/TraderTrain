@@ -166,7 +166,7 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     const inputs = readEditorInputs();
     if (!Object.keys(inputs).length) {
       for (const d of parseInputs(src)) {
-        if (d?.name && d.def !== undefined && d.def !== '') inputs[d.name] = d.def;
+        if (d?.name && d.literal !== false && d.def !== undefined && d.def !== '') inputs[d.name] = d.def;
       }
     }
     const reportFetch = p => btProgress(true, 0.3 * Math.min(1, p.got / estBars), `取数：已读 ${p.got.toLocaleString()} 根`);

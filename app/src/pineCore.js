@@ -60,14 +60,56 @@ export function parseInputs(src) {
     let title = unq(named.title ?? '') || unq(positional[1] ?? '') || name;
 
     let def = unq(rawDef);
-    if (type === 'int') def = parseInt(def, 10);
-    else if (type === 'float') def = parseFloat(def);
-    else if (type === 'bool') def = String(def).toLowerCase() === 'true';
-    else if (type === 'source' || type === 'any') def = unq(rawDef) || 'close';
-    else if (type === 'timeframe') def = unq(rawDef) || '';
+    const rawText = String(rawDef ?? '').trim();
+    const quoted = /^(['"]).*\1$/.test(rawText);
+    const sourceNames = new Set(['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'volume']);
+    const resolveStringConst = () => {
+      if (quoted) return unq(rawDef);
+      if (!/^[A-Za-z_]\w*$/.test(rawText)) return null;
+      const m = src.match(new RegExp(`^\\s*${rawText}\\s*=\\s*(['"])([\\s\\S]*?)\\1\\s*(?://.*)?$`, 'm'));
+      return m ? m[2] : null;
+    };
+    let literal = true;
+    if (type === 'int') {
+      if (/^-?\d+$/.test(rawText)) def = parseInt(rawText, 10);
+      else { literal = false; def = ''; }
+    } else if (type === 'float') {
+      if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(rawText)) def = parseFloat(rawText);
+      else { literal = false; def = ''; }
+    } else if (type === 'bool') {
+      if (/^(?:true|false)$/i.test(rawText)) def = rawText.toLowerCase() === 'true';
+      else { literal = false; def = ''; }
+    } else if (type === 'string') {
+      const resolved = resolveStringConst();
+      if (resolved != null) def = resolved;
+      else { literal = false; def = ''; }
+    } else if (type === 'source') {
+      if (quoted) def = unq(rawDef);
+      else if (sourceNames.has(rawText)) def = rawText;
+      else { literal = false; def = 'close'; }
+    } else if (type === 'any') {
+      if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(rawText)) def = Number(rawText);
+      else if (/^(?:true|false)$/i.test(rawText)) def = rawText.toLowerCase() === 'true';
+      else if (quoted) def = unq(rawDef);
+      else if (sourceNames.has(rawText)) def = rawText;
+      else {
+        const resolved = resolveStringConst();
+        if (resolved != null) def = resolved;
+        else { literal = false; def = ''; }
+      }
+    } else if (type === 'time') {
+      if (/^-?\d+$/.test(rawText)) def = Number(rawText);
+      else { literal = false; def = ''; }
+    } else if (type === 'timeframe' || type === 'session' || type === 'symbol') {
+      if (quoted) def = unq(rawDef);
+      else { literal = false; def = ''; }
+    } else {
+      literal = false;
+      def = '';
+    }
 
     out.push({
-      name, title, type, def,
+      name, title, type, def, literal,
       min: named.minval != null ? Number(named.minval) : undefined,
       max: named.maxval != null ? Number(named.maxval) : undefined,
       step: named.step != null ? Number(named.step) : undefined,

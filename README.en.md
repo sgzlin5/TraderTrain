@@ -14,6 +14,14 @@ TraderTrain is a Vela-powered futures trading simulator for manual backtesting, 
 
 > The screenshots use sample data.
 
+| Strategy backtest: Supertrend + RSI | Strategy backtest: DMI Winner |
+| --- | --- |
+| ![Strategy backtest Supertrend + RSI](docs/screenshots/strategy-backtest.jpg) | ![Strategy backtest DMI Winner](docs/screenshots/strategy-backtest-dmi.jpg) |
+
+![Strategy comparison](docs/screenshots/strategy-compare.jpg)
+
+> Backtest screenshots use local ES 1m data aggregated to 1h (2020–2024) and open-source strategies from GitHub (Supertrend + RSI, DMI Winner), sized at 1 contract with $100k initial capital.
+
 ## Quick Start
 
 On Windows, install Python 3 and Chrome or Edge. Run the following commands to launch the application.

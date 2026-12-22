@@ -164,7 +164,13 @@ function readEditorInputs() {
     if (t === 'bool') out[k] = el.checked;
     else if (t === 'int') { const n = parseInt(el.value, 10); if (Number.isFinite(n)) out[k] = n; }
     else if (t === 'float') { const n = parseFloat(el.value); if (Number.isFinite(n)) out[k] = n; }
-    else if (el.value !== '') out[k] = el.value;
+    else if (t === 'time') { const n = Number(el.value); if (Number.isFinite(n)) out[k] = n; }
+    else if (el.value !== '') {
+      const raw = String(el.value).trim();
+      if (t === 'any' && /^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) out[k] = Number(raw);
+      else if (t === 'any' && /^(?:true|false)$/i.test(raw)) out[k] = raw.toLowerCase() === 'true';
+      else out[k] = el.value;
+    }
   }
   return out;
 }
@@ -179,7 +185,9 @@ function renderInputs(inputs, values = {}) {
     const label = document.createElement('span');
     label.textContent = `${p.title} (${p.type})`;
     const inp = document.createElement('input');
-    inp.type = p.type === 'bool' ? 'checkbox' : (p.type === 'string' ? 'text' : 'number');
+    const textInput = p.type === 'string' || p.type === 'source' || p.type === 'any' ||
+      p.type === 'time' || p.type === 'color' || p.type === 'symbol' || p.type === 'timeframe' || p.type === 'session';
+    inp.type = p.type === 'bool' ? 'checkbox' : (textInput ? 'text' : 'number');
     inp.dataset.piname = p.title;
     inp.dataset.pitype = p.type;
     if (p.type === 'bool') inp.checked = values[p.title] ?? values[p.name] ?? p.def;

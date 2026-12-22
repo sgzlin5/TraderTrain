@@ -414,9 +414,10 @@ function archiveRecord(id, extra = {}) {
 test('market and tick snapshots freeze descriptors and tick reader uses snapshot pages', async () => {
   reset();
   const profile = { id: 'ES-1m', symbol: 'ES', first: 100, last: 200, priceScale: 1000, zeroVolume: false,
-    chunks: [{ year: 2020, key: 'ES/2020', bars: 1, bytes: 28, first: 100, last: 200 }],
+    chunks: [{ year: '2020', key: 'ES/2020', bars: 1, bytes: 28, first: 100, last: 200 }],
     live: { days: ['2020-01-02'], last: 200, volumeKind: 'tickCount' } };
   const snap = marketDataSnapshot(profile);
+  assert.equal(snap.chunks[0].year, 2020);
   profile.chunks[0].key = 'ES/new';
   profile.live.days.push('changed');
   assert.equal(snap.chunks[0].key, 'ES/2020');

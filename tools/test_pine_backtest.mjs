@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
-import { runInThread, toPineBars, preprocessBacktestPine, packPineBars, unpackPineBars } from '../app/src/pineCore.js';
+import { runInThread, toPineBars, preprocessBacktestPine, packPineBars, unpackPineBars, parseInputs } from '../app/src/pineCore.js';
 import { fetchStrategyRange, futuresCalendarBounds, analyze, btParity, barsInExecutionRange } from '../app/src/backtest.js';
 import { journalReconcileStrategy } from '../app/src/report.js';
 import { PropFirmTrade } from '../app/src/propFirmTrade.js';
@@ -434,6 +434,29 @@ if bar_index % 3 == 1
   const report = analyze({ bars, strategy: r.strategy, symbol: 'ES' });
   assert.equal(report.bars, 7);
   assert.equal(report.spanDays, 2);
+});
+
+test('input parser keeps literal generic defaults and skips expression-only defaults', () => {
+  const src = `//@version=5
+strategy("inputs")
+txt='1.0'
+a=input(10,"A")
+b=input(false,"B")
+c=input(close,"C")
+d=input.int(14,"D")
+e=input.string(txt,"E")
+f=input.time(timestamp("Feb 01 2021 23:59:59"),"F")`;
+  const parsed = Object.fromEntries(parseInputs(src).map(item => [item.name, item]));
+  assert.equal(parsed.a.def, 10);
+  assert.equal(parsed.a.literal, true);
+  assert.equal(parsed.b.def, false);
+  assert.equal(parsed.b.literal, true);
+  assert.equal(parsed.c.def, 'close');
+  assert.equal(parsed.c.literal, true);
+  assert.equal(parsed.d.def, 14);
+  assert.equal(parsed.e.def, '1.0');
+  assert.equal(parsed.e.literal, true);
+  assert.equal(parsed.f.literal, false);
 });
 
 test('historical barstate is confirmed even on the last bar and uses New York time', async () => {

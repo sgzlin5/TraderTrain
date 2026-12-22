@@ -56,7 +56,9 @@ export function validateMarketDataDescriptor(value) {
   for (const chunk of value.chunks) {
     if (!isObject(chunk) || (chunk.key != null && (typeof chunk.key !== 'string' || !chunk.key || chunk.key.length > 256)))
       throw new Error('回测行情分片描述无效');
-    if (chunk.year != null && !isNonNegativeSafeInteger(chunk.year)) throw new Error('回测行情分片年份无效');
+    if (chunk.year != null && !isNonNegativeSafeInteger(chunk.year) &&
+        !(typeof chunk.year === 'string' && /^(?:0|[1-9]\d*)$/.test(chunk.year) && Number.isSafeInteger(Number(chunk.year))))
+      throw new Error('回测行情分片年份无效');
     if (chunk.bars != null && !isNonNegativeSafeInteger(chunk.bars)) throw new Error('回测行情分片根数无效');
     if (chunk.bytes != null && !isNonNegativeSafeInteger(chunk.bytes)) throw new Error('回测行情分片字节数无效');
     if ((chunk.first != null && !Number.isFinite(chunk.first)) || (chunk.last != null && !Number.isFinite(chunk.last)))
@@ -88,7 +90,12 @@ export function marketDataSnapshot(profile) {
     priceScale: profile.priceScale ?? null,
     zeroVolume: profile.zeroVolume ?? null,
     chunks: (profile.chunks || []).map(chunk => {
-      const item = { year: chunk.year, key: chunk.key };
+      const item = {};
+      if (chunk.year != null) {
+        const year = Number(chunk.year);
+        item.year = Number.isSafeInteger(year) && year >= 0 ? year : chunk.year;
+      }
+      if (chunk.key != null) item.key = chunk.key;
       for (const key of ['bars', 'bytes', 'first', 'last']) {
         if (chunk[key] != null) item[key] = chunk[key];
       }
