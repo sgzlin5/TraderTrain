@@ -25,6 +25,7 @@ import { setBtTrades, btTradesOf } from './layerBus.js';
 import { download } from './session.js';
 import { placeLimitAtPrice, applyStopAtPrice, flatAtMarket, cancelAllOrders } from './trade-ui.js';
 import { escapeHtml } from './html.js';
+import { csvLine, csvRaw } from './csv.js';
 import { pfContractLabel, pfContractFor } from './propFirm.js';
 import { BT_LONG_MAX_BARS } from './longBacktest.js';
 
@@ -530,13 +531,6 @@ async function btDeleteRun(id, { force = false } = {}) {
 /* ---- CSV 导出 ---- */
 const CRLF = String.fromCharCode(13, 10);
 const BOM = String.fromCharCode(0xFEFF);
-const csvCell = (v) => {
-  const t = String(v == null ? '' : v);
-  const needQ = t.indexOf('"') >= 0 || t.indexOf(',') >= 0
-    || t.indexOf(String.fromCharCode(10)) >= 0 || t.indexOf(String.fromCharCode(13)) >= 0;
-  return needQ ? '"' + t.split('"').join('""') + '"' : t;
-};
-const csvLine = (arr) => arr.map(csvCell).join(',');
 const safeName = (s) => {
   let out = '';
   for (const ch of String(s || 'bt')) {
@@ -567,7 +561,7 @@ async function btCsvText(id) {
   L.push(csvLine(['input 参数', btInputSummary(rec.inputs) || '']));
   L.push('');
   L.push(csvLine(['指标', '值']));
-  for (const [k, label, fmt] of BT_METRIC_ROWS) L.push(csvLine([label, fmt(m[k]).replace(/^\+/, '')]));
+  for (const [k, label, fmt] of BT_METRIC_ROWS) L.push(csvLine([label, csvRaw(fmt(m[k]).replace(/^\+/, ''))]));
   L.push('');
   L.push(csvLine(['# 权益曲线（抽稀）']));
   L.push(csvLine(['i', 'equity']));

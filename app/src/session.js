@@ -1,5 +1,6 @@
 // 场次（session）+ 统计 + 截图 + 导出
 import { kvGet, kvTransaction, getBlob, listBlobKeys, blobBytes } from './db.js';
+import { csvCell } from './csv.js';
 
 const SESSIONS_KEY = 'sessions';
 const ACTIVE_KEY = 'session:active';
@@ -51,11 +52,6 @@ export function computeStats(trades, initialCapital = 100000) {
 }
 
 /* ---------------- 导出 ---------------- */
-
-const csvCell = (v) => {
-  const s = v == null ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 export function tradesToCsv(trades, unit = 'oz') {
   const head = ['序号', '方向', `数量(${unit})`, '开仓价', '平仓价', '盈亏', '平仓原因', '开仓时间(UTC)', '平仓时间(UTC)', '持仓分钟'];

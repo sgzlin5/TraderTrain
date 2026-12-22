@@ -246,9 +246,13 @@ function wireTickImport() {
     $('tickMsg').textContent = text;
     $('tickMsg').classList.toggle('warn', error);
   };
+  let renderSeq = 0;
   const render = async () => {
+    const requestedSymbol = symbol.value;
+    const seq = ++renderSeq;
     try {
-      const archives = await tickArchives(symbol.value);
+      const archives = await tickArchives(requestedSymbol);
+      if (seq !== renderSeq || symbol.value !== requestedSymbol) return;
       list.replaceChildren();
       if (!archives.length) {
         const item = document.createElement('li'); item.className = 'muted'; item.textContent = '尚未导入 Tick 行情';
@@ -260,12 +264,18 @@ function wireTickImport() {
         const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '删除';
         del.onclick = async () => {
           if (del.textContent !== '确认删除') { del.textContent = '确认删除'; return; }
-          try { await removeTickArchive(symbol.value, archive.id); await render(); await renderUsage(); }
-          catch (e) { status(`删除失败：${e.message}`, true); }
+          try {
+            const removed = await removeTickArchive(requestedSymbol, archive.id);
+            if (!removed) status('删除失败：Tick 档案不存在', true);
+            else status(`已删除 Tick 档案：${archive.name || archive.id}`);
+            await render(); await renderUsage();
+          } catch (e) { status(`删除失败：${e.message}`, true); }
         };
         li.append(desc, del); list.append(li);
       }
-    } catch (e) { status(`读取 Tick 档案失败：${e.message}`, true); }
+    } catch (e) {
+      if (seq === renderSeq && symbol.value === requestedSymbol) status(`读取 Tick 档案失败：${e.message}`, true);
+    }
   };
   symbol.onchange = render;
   button.onclick = async () => {
