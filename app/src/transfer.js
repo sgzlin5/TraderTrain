@@ -9,7 +9,7 @@ import {
 } from './db.js';
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
 import { normalizeTemplateStore } from './drawStyles.js';
-import { validateArchiveDetail, validateArchiveRecord } from './btArchive.js';
+import { BT_DETAIL_PREFIX, validateArchiveDetail, validateArchiveIndex } from './btArchive.js';
 
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
@@ -18,7 +18,7 @@ const CONFIG_BACKUP_KEY = 'transfer:config-backup';
 const SKIP_KV = new Set(['profiles', GC_PENDING_KEY, CONFIG_BACKUP_KEY]); // internal states must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
 const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace']);
-const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:', 'bt:detail:'];
+const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:', BT_DETAIL_PREFIX];
 const PROFILE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const SYMBOL_RE = /^[A-Za-z0-9._-]{0,32}$/;
 
@@ -53,11 +53,10 @@ function validateConfigValue(key, value) {
     return value;
   }
   if (key === 'bt:runs') {
-    if (!Array.isArray(value)) throw new Error('配置文件中的回测存档无效');
-    for (const record of value) validateArchiveRecord(record);
+    validateArchiveIndex(value);
     return value;
   }
-  if (key.startsWith('bt:detail:')) {
+  if (key.startsWith(BT_DETAIL_PREFIX)) {
     validateArchiveDetail(value);
     return value;
   }
@@ -152,24 +151,39 @@ export async function importConfig(file) {
     bytes += JSON.stringify(v ?? null).length;
   }
   const archives = entries.find(([key]) => key === 'bt:runs')?.[1];
+  const detailEntries = entries.filter(([key]) => key.startsWith(BT_DETAIL_PREFIX));
+  if (detailEntries.length && !archives) throw new Error('配置文件包含没有回测索引的明细');
   if (archives) {
-    const keys = new Set(entries.map(([key]) => key));
-    if (archives.some(r => r.hasDetail && !keys.has(`bt:detail:${r.id}`)))
-      throw new Error('配置文件缺少完整回测明细');
+    const records = validateArchiveIndex(archives);
+    const detailIds = new Set(detailEntries.map(([key]) => key.slice(BT_DETAIL_PREFIX.length)));
+    const byId = new Map(records.map(record => [record.id, record]));
+    for (const id of detailIds) {
+      if (!byId.has(id)) throw new Error(`配置文件中的回测明细 ${id} 没有对应索引`);
+      if (byId.get(id).hasDetail === false) throw new Error('配置文件中的回测索引与明细不一致');
+    }
+    for (const record of records) {
+      if (record.hasDetail === true && !detailIds.has(record.id))
+        throw new Error('配置文件缺少完整回测明细');
+    }
   }
   let backedUpAt = null;
   await kvTransaction(async kv => {
     const previous = {};
+    const created = [];
     for (const [k] of entries) {
       const old = await kv.get(k);
-      if (old !== undefined) previous[k] = old;
+      if (old === undefined) created.push(k);
+      else previous[k] = old;
     }
     const staleDetails = archives ? (await kv.keys()).filter(k => typeof k === 'string' &&
-      k.startsWith('bt:detail:') && !entries.some(([key]) => key === k)) : [];
-    for (const key of staleDetails) previous[key] = await kv.get(key);
+      k.startsWith(BT_DETAIL_PREFIX) && !entries.some(([key]) => key === k)) : [];
+    for (const key of staleDetails) {
+      const old = await kv.get(key);
+      if (old !== undefined) previous[key] = old;
+    }
     backedUpAt = new Date().toISOString();
     await kv.set(CONFIG_BACKUP_KEY, {
-      app: CFG_APP, type: 'config-backup', version: 1, at: backedUpAt, kv: previous
+      app: CFG_APP, type: 'config-backup', version: 1, at: backedUpAt, kv: previous, created
     });
     for (const [k, v] of entries) await kv.set(k, v);
     for (const key of staleDetails) await kv.remove(key);
@@ -181,6 +195,25 @@ export async function importConfig(file) {
 /** 最近一次配置导入前的旧配置快照（无则 null）。 */
 export async function loadConfigBackup() {
   try { return (await kvGet(CONFIG_BACKUP_KEY)) || null; } catch { return null; }
+}
+
+/** 按最近一次配置导入的备份事务性恢复旧配置（含被清理的旧回测明细）。 */
+export async function restoreConfigBackup() {
+  const backup = await kvGet(CONFIG_BACKUP_KEY);
+  if (!backup || backup.app !== CFG_APP || backup.type !== 'config-backup' ||
+      !backup.kv || typeof backup.kv !== 'object' || Array.isArray(backup.kv)) {
+    throw new Error('没有可恢复的配置备份');
+  }
+  const created = Array.isArray(backup.created)
+    ? backup.created.filter(key => typeof key === 'string' && configKeyAllowed(key)) : [];
+  await kvTransaction(async kv => {
+    for (const key of created) await kv.remove(key);
+    for (const [key, value] of Object.entries(backup.kv)) {
+      if (!configKeyAllowed(key)) continue;
+      await kv.set(key, value);
+    }
+  });
+  return { keys: Object.keys(backup.kv).length, removed: created.length, at: backup.at || null };
 }
 
 /* ------------------------------------------------ 行情 */

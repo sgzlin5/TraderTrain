@@ -16,7 +16,9 @@ import { readEditorInputs, renderInputs } from './pineUi.js';
 import { drawCurve } from './pineStrategy.js';
 import { fmtPrice } from './instruments.js';
 import { fmtTs, fmtTsShort, fmtLocalInput } from './fmt.js';
-import { BT_ARCHIVE_SCHEMA_VERSION, readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives } from './btArchive.js';
+import { BT_ARCHIVE_SCHEMA_VERSION, readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives,
+  marketDataSnapshot, tickDataSnapshot } from './btArchive.js';
+import { pineDataSymbol } from './pineCore.js';
 import { normalize, saveLayout } from './theme.js';
 import { kvGet, getProfiles } from './db.js';
 import { setBtTrades, btTradesOf } from './layerBus.js';
@@ -148,6 +150,17 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
 
   let pulse = 0;
   try {
+    // Freeze the exact market/Tick descriptors used by this run before any
+    // async fetch. The worker must never read a newer profile/tick index.
+    const profileSnapshot = marketDataSnapshot(prof);
+    const allProfiles = (await getProfiles()).map(marketDataSnapshot);
+    const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(p => p.id !== profileSnapshot.id)];
+    let tickSnapshot = null;
+    if (tick) {
+      const currentTicks = await kvGet(`ticks:${pineDataSymbol(symbol)}`) || [];
+      tickSnapshot = tickDataSnapshot(currentTicks);
+      if (!tickSnapshot.length) throw new Error('该品种没有导入真实 Tick 行情');
+    }
     // 面板上的 input 值优先；没点过「检查代码」时面板是空的 → 从源码里取 input 的默认值
     const inputs = readEditorInputs();
     if (!Object.keys(inputs).length) {
@@ -164,14 +177,15 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     let fetched, r;
     if (useLong) {
       r = await compileBacktest({ src, longRange: { startTs: spec.startTs, endTs: spec.endTs },
-        inputs, symbol, spanMs, timeframe, profileId: prof.id, pf, magnifier, tick,
+        inputs, symbol, spanMs, timeframe, profileId: profileSnapshot.id,
+        profileSnapshot, profilesSnapshot, tickSnapshot, pf, magnifier, tick,
         onPhase: (phase, p) => {
           if (phase === 'fetch') reportFetch(p);
           if (phase === 'compute') compute(p.bars);
         } });
       fetched = r.range;
     } else {
-      fetched = await fetchStrategyRange(prof, {
+      fetched = await fetchStrategyRange(profileSnapshot, {
         startTs: spec.startTs, endTs: spec.endTs, spanMs, timeframe, maxBars: BT_MAX_BARS,
         signal: controller.signal, onProgress: reportFetch
       });
@@ -183,7 +197,8 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
       }
       if (!fetched.bars.length) { btProgress(false); updateStatus('这个区间没有数据', true); return null; }
       compute(fetched.total);
-      r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol, spanMs, timeframe, profileId: prof.id, pf, magnifier, tick });
+      r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol, spanMs, timeframe,
+        profileId: profileSnapshot.id, profileSnapshot, profilesSnapshot, tickSnapshot, pf, magnifier, tick });
     }
     clearInterval(pulse); pulse = 0;
     if (!r.ok) {
@@ -212,9 +227,9 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     if (pf) Object.assign(params, { initial_capital: '50000', commission_type: 'strategy.commission.cash_per_contract',
       commission_value: String(parity.commissionValue), default_qty_type: 'strategy.fixed', currency: 'USD' });
     _bt.result = { sum, name, src, range, executionRange, symbol: prof.symbol, contractSymbol: symbol, exam: r.exam, journal: r.journal,
-      strategy: r.strategy, request: { ...spec, profileId: prof.id, micro, pf, magnifier, tick },
-      tickData: r.tickData,
-      marketData: r.marketData || [{ id: prof.id, symbol: prof.symbol, chunks: prof.chunks || [], live: prof.live || null }],
+      strategy: r.strategy, request: { ...spec, profileId: profileSnapshot.id, micro, pf, magnifier, tick },
+      tickData: r.tickData ?? (tick ? tickSnapshot : null),
+      marketData: r.marketData?.length ? r.marketData : [profileSnapshot],
       pineVersion: r.pineVersion, engineRevision: r.engineRevision,
       params, inputs: inputs || {}, repaint, parity, openRows, at: Date.now() };
     renderAlerts(r.alerts || [], name);
@@ -456,7 +471,7 @@ async function renderBtRuns() {
 
 /** 行内改名（不用 prompt：Enter 确认 / Esc 取消 / 失焦按确认处理） */
 async function btRenameRun(id) {
-  const row = document.querySelector(`#btRuns .r[data-id="${id}"]`);
+  const row = [...document.querySelectorAll('#btRuns .r')].find((el) => el.dataset.id === id);
   const cell = row?.querySelector('.nm');
   if (!cell || cell.querySelector('input')) return;
   let runs;
@@ -640,6 +655,9 @@ async function btLoadRun(id) {
     range: { ...detail?.range, from: rec.from, to: rec.to, bars: rec.bars, periodMin: rec.periodMin, spanMs: (rec.periodMin || 1) * 60000, computeMs: m.computeMs, archived: true },
     archiveId: id, hasDetail: !!detail, src: detail?.src, request: detail?.request,
     executionRange: detail?.executionRange ?? rec.executionRange ?? null,
+    hasExecutionRange: !!(detail && Object.hasOwn(detail, 'executionRange')) || Object.hasOwn(rec, 'executionRange'),
+    hasMarketSnapshot: Array.isArray(detail?.marketData),
+    hasTickSnapshot: !!(detail && Object.hasOwn(detail, 'tickData')),
     marketData: detail?.marketData, tickData: detail?.tickData, engineRevision: detail?.engineRevision, strategy: detail?.strategy, openRows: detail?.openRows || [],
     params: rec.params || {},
     inputs: rec.inputs || {},
@@ -677,22 +695,26 @@ async function btRestoreConfig() {
   $('btContract').value = request.micro ? 'micro' : 'standard';
   $('btMagnifier').checked = !!request.magnifier;
   if ($('btTick')) $('btTick').checked = !!request.tick;
-  let changed = false;
+  let changed = false, missing = false;
   try {
-    const profiles = await getProfiles();
-    changed = (result.marketData || []).some(saved => {
-      const current = profiles.find(p => p.id === saved.id);
-      return !current || JSON.stringify(saved.chunks || []) !== JSON.stringify(current.chunks || []) ||
-        JSON.stringify(saved.live || null) !== JSON.stringify(current.live || null);
-    });
-    if (result.tickData) {
-      const current = await kvGet(`ticks:${result.symbol}`) || [];
+    const profiles = (await getProfiles()).map(marketDataSnapshot);
+    missing = result.hasMarketSnapshot === false || result.hasTickSnapshot === false;
+    if (Array.isArray(result.marketData)) {
+      changed = result.marketData.some(saved => {
+        const current = profiles.find(p => p.id === saved.id);
+        return !current || JSON.stringify(saved) !== JSON.stringify(current);
+      });
+    }
+    if (result.tickData != null) {
+      const current = tickDataSnapshot(await kvGet(`ticks:${pineDataSymbol(result.contractSymbol || result.symbol)}`) || []);
       changed ||= JSON.stringify(current) !== JSON.stringify(result.tickData);
     }
   } catch { changed = true; }
   $('pinePanel').hidden = false;
   $('stratPanel').hidden = true;
-  updateStatus(changed ? '已恢复配置，原始行情分片已更新，重新运行的结果可能不同' : '已恢复策略源码、参数和回测区间', !!changed);
+  updateStatus(missing
+    ? '已恢复配置，但旧版存档缺少行情/Tick 快照，无法确认原始行情版本'
+    : changed ? '已恢复配置，原始行情分片已更新，重新运行的结果可能不同' : '已恢复策略源码、参数和回测区间', !!changed || missing);
 }
 
 function btToggleCompare(id, on) {
@@ -806,7 +828,10 @@ function renderStratPanel(result, name) {
     if (er?.endReason) bits.push(`结束 ${er.endReason}`);
     if (r.truncated) bits.push(`已按上限 ${BT_MAX_BARS.toLocaleString()} 根截断`);
     if (r.archived) bits.push('存档');
-    else if (r.totalMs != null) bits.push(`取数 ${r.fetchMs ?? '—'} ms · 计算 ${((r.computeMs ?? 0) / 1000).toFixed(1)} s`);
+    if (r.archived && wrap.hasExecutionRange === false) bits.push('旧存档缺少实际执行区间');
+    if (r.archived && wrap.hasMarketSnapshot === false) bits.push('旧存档缺少行情快照');
+    if (r.archived && wrap.hasTickSnapshot === false) bits.push('旧存档缺少 Tick 快照');
+    if (!r.archived && r.totalMs != null) bits.push(`取数 ${r.fetchMs ?? '—'} ms · 计算 ${((r.computeMs ?? 0) / 1000).toFixed(1)} s`);
   } else {
     bits.push(`${sum.bars ?? '—'} 根（图表窗口）`);
   }
@@ -840,7 +865,7 @@ function renderStratPanel(result, name) {
   const head = '<div class="r head"><span>#</span><span>方向</span><span>数量</span><span>开仓</span><span>平仓</span><span>盈亏</span></div>';
   const all = sum.rows || [];
   const body = all.slice(0, 300).map((t) => `<div class="r">
-      <span>${t.i}</span><span>${t.side}</span><span>${fmtQ(t.qty)}</span>
+      <span>${escapeHtml(t.i)}</span><span>${escapeHtml(t.side)}</span><span>${fmtQ(t.qty)}</span>
       <span>${fmtT(t.entryTime)}<br>${t.entryPrice != null ? fmtPrice(t.entryPrice, wrap.symbol || state.profile?.symbol) : '—'}</span>
       <span>${fmtT(t.exitTime)}<br>${t.exitPrice != null ? fmtPrice(t.exitPrice, wrap.symbol || state.profile?.symbol) : '—'}</span>
       <b class="${t.pnl >= 0 ? 'pos' : 'neg'}">${money(t.pnl)}</b>

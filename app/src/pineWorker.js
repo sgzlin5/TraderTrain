@@ -1,22 +1,22 @@
 // Pine 执行 Worker：PineTS 在主线程外跑，重脚本不再卡住界面
 // 协议：{ id, src, bars, inputs, symbol } → { id, ok, names, overlay, series, title, plots, strategy }
 import { runInThread, pineDataSymbol, unpackPineBars } from './pineCore.js';
-import { getProfiles } from './db.js';
 import { fetchStrategyRange, analyze, barsInExecutionRange, BT_MAX_BARS } from './backtest.js';
 import { BarSource } from './source.js';
 import { fetchLongMinuteRange } from './longBacktest.js';
 import { createTickReader } from './tickStore.js';
 
-function localMarketData(profileId) {
-  let profiles;
+export function localMarketData(profileId, profilesSnapshot) {
+  const profiles = Array.isArray(profilesSnapshot) ? profilesSnapshot : [];
   const sources = new Map();
   const used = new Map();
   const remember = p => {
-    if (p) used.set(p.id, { id: p.id, symbol: p.symbol, first: p.first, last: p.last, priceScale: p.priceScale,
+    if (!p) return;
+    used.set(p.id, { id: p.id, symbol: p.symbol, first: p.first ?? null, last: p.last ?? null,
+      priceScale: p.priceScale ?? null, zeroVolume: p.zeroVolume ?? null,
       chunks: p.chunks || [], live: p.live || null });
   };
   const load = async ({ symbol, spanMs, timeframe, limit, startTs, endTs }) => {
-    profiles ??= await getProfiles();
     const dataSymbol = pineDataSymbol(symbol);
     const profile = profiles.find(p => p.id === profileId && p.symbol === dataSymbol) ||
       profiles.find(p => p.symbol === dataSymbol);
@@ -39,22 +39,25 @@ function localMarketData(profileId) {
     if (result.truncated && !limit) throw new Error(`${dataSymbol} 的辅助行情超过回测容量，请缩短区间或增大周期`);
     return result.bars;
   };
-  load.profilesUsed = async () => {
-    profiles ??= await getProfiles();
-    remember(profiles.find(p => p.id === profileId));
+  load.profilesUsed = () => {
+    const primary = profiles.find(p => p.id === profileId);
+    if (primary) remember(primary);
     return [...used.values()];
   };
   return load;
 }
 
-self.onmessage = async (e) => {
-  const { id, src, bars, packed, longRange, inputs, symbol, spanMs, timeframe, mode, profileId, pf, magnifier, tick } = e.data || {};
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.onmessage = async (e) => {
+  const { id, src, bars, packed, longRange, inputs, symbol, spanMs, timeframe, mode, profileId, pf, magnifier, tick,
+    profileSnapshot, profilesSnapshot, tickSnapshot } = e.data || {};
   const t0 = performance.now();
   const backtest = mode === 'backtest';
   try {
+    const loadMarketData = backtest && profileId ? localMarketData(profileId, profilesSnapshot) : undefined;
     let fetched = null;
     if (backtest && longRange) {
-      const profile = (await getProfiles()).find(p => p.id === profileId);
+      const profile = profileSnapshot || (Array.isArray(profilesSnapshot)
+        ? profilesSnapshot.find(p => p.id === profileId) : null);
       if (!profile) throw new Error('原始行情档案不存在');
       fetched = await fetchLongMinuteRange(profile, { ...longRange,
         onProgress: p => self.postMessage({ id, phase: 'fetch', ...p }) });
@@ -63,8 +66,7 @@ self.onmessage = async (e) => {
     if (backtest) { try { self.postMessage({ id, phase: 'start', bars: fetched?.total }); } catch {} }
     const computeStarted = performance.now();
     const engine = backtest ? await import('../vendor/pinets.backtest.bundle.js') : await import('../vendor/pinets.min.browser.es.js');
-    const loadMarketData = backtest && profileId ? localMarketData(profileId) : undefined;
-    const ticks = backtest && tick ? await createTickReader(pineDataSymbol(symbol)) : null;
+    const ticks = backtest && tick ? await createTickReader(pineDataSymbol(symbol), tickSnapshot ?? []) : null;
     if (ticks && !ticks.archives.length) throw new Error('该品种没有导入真实 Tick 行情');
     const out = await runInThread(engine.PineTS, src, fetched?.bars || (packed ? unpackPineBars(packed) : bars), inputs, symbol, spanMs, {
       loadMarketData, timeframe, loadTicks: ticks?.read,

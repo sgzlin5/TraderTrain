@@ -1,6 +1,7 @@
 import { getBlob, kvGet, kvTransaction } from './db.js';
 import { detectDelimiter, parseTs } from './csvparse.js';
 import { pfSymbolSupported } from './propFirm.js';
+import { validateTickDataDescriptor } from './btArchive.js';
 
 const PAGE = 65_536;
 const PREFIX = 'ticks:';
@@ -95,8 +96,13 @@ export async function removeTickArchive(symbol, id) {
   }, { withBlobs: true });
 }
 
-export async function createTickReader(symbol) {
-  const archives = await tickArchives(symbol);
+export async function createTickReader(symbol, snapshot = null) {
+  // A backtest passes a frozen descriptor/page-key snapshot from the main
+  // thread. Never re-read the live ticks:<symbol> index in that case.
+  const archives = snapshot == null ? await tickArchives(symbol) : snapshot.map(record => {
+    validateTickDataDescriptor(record);
+    return record;
+  });
   const pages = archives.flatMap(r => r.pages);
   const cache = new Map();
   let cursor = 0;
@@ -111,7 +117,7 @@ export async function createTickReader(symbol) {
         let data = cache.get(p.key);
         if (!data) {
           const raw = await getBlob(p.key);
-          if (!raw) throw new Error('Tick 档案分片丢失');
+          if (!raw) throw new Error(`Tick 档案分片丢失：${p.key}`);
           data = new Float64Array(raw);
           cache.set(p.key, data);
           if (cache.size > 4) cache.delete(cache.keys().next().value);

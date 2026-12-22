@@ -2,15 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseCsv, parseHeader } from '../app/src/csvparse.js';
 import * as db from '../app/src/db.js';
-import { importData, exportData, peekData } from '../app/src/transfer.js';
+import { importData, exportData, peekData, importConfig, loadConfigBackup, restoreConfigBackup } from '../app/src/transfer.js';
 import { importCsvSources, appendCsvSources } from '../app/src/ingest.js';
 import { decode, encode } from '../app/src/record.js';
 import { BarSource } from '../app/src/source.js';
+import { readBtArchive, readBtArchives, marketDataSnapshot, tickDataSnapshot, BT_KV } from '../app/src/btArchive.js';
+import { createTickReader } from '../app/src/tickStore.js';
+import { localMarketData } from '../app/src/pineWorker.js';
 
 // Isolated, in-memory IndexedDB subset: never opens the user's browser profile.
 const stores = { chunks: new Map(), kv: new Map(), live: new Map(), blobs: new Map() };
 let failProfileCommit = false;
 let failGc = false;
+let failKvKey = null;
 const fakeDB = {
   objectStoreNames: { contains: name => name in stores },
   transaction(name) {
@@ -18,6 +22,17 @@ const fakeDB = {
       if (failGc) { failGc = false; throw new Error('injected cleanup interruption'); }
       assert.deepEqual(name, ['kv', 'chunks']);
     }
+    const storeNames = Array.isArray(name) ? name : [name];
+    const snapshots = new Map(storeNames.map(store => [store, new Map(stores[store])]));
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      for (const [store, snapshot] of snapshots) {
+        stores[store].clear();
+        for (const [key, value] of snapshot) stores[store].set(key, value);
+      }
+    };
     const state = stores[Array.isArray(name) ? 'chunks' : name];
     let pending = 0;
     const tx = { error: null, objectStore(storeName) {
@@ -34,6 +49,10 @@ const fakeDB = {
                 failProfileCommit = false;
                 throw new Error('injected profile commit failure');
               }
+              if (name === 'kv' && failKvKey && key === failKvKey) {
+                failKvKey = null;
+                throw new Error('injected kv write failure');
+              }
               selected.set(key, structuredClone(value));
             }
             if (method === 'delete') selected.delete(key);
@@ -41,6 +60,7 @@ const fakeDB = {
             if (--pending === 0) globalThis.queueMicrotask(() => tx.oncomplete?.());
           } catch (e) {
             r.error = e; tx.error = e;
+            restore();
             r.onerror?.();
             globalThis.queueMicrotask(() => tx.onabort?.());
           }
@@ -60,7 +80,7 @@ globalThis.indexedDB = { open() {
   globalThis.queueMicrotask(() => r.onsuccess?.());
   return r;
 } };
-function reset() { for (const s of Object.values(stores)) s.clear(); failProfileCommit = false; failGc = false; }
+function reset() { for (const s of Object.values(stores)) s.clear(); failProfileCommit = false; failGc = false; failKvKey = null; }
 const buf = (...bytes) => new Uint8Array(bytes).buffer;
 async function pack(profiles, chunks) {
   const header = { app: 'TraderTrain', type: 'data', version: 2,
@@ -372,4 +392,150 @@ test('concurrent imports cannot collect another import’s unpublished chunks', 
   assert.equal(early, 'pending', 'second import must wait until the first publishes and cleans up');
   const profile = await db.getProfile('A');
   for (const ch of profile.chunks) assert.ok(await db.getChunk(ch.key), `missing ${ch.year}`);
+});
+
+
+function configFile(kv) {
+  const text = JSON.stringify({ app: 'TraderTrain', type: 'config', version: 1, kv });
+  return { text: async () => text };
+}
+function tradeRow(overrides = {}) {
+  return { i: 1, side: '\u591a', qty: 1, entryTime: 1700000000000, entryPrice: 100,
+    exitTime: 1700000060000, exitPrice: 101, pnl: 1, commission: 0, entryCommission: 0,
+    bars: 1, id: 'L', exitId: 'X', ...overrides };
+}
+function archiveDetail(rows = [tradeRow()], extra = {}) {
+  return { schemaVersion: 2, src: 'strategy("s")', summary: { rows }, ...extra };
+}
+function archiveRecord(id, extra = {}) {
+  return { id, schemaVersion: 2, name: '\u7b56\u7565', symbol: 'ES', hasDetail: true, ...extra };
+}
+
+test('market and tick snapshots freeze descriptors and tick reader uses snapshot pages', async () => {
+  reset();
+  const profile = { id: 'ES-1m', symbol: 'ES', first: 100, last: 200, priceScale: 1000, zeroVolume: false,
+    chunks: [{ year: 2020, key: 'ES/2020', bars: 1, bytes: 28, first: 100, last: 200 }],
+    live: { days: ['2020-01-02'], last: 200, volumeKind: 'tickCount' } };
+  const snap = marketDataSnapshot(profile);
+  profile.chunks[0].key = 'ES/new';
+  profile.live.days.push('changed');
+  assert.equal(snap.chunks[0].key, 'ES/2020');
+  assert.equal(snap.live.days.length, 1);
+  assert.equal(snap.first, 100);
+  assert.equal(snap.priceScale, 1000);
+  assert.equal(snap.zeroVolume, false);
+  const data = new Float64Array([1000, 100, 2000, 101]);
+  stores.blobs.set('ticks:ES:old:0', data.buffer);
+  const snapshot = tickDataSnapshot([{ id: 'old', name: 'old.csv', first: 1000, last: 2000, count: 2,
+    pages: [{ key: 'ticks:ES:old:0', first: 1000, last: 2000, count: 2 }] }]);
+  await db.kvSet('ticks:ES', [{ id: 'new', name: 'new.csv', first: 1000, last: 2000, count: 2,
+    pages: [{ key: 'ticks:ES:new:0', first: 1000, last: 2000, count: 2 }] }]);
+  const reader = await createTickReader('ES', snapshot);
+  assert.equal(reader.archives[0].id, 'old');
+  assert.deepEqual(await reader.read(1000, 3000),
+    [{ timestamp: 1000, price: 100 }, { timestamp: 2000, price: 101 }]);
+  stores.blobs.delete('ticks:ES:old:0');
+  const broken = await createTickReader('ES', snapshot);
+  await assert.rejects(broken.read(1000, 3000), /Tick/);
+  await assert.rejects(createTickReader('ES', [{ id: 'bad', first: 1, last: 0, count: 0, pages: [] }]), /Tick/);
+});
+
+test('config import validates archive pairing, duplicate ids, and trade row fields atomically', async () => {
+  reset();
+  const goodRecord = archiveRecord('bt-1', { name: '\u7b56\u7565<&>', metrics: { trades: 1, net: 1 } });
+  const goodDetail = archiveDetail([tradeRow({ side: '\u591a', id: '=1+1' })], {
+    executionRange: null,
+    marketData: [marketDataSnapshot({ id: 'ES-1m', symbol: 'ES', first: 1, last: 2,
+      priceScale: 1000, zeroVolume: false, chunks: [{ year: 2020, key: 'ES/2020' }], live: null })]
+  });
+  await importConfig(configFile({ [BT_KV]: [goodRecord], 'bt:detail:bt-1': goodDetail }));
+  assert.deepEqual(await db.kvGet(BT_KV), [goodRecord]);
+  assert.equal((await readBtArchive('bt-1')).detail.summary.rows[0].id, '=1+1');
+  const before = stores.kv.get(BT_KV);
+  const cases = [
+    { [BT_KV]: [archiveRecord('a'), archiveRecord('a')], 'bt:detail:a': archiveDetail() },
+    { 'bt:detail:a': archiveDetail() },
+    { [BT_KV]: [archiveRecord('a', { hasDetail: true })] },
+    { [BT_KV]: [archiveRecord('a', { hasDetail: true })], 'bt:detail:b': archiveDetail() },
+    { [BT_KV]: [archiveRecord('a', { hasDetail: false })], 'bt:detail:a': archiveDetail() },
+    { [BT_KV]: [archiveRecord('a')], 'bt:detail:a': archiveDetail([tradeRow({ side: '<img src=x onerror=alert(1)>' })]) },
+    { [BT_KV]: [archiveRecord('a')], 'bt:detail:a': archiveDetail([tradeRow({ i: '<img>' })]) },
+    { [BT_KV]: [archiveRecord('a')], 'bt:detail:a': archiveDetail([tradeRow({ pnl: '1' })]) },
+    { [BT_KV]: [archiveRecord('a')], 'bt:detail:a': archiveDetail([tradeRow({ entryTime: '2020-01-01' })]) }
+  ];
+  for (const kv of cases) await assert.rejects(importConfig(configFile(kv)));
+  assert.deepEqual(stores.kv.get(BT_KV), before);
+  assert.deepEqual(await db.kvGet('bt:detail:bt-1'), goodDetail);
+  await importConfig(configFile({ [BT_KV]: [{ id: 'legacy', name: 'old', schemaVersion: 1, hasDetail: false }] }));
+  assert.equal((await readBtArchive('legacy')).detail, null);
+});
+
+test('archive config import backs up and restores cleaned details and rolls back on write failure', async () => {
+  reset();
+  const oldRecord = archiveRecord('old', { name: 'old' });
+  const oldDetail = archiveDetail([tradeRow({ id: 'old' })]);
+  const newRecord = archiveRecord('new', { name: 'new' });
+  const newDetail = archiveDetail([tradeRow({ id: 'new' })]);
+  await db.kvSet(BT_KV, [oldRecord]);
+  await db.kvSet('bt:detail:old', oldDetail);
+  await importConfig(configFile({ [BT_KV]: [newRecord], 'bt:detail:new': newDetail }));
+  assert.deepEqual(await db.kvGet(BT_KV), [newRecord]);
+  assert.equal(await db.kvGet('bt:detail:old'), undefined);
+  assert.ok(await db.kvGet('bt:detail:new'));
+  const backup = await loadConfigBackup();
+  assert.equal(backup.kv[BT_KV][0].id, 'old');
+  assert.equal(backup.kv['bt:detail:old'].summary.rows[0].id, 'old');
+  await restoreConfigBackup();
+  assert.equal((await db.kvGet(BT_KV))[0].id, 'old');
+  assert.equal((await db.kvGet('bt:detail:old')).summary.rows[0].id, 'old');
+  assert.equal(await db.kvGet('bt:detail:new'), undefined);
+  const beforeIndex = await db.kvGet(BT_KV);
+  const beforeDetail = await db.kvGet('bt:detail:old');
+  const beforeBackup = await loadConfigBackup();
+  failKvKey = BT_KV;
+  await assert.rejects(importConfig(configFile({
+    'bt:detail:third': archiveDetail([tradeRow({ id: 'third' })]),
+    [BT_KV]: [archiveRecord('third')]
+  })));
+  assert.deepEqual(await db.kvGet(BT_KV), beforeIndex);
+  assert.deepEqual(await db.kvGet('bt:detail:old'), beforeDetail);
+  assert.equal(await db.kvGet('bt:detail:third'), undefined);
+  assert.deepEqual(await loadConfigBackup(), beforeBackup);
+});
+
+test('archive reads reject malformed details and duplicate index ids', async () => {
+  reset();
+  await db.kvSet(BT_KV, [archiveRecord('bad')]);
+  await db.kvSet('bt:detail:bad', archiveDetail([tradeRow({ side: '<img src=x onerror=alert(1)>' })]));
+  await assert.rejects(readBtArchive('bad'));
+  await db.kvSet('bt:detail:bad', archiveDetail([tradeRow({ id: 'safe<&>' })]));
+  assert.equal((await readBtArchive('bad')).detail.summary.rows[0].id, 'safe<&>');
+  await db.kvSet(BT_KV, [archiveRecord('dup'), archiveRecord('dup')]);
+  await assert.rejects(readBtArchives());
+});
+
+
+test('worker auxiliary market loader reads only the frozen profile snapshot', async () => {
+  reset();
+  const t0 = 1700000000000;
+  const bars = [
+    { timestamp: t0, open: 100, high: 101, low: 99, close: 100, volume: 1 },
+    { timestamp: t0 + 60000, open: 100, high: 102, low: 100, close: 101, volume: 1 },
+    { timestamp: t0 + 120000, open: 101, high: 103, low: 101, close: 102, volume: 1 }
+  ];
+  const newer = bars.map(b => ({ ...b, close: b.close + 50 }));
+  const oldKey = 'ES@old/2020', newKey = 'ES@new/2020';
+  await db.putChunk(oldKey, encode(bars));
+  await db.putChunk(newKey, encode(newer));
+  await db.saveProfile({ id: 'ES-1m', symbol: 'ES', first: t0, last: t0 + 120000, priceScale: 1000,
+    zeroVolume: false, chunks: [{ year: 2020, key: newKey, first: t0, last: t0 + 120000, bars: 3 }], live: null });
+  const snapshot = marketDataSnapshot({ id: 'ES-1m', symbol: 'ES', first: t0, last: t0 + 120000,
+    priceScale: 1000, zeroVolume: false, chunks: [{ year: 2020, key: oldKey, first: t0, last: t0 + 120000, bars: 3 }], live: null });
+  const load = localMarketData('ES-1m', [snapshot]);
+  const rows = await load({ symbol: 'ES', spanMs: 60000, timeframe: '1', startTs: t0, endTs: t0 + 180000 });
+  assert.deepEqual(rows.map(b => b.close), [100, 101, 102]);
+  assert.equal(load.profilesUsed()[0].chunks[0].key, oldKey);
+  await db.delChunk(oldKey);
+  const broken = localMarketData('ES-1m', [snapshot]);
+  await assert.rejects(broken({ symbol: 'ES', spanMs: 60000, timeframe: '1', startTs: t0, endTs: t0 + 180000 }));
 });

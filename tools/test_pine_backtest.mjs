@@ -281,15 +281,18 @@ test('archive detail, rename, deletion, retention and failed transactions preser
       remove: async k => next.delete(k), keys: async () => [...next.keys()] });
     data = next; return result;
   };
-  for (let i = 0; i < 32; i++) await saveBtArchive({ id: String(i), name: 'old' }, { src: 'strategy("a")', rows: [i] }, transact);
+  const detailFor = i => ({ src: 'strategy("a")', summary: { rows: [{ i: 1, side: '多', qty: 1,
+    entryTime: origin, entryPrice: 100, exitTime: origin + MIN, exitPrice: 101, pnl: 1,
+    commission: 0, entryCommission: 0, bars: 1, id: `t${i}`, exitId: 'X' }] } });
+  for (let i = 0; i < 32; i++) await saveBtArchive({ id: String(i), name: 'old' }, detailFor(i), transact);
   assert.equal(data.get(BT_KV).length, 30);
   assert.equal(await readBtArchive('0', transact), null);
   assert.equal(data.has('bt:detail:0'), false);
   await renameBtArchive('31', 'renamed', transact);
   const loaded = await readBtArchive('31', transact);
   assert.equal(loaded.record.name, 'renamed');
-  assert.deepEqual(loaded.detail.rows, [31]);
-  await assert.rejects(saveBtArchive({ id: 'failed' }, {}, async () => { throw new Error('quota'); }), /quota/);
+  assert.equal(loaded.detail.summary.rows[0].id, 't31');
+  await assert.rejects(saveBtArchive({ id: 'failed' }, detailFor('failed'), async () => { throw new Error('quota'); }), /quota/);
   assert.equal(await readBtArchive('failed', transact), null);
   assert.equal(await deleteBtArchive('31', transact), 29);
   assert.equal(data.has('bt:detail:31'), false);

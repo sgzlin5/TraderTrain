@@ -257,7 +257,9 @@ export function cancelBacktest() {
 export function backtestBusy() { return _btPending.size > 0; }
 
 /** 只跑策略（回测）：返回 {ok, strategy, ms, bars} */
-export async function compileBacktest({ src, bars, longRange, inputs = null, symbol = null, spanMs, timeframe, profileId, pf = false, magnifier = false, tick = false, timeoutMs = longRange ? 60 * 60_000 : BT_TIMEOUT_MS, onPhase } = {}) {
+export async function compileBacktest({ src, bars, longRange, inputs = null, symbol = null, spanMs, timeframe, profileId,
+  profileSnapshot = null, profilesSnapshot = null, tickSnapshot = null,
+  pf = false, magnifier = false, tick = false, timeoutMs = longRange ? 60 * 60_000 : BT_TIMEOUT_MS, onPhase } = {}) {
   if (!longRange && (!bars || !bars.length)) return { ok: false, error: '没有数据' };
   const pre = preprocessBacktestPine(src);
   const packed = longRange ? null : packPineBars(bars, spanMs);
@@ -282,7 +284,8 @@ export async function compileBacktest({ src, bars, longRange, inputs = null, sym
     }, timeoutMs);
     _btPending.set(id, { resolve, timer, onPhase });
     try {
-      w.postMessage({ id, mode: 'backtest', src: pre, packed, longRange, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym, spanMs, timeframe, profileId, pf, magnifier, tick }, packed ? [packed.buffer] : []);
+      w.postMessage({ id, mode: 'backtest', src: pre, packed, longRange, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym, spanMs, timeframe, profileId,
+        profileSnapshot, profilesSnapshot, tickSnapshot, pf, magnifier, tick }, packed ? [packed.buffer] : []);
     } catch (e) {
       clearTimeout(timer);
       _btPending.delete(id);

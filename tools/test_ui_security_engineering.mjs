@@ -50,6 +50,32 @@ test('archive list, symbol option, and editable detail encode stored fields', as
   assert.ok(detail.innerHTML.includes('&lt;img'), detail.innerHTML);
 });
 
+test('backtest panel renders trade fields and monthly labels as escaped text', async () => {
+  const els = {};
+  for (const id of ['stratStats', 'stratTrades', 'stratMeta', 'stratMonthly', 'stratTradeHint', 'stratCurve', 'btCompare']) {
+    els[id] = { innerHTML: '', textContent: '', hidden: false, clientWidth: 400, clientHeight: 200, getContext: () => ({}) };
+  }
+  globalThis.document = { getElementById: id => els[id] || null };
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    const { initBtUi, renderStratPanel } = await import('../app/src/btUi.js');
+    initBtUi({ state: { profile: { symbol: 'ES' } }, $: id => els[id] || null });
+    renderStratPanel({ name: payload, symbol: 'ES', range: { from: 1, to: 2, bars: 1, periodMin: 1 },
+      sum: { trades: 1, net: 1, winRate: 1, pf: 1, maxDD: 0, maxDDPct: 0, sharpe: 0, buyHold: 0, fees: 0, expectancy: 1, bars: 1,
+        rows: [{ i: payload, side: payload, qty: 1, entryTime: 1, entryPrice: 100, exitTime: 2, exitPrice: 101, pnl: 1 }],
+        monthly: [{ ym: payload, pnl: 1 }], curve: [1, 2] } });
+    assert.ok(!els.stratTrades.innerHTML.includes(payload));
+    assert.ok(els.stratTrades.innerHTML.includes('&lt;img'));
+    assert.ok(!els.stratMonthly.innerHTML.includes(payload));
+    assert.ok(els.stratMonthly.innerHTML.includes('&lt;img'));
+  } finally {
+    delete globalThis.document;
+    delete globalThis.window;
+    delete globalThis.requestAnimationFrame;
+  }
+});
+
 test('stored session report keeps name, note and trade reason as text', async t => {
   const host = { innerHTML: '', querySelectorAll: () => [] };
   globalThis.document = { getElementById: () => host, body: { classList: { add() {} } } };
