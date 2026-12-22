@@ -78,6 +78,7 @@ test('strategy panel is separate from the indicator panel and receives setup con
   const setupHtml = read('app/strategy.html');
   assert.match(setupHtml, /id="stratEditorOverlay"/);
   assert.match(read('app/src/strategySetupUi.js'), /dbStrategyEdit/);
+  assert.doesNotMatch(read('app/src/strategySetupUi.js'), /dbStrategySample/);
   assert.match(read('app/src/strategySetupUi.js'), /dbStrategyCardName/);
   assert.match(read('app/src/strategySetupUi.js'), /createStrategyEditor/);
   assert.match(read('app/src/main.js'), /strategyLaunchRequested/);

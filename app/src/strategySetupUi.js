@@ -28,7 +28,6 @@ export function mountStrategySetup(root) {
         <div><strong>策略源码</strong><small>需包含 strategy()，支持 v5/v6</small></div>
         <div class="db-strategy-source-actions">
           <button id="dbStrategyEdit" class="db-strategy-link primary" type="button">编辑代码</button>
-          <button id="dbStrategySample" class="db-strategy-link" type="button">填入示例</button>
         </div>
       </div>
       <div class="db-strategy-summary">
@@ -277,11 +276,6 @@ export function mountStrategySetup(root) {
   nameEl.addEventListener('input', renderStrategyCard);
   $('dbStrategyEdit').addEventListener('click', () => {
     editor?.open({ name: nameEl.value.trim(), src: srcEl.value });
-  });
-  $('dbStrategySample').addEventListener('click', () => {
-    editor?.open({ name: nameEl.value.trim(), src: srcEl.value });
-    editor?.sample();
-    say('');
   });
 
   form.addEventListener('submit', event => {
