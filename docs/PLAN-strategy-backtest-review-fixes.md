@@ -14,20 +14,20 @@
 
 | 编号 | 优先级 | 修订任务 | 主要涉及模块 | 状态 |
 |---|---|---|---|---|
-| BT-01 | P1 | 修复 PF 强制止损校验 | `pineBacktestBroker.js`、Pine 撮合补丁 | 待修订 |
-| BT-02 | P1 | 修复分批止损触发错误爆仓 | `pineBacktestBroker.js`、`propFirm.js` | 待修订 |
-| BT-03 | P1 | 统一手动 PF 和策略 PF 分钟撮合规则 | `trade.js`、`propFirmTrade.js`、Pine 撮合补丁 | 待修订 |
-| BT-04 | P1 | 修复跨周期行情缺失值与末尾对齐 | `pineCore.js`、Pine 请求补丁 | 待修订 |
-| BT-05 | P1 | 修复自定义函数中的嵌套行情请求 | `build_pinets_backtest.mjs`、`pineCore.js` | 待修订 |
-| BT-06 | P1 | 修复 PF 终止后继续累计统计 | `pineBacktestBroker.js`、`pineWorker.js`、`backtest.js`、`btUi.js` | 待修订 |
-| BT-07 | P1 | 修复 Tick 收盘成交时间 | `build_pinets_backtest.mjs`、`pineBacktestBroker.js` | 待修订 |
-| BT-08 | P2 | 优化长区间 PF 日账本计算 | `propFirm.js`、`pineBacktestBroker.js` | 待修订 |
-| BT-09 | P1 | 固化回测行情版本及来源 | `pineWorker.js`、`btUi.js`、行情存储模块 | 待修订 |
-| BT-10 | P1 | 修复导入回测明细的 XSS 漏洞 | `transfer.js`、`btUi.js` | 待修订 |
-| BT-11 | P2 | 降低长区间元组行情请求内存 | `pineHistoryBuffer.js`、Pine 请求补丁 | 待修订 |
-| BT-12 | P2 | 修复存档索引与明细完整性 | `btArchive.js`、`transfer.js` | 待修订 |
-| BT-13 | P2 | 修复 Tick 档案切换竞争 | `dataUi.js` | 待修订 |
-| BT-14 | P2 | 防止 CSV 公式注入 | `btUi.js` | 待修订 |
+| BT-01 | P1 | 修复 PF 强制止损校验 | `pineBacktestBroker.js`、Pine 撮合补丁 | 已完成 |
+| BT-02 | P1 | 修复分批止损触发错误爆仓 | `pineBacktestBroker.js`、`propFirm.js` | 已完成 |
+| BT-03 | P1 | 统一手动 PF 和策略 PF 分钟撮合规则 | `trade.js`、`propFirmTrade.js`、Pine 撮合补丁 | 已完成 |
+| BT-04 | P1 | 修复跨周期行情缺失值与末尾对齐 | `pineCore.js`、Pine 请求补丁 | 已完成 |
+| BT-05 | P1 | 修复自定义函数中的嵌套行情请求 | `build_pinets_backtest.mjs`、`pineCore.js` | 已完成 |
+| BT-06 | P1 | 修复 PF 终止后继续累计统计 | `pineBacktestBroker.js`、`pineWorker.js`、`backtest.js`、`btUi.js` | 已完成 |
+| BT-07 | P1 | 修复 Tick 收盘成交时间 | `build_pinets_backtest.mjs`、`pineBacktestBroker.js` | 已完成 |
+| BT-08 | P2 | 优化长区间 PF 日账本计算 | `propFirm.js`、`pineBacktestBroker.js` | 已完成 |
+| BT-09 | P1 | 固化回测行情版本及来源 | `pineWorker.js`、`btUi.js`、行情存储模块 | 已完成 |
+| BT-10 | P1 | 修复导入回测明细的 XSS 漏洞 | `transfer.js`、`btUi.js` | 已完成 |
+| BT-11 | P2 | 降低长区间元组行情请求内存 | `pineHistoryBuffer.js`、Pine 请求补丁 | 已完成 |
+| BT-12 | P2 | 修复存档索引与明细完整性 | `btArchive.js`、`transfer.js` | 已完成 |
+| BT-13 | P2 | 修复 Tick 档案切换竞争 | `dataUi.js` | 已完成 |
+| BT-14 | P2 | 防止 CSV 公式注入 | `btUi.js` | 已完成 |
 
 ## 3. P1 修订任务
 
@@ -503,3 +503,43 @@ npm run lint
 | 本地 ES 完整 1m 多周期元组策略 | 待建立基线 | 待测 | 待验证 | 使用固定策略源码与固定数据版本 |
 
 本计划依据代码评审及独立合成行情复现编制。BT-09、BT-10、BT-12、BT-13、BT-14 的潜在缺陷路径已通过代码检查定位，仍需开发人员补齐对应的端到端回归用例。
+
+## 8. 实施完成记录（2026-12-22）
+
+### 8.1 修订状态
+
+| 编号 | 状态 | 主要实现 | 验证证据 |
+|---|---|---|---|
+| BT-01 | 已完成 | 公共 `pfRules.allocateExitOrders` 接入挂单、开仓和持仓保护校验 | `tools/test_pf_rules.mjs`、`tools/test_pine_backtest.mjs` 中 PF 保护/顺序用例 |
+| BT-02 | 已完成 | 分批止损按路径事件执行，`planPfBar` 统一手动与策略风险路径 | `tools/test_pf_rules.mjs`、`tools/test_prop_firm_trade.mjs`、`tools/test_pine_backtest.mjs` |
+| BT-03 | 已完成 | 手动/策略共用 `planPfBar`，Pine 补丁保守模式同根先止损、去重开盘 open 点 | `tools/test_pf_rules.mjs`、`tools/test_prop_firm_trade.mjs`、`tools/test_pine_backtest.mjs` |
+| BT-04 | 已完成 | `findSecContextIdx` 尾部/缺口延续、Provider 空结果/无完整 K 线明确失败、`gaps_on` 首值对齐 | `tools/test_pine_backtest.mjs` 跨周期、尾部、缺口、空数据、周月用例 |
+| BT-05 | 已完成 | 请求上下文使用完整表达式身份；函数切片保留返回值；嵌套函数回退完整脚本；覆盖三级嵌套/条件/中间变量/元组 | `tools/test_pine_backtest.mjs` 自定义函数嵌套、三级嵌套、条件、元组用例 |
+| BT-06 | 已完成 | PF 终止后停止状态/交易日更新，记录实际 `execution`，统计按实际执行区间截取并写入 `executionRange` | `tools/test_pine_backtest.mjs` PF 多日达标及执行区间用例 |
+| BT-07 | 已完成 | Broker 提供 Tick 末笔时间，`processOrdersOnClose`/成交/`afterFill`/`afterClose` 统一时间源 | `tools/test_pine_backtest.mjs` Tick 收盘成交时间与顺序用例 |
+| BT-08 | 已完成 | `pfExamResult` 使用 WeakMap 缓存已结算最高单日盈利，通过访问器/原型代理检测直接修改、替换、复制与恢复；Broker 在余额/状态未变时跳过重复目标检查 | `tools/test_prop_firm.mjs` 等价性、失效、5,000 日 10,000 次微基准 |
+| BT-09 | 已完成 | 主线程固化主/辅助行情与 Tick 快照传入 Worker，Worker 不再读取实时档案/Tick 索引；恢复配置比较完整快照 | `tools/test_transfer_integrity.mjs` 快照冻结、Tick 分片缺失失败、Worker 辅助行情快照用例 |
+| BT-10 | 已完成 | 统一校验索引/详情/统计/逐笔字段；动态字段 HTML 转义；读取旧/损坏存档同样校验 | `tools/test_transfer_integrity.mjs` 非法字段与损坏读取、`tools/test_ui_security_engineering.mjs` 渲染转义用例 |
+| BT-11 | 已完成 | `captureHistory` 数值/布尔/NA 元组分页紧凑存储，复杂值有界 extras，保留页面边界和顺序 | `tools/test_pine_backtest.mjs` 元组捕获与紧凑回测对应用例；内存微基准见 8.2 |
+| BT-12 | 已完成 | 导入校验索引唯一性/明细配对/孤立明细/`hasDetail`；清理旧详情纳入备份，新增 `restoreConfigBackup()` 事务恢复 | `tools/test_transfer_integrity.mjs` 配对、重复 ID、备份恢复、事务失败回滚用例 |
+| BT-13 | 已完成 | Tick 列表渲染增加代次/品种校验，丢弃过期响应；删除绑定行品种与档案 ID 并刷新当前列表 | `tools/test_stage5_ui.mjs` 延迟切换与跨品种删除用例 |
+| BT-14 | 已完成 | 新增共享 `app/src/csv.js`，文本字段公式中和、真实数值保持数值；覆盖 `btUi.js` 与 `session.js tradesToCsv()` | `tools/test_stage5_ui.mjs` 公式注入、数值、引号/逗号/换行用例 |
+
+### 8.2 性能与验证记录
+
+- 环境：Windows / Node v24.16.0；微基准使用 `--expose-gc`。
+- BT-08：5,000 日账本，修订前全量扫描 10,000 次约 7.5 s（本机实测）；修订后缓存命中 10,000 次约 8 ms；与全量参考实现逐项结果一致。
+- BT-11：100 万条四元素元组，修订前模拟 extras 增量 JS 堆约 118.4 MiB；修订后增量 JS 堆约 0.6 MiB、ArrayBuffer 约 40.9 MiB、耗时约 104 ms；抽样取值和页面边界一致。
+- 最终回归：
+  - `npm run build:pine-backtest` 通过，bundle 与源码 revision 一致。
+  - `npm run test:pine-backtest`：41/41 通过。
+  - `node --test tools/test_pf_rules.mjs tools/test_prop_firm.mjs tools/test_prop_firm_trade.mjs tools/test_prop_firm_store_rules.mjs tools/test_trade_orders.mjs tools/test_trade_correctness.mjs tools/test_transfer_integrity.mjs tools/test_stage5_ui.mjs tools/test_ui_security_engineering.mjs`：114/114 通过。
+  - `node tools/check_refs.mjs`：REFS OK（169 files）。
+  - `npm run test:unit`：全部通过。
+  - `npm run lint`：0 error，41 warning（与基线一致）。
+
+### 8.3 数据依赖待补验
+
+- 本地完整 ES 1m 档案全区间真实性能回测未在当前工作区执行；相关代码路径已通过合成行情与紧凑长区间回归验证。
+- 真实 Tick CSV 端到端导入/撮合/存档/恢复/导出待提供真实数据后补验；当前已用合成 Tick 夹具覆盖 Tick 顺序、末笔收盘时间、快照固化与分片缺失失败。
+- 旧版存档兼容、异常导入、事务回滚与安全渲染已用构造样本覆盖；旧存档在界面标明实际执行区间/行情/Tick 快照缺失。
