@@ -19,6 +19,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
   let lastPoint = null;
   let beforePosition = 0;
   let lastExecutionBar = null;
+  let lastTickTime = null;
   let minuteStart = null, minuteOpen = null;
 
   const balance = context => money(context.strategy.initial_capital + context.strategy.netprofit);
@@ -145,12 +146,14 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
         throw new Error(`Tick 行情缺失或与 1m OHLC 不一致：${new Date(minute.openTime).toISOString()}`);
     }
     if (i !== points.length) throw new Error('Tick 行情包含 1m 档案中不存在的交易时段');
+    if (points.length) lastTickTime = points[points.length - 1].openTime;
     return points;
   }
 
   return {
     exam,
     clipToFloor,
+    closeTime(defaultClose) { return loadTicks && lastTickTime != null ? lastTickTime : defaultClose; },
     conservative: !!exam && !loadTicks,
     deferProfit(order, price, time) {
       return exam && !loadTicks && order.type !== 'market' && time === minuteStart &&
@@ -233,6 +236,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       return false;
     },
     beforePoint(context, point, api) {
+      if (loadTicks) lastTickTime = point.time;
       if (!exam) return point.to;
       if (exam.status !== 'active') return point.to;
       const barKey = context.idx ?? point.time;

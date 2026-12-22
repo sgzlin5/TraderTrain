@@ -55,7 +55,7 @@ patch(runtime, '    public data: any = [];', `    public data: any = [];
     private traderTrainRequestName?: string;
     private traderTrainRequestAncestors: string[] = [];
     public setTraderTrainRequestContext(parent: any, expressionName: string) {
-        const key = expressionName.match(/p\\d+$/)?.[0] ?? expressionName;
+        const key = String(expressionName ?? '').trim();
         if (!key) throw new Error('Pine request context is missing its expression identity');
         const ancestors = parent.traderTrainRequestAncestors ?? [];
         if (ancestors.includes(key) || ancestors.length >= 12) throw new Error('Pine request context recursion limit');
@@ -66,7 +66,8 @@ patch(runtime, '    public data: any = [];', `    public data: any = [];
 patch(runtime, '        context.importResolver = this._importResolver;', `        context.importResolver = this._importResolver;
         (context as any).traderTrainBroker = isSecondary ? undefined : this.traderTrainBroker;
         (context as any).traderTrainRequestTarget = this.traderTrainRequestTarget;
-        (context as any).traderTrainRequestAncestors = this.traderTrainRequestAncestors;`);
+        (context as any).traderTrainRequestAncestors = this.traderTrainRequestAncestors;
+        (context as any).traderTrainRequestTargetDone = undefined;`);
 
 // A full minute archive uses compact, immutable numeric pages. Replace the
 // eager ten-column materialisation with column views for these datasets.
@@ -113,6 +114,12 @@ patch(runtime, '            shiftVariables(context);\n            if (context.lc
 // its own expression. Legitimate nested or upstream dependent requests must
 // still fetch their own markets/timeframes.
 patch('namespaces/request/utils/runSecondary.ts',
+  '    const slice = context._ltfTruncatedBodies?.[sliceKey];',
+  `    // Nested user-function calls carry a composite path id; a static pN slice
+    // only covers its own call path, so fall back to the full script.
+    const slice = exprNameStr.includes('|') ? undefined : context._ltfTruncatedBodies?.[sliceKey];`);
+
+patch('namespaces/request/utils/runSecondary.ts',
   '    return pineTS.runPretranspiled(slice ?? context.transpiledFn, context.inputs);',
   `    if (context._ltfTruncatedBodies && slice) slice._ltfSlices = context._ltfTruncatedBodies;
     pineTS.setTraderTrainRequestContext(context, exprNameStr);
@@ -123,6 +130,35 @@ patch('namespaces/request/utils/runSecondary.ts',
         result.data.closeTime.data = result.marketData.column('closeTime');
     }
     return result;`);
+
+// Function slices truncate the function body at the request call. Keep the
+// statements after the call (notably the transpiled return) so callers receive
+// the requested value instead of undefined.
+patch('transpiler/slicing/buildLtfSlices.ts',
+  '    const slicedFn = sliceAlongPath(fnNode, fnSlicePath, 0);',
+  `    const slicedFn = sliceAlongPath(fnNode, fnSlicePath, 0);
+    if (slicedFn?.body?.type === 'BlockStatement' && fnNode?.body?.type === 'BlockStatement') {
+        const slicedBody = slicedFn.body.body || [];
+        const originalBody = fnNode.body.body || [];
+        if (slicedBody.length < originalBody.length) {
+            slicedFn.body.body = slicedBody.concat(originalBody.slice(slicedBody.length));
+        }
+    }`);
+
+// gaps_on must expose the first resolved HTF value just like the cached path;
+// only subsequent calls with the same HTF bar index are na.
+patch('namespaces/request/methods/security.ts',
+  `        // Handle gaps for HTF (Higher Timeframe) - First call
+        if (!isLTF && _gaps) {
+            // First call: Store index and return NaN (no previous state to compare)
+            context.cache[gapCacheKey] = secContextIdx;
+            return NaN;
+        }`,
+  `        // Handle gaps for HTF (Higher Timeframe) - First call
+        if (!isLTF && _gaps) {
+            context.cache[gapCacheKey] = secContextIdx;
+            return Array.isArray(value) ? [value] : value;
+        }`);
 
 // Requests over multi-year datasets need logarithmic timestamp alignment.
 // The provider guarantees ordered, non-overlapping candle intervals.
@@ -136,7 +172,12 @@ sources.set(htfLookup, htfOriginal.slice(0, htfOriginal.indexOf('    for (let i 
         if (openTime[mid] <= myOpenTime) lo = mid + 1; else hi = mid;
     }
     const i = lo - 1;
-    if (i < 0 || myOpenTime >= closeTime[i]) return -1;
+    if (i < 0) return -1;
+    // At the exact close boundary (or after a data gap) the last HTF bar has
+    // completed. gaps_off carries it; gaps_on is handled by the caller's index
+    // change tracking. Only a bar still inside an unfinished HTF interval needs
+    // the previous completed bar for lookahead_off.
+    if (myOpenTime >= closeTime[i]) return i;
     return lookahead || isRealtime || myCloseTime >= closeTime[i] ? i : i - 1;
 }
 `);
@@ -167,9 +208,11 @@ patch('namespaces/request/methods/security_lower_tf.ts',
         }
         for (let i = lo; i < secOpenTimes.length; i++) {`);
 for (const file of ['namespaces/request/methods/security.ts', 'namespaces/request/methods/security_lower_tf.ts']) {
-  patch(file, '        if (context.isSecondaryContext) {', `        const requestIdentity = String(_expression_name ?? '').match(/p\\d+$/)?.[0] ?? String(_expression_name ?? '');
-        if (context.isSecondaryContext && (!context.traderTrainRequestTarget || context.traderTrainRequestTarget === requestIdentity ||
-            context.traderTrainRequestAncestors?.includes(requestIdentity))) {`);
+  patch(file, '        if (context.isSecondaryContext) {', `        const requestIdentity = String(_expression_name ?? '');
+        const requestTargetDone = context.traderTrainRequestTargetDone === context.idx;
+        if (context.isSecondaryContext && (requestTargetDone || !context.traderTrainRequestTarget ||
+            context.traderTrainRequestTarget === requestIdentity || context.traderTrainRequestAncestors?.includes(requestIdentity))) {
+            if (context.isSecondaryContext && context.traderTrainRequestTarget === requestIdentity) context.traderTrainRequestTargetDone = context.idx;`);
 }
 patch(runtime, 'applyPendingCloseMarginCall, snapshotStrategyState', 'applyPendingCloseMarginCall, traderTrainClose, computeEquityAtPrice, snapshotStrategyState');
 patch(runtime, '                    if (context.strategy.config?.calc_on_order_fills) await this._processBarWithOrderFills(context, transpiledFn, rawBar);'.trimStart(),
@@ -239,15 +282,15 @@ patch(runtime, `                processOrdersOnClose(context);
                 if (rawBar) this._restoreRawBar(context, rawBar);
             }
 
-            //collect results`, `                (context as any).traderTrainBroker?.validatePending(context, context.data.closeTime.data[i], context.data.close.data[i]);
-                (context as any).traderTrainCloseTime = context.data.closeTime.data[i];
+            //collect results`, `                const host = (context as any).traderTrainBroker;
+                const closeTime = host?.closeTime?.(context.data.closeTime.data[i]) ?? context.data.closeTime.data[i];
+                host?.validatePending(context, closeTime, context.data.close.data[i]);
+                (context as any).traderTrainCloseTime = closeTime;
                 processOrdersOnClose(context);
                 (context as any).traderTrainCloseTime = undefined;
-                const host = (context as any).traderTrainBroker;
                 if (host) {
                     const price = context.data.close.data[i];
-                    const time = context.data.closeTime.data[i];
-                    host.afterClose(context, time, price, {
+                    host.afterClose(context, closeTime, price, {
                         equity: (p: number) => computeEquityAtPrice(context, p),
                         close: (p: number, ts: number, reason: string) => traderTrainClose(context, p, ts, reason)
                     }, i === this.data.length - 1);
@@ -283,6 +326,17 @@ patch(broker, `    if (strategy) (strategy as any)._fillCount = ((strategy as an
         close: (p: number, time: number, reason: string) => traderTrainClose(context, p, time, reason)
     });
     const fillPnl`);
+patch(broker, `export function processOrdersOnClose(context: any): void {
+    const strategy: StrategyState = context.strategy;
+    if (!strategy || strategy.pending_orders.length === 0) return;
+    const onClose = strategy.config.process_orders_on_close === true;
+    const closePrice = Series.from(context.data.close).get(0);
+    const currentTime = Series.from(context.data.openTime).get(0);`, `export function processOrdersOnClose(context: any): void {
+    const strategy: StrategyState = context.strategy;
+    if (!strategy || strategy.pending_orders.length === 0) return;
+    const onClose = strategy.config.process_orders_on_close === true;
+    const closePrice = Series.from(context.data.close).get(0);
+    const currentTime = context.traderTrainCloseTime ?? Series.from(context.data.openTime).get(0);`);
 patch(broker, '    // Execute the order using the pre-calculated qty\n    executeOrder(context, order, fillPrice, currentTime);',
   `    if (context.traderTrainBroker?.allowEntry(context, order, fillPrice, direction, context.traderTrainCloseTime ?? currentTime) === false) {
         order.status = 'cancelled';

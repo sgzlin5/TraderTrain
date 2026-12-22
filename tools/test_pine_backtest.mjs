@@ -39,9 +39,37 @@ plot(request.security(syminfo.tickerid, "5", close[1], lookahead=barmerge.lookah
   assert.ok(requested.every(r => r.endTs === origin + 10 * MIN));
 });
 
+test('secondary security tail and gaps_off carry the last confirmed higher-timeframe value', async () => {
+  const primary = Array.from({ length: 4 }, (_, i) => bar(i, 100 + i));
+  const nq = [{ ...bar(0, 500), timestamp: origin - 5 * MIN, openTime: origin - 5 * MIN,
+    closeTime: origin, open: 500, high: 500, low: 500, close: 500, volume: 1 }];
+  const src = `//@version=5
+indicator("Security tail")
+plot(request.security("NQ", "5", close), "Other")`;
+  const out = await run(src, primary, { loadMarketData: async () => nq });
+  assert.deepEqual(out.series.Other, [500, 500, 500, 500]);
+
+  const same = [bar(0, 500), bar(2, 502), bar(3, 503)];
+  const gapSrc = `//@version=5
+indicator("Gaps")
+plot(request.security("NQ", "1", close), "Off")
+plot(request.security("NQ", "1", close, gaps=barmerge.gaps_on), "On")`;
+  const gapped = await run(gapSrc, primary, { loadMarketData: async () => same });
+  assert.deepEqual(gapped.series.Off, [500, 500, 502, 503]);
+  assert.deepEqual(gapped.series.On, [500, null, 502, 503]);
+});
+
 test('missing and unsupported secondary data never substitute chart candles', async () => {
   const src = '//@version=5\nindicator("Missing")\nplot(request.security("UNKNOWN", "1", close))';
   await assert.rejects(run(src, [bar(0, 100), bar(1, 101)]), /没有行情/);
+  const nq = '//@version=5\nindicator("Empty")\nplot(request.security("NQ", "5", close))';
+  const primary = Array.from({ length: 4 }, (_, i) => bar(i, 100));
+  await assert.rejects(run(nq, primary, { loadMarketData: async () => [] }), /没有完整行情/);
+  const late = [{ ...bar(0, 500), timestamp: origin + 10 * MIN, openTime: origin + 10 * MIN,
+    closeTime: origin + 15 * MIN }];
+  await assert.rejects(run(nq, primary, { loadMarketData: async () => late }), /没有完整行情/);
+  const badTf = '//@version=5\nindicator("Bad TF")\nplot(request.security("NQ", "2D", close))';
+  await assert.rejects(run(badTf, primary, { loadMarketData: async () => [] }), /行情不支持周期/);
 });
 
 test('nested security evaluates inner requests against their own symbol/timeframe', async () => {
@@ -57,6 +85,65 @@ plot(request.security("NQ","5",request.security("GC","1",close)),"Direct")`;
   const expected = [null, null, null, null, 304, 304, 304, 304, 304, 309];
   assert.deepEqual(out.series.Dependent, expected);
   assert.deepEqual(out.series.Direct, expected);
+});
+
+test('custom functions keep nested security call sites independent', async () => {
+  const primary = Array.from({ length: 20 }, (_, i) => bar(i, 100));
+  const gc = primary.map((b, i) => ({ ...b, open: 300 + i, high: 300 + i, low: 300 + i, close: 300 + i }));
+  const nq = [bar(0, 500), bar(5, 501), bar(10, 502), bar(15, 503)];
+  const loadMarketData = async r => r.symbol === 'GC' ? gc : nq;
+  const wrapper = `//@version=6
+indicator("Nested wrapper")
+f(s, tf, x) => request.security(s, tf, x)
+plot(f("NQ", "5", f("GC", "1", close)), "Nested")`;
+  const direct = `//@version=6
+indicator("Nested direct")
+plot(request.security("NQ","5",request.security("GC","1",close)),"Nested")`;
+  const wrapped = await run(wrapper, primary, { loadMarketData });
+  const plain = await run(direct, primary, { loadMarketData });
+  assert.deepEqual(wrapped.series.Nested, plain.series.Nested);
+  assert.equal(wrapped.series.Nested[4], 304);
+  const reuse = `//@version=6
+indicator("Reuse wrapper")
+f(s, tf, x) => request.security(s, tf, x)
+plot(f("NQ", "5", close), "NQ")
+plot(f("GC", "1", close), "GC")`;
+  const reused = await run(reuse, primary, { loadMarketData });
+  assert.equal(reused.series.NQ[4], 500);
+  assert.equal(reused.series.GC[4], 304);
+  const deep = `//@version=6
+indicator("Deep wrapper")
+g(s, tf, x) => request.security(s, tf, x)
+h(s, tf, x) => g(s, tf, x * 2)
+plot(h("NQ", "5", g("GC", "1", close)), "Deep")`;
+  const nested = await run(deep, primary, { loadMarketData });
+  assert.deepEqual(nested.series.Deep, plain.series.Nested.map(v => v == null ? null : v * 2));
+  const computed = `//@version=6
+indicator("Computed wrapper")
+f(s, tf, x) =>
+    y = x + 1
+    z = request.security(s, tf, y)
+    z * 2
+plot(f("NQ", "5", f("GC", "1", close)), "Computed")`;
+  const calc = await run(computed, primary, { loadMarketData });
+  assert.equal(calc.series.Computed[4], 1222);
+  assert.equal(calc.series.Computed[19], 1282);
+  const conditional = `//@version=6
+indicator("Conditional wrapper")
+f(s, tf, x, c) =>
+    z = c ? request.security(s, tf, x) : 0
+    z
+plot(f("NQ", "5", close, bar_index % 2 == 0), "Cond")`;
+  const cond = await run(conditional, primary, { loadMarketData });
+  assert.deepEqual(cond.series.Cond, [null, 0, null, 0, 500, 0, 500, 0, 500, 0, 501, 0, 501, 0, 502, 0, 502, 0, 502, 0]);
+  const tuple = `//@version=6
+indicator("Tuple wrapper")
+f(s, tf) =>
+    [a, b] = request.security(s, tf, [close, close + 1])
+    b - a
+plot(f("NQ", "5"), "Tuple")`;
+  const tup = await run(tuple, primary, { loadMarketData });
+  assert.deepEqual(tup.series.Tuple, [null, null, null, null, ...Array(16).fill(1)]);
 });
 
 test('compact minute history keeps one continuous strategy state across pages and bounds retained lookbacks', async () => {
@@ -158,6 +245,32 @@ if bar_index==0
   assert.equal(r.strategy.closed[0].exit_time, origin + MIN + 1000);
   await assert.rejects(run(src, primary, { loadTicks: async (from, to) =>
     ticks.filter(t => t.timestamp >= from && t.timestamp < to && t.price !== 106) }), /Tick 行情缺失/);
+});
+
+test('tick process_orders_on_close records the final tick time', async () => {
+  const primary = [
+    { ...bar(0, 100, 102, 100, 102), openTime: origin, closeTime: origin + MIN },
+    { ...bar(1, 102, 105, 102, 105), openTime: origin + MIN, closeTime: origin + 2 * MIN }
+  ];
+  const ticks = [
+    { timestamp: origin, price: 100 },
+    { timestamp: origin + 30_000, price: 102 },
+    { timestamp: origin + 59_000, price: 102 },
+    { timestamp: origin + MIN, price: 102 },
+    { timestamp: origin + MIN + 59_500, price: 105 }
+  ];
+  const src = `//@version=5
+strategy("Tick close",process_orders_on_close=true,initial_capital=50000)
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=1)
+if bar_index==1
+    strategy.close("L")`;
+  const r = await run(src, primary, { loadTicks: async (from, to) =>
+    ticks.filter(t => t.timestamp >= from && t.timestamp < to) });
+  assert.equal(r.strategy.closed[0].entry_price, 102);
+  assert.equal(r.strategy.closed[0].exit_price, 105);
+  assert.equal(r.strategy.closed[0].entry_time, origin + 59_000);
+  assert.equal(r.strategy.closed[0].exit_time, origin + MIN + 59_500);
 });
 
 test('archive detail, rename, deletion, retention and failed transactions preserve records', async () => {
