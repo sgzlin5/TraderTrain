@@ -324,7 +324,9 @@
   background:linear-gradient(180deg,var(--panel),var(--panel-2));box-shadow:0 12px 30px rgba(0,0,0,.16)}
 .db-strategy-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
 .db-strategy-head h2{margin:0}
-.db-setup .db-strategy-form label:not(.db-new-micro):not(.db-strategy-check){display:grid;gap:7px;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.db-setup .db-strategy-form .db-new-grid{align-items:start}
+.db-setup .db-strategy-form .db-new-grid>label{align-content:start}
+.db-setup .db-strategy-form label:not(.db-new-micro):not(.db-strategy-check){display:grid;gap:7px;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4;align-content:start}
 .db-setup .db-strategy-form label:not(.db-new-micro):not(.db-strategy-check)>small{font-weight:400;color:var(--faint);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
 .db-setup .db-strategy-form input:not([type="checkbox"]),
 .db-setup .db-strategy-form select{width:100%;min-width:0;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;
