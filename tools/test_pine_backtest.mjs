@@ -8,7 +8,8 @@ import { PropFirmTrade } from '../app/src/propFirmTrade.js';
 import { pfEasternTimestamp } from '../app/src/propFirm.js';
 import { compactMinuteBars, packMinutePage, fetchLongMinuteRange } from '../app/src/longBacktest.js';
 import { parseTickFile } from '../app/src/tickStore.js';
-import { saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives, BT_KV } from '../app/src/btArchive.js';
+import { saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives, BT_KV,
+  BT_ARCHIVE_SCHEMA_VERSION, validateArchiveRecord, validateArchiveDetail, archiveExecutionRange } from '../app/src/btArchive.js';
 
 const MIN = 60_000;
 const origin = Date.UTC(2020, 0, 2, 14, 30);
@@ -182,6 +183,29 @@ test('archive detail, rename, deletion, retention and failed transactions preser
   await clearBtArchives(transact);
   assert.deepEqual(data.get(BT_KV), []);
   assert.equal(data.size, 1);
+});
+
+test('archive schema v2 carries executionRange and validates legacy records', () => {
+  assert.equal(BT_ARCHIVE_SCHEMA_VERSION, 2);
+  const range = { from: origin, to: origin + 10 * MIN, bars: 11, endedAt: origin + 6 * MIN,
+    endReason: 'drawdown', finalPrice: 97.5 };
+  const record = { id: 'bt-schema', schemaVersion: 2, name: '策略', symbol: 'ES',
+    from: origin, to: origin + 10 * MIN, bars: 11, hasDetail: true, executionRange: range };
+  const detail = { schemaVersion: 2, src: 'strategy("s")', summary: { rows: [] },
+    request: { startTs: origin, endTs: origin + 10 * MIN }, range: { from: origin, to: origin + 10 * MIN },
+    executionRange: range,
+    marketData: [{ id: 'ES-1m', symbol: 'ES', first: origin, last: origin + 10 * MIN,
+      priceScale: 1000, zeroVolume: false, chunks: [{ key: 'ES/2020' }], live: null }],
+    tickData: [{ id: 'tick-1', first: origin, last: origin + MIN, count: 2,
+      pages: [{ key: 'ticks:ES:tick-1:0', first: origin, last: origin + MIN, count: 2 }] }] };
+  assert.equal(validateArchiveRecord(record), record);
+  assert.equal(validateArchiveDetail(detail), detail);
+  assert.deepEqual(archiveExecutionRange(record, detail), range);
+  assert.equal(archiveExecutionRange({ id: 'old' }, null), null);
+  validateArchiveRecord({ id: 'legacy', name: 'old' });
+  validateArchiveDetail({ src: 'x', summary: {} });
+  assert.throws(() => validateArchiveRecord({ id: 'bad', executionRange: { from: 2, to: 1, bars: 1 } }), /区间/);
+  assert.throws(() => validateArchiveDetail({ src: 'x', summary: {}, tickData: [{ id: 't', pages: [{ key: 1 }] }] }), /Tick/);
 });
 
 test('historical barstate is confirmed even on the last bar and uses New York time', async () => {

@@ -16,7 +16,7 @@ import { readEditorInputs, renderInputs } from './pineUi.js';
 import { drawCurve } from './pineStrategy.js';
 import { fmtPrice } from './instruments.js';
 import { fmtTs, fmtTsShort, fmtLocalInput } from './fmt.js';
-import { readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives } from './btArchive.js';
+import { BT_ARCHIVE_SCHEMA_VERSION, readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives } from './btArchive.js';
 import { normalize, saveLayout } from './theme.js';
 import { kvGet, getProfiles } from './db.js';
 import { setBtTrades, btTradesOf } from './layerBus.js';
@@ -284,8 +284,10 @@ async function btSaveCurrent() {
   if (!res) { updateStatus('先跑一次回测', true); return; }
   if (res.range?.archived) { updateStatus('当前已是回测存档'); return false; }
   const sum = res.sum;
+  const executionRange = res.executionRange ?? null;
   const rec = {
     id: 'bt-' + globalThis.crypto.randomUUID(),
+    schemaVersion: BT_ARCHIVE_SCHEMA_VERSION,
     at: Date.now(),
     name: res.name,
     symbol: res.symbol,
@@ -296,6 +298,7 @@ async function btSaveCurrent() {
     hasDetail: true,
     periodMin: res.range.periodMin,
     from: res.range.from, to: res.range.to, bars: res.range.bars,
+    executionRange,
     truncated: !!res.range.truncated,
     repaint: !!res.repaint,
     params: res.params || {},
@@ -314,7 +317,8 @@ async function btSaveCurrent() {
   const { equityByBar: _equityByBar, curve: _curve, ...summary } = sum;
   if (summary.pf === Infinity) summary.pf = 999;
   try {
-    const count = await saveBtArchive(rec, { src: res.src, request: res.request, range: res.range,
+    const count = await saveBtArchive(rec, {
+      schemaVersion: BT_ARCHIVE_SCHEMA_VERSION, src: res.src, request: res.request, range: res.range, executionRange,
       pineVersion: res.pineVersion, engineRevision: res.engineRevision, marketData: res.marketData, tickData: res.tickData, strategy: res.strategy,
       summary, openRows: res.openRows });
     res.savedId = rec.id;
@@ -632,6 +636,7 @@ async function btLoadRun(id) {
     name: rec.name,
     range: { ...detail?.range, from: rec.from, to: rec.to, bars: rec.bars, periodMin: rec.periodMin, spanMs: (rec.periodMin || 1) * 60000, computeMs: m.computeMs, archived: true },
     archiveId: id, hasDetail: !!detail, src: detail?.src, request: detail?.request,
+    executionRange: detail?.executionRange ?? rec.executionRange ?? null,
     marketData: detail?.marketData, tickData: detail?.tickData, engineRevision: detail?.engineRevision, strategy: detail?.strategy, openRows: detail?.openRows || [],
     params: rec.params || {},
     inputs: rec.inputs || {},

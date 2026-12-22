@@ -9,6 +9,7 @@ import {
 } from './db.js';
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
 import { normalizeTemplateStore } from './drawStyles.js';
+import { validateArchiveDetail, validateArchiveRecord } from './btArchive.js';
 
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
@@ -52,13 +53,12 @@ function validateConfigValue(key, value) {
     return value;
   }
   if (key === 'bt:runs') {
-    if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error('配置文件中的回测存档无效');
+    if (!Array.isArray(value)) throw new Error('配置文件中的回测存档无效');
+    for (const record of value) validateArchiveRecord(record);
     return value;
   }
   if (key.startsWith('bt:detail:')) {
-    if (!value || typeof value !== 'object' || typeof value.src !== 'string' ||
-        !value.summary || (value.summary.rows != null && !Array.isArray(value.summary.rows)))
-      throw new Error('配置文件中的回测明细无效');
+    validateArchiveDetail(value);
     return value;
   }
   if (key === 'pine:lib' || key === 'pine:applied') {
