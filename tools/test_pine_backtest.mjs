@@ -8,6 +8,7 @@ import { PropFirmTrade } from '../app/src/propFirmTrade.js';
 import { pfEasternTimestamp } from '../app/src/propFirm.js';
 import { compactMinuteBars, packMinutePage, fetchLongMinuteRange } from '../app/src/longBacktest.js';
 import { parseTickFile } from '../app/src/tickStore.js';
+import { captureHistory } from '../app/src/pineHistoryBuffer.js';
 import { saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives, BT_KV,
   BT_ARCHIVE_SCHEMA_VERSION, validateArchiveRecord, validateArchiveDetail, archiveExecutionRange } from '../app/src/btArchive.js';
 
@@ -220,6 +221,53 @@ test('week/month candles use New York session boundaries, DST and completed peri
   assert.equal(month.bars[0].closeTime, endTs + MIN);
   const incomplete = await fetchStrategyRange(profile, { startTs: profile.first, endTs: endTs - MIN, spanMs: 30 * 1440 * MIN, timeframe: '1M' });
   assert.equal(incomplete.total, 0);
+});
+
+test('capture history stores numeric tuples compactly across page boundaries', () => {
+  const capture = captureHistory();
+  capture.push(1);
+  capture.push(false);
+  capture.push(true);
+  capture.push(undefined);
+  capture.push(null);
+  capture.push([1, NaN, false, null]);
+  capture.push('text');
+  capture.push({ a: 1 });
+  assert.equal(capture.values.length, 8);
+  assert.equal(capture.values[0], 1);
+  assert.equal(capture.values[1], false);
+  assert.equal(capture.values[2], true);
+  assert.equal(capture.values[3], undefined);
+  assert.equal(capture.values[4], null);
+  assert.deepEqual(capture.values[5], [1, NaN, false, null]);
+  assert.equal(capture.values[6], 'text');
+  assert.deepEqual(capture.values[7], { a: 1 });
+  for (let i = 8; i < 70_000; i++) capture.push([i, i + 1, i + 2, i + 3]);
+  assert.equal(capture.values.length, 70_000);
+  assert.deepEqual(capture.values[65_535], [65_535, 65_536, 65_537, 65_538]);
+  assert.deepEqual(capture.values[65_536], [65_536, 65_537, 65_538, 65_539]);
+  assert.deepEqual(capture.values[69_999], [69_999, 70_000, 70_001, 70_002]);
+  assert.equal(capture.values[-1], undefined);
+  assert.equal(capture.values[70_000], undefined);
+});
+
+test('compact minute history keeps tuple security requests aligned', async () => {
+  const primary = Array.from({ length: 300 }, (_, i) => bar(i, 100));
+  const other = primary.map((b, i) => ({ ...b, open: 500, high: 500, low: 500, close: 500 + (i % 2) }));
+  const src = `//@version=6
+strategy("Tuple",process_orders_on_close=true,initial_capital=50000)
+[a,b] = request.security("NQ","1",[close, close + 1])
+if bar_index == 5
+    strategy.entry("L",strategy.long,qty=1)
+if a == 500
+    strategy.close("L")`;
+  const ordinary = await run(src, primary, { loadMarketData: async () => other });
+  const compact = compactMinuteBars([packMinutePage(primary)], 64);
+  const secondary = compactMinuteBars([packMinutePage(other)], 64);
+  const result = await runInThread(PineTS, src, compact, null, 'ES', MIN,
+    { backtest: true, Indicator, strategyOnly: true, loadMarketData: async () => secondary });
+  assert.deepEqual(result.strategy.closed, ordinary.strategy.closed);
+  assert.equal(result.strategy.equity, ordinary.strategy.equity);
 });
 
 test('Tick parser preserves same-timestamp sequence and rejects OHLC or unordered input', async () => {

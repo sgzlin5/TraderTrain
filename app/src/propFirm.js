@@ -97,18 +97,101 @@ export function pfConservativePath(candle, side) {
   return null;
 }
 
-/** Evaluate the ledger without copying the entire daily map on every minute. */
-export function pfExamResult(exam, balance) {
-  let best = 0;
-  const daily = exam.daily || {};
-  for (const day of Object.keys(daily)) {
-    if (exam.day && day === exam.day) continue;
-    const profit = daily[day];
-    if (!Number.isFinite(profit)) throw new RangeError('Invalid daily profits');
-    if (profit > best) best = profit;
+const examCache = new WeakMap();
+const dailyMeta = new WeakMap();
+
+function installDailyAccessor(daily, meta, day) {
+  let desc;
+  try { desc = Object.getOwnPropertyDescriptor(daily, day); } catch { return false; }
+  if (!desc || desc.get || desc.set || !Object.prototype.hasOwnProperty.call(desc, 'value')) return true;
+  try {
+    let value = desc.value;
+    Object.defineProperty(daily, day, {
+      enumerable: desc.enumerable,
+      configurable: true,
+      get() { return value; },
+      set(next) {
+        if (!Object.is(value, next)) {
+          value = next;
+          meta.version++;
+        }
+      }
+    });
+    return true;
+  } catch { return false; }
+}
+
+function prepareDaily(daily) {
+  if (!daily || typeof daily !== 'object') return null;
+  let meta = dailyMeta.get(daily);
+  if (!meta) {
+    meta = { version: 0, proxy: false, uninstrumentable: false };
+    dailyMeta.set(daily, meta);
   }
-  if (exam.day) {
-    const current = cents((daily[exam.day] ?? 0) + balance - (exam.dayStartBalance ?? balance));
+  if (meta.uninstrumentable) return meta;
+  if (!meta.proxy) {
+    try {
+      const base = Object.getPrototypeOf(daily) || Object.prototype;
+      Object.setPrototypeOf(daily, new Proxy(base, {
+        set(target, prop, value, receiver) {
+          if (receiver === daily) {
+            Object.defineProperty(daily, prop, { value, writable: true, enumerable: true, configurable: true });
+            meta.version++;
+            return true;
+          }
+          return Reflect.set(target, prop, value, receiver);
+        }
+      }));
+      meta.proxy = true;
+    } catch {
+      meta.uninstrumentable = true;
+    }
+  }
+  return meta;
+}
+
+/** Invalidate the per-exam settled-day cache when a caller replaces or
+ * restores the ledger without going through the instrumented object. */
+export function invalidatePfExamCache(exam) {
+  if (exam && typeof exam === 'object') examCache.delete(exam);
+}
+
+/** Evaluate the ledger with a WeakMap cache of the best settled day. Direct
+ * writes to exam.daily, replacing exam.daily, copying/restoring the exam and
+ * changing exam.day all invalidate the cached summary; nothing is written to
+ * the persisted exam record. */
+export function pfExamResult(exam, balance) {
+  const day = exam.day ?? null;
+  const daily = exam.daily;
+  if (!daily || typeof daily !== 'object') {
+    const current = day ? cents((0) + balance - (exam.dayStartBalance ?? balance)) : 0;
+    if (!Number.isFinite(current)) throw new RangeError('Invalid daily profits');
+    return pfResult({ balance, floor: exam.floor, dailyProfits: [Math.max(0, current)] });
+  }
+  const meta = prepareDaily(daily);
+  let entry = examCache.get(exam);
+  if (!meta || meta.uninstrumentable) entry = null;
+  if (!entry || entry.daily !== daily || entry.day !== day || entry.version !== meta.version) {
+    let best = 0;
+    let cacheable = !!(meta && !meta.uninstrumentable);
+    for (const key of Object.keys(daily)) {
+      if (cacheable && !installDailyAccessor(daily, meta, key)) cacheable = false;
+      if (day && key === day) continue;
+      const profit = daily[key];
+      if (!Number.isFinite(profit)) throw new RangeError('Invalid daily profits');
+      if (profit > best) best = profit;
+    }
+    if (cacheable) {
+      entry = { daily, day, version: meta.version, best };
+      examCache.set(exam, entry);
+    } else {
+      examCache.delete(exam);
+      entry = { daily, day, version: -1, best };
+    }
+  }
+  let best = entry.best;
+  if (day) {
+    const current = cents((daily[day] ?? 0) + balance - (exam.dayStartBalance ?? balance));
     if (!Number.isFinite(current)) throw new RangeError('Invalid daily profits');
     best = Math.max(best, current);
   }

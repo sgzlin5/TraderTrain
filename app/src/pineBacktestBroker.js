@@ -20,6 +20,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
   let beforePosition = 0;
   let lastExecutionBar = null;
   let lastTickTime = null;
+  let lastTargetCheck = null;
   let minuteStart = null, minuteOpen = null;
 
   const balance = context => money(context.strategy.initial_capital + context.strategy.netprofit);
@@ -35,7 +36,16 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     if (money(api.equity(price)) <= exam.floor) {
       api.close(price, time, 'PF 回撤强平');
       finishExam('failed', 'drawdown', time, price);
-    } else if (!context.strategy.position_size && pfExamResult(exam, balance(context)).status === 'passed') {
+      return;
+    }
+    if (context.strategy.position_size) return;
+    const currentBalance = balance(context);
+    if (!lastTargetCheck || lastTargetCheck.balance !== currentBalance || lastTargetCheck.day !== exam.day ||
+        lastTargetCheck.floor !== exam.floor || lastTargetCheck.daily !== exam.daily) {
+      lastTargetCheck = { balance: currentBalance, day: exam.day, floor: exam.floor, daily: exam.daily,
+        passed: pfExamResult(exam, currentBalance).status === 'passed' };
+    }
+    if (lastTargetCheck.passed) {
       api.close(price, time, 'PF 达标');
       finishExam('passed', 'target', time, price);
     }
@@ -46,6 +56,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     const settled = balance(context);
     exam.daily[exam.day] = money(settled - exam.dayStartBalance);
     exam.dayStartBalance = settled;
+    lastTargetCheck = null;
     if (exam.status === 'active') exam.floor = pfClosingFloor(exam.floor, settled);
   };
   let settledDay = null;
