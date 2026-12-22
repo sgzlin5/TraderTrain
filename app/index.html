@@ -484,15 +484,30 @@
         <option value="90" selected>近 3 月</option>
         <option value="180">近 6 月</option>
         <option value="365">近 1 年</option>
-        <option value="all">全部（按上限截断）</option>
+        <option value="all">全部历史</option>
         <option value="custom">自定义…</option>
       </select>
       <select id="btPeriod" class="sel" title="回测周期">
         <option value="1" selected>1m</option>
         <option value="5">5m</option>
         <option value="15">15m</option>
+        <option value="30">30m</option>
         <option value="60">1h</option>
+        <option value="240">4h</option>
+        <option value="1440">1D</option>
+        <option value="10080">1W</option>
+        <option value="43200">1M</option>
       </select>
+      <select id="btContract" class="sel" title="期货合约规格">
+        <option value="standard">标准合约</option>
+        <option value="micro">Micro 微型</option>
+      </select>
+      <select id="btAccount" class="sel" title="策略账户规则">
+        <option value="normal">普通策略</option>
+        <option value="pf">PF 50K 模拟</option>
+      </select>
+      <label class="muted" title="大于 1m 的主周期使用原始 1m K 线撮合"><input id="btMagnifier" type="checkbox"> 1m 精细撮合</label>
+      <label class="muted" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期"><input id="btTick" type="checkbox"> Tick 撮合</label>
       <input type="datetime-local" id="btFrom" step="60" title="起始（UTC）">
       <input type="datetime-local" id="btTo" step="60" title="结束（UTC）">
       <button id="btRun" class="btn primary" title="运行回测（区间见左）">运行</button>
@@ -509,6 +524,7 @@
     <div id="stratMonthly" class="strat-monthly"></div>
     <div class="strat-actions">
       <button id="btSave" class="btn" title="把本次结果存进历史">保存本次</button>
+      <button id="btRestore" class="btn ghost" hidden title="恢复此存档的策略源码和参数">恢复配置</button>
       <button id="btExportTrades" class="btn ghost" title="导出当前这次回测的逐笔成交">导出成交 CSV</button>
       <button id="btPlot" class="btn ghost" aria-pressed="false" title="把当前这次回测的成交画到 K 线图上（切周期/换品种后需重画）">画到图上</button>
       <span id="btSavedHint" class="muted"></span>

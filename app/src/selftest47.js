@@ -110,6 +110,7 @@ export async function run(state) {
       baseFees: +(mb.fees || 0).toFixed(2),
       cashFees: +(mc.fees || 0).toFixed(2),
       trades: (cash.strategy?.closed || []).length,
+      open: (cash.strategy?.open || []).length,
       gp: cash.strategy?.grossprofit, gl: cash.strategy?.grossloss, np: cash.strategy?.netprofit
     });
 
@@ -123,7 +124,7 @@ export async function run(state) {
     const sumMag = BT.analyze({ bars: bTr, strategy: base.strategy, src: srcMag });
     log('parity', {
       params: sumMag.params, fill: par.fill, pyramiding: par.pyramiding,
-      unsupported: par.unsupported, label: BT.parityLabel(par)
+      magnifier: par.magnifier, unsupported: par.unsupported, label: BT.parityLabel(par)
     });
 
     const v = {
@@ -134,14 +135,15 @@ export async function run(state) {
       limitIntrabarOk: idx(lT.exit_time) === 12 && Math.abs(Number(lT.exit_price) - 103) < 1e-6
         && bLimit[12].close < 103 && bLimit[12].high > 103,
       pyramidingOk: R.checks.pyramiding.defaultEntries === 1 && R.checks.pyramiding.threeEntries === 3,
-      commissionOk: Math.abs(R.checks.commission.cashFees - 2 * R.checks.commission.trades) < 0.5
+      commissionOk: Math.abs(R.checks.commission.cashFees - 2 * R.checks.commission.trades - R.checks.commission.open) < 0.5
         && (R.checks.commission.baseNet - R.checks.commission.cashNet) > 1.8 * R.checks.commission.trades,
       feesNotDoubledOk: R.checks.commission.baseFees < 0.05,
       grossSignOk: R.checks.commission.gl > 0 && Math.abs((R.checks.commission.gp - R.checks.commission.gl) - R.checks.commission.np) < 0.05,
       slippageOk: Math.abs(Number(bs.strategy?.closed?.[0]?.entry_price) - 101.005) < 0.002,
       parityParamsOk: Object.keys(R.checks.parity.params || {}).length >= 3 && R.checks.parity.pyramiding === 2
-        && (R.checks.parity.unsupported || []).includes('use_bar_magnifier')
-        && /引擎未实现/.test(R.checks.parity.label || '')
+        && R.checks.parity.magnifier === true
+        && !(R.checks.parity.unsupported || []).includes('use_bar_magnifier')
+        && /原始1m精细撮合/.test(R.checks.parity.label || '')
     };
     log('verdict', v);
     R.pass = Object.values(v).every(Boolean);

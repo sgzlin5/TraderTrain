@@ -4,7 +4,9 @@ export async function run(state) {
   const log = (k, v) => { R.checks[k] = v; };
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-  const SRC = '//@version=6\nstrategy("SMA", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.02)\n'
+  // Fixed contract quantity and explicitly disabled notional margin let the
+  // same fixture exercise actual futures fills, including high-price NQ.
+  const SRC = '//@version=6\nstrategy("SMA", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=1, margin_long=0, margin_short=0, commission_type=strategy.commission.percent, commission_value=0.02)\n'
     + 'fast = ta.sma(close,20)\nslow = ta.sma(close,50)\n'
     + 'if ta.crossover(fast,slow)\n    strategy.entry("L", strategy.long)\n'
     + 'if ta.crossunder(fast,slow)\n    strategy.close("L")\n';
@@ -104,6 +106,11 @@ export async function run(state) {
       csvInputs: /input 参数/.test(csv?.text || ''),
       csvLines: csv?.rows || 0
     });
+    const loaded = await window.__TT_BT__.load(rid);
+    const restored = window.__TT_BT__.result();
+    log('archiveDetail', { loaded: !!loaded, source: restored?.src === SRC_IN, rows: restored?.sum?.rows?.length,
+      expectedRows: ui?.sum?.rows?.length, engine: !!restored?.engineRevision,
+      csvDetail: /逐笔成交明细/.test(csv?.text || '') });
     // 品种筛选：塞一条别的品种的记录，看「当前品种 / 全部品种」两个视图的条数
     const db = await import('./db.js');
     const all = await db.kvGet('bt:runs');
@@ -122,9 +129,9 @@ export async function run(state) {
     log('deleted', { left });
     await window.__TT_BT__.clear();
 
-    // 6.2) request.security 告警（HTF 数据可能重绘）
+    // 6.2) Explicit lookahead still carries a future-data warning.
     document.getElementById('pineSrc').value = '//@version=6\nstrategy("sec", overlay=true, initial_capital=10000)\n'
-      + 'htf = request.security(syminfo.tickerid, "240", close)\n'
+      + 'htf = request.security(syminfo.tickerid, "240", close, lookahead=barmerge.lookahead_on)\n'
       + 'if ta.crossover(close, ta.sma(close,20))\n    strategy.entry("L", strategy.long)\n'
       + 'if ta.crossunder(close, ta.sma(close,20))\n    strategy.close("L")\nplot(htf, "h")\n';
     document.getElementById('pineName').value = 'sec';
@@ -132,7 +139,7 @@ export async function run(state) {
     await wait(300);
     log('repaintWarn', {
       flag: !!rs?.repaint,
-      metaHasWarn: /request\.security/.test(document.getElementById('stratMeta').textContent || '')
+      metaHasWarn: /lookahead_on/.test(document.getElementById('stratMeta').textContent || '')
     });
 
     const rangeParts = {
@@ -159,6 +166,9 @@ export async function run(state) {
       archiveManageOk: R.checks.archiveManage?.renamed === true && R.checks.archiveManage?.csvMetrics === true
         && R.checks.archiveManage?.csvCurve === true && R.checks.archiveManage?.csvInputs === true
         && (R.checks.archiveManage?.csvLines || 0) > 10,
+      archiveDetailOk: R.checks.archiveDetail?.loaded && R.checks.archiveDetail?.source &&
+        R.checks.archiveDetail?.rows === R.checks.archiveDetail?.expectedRows &&
+        R.checks.archiveDetail?.engine && R.checks.archiveDetail?.csvDetail,
       symbolFilterOk: R.checks.symbolFilter?.curRows === 1 && R.checks.symbolFilter?.allRows === 2,
       deleteOk: R.checks.deleted?.left === 1,
       repaintOk: R.checks.repaintWarn?.flag === true && R.checks.repaintWarn?.metaHasWarn === true

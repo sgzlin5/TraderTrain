@@ -7,6 +7,7 @@ import { importProfile } from './loader.js';
 import { fmtDay } from './fmt.js';
 import { pfSymbolSupported } from './propFirm.js';
 import { escapeHtml } from './html.js';
+import { importTickFile, tickArchives, removeTickArchive } from './tickStore.js';
 
 let state = null;
 let $ = null;
@@ -85,9 +86,11 @@ async function renderUsage() {
   const est = await storageEstimate();
   const local = state.profiles.reduce((s, p) => s + (p.importedBytes || p.bytes), 0);
   const shots = await store.shotBytes();
+  const tickBytes = (await Promise.all(['ES', 'NQ', 'GC'].map(s => tickArchives(s).catch(() => []))))
+    .flat().reduce((n, archive) => n + archive.count * 16, 0);
   $('usage').textContent = est
-    ? `行情 ${MB(local)} MB · 截图 ${MB(shots)} MB · 浏览器已用 ${est.usageMB} MB / 配额 ${est.quotaMB} MB`
-    : `行情 ${MB(local)} MB · 截图 ${MB(shots)} MB`;
+    ? `行情 ${MB(local)} MB · Tick ${MB(tickBytes)} MB · 截图 ${MB(shots)} MB · 浏览器已用 ${est.usageMB} MB / 配额 ${est.quotaMB} MB`
+    : `行情 ${MB(local)} MB · Tick ${MB(tickBytes)} MB · 截图 ${MB(shots)} MB`;
 }
 
 async function doImport(profile) {
@@ -202,6 +205,7 @@ async function doCsvImport(fileList) {
 }
 
 function wireCsvImport() {
+  wireTickImport();
   const drop = $('csvDrop');
   const input = $('csvFile');
   if (!drop || !input) return;
@@ -233,6 +237,49 @@ function wireCsvImport() {
     if (!files.length) { csvMsg('先选一个 .zip 或 .csv', true); return; }
     doCsvImport(files).then(() => setPending([]));
   };
+}
+
+function wireTickImport() {
+  const input = $('tickFile'), symbol = $('tickSymbol'), list = $('tickList'), button = $('tickImport');
+  if (!input || !symbol || !list || !button) return;
+  const status = (text, error = false) => {
+    $('tickMsg').textContent = text;
+    $('tickMsg').classList.toggle('warn', error);
+  };
+  const render = async () => {
+    try {
+      const archives = await tickArchives(symbol.value);
+      list.replaceChildren();
+      if (!archives.length) {
+        const item = document.createElement('li'); item.className = 'muted'; item.textContent = '尚未导入 Tick 行情';
+        list.append(item);
+      }
+      for (const archive of archives) {
+        const li = document.createElement('li'), desc = document.createElement('span');
+        desc.textContent = `${archive.name || 'Tick'} · ${archive.count.toLocaleString()} 笔 · ${fmtDay(archive.first)} → ${fmtDay(archive.last)}`;
+        const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '删除';
+        del.onclick = async () => {
+          if (del.textContent !== '确认删除') { del.textContent = '确认删除'; return; }
+          try { await removeTickArchive(symbol.value, archive.id); await render(); await renderUsage(); }
+          catch (e) { status(`删除失败：${e.message}`, true); }
+        };
+        li.append(desc, del); list.append(li);
+      }
+    } catch (e) { status(`读取 Tick 档案失败：${e.message}`, true); }
+  };
+  symbol.onchange = render;
+  button.onclick = async () => {
+    if (!input.files?.[0]) { status('请选择 Tick CSV 文件', true); return; }
+    button.disabled = symbol.disabled = input.disabled = true;
+    try {
+      const r = await importTickFile(symbol.value, input.files[0], n => status(`已解析 ${n.toLocaleString()} 笔 Tick`));
+      input.value = '';
+      status(`已导入 ${r.count.toLocaleString()} 笔真实 Tick`);
+      await render(); await renderUsage();
+    } catch (e) { status(`导入失败：${e.message}`, true); }
+    finally { button.disabled = symbol.disabled = input.disabled = false; }
+  };
+  render();
 }
 
 

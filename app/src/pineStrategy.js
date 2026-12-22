@@ -6,13 +6,16 @@ export function summarize(s) {
   if (!s) return null;
   const closed = (s.closed || []).filter(t => t.status === 'closed' || t.profit != null);
   const open = s.open || [];
-  const pnls = closed.map(t => t.profit || 0);
+  const pnls = closed.map(t => Number.isFinite(t.profit) ? t.profit : 0);
 
   const wins = pnls.filter(p => p > 0);
   const losses = pnls.filter(p => p < 0);
   const grossWin = wins.reduce((a, b) => a + b, 0);
   const grossLoss = Math.abs(losses.reduce((a, b) => a + b, 0));
-  const net = s.netprofit ?? closed.reduce((a, p) => a + p, 0);
+  const closedNet = pnls.reduce((a, p) => a + p, 0);
+  const openFees = open.reduce((total, t) => total + (Number.isFinite(t.entry_commission) ? t.entry_commission :
+    Number.isFinite(t.commission) ? t.commission : 0), 0);
+  const net = Number.isFinite(s.netprofit) ? s.netprofit : closedNet - openFees;
 
   // 权益曲线（逐笔累加 + 起点本金）
   const base = s.initial_capital || 10000;
@@ -43,7 +46,7 @@ export function summarize(s) {
     grossLoss,
     pf: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0),
     winRate: closed.length ? wins.length / closed.length : 0,
-    expectancy: closed.length ? net / closed.length : 0,
+    expectancy: closed.length ? closedNet / closed.length : 0,
     avgWin: wins.length ? grossWin / wins.length : 0,
     avgLoss: losses.length ? -grossLoss / losses.length : 0,
     maxDD,
@@ -60,9 +63,11 @@ export function summarize(s) {
       qty: Math.abs(t.size || 0),
       entryTime: t.entry_time, entryPrice: t.entry_price,
       exitTime: t.exit_time, exitPrice: t.exit_price,
-      pnl: t.profit || 0,
+      pnl: pnls[i],
+      commission: t.commission ?? null,
+      entryCommission: t.entry_commission ?? null,
       bars: (t.exit_bar != null && t.entry_bar != null) ? t.exit_bar - t.entry_bar : null,
-      id: t.entry_id || ''
+      id: t.entry_id || '', exitId: t.exit_id || ''
     }))
   };
 }

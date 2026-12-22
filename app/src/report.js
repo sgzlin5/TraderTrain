@@ -71,14 +71,34 @@ export function journalReconcile(trades, opts = {}) {
   list.forEach((t, i) => {
     const qty = t.qty ?? 1;
     const fee = +(feePerSide * qty).toFixed(2);
-    const base = { accountId, instrumentId, symbol, contract: 'FUT', assetClass: 'futures', quantity: qty, fee, pointValue };
-    fills.push({ ...base, id: `open-${i}`, side: t.side === 'long' ? 'buy' : 'sell', price: t.entry, timestamp: t.openTs, sequence: i * 2 });
-    fills.push({ ...base, id: `close-${i}`, side: t.side === 'long' ? 'sell' : 'buy', price: t.exit, timestamp: t.closeTs, sequence: i * 2 + 1 });
+    const base = { accountId, instrumentId, symbol, contract: 'FUT', assetClass: 'futures', quantity: qty, pointValue };
+    fills.push({ ...base, fee: t.entryFee ?? fee, id: `open-${i}`, side: t.side === 'long' ? 'buy' : 'sell', price: t.entry, timestamp: t.openTs, sequence: i * 2 });
+    fills.push({ ...base, fee: t.exitFee ?? fee, id: `close-${i}`, side: t.side === 'long' ? 'sell' : 'buy', price: t.exit, timestamp: t.closeTs, sequence: i * 2 + 1 });
   });
   const { metrics, trades: rounds } = analyzeExecutions(fills, { initialBalance, timeZone });
   const journalNet = +Number(metrics.netPnl).toFixed(2);
   return { ok: Math.abs(journalNet - localNet) <= 0.01, journalNet, localNet,
     delta: +(journalNet - localNet).toFixed(2), closedTrades: rounds.length };
+}
+
+/** Strategy closed fills carry the actual fee per leg (including percent
+ * and per-order fees). Journal Core independently recomputes closed P&L. */
+export function journalReconcileStrategy(strategy, symbol) {
+  if (!strategy) return null;
+  const closed = strategy.closed || [];
+  if (closed.some(t => !Number.isFinite(t.commission) || !Number.isFinite(t.entry_commission)))
+    return { ok: null, reason: 'incomplete fees' };
+  const trades = closed.map(t => ({
+    pnl: t.profit, qty: Math.abs(t.size), side: t.size > 0 ? 'long' : 'short',
+    openTs: t.entry_time, closeTs: t.exit_time, entry: t.entry_price, exit: t.exit_price,
+    entryFee: t.entry_commission, exitFee: Math.max(0, t.commission - t.entry_commission)
+  }));
+  try {
+    return journalReconcile(trades, { symbol, pointValue: strategy.pointValue,
+      initialBalance: strategy.initial_capital });
+  } catch (error) {
+    return { ok: null, reason: String(error?.message || error) };
+  }
 }
 
 /** 汇总（报告页头部用）；R 相关只统计设了止损的单 */

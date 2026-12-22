@@ -2,7 +2,7 @@
 // The normal TradeSim remains unchanged, including its ordinary account units.
 import { TradeSim } from './trade.js';
 import { splitCheckpoint } from './propFirmCheckpoint.js';
-import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
+import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfRiskMark, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
@@ -240,12 +240,13 @@ export class PropFirmTrade extends TradeSim {
       return;
     }
     const initialMark = newEntry ? pos.entry : bar.open;
-    if (validPrice(initialMark)) this._evaluate(bar.timestamp, initialMark);
-    if (this.exam.status !== 'active' || !this.pos) return;
     const adverse = pos.side === 'long' ? bar.low : bar.high;
-    const stopHit = validPrice(pos.sl) && (pos.side === 'long' ? adverse <= pos.sl : adverse >= pos.sl);
-    const stopEquity = stopHit ? money(this.equity + this.realized + this._pnl(pos.sl, pos)) : null;
-    if (!stopHit || stopEquity <= this.exam.floor) this._evaluate(bar.timestamp, adverse);
+    // A stop-entry's adverse extreme may have occurred before execution.
+    const afterEntry = newEntry && pos.entryOrder?.kind === 'stop' && initialMark !== bar.open
+      ? (pos.side === 'long' ? Math.min(pos.entry, bar.close) : Math.max(pos.entry, bar.close)) : adverse;
+    const mark = pfRiskMark({ opening: initialMark, adverse: afterEntry, stop: pos.sl, side: pos.side,
+      floor: this.exam.floor, equityAt: p => this.equity + this.realized + this._pnl(p, pos) });
+    if (mark != null) this._evaluate(bar.timestamp, mark);
   }
   _settle(timestamp, price) {
     if (this.pos) this.closePos(price, { timestamp }, '强平');

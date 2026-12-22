@@ -64,14 +64,14 @@ The evaluation begins with a simulated $50,000 account and applies local rules c
 | Review reports | View trade details, equity curves, a trading calendar, MAE/MFE metrics, and P&L reconciliation using Journal Core. Reports support saved notes, individual session deletion, JSON and CSV export, printing, and saving as PDF. The **Exam Statistics** control in PF charts opens the live evaluation report. |
 | Data migration | Export configuration JSON and market data in `.ttdata` format from the dashboard's **Data** page. Configuration includes session records and screenshot indexes. Original screenshots must be backed up separately. |
 
-The Pine editor also provides a dedicated **Strategy Backtest** feature for running `strategy()` scripts over a historical date range and saving the results for comparison. Vela's chart-based Pine indicators and PineTS Worker strategy backtests use independent execution engines with their own compatibility and calculation behavior.
+The Pine editor also provides a dedicated **Strategy Backtest** feature for running `strategy()` scripts over a historical date range and saving the results for comparison. It supports standard and Micro contract specifications for ES, NQ and GC, cross-symbol and multi-timeframe requests (including weekly, monthly and nested requests), minute and actual Tick execution, and PF 50K simulation with shared manual exam rules. New archives retain source, configuration, engine version, data descriptors and individual trades.
 
 The native chart preview supports local market data, charting, and basic replay. Order placement, PF evaluations, and session management are available in the full trading workspace. [Open the native chart preview](http://127.0.0.1:8733/app/native-workspace.html)
 
 ## Current Limitations
 
 - When a random starting point lands on the first candle after a market closure, a standard date jump may occasionally display a single candle.
-- Timeframe and futures contract metadata in Pine strategy backtests still require calibration. Verify results for strategies that depend on `timeframe.period` or `syminfo.pointvalue`.
+- Long one-minute backtests support up to 12,000,000 candles with continuous strategy state and a 65,536-bar retained history window. The local ES 2007–2026 archive (6,926,401 bars) completed a full run. Actual tick execution requires matching imported Tick CSV data and supports chart periods up to one hour. Missing or inconsistent data stops the run. Verify strategies that explicitly enable `barmerge.lookahead_on` for look-ahead bias.
 - Market data coverage and volume-based indicators depend on the imported ES, NQ, and GC datasets.
 
 ## Development and Testing

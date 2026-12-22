@@ -1,7 +1,7 @@
 # 回测口径与 TradingView 对账（vela 分支）
 
 结论先行：**回测引擎（vendored PineTS）在市价成交时点、止损/止盈的 bar 内触发、pyramiding、手续费、滑点五项上与 TV 语义一致**；
-不一致/未实现的是 `use_bar_magnifier`、`fill_orders_on_standard_ohlc`（只解析不生效，已在面板与存档里标 ⚠）。
+当前策略专用 PineTS bundle 增加了原始 1m 撮合（`use_bar_magnifier`），并保留 `fill_orders_on_standard_ohlc` 的未实现提示。
 统计层曾有两个偏差（手续费翻倍、口径快照恒空），已修。
 
 可执行证据：`app/src/selftest47.js`（`?selftest=47`，纯合成 bar，不依赖行情）。引擎升级后这条必须重跑。
@@ -35,7 +35,7 @@
 | `commission_type=percent` | 按名义金额百分比、每边扣 | 一致 | −2 → −2.2（0.1%） |
 | `close_entries_rule` | FIFO / ANY 均实现 | 一致 | bundle 内有结算分支 |
 | `backtest_fill_limits_assumption` | 已实现（单位 tick） | — | 未做用例，暂按默认 0 |
-| `use_bar_magnifier` | **未实现**（只在 schema/默认值里） | 不一致 | 面板/存档标 ⚠ |
+| `use_bar_magnifier` | 读取主周期内原始 1m OHLC 并按时间顺序撮合 | 需逐笔对账 | 双触发测试先止盈而普通 OHLC 先止损 |
 | `fill_orders_on_standard_ohlc` | **未实现** | 不一致 | 面板/存档标 ⚠ |
 
 ## 3. 本轮修掉的统计层偏差
@@ -51,11 +51,13 @@
 
 - **成交价按 mintick 取整**（0.01）：实测 close 100.1741 → 成交 100.17。黄金无影响；换到 5 位小数外汇/加密会引入 0.5 tick 级误差。
 - **数据只有 1m 且成交量是 tick 计数**：量价/流动性类结论打折，与 TV 的 tick 级撮合不可能完全对齐。
-- `request.security` 重绘 = 潜在未来函数：已检测告警，但没做「只用已闭合 HTF bar」的强制口径。
-- `use_bar_magnifier` / `fill_orders_on_standard_ohlc` 标注为「引擎未实现」，**没有替代实现**；依赖它们的 TV 结论不能直接搬。
+- `request.security` 使用指定品种和周期的数据，支持周月周期和嵌套调用的测试场景。默认 lookahead_off 只在高周期 K 线闭合后提供该值。显式 lookahead_on 需要策略作者核对偏移和未来数据。
+- 精细撮合可选择实际导入的 Tick 序列（1h 及以下），或使用 1m K 线顺序。分钟模式仍依赖 OHLC 路径假设；Tick 数据无法提供订单簿排队信息。`fill_orders_on_standard_ohlc` 仍未实现。
 - 未做逐笔级别与 TV「导出交易列表」的实测对账（需 TV 账号手工导出，属人工环节）。
 
 ## 5. 复跑方式
+
+策略引擎扩展与定向用例可用 `npm run build:pine-backtest` 和 `npm run test:pine-backtest` 重跑，其中覆盖跨品种、多周期、历史 barstate、分钟撮合及 PF 规则。
 
 ```bash
 python tools/serve.py --port 8733 --root .

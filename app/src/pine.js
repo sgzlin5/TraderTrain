@@ -3,7 +3,7 @@
 import { kvGet, kvSet, kvTransaction } from './db.js';
 import { decimalsFor } from './instruments.js';
 import {
-  hashStr, parseInputs, preprocessPine, scanCompat, toPineBars, toPineSeries, pickDrawings, runInThread
+  hashStr, parseInputs, preprocessPine, preprocessBacktestPine, scanCompat, toPineBars, packPineBars, toPineSeries, pickDrawings, runInThread
 } from './pineCore.js';
 
 // 兼容：这些名字以前从 pine.js 导出，自检脚本仍在用
@@ -227,10 +227,14 @@ function btWorker() {
     const { id, phase } = e.data || {};
     const slot = _btPending.get(id);
     if (!slot) return;
-    if (phase === 'start') { try { slot.onPhase?.('compute'); } catch {} return; }
+    if (phase === 'start' || phase === 'fetch') {
+      try { slot.onPhase?.(phase === 'start' ? 'compute' : phase, e.data); } catch {}
+      return;
+    }
     _btPending.delete(id);
     clearTimeout(slot.timer);
     slot.resolve(e.data);
+    if (e.data?.longRange && !_btPending.size) { _btWorker?.terminate(); _btWorker = null; }
   };
   _btWorker.onerror = (err) => {
     for (const [, s] of _btPending) { clearTimeout(s.timer); s.resolve({ ok: false, error: `回测 worker 异常：${err?.message || err}` }); }
@@ -253,10 +257,10 @@ export function cancelBacktest() {
 export function backtestBusy() { return _btPending.size > 0; }
 
 /** 只跑策略（回测）：返回 {ok, strategy, ms, bars} */
-export async function compileBacktest({ src, bars, inputs = null, symbol = null, spanMs, timeoutMs = BT_TIMEOUT_MS, onPhase } = {}) {
-  if (!bars || !bars.length) return { ok: false, error: '没有数据' };
-  const pre = preprocessPine(src, bars);
-  const pineBars = toPineBars(bars, spanMs);
+export async function compileBacktest({ src, bars, longRange, inputs = null, symbol = null, spanMs, timeframe, profileId, pf = false, magnifier = false, tick = false, timeoutMs = longRange ? 60 * 60_000 : BT_TIMEOUT_MS, onPhase } = {}) {
+  if (!longRange && (!bars || !bars.length)) return { ok: false, error: '没有数据' };
+  const pre = preprocessBacktestPine(src);
+  const packed = longRange ? null : packPineBars(bars, spanMs);
   const sym = symbol || 'PINE';
   try { onPhase?.('transfer'); } catch {}
   let w;
@@ -278,7 +282,7 @@ export async function compileBacktest({ src, bars, inputs = null, symbol = null,
     }, timeoutMs);
     _btPending.set(id, { resolve, timer, onPhase });
     try {
-      w.postMessage({ id, mode: 'backtest', src: pre, bars: pineBars, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym, spanMs });
+      w.postMessage({ id, mode: 'backtest', src: pre, packed, longRange, inputs: inputs && Object.keys(inputs).length ? inputs : null, symbol: sym, spanMs, timeframe, profileId, pf, magnifier, tick }, packed ? [packed.buffer] : []);
     } catch (e) {
       clearTimeout(timer);
       _btPending.delete(id);
@@ -290,7 +294,7 @@ export async function compileBacktest({ src, bars, inputs = null, symbol = null,
     const msg = String(payload?.error || '回测失败');
     return { ok: false, error: msg.slice(0, 400), line: payload?.line ?? null };
   }
-  return { ok: true, strategy: payload.strategy || null, alerts: payload.alerts || [], pineVersion: payload.pineVersion ?? null, ms: payload.ms ?? null, bars: bars.length };
+  return { ok: true, strategy: payload.strategy || null, exam: payload.exam || null, journal: payload.journal || null, marketData: payload.marketData || [], tickData: payload.tickData || null, sum: payload.sum || null, range: payload.range || null, alerts: payload.alerts || [], pineVersion: payload.pineVersion ?? null, engineRevision: payload.engineRevision ?? null, ms: payload.ms ?? null, bars: bars?.length ?? payload.range?.total };
 }
 
 /* ---------------- 指标库（本地保存的脚本） ---------------- */

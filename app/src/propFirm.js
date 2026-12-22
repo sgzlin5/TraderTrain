@@ -80,6 +80,23 @@ export function pfResult({ balance, floor, dailyProfits }) {
   return { status: balance <= floor ? 'failed' : profit >= target ? 'passed' : 'active', profit, target, floor };
 }
 
+/** The conservative minute-bar examination policy is shared by replay and
+ * automated strategy accounts. Opening gaps precede protective orders. A
+ * reachable stop that stays above the floor protects against later extremes. */
+export function pfRiskMark({ opening, adverse, stop, side, floor, equityAt }) {
+  if (Number.isFinite(opening) && cents(equityAt(opening)) <= floor) return opening;
+  const hit = Number.isFinite(stop) && stop > 0 &&
+    (side === 'long' ? adverse <= stop : adverse >= stop);
+  if (hit && cents(equityAt(stop)) > floor) return null;
+  return Number.isFinite(adverse) && cents(equityAt(adverse)) <= floor ? adverse : null;
+}
+
+export function pfConservativePath(candle, side) {
+  if (side === 'long') return [candle.open, candle.low, candle.high, candle.close];
+  if (side === 'short') return [candle.open, candle.high, candle.low, candle.close];
+  return null;
+}
+
 /** Evaluate the ledger without copying the entire daily map on every minute. */
 export function pfExamResult(exam, balance) {
   let best = 0;
@@ -171,6 +188,20 @@ export function pfEasternTime(timestamp) {
 // The evening session belongs to the following ET calendar day.
 export function pfTradingDay(timestamp) {
   return pfTradingDayFromEastern(pfEasternTime(timestamp));
+}
+
+/** Convert an unambiguous New York session boundary to UTC, including DST. */
+export function pfEasternTimestamp(day, minutes) {
+  const local = Date.parse(day + 'T00:00:00Z') + minutes * ET_MINUTE;
+  let utc = local;
+  for (let i = 0; i < 3; i++) {
+    const parts = pfEasternTime(utc);
+    const actual = Date.parse(parts.day + 'T00:00:00Z') + parts.minutes * ET_MINUTE;
+    const delta = local - actual;
+    if (!delta) return utc;
+    utc += delta;
+  }
+  throw new RangeError('无法确定纽约交易时段边界');
 }
 let eveningDay = null, eveningNext = null;
 export function pfTradingDayFromEastern({ day, minutes }) {

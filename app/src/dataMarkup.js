@@ -36,6 +36,18 @@ export const dataSections = `
   </section>
 
   <section>
+    <h3>Tick 行情 <small>策略精细撮合</small></h3>
+    <div class="csv-row">
+      <label>品种 <select id="tickSymbol"><option>ES</option><option>NQ</option><option>GC</option></select></label>
+      <input id="tickFile" type="file" accept=".csv,.tsv,.txt">
+      <button id="tickImport" class="btn">导入 Tick</button>
+    </div>
+    <ul id="tickList" class="list"></ul>
+    <p id="tickMsg" class="msg" role="status"></p>
+    <p class="hint">CSV 表头 timestamp,price，时间采用 UTC 或 Unix 毫秒，按时间升序。每个文件最多 256 MB。真实逐笔行情必须与对应 1m 数据一致才能用于撮合。换机时重新导入原始 Tick CSV。</p>
+  </section>
+
+  <section>
     <h3>换机迁移 <small>配置 / 行情</small></h3>
     <div class="dl-row">
       <button id="xferCfgExport" class="btn ghost" title="主题/版面/TAB/指标偏好/绘图/场次/档案 打包成一个 json">导出配置</button>

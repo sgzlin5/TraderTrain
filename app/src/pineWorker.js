@@ -1,23 +1,95 @@
 // Pine 执行 Worker：PineTS 在主线程外跑，重脚本不再卡住界面
 // 协议：{ id, src, bars, inputs, symbol } → { id, ok, names, overlay, series, title, plots, strategy }
-import { PineTS } from '../vendor/pinets.min.browser.es.js';
-import { runInThread } from './pineCore.js';
+import { runInThread, pineDataSymbol, unpackPineBars } from './pineCore.js';
+import { getProfiles } from './db.js';
+import { fetchStrategyRange, analyze, BT_MAX_BARS } from './backtest.js';
+import { BarSource } from './source.js';
+import { fetchLongMinuteRange } from './longBacktest.js';
+import { createTickReader } from './tickStore.js';
+
+function localMarketData(profileId) {
+  let profiles;
+  const sources = new Map();
+  const used = new Map();
+  const remember = p => {
+    if (p) used.set(p.id, { id: p.id, symbol: p.symbol, first: p.first, last: p.last, priceScale: p.priceScale,
+      chunks: p.chunks || [], live: p.live || null });
+  };
+  const load = async ({ symbol, spanMs, timeframe, limit, startTs, endTs }) => {
+    profiles ??= await getProfiles();
+    const dataSymbol = pineDataSymbol(symbol);
+    const profile = profiles.find(p => p.id === profileId && p.symbol === dataSymbol) ||
+      profiles.find(p => p.symbol === dataSymbol);
+    if (!profile) throw new Error(`没有导入 ${dataSymbol} 的历史行情`);
+    remember(profile);
+    if (!sources.has(profile.id)) sources.set(profile.id, new BarSource(profile));
+    if (Number.isFinite(limit) && limit > BT_MAX_BARS) throw new Error('请求行情数量超过内存安全上限');
+    if (spanMs === 60_000 && !limit && (endTs - (startTs ?? profile.first)) / spanMs > BT_MAX_BARS) {
+      return (await fetchLongMinuteRange({ ...profile, __btSource: sources.get(profile.id) }, {
+        startTs: startTs ?? profile.first, endTs: endTs - spanMs
+      })).bars;
+    }
+    const result = await fetchStrategyRange({ ...profile, __btSource: sources.get(profile.id) }, {
+      startTs: startTs ?? profile.first,
+      endTs: endTs - 60_000,
+      spanMs,
+      timeframe,
+      maxBars: limit || BT_MAX_BARS
+    });
+    if (result.truncated && !limit) throw new Error(`${dataSymbol} 的辅助行情超过回测容量，请缩短区间或增大周期`);
+    return result.bars;
+  };
+  load.profilesUsed = async () => {
+    profiles ??= await getProfiles();
+    remember(profiles.find(p => p.id === profileId));
+    return [...used.values()];
+  };
+  return load;
+}
 
 self.onmessage = async (e) => {
-  const { id, src, bars, inputs, symbol, spanMs, mode } = e.data || {};
+  const { id, src, bars, packed, longRange, inputs, symbol, spanMs, timeframe, mode, profileId, pf, magnifier, tick } = e.data || {};
   const t0 = performance.now();
   const backtest = mode === 'backtest';
   try {
-    if (backtest) { try { self.postMessage({ id, phase: 'start' }); } catch {} }
-    const out = await runInThread(PineTS, src, bars, inputs, symbol, spanMs);
+    let fetched = null;
+    if (backtest && longRange) {
+      const profile = (await getProfiles()).find(p => p.id === profileId);
+      if (!profile) throw new Error('原始行情档案不存在');
+      fetched = await fetchLongMinuteRange(profile, { ...longRange,
+        onProgress: p => self.postMessage({ id, phase: 'fetch', ...p }) });
+      if (!fetched.total) throw new Error('这个区间没有数据');
+    }
+    if (backtest) { try { self.postMessage({ id, phase: 'start', bars: fetched?.total }); } catch {} }
+    const computeStarted = performance.now();
+    const engine = backtest ? await import('../vendor/pinets.backtest.bundle.js') : await import('../vendor/pinets.min.browser.es.js');
+    const loadMarketData = backtest && profileId ? localMarketData(profileId) : undefined;
+    const ticks = backtest && tick ? await createTickReader(pineDataSymbol(symbol)) : null;
+    if (ticks && !ticks.archives.length) throw new Error('该品种没有导入真实 Tick 行情');
+    const out = await runInThread(engine.PineTS, src, fetched?.bars || (packed ? unpackPineBars(packed) : bars), inputs, symbol, spanMs, {
+      loadMarketData, timeframe, loadTicks: ticks?.read,
+      Indicator: backtest ? engine.Indicator : undefined, backtest, pf, magnifier, strategyOnly: backtest
+    });
     if (backtest) {
       // 回测只回 strategy（series/plots 用不上）—— 但 alert() 要给（体积小、面板要显示）
+      const { journalReconcileStrategy } = await import('./report.js');
+      const journal = journalReconcileStrategy(out.strategy, symbol);
+      const sum = fetched ? analyze({ bars: fetched.bars, strategy: out.strategy, spanMs, src,
+        symbol: pineDataSymbol(symbol), includePerBar: false }) : null;
       self.postMessage({
         id, ok: true,
         strategy: out.strategy || null,
+        exam: out.exam || null,
+        journal,
+        sum,
+        range: fetched && { from: fetched.from, to: fetched.to, total: fetched.total, ms: fetched.ms, truncated: false },
+        longRange: !!longRange,
+        marketData: await loadMarketData?.profilesUsed() || [],
+        tickData: ticks?.archives || null,
         alerts: out.alerts || [],
         pineVersion: out.pineVersion ?? null,
-        ms: Math.round(performance.now() - t0)
+        engineRevision: engine.TRADERTRAIN_BACKTEST_REVISION ?? null,
+        ms: Math.round(performance.now() - computeStarted)
       });
       return;
     }
@@ -39,6 +111,6 @@ self.onmessage = async (e) => {
   } catch (err) {
     const msg = String(err && err.message || err);
     const m = msg.match(/line[^\d]*(\d+)/i) || msg.match(/at\s+(\d+):(\d+)/);
-    self.postMessage({ id, ok: false, error: msg.slice(0, 400), line: m ? Number(m[1]) : null });
+    self.postMessage({ id, ok: false, longRange: !!longRange, error: msg.slice(0, 400), line: m ? Number(m[1]) : null });
   }
 };

@@ -3,15 +3,50 @@
 //   · analyze   ：把 PineTS 的 strategy 状态 + bars 变成逐 bar 权益、回撤、夏普、买持基准、月度盈亏
 import { BarSource } from './source.js';
 import { summarize } from './pineStrategy.js';
+import { pfEasternTime, pfEasternTimestamp, pfTradingDay, pfTradingDayFromEastern, pfSymbolSupported } from './propFirm.js';
 
-/** 单次回测的硬上限：超过这个量，worker 回传/内存会把渲染进程顶死（实测 41 亿根级直接卡死） */
-export const BT_MAX_BARS = 300_000;
+/** 单次回测的内存安全上限；超限的主区间在 UI 明确提示。 */
+export const BT_MAX_BARS = 750_000;
 /** 超过这个量提示「可能要算一会儿」 */
 export const BT_SLOW_BARS = 80_000;
 /** 分页取数粒度（每页 1m/聚合根的条数） */
 const PAGE = 20_000;
 
 const MIN = 60_000;
+const DAY = 1440 * MIN;
+
+function dateKey(value) { return new Date(value).toISOString().slice(0, 10); }
+function weekdays(first, last) {
+  while ([0, 6].includes(new Date(first).getUTCDay())) first += DAY;
+  while ([0, 6].includes(new Date(last).getUTCDay())) last -= DAY;
+  return { first, last };
+}
+
+/** Week/month futures candles follow the exchange trading day (Sunday
+ * evening opens Monday). Boundaries are scheduled ET session times so a
+ * partial week/month is never treated as a completed historical candle. */
+export function futuresCalendarBounds(timestamp, timeframe) {
+  const tradingDay = Date.parse(pfTradingDay(timestamp) + 'T00:00:00Z');
+  const date = new Date(tradingDay);
+  let first, last;
+  if (timeframe === '1W') {
+    first = tradingDay - ((date.getUTCDay() + 6) % 7) * DAY;
+    last = first + 4 * DAY;
+  } else if (timeframe === '1M') {
+    first = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    last = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0);
+    ({ first, last } = weekdays(first, last));
+  } else throw new RangeError(`不支持的日历周期：${timeframe}`);
+  return { timestamp: pfEasternTimestamp(dateKey(first - DAY), 18 * 60),
+    closeTime: pfEasternTimestamp(dateKey(last), 17 * 60) };
+}
+
+export function periodTimeframe(periodMin) {
+  if (periodMin === 1440) return '1D';
+  if (periodMin === 10080) return '1W';
+  if (periodMin === 43200) return '1M';
+  return String(periodMin);
+}
 
 /**
  * 取 [startTs, endTs] 区间的 bars。1m 时间戳是分钟开头，endTs 含该时间戳的整根 1m。
@@ -19,7 +54,7 @@ const MIN = 60_000;
  * 因为缓存中的 high/low/close 可能包含 endTs 之后的 1m 数据。
  * @returns {{bars:Array, truncated:boolean, spanMs:number, from:number|null, to:number|null, ms:number, total:number}}
  */
-export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBars = BT_MAX_BARS, onProgress } = {}) {
+export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBars = BT_MAX_BARS, onProgress, signal } = {}) {
   if (!profile) throw new Error('没有行情档案');
   const end = endTs != null && Number.isFinite(Number(endTs)) ? Number(endTs) : (profile.live?.last || profile.last || Date.now());
   const span = Math.max(MIN, Math.round(Number(spanMs) || MIN));
@@ -37,10 +72,12 @@ export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBar
   let guard = 0;
 
   while (guard++ < 200) {
+    signal?.throwIfAborted();
     if (got >= maxBars) { truncated = true; break; }
     const page = Math.min(PAGE, maxBars - got);
     let rows = [];
     try { rows = await src.frame(anchor, span, page); } catch (e) { throw new Error(`取数失败：${e?.message || e}`); }
+    signal?.throwIfAborted();
     if (!rows || !rows.length) break;
     pages.unshift(rows);
     got += rows.length;
@@ -65,6 +102,72 @@ export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBar
     to: bars.length ? bars[bars.length - 1].timestamp : null,
     ms: Math.round(performance.now() - t0), total: bars.length
   };
+}
+
+/** Futures bars that do not divide one hour follow the evening session
+ * boundary. Use smaller, already available OHLCV bars; exchange midnight
+ * and weekends must not merge separate trading sessions. */
+export async function fetchStrategyRange(profile, options = {}) {
+  const span = options.spanMs ?? MIN;
+  const hour = 60 * MIN;
+  const calendar = options.timeframe === '1W' || options.timeframe === '1M';
+  if (calendar) {
+    if (!pfSymbolSupported(profile?.symbol)) throw new Error('周线和月线需要期货行情档案');
+    const daily = await fetchStrategyRange(profile, { ...options, timeframe: '1D', spanMs: DAY, maxBars: BT_MAX_BARS });
+    const bars = [];
+    for (const row of daily.bars) {
+      const bounds = futuresCalendarBounds(row.timestamp, options.timeframe);
+      const end = options.endTs ?? profile.live?.last ?? profile.last;
+      if (bounds.timestamp < (options.startTs ?? -Infinity) || bounds.closeTime - MIN > end) continue;
+      const last = bars.at(-1);
+      if (last?.timestamp === bounds.timestamp) {
+        last.high = Math.max(last.high, row.high); last.low = Math.min(last.low, row.low);
+        last.close = row.close; last.volume += row.volume;
+      } else bars.push({ ...row, ...bounds, openTime: bounds.timestamp });
+    }
+    const limit = options.maxBars ?? BT_MAX_BARS;
+    const result = bars.slice(-limit);
+    return { ...daily, bars: result, total: result.length, spanMs: span, truncated: daily.truncated || bars.length > limit,
+      from: result[0]?.timestamp ?? null, to: result.at(-1)?.timestamp ?? null };
+  }
+  if (!pfSymbolSupported(profile?.symbol) || (span <= hour && hour % span === 0))
+    return fetchRange(profile, options);
+  const baseSpan = span % hour === 0 ? hour : MIN;
+  const limit = options.maxBars ?? BT_MAX_BARS;
+  const endTs = options.endTs ?? profile.last;
+  const base = await fetchRange(profile, { ...options, spanMs: baseSpan, maxBars: BT_MAX_BARS });
+  const bars = [];
+  let bucket;
+  const spanMinutes = span / MIN;
+  let sessionDay, tradingWeekday = true;
+  for (const row of base.bars) {
+    const et = pfEasternTime(row.timestamp);
+    const elapsed = (et.minutes + 360) % 1440;
+    if (elapsed >= 1380) continue; // 17:00–18:00 ET maintenance break
+    const day = pfTradingDayFromEastern(et);
+    if (day !== sessionDay) {
+      sessionDay = day;
+      tradingWeekday = ![0, 6].includes(new Date(day + 'T00:00:00Z').getUTCDay());
+    }
+    if (!tradingWeekday) continue;
+    const offset = Math.floor(elapsed / spanMinutes) * spanMinutes;
+    const timestamp = row.timestamp - (elapsed - offset) * MIN;
+    const closeTime = timestamp + Math.min(spanMinutes, 1380 - offset) * MIN;
+    if (timestamp < (options.startTs ?? -Infinity) || closeTime - MIN > endTs) continue;
+    if (bucket?.timestamp !== timestamp) {
+      bucket = { ...row, timestamp, openTime: timestamp, closeTime };
+      bars.push(bucket);
+    } else {
+      bucket.high = Math.max(bucket.high, row.high);
+      bucket.low = Math.min(bucket.low, row.low);
+      bucket.close = row.close;
+      bucket.volume += row.volume;
+    }
+  }
+  const truncated = base.truncated || bars.length > limit;
+  const result = bars.slice(-limit);
+  return { ...base, bars: result, truncated, spanMs: span, total: result.length,
+    from: result[0]?.timestamp ?? null, to: result.at(-1)?.timestamp ?? null };
 }
 
 /** 第一个 timestamp <= ts 的下标（找不到返回 -1） */
@@ -103,9 +206,9 @@ export function parseStrategyParams(src = '') {
  *   出口单 stop/limit：按 bar 内 high/low 触发，fill 价 = 挂单价
  *   pyramiding=N：同向最多 N 笔（0 与缺省都是 1 笔）
  *   slippage 单位 = tick（mintick 0.01）；commission 支持 cash_per_contract / percent
- *   未实现：use_bar_magnifier / fill_orders_on_standard_ohlc（只解析不生效）
+ *   use_bar_magnifier：按原始 1m 序列细化成交；fill_orders_on_standard_ohlc 仍未实现
  */
-export function btParity(src = '') {
+export function btParity(src = '', { magnifier = false, pf = false, tick = false, fee = 0, contractSymbol } = {}) {
   const p = parseStrategyParams(src);
   const on = (v) => String(v).toLowerCase() === 'true';
   const num = (v, d) => (v == null || v === '' ? d : Number(v));
@@ -117,9 +220,16 @@ export function btParity(src = '') {
     slippageTicks: num(p.slippage, 0),
     commissionType: p.commission_type || 'none',
     commissionValue: num(p.commission_value, 0),
+    contractSymbol,
+    magnifier: magnifier || pf || on(p.use_bar_magnifier),
+    tick,
+    pf,
     unsupported: []
   };
-  if (on(p.use_bar_magnifier)) out.unsupported.push('use_bar_magnifier');
+  if (pf) {
+    out.commissionType = 'strategy.commission.cash_per_contract';
+    out.commissionValue = fee;
+  }
   if (on(p.fill_orders_on_standard_ohlc)) out.unsupported.push('fill_orders_on_standard_ohlc');
   return out;
 }
@@ -128,7 +238,9 @@ export function btParity(src = '') {
 export function parityLabel(par = {}) {
   const bits = [];
   bits.push(par.fill === 'close' ? '信号bar收盘成交' : '下一bar开盘成交');
-  bits.push('止损/止盈按bar内高低触发');
+  bits.push(par.tick ? '真实Tick逐笔撮合' : par.magnifier ? '原始1m精细撮合' : '止损/止盈按bar内高低触发');
+  if (par.contractSymbol) bits.push(par.contractSymbol);
+  if (par.pf) bits.push('PF 50K 模拟');
   if (par.calcOnFill) bits.push('成交后立即重算');
   if (par.pyramiding > 1) bits.push(`同向最多 ${par.pyramiding} 笔`);
   if (par.slippageTicks > 0) bits.push(`滑点 ${par.slippageTicks} tick`);
@@ -147,7 +259,7 @@ export function parityLabel(par = {}) {
  * @param {object} o.strategy pickStrategy() 的结果
  * @param {number} o.spanMs   每根 bar 的跨度（分钟级）
  */
-export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } = {}) {
+export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '', symbol, includePerBar = true } = {}) {
   const base = summarize(strategy) || {
     trades: 0, openTrades: (strategy?.open || []).length, net: 0, grossWin: 0, grossLoss: 0, pf: 0,
     winRate: 0, expectancy: 0, avgWin: 0, avgLoss: 0, maxDD: 0, maxDDPct: 0, winStreak: 0, lossStreak: 0,
@@ -173,11 +285,15 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
   }
   tr.sort((a, b) => a.i0 - b.i0);
 
-  const equity = new Array(n);
+  const equity = includePerBar ? new Array(n) : null;
+  const curve = [], step = Math.max(1, Math.ceil(n / 1200));
+  const dayEnd = new Map();
+  const futures = pfSymbolSupported(symbol);
   const open = [];
   let realized = 0;
   let ptr = 0;
   let openBars = 0;
+  let peak = cap, maxDD = 0, maxDDPct = 0, lastEquity = cap;
   for (let i = 0; i < n; i++) {
     const bar = bars[i];
     while (ptr < tr.length && tr[ptr].i0 <= i) { open.push(tr[ptr]); ptr++; }
@@ -188,25 +304,20 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     let un = 0;
     for (const p of open) un += (bar.close - Number(p.entry_price)) * (Number(p.size) || 0) * pointValue - p.entryCommission;
     if (open.length) openBars++;
-    equity[i] = cap + realized + un;
-  }
-
-  // 回撤（逐 bar）
-  let peak = equity[0], maxDD = 0, maxDDPct = 0;
-  for (const v of equity) {
+    const v = cap + realized + un;
+    lastEquity = v;
+    if (equity) equity[i] = v;
+    if (i % step === 0) curve.push(+v.toFixed(2));
+    const day = futures ? pfTradingDay(bar.timestamp) : Math.floor(bar.timestamp / DAY);
+    dayEnd.set(day, v);
     if (v > peak) peak = v;
     const dd = peak - v;
     if (dd > maxDD) maxDD = dd;
     if (peak > 0) maxDDPct = Math.max(maxDDPct, dd / peak);
   }
 
-  // 日频收益 → 夏普 / 索提诺（按 252 交易日年化；口径写进 UI）
-  const dayEnd = new Map();
-  for (let i = 0; i < n; i++) {
-    const d = Math.floor(bars[i].timestamp / 86400000);
-    dayEnd.set(d, equity[i]);
-  }
-  const days = [...dayEnd.keys()].sort((a, b) => a - b);
+  // 日频收益 → 夏普 / 索提诺（期货采用纽约交易日，按252日年化）
+  const days = [...dayEnd.keys()].sort((a, b) => typeof a === 'number' ? a - b : a.localeCompare(b));
   const rets = [];
   for (let i = 1; i < days.length; i++) {
     const prev = dayEnd.get(days[i - 1]);
@@ -223,10 +334,10 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
   // 月度盈亏（按平仓时间；未平仓单独提示）
   const mon = new Map();
   for (const t of strategy?.closed || []) {
+    if (t.exit_time == null) continue;
     const ts = Number(t.exit_time);
     if (!Number.isFinite(ts)) continue;
-    const d = new Date(ts);
-    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const key = pfSymbolSupported(symbol) ? pfTradingDay(ts).slice(0, 7) : new Date(ts).toISOString().slice(0, 7);
     mon.set(key, (mon.get(key) || 0) + (Number(t.profit) || 0));
   }
   const monthly = [...mon.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([ym, pnl]) => ({ ym, pnl }));
@@ -242,19 +353,15 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     if (Math.abs(d) > 1e-9) feeSum -= d;
   }
   for (const t of strategy?.open || []) feeSum += t.entry_commission ?? t.commission ?? 0;
-  const netP = Number.isFinite(Number(strategy?.netprofit)) ? Number(strategy.netprofit) : base.net;
+  const netP = strategy?.netprofit != null && Number.isFinite(Number(strategy.netprofit)) ? Number(strategy.netprofit) : base.net;
   const fees = Math.max(0, feeSum);
 
   const firstClose = bars[0].close, lastClose = bars[n - 1].close;
   const spanDays = (bars[n - 1].timestamp - bars[0].timestamp) / 86400000;
-  const endEq = strategy?.equity != null && Number.isFinite(Number(strategy.equity)) ? Number(strategy.equity) : equity[n - 1];
+  const endEq = strategy?.equity != null && Number.isFinite(Number(strategy.equity)) ? Number(strategy.equity) : lastEquity;
 
   // 曲线抽稀到 ~1200 点（画布 400px 级足够，存档也小）
-  const MAXP = 1200;
-  const step = Math.max(1, Math.ceil(n / MAXP));
-  const curve = [];
-  for (let i = 0; i < n; i += step) curve.push(+equity[i].toFixed(2));
-  if (curve[curve.length - 1] !== +equity[n - 1].toFixed(2)) curve.push(+equity[n - 1].toFixed(2));
+  if (curve[curve.length - 1] !== +lastEquity.toFixed(2)) curve.push(+lastEquity.toFixed(2));
 
   return {
     ...base,
@@ -265,7 +372,7 @@ export function analyze({ bars = [], strategy = null, spanMs = MIN, src = '' } =
     bars: n,
     spanMs,
     spanDays: +spanDays.toFixed(2),
-    equityByBar: equity,
+    ...(equity ? { equityByBar: equity } : {}),
     curve,
     monthly,
     maxDD,

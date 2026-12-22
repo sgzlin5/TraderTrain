@@ -1,6 +1,8 @@
 // Pine 纯函数层：主线程与 Worker 共用（预处理 / 输入解析 / 序列化 / 绘图对象抽取）
 import { decimalsFor } from './instruments.js';
 import { PF_CONTRACTS } from './propFirm.js';
+import { aggregate } from './aggregate.js';
+import { createBacktestBroker } from './pineBacktestBroker.js';
 
 export function hashStr(s) {
   let h = 5381;
@@ -107,6 +109,18 @@ export function preprocessPine(src, bars) {
     .replace(/\bbarstate\.isfirst\b/g, '(bar_index == 0)');
 }
 
+/** The entire backtest dataset consists of completed historical candles.
+ * Keep isfirst/islast native so secondary contexts use their own bar count.
+ * Leave comments and string literals untouched. */
+export function preprocessBacktestPine(src) {
+  return src.replace(/\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bbarstate\.(?:ishistory|isrealtime|isconfirmed|islastconfirmedhistory)\b/g, token => {
+    if (token === 'barstate.islastconfirmedhistory') return 'barstate.islast';
+    if (token === 'barstate.isrealtime') return 'false';
+    if (token === 'barstate.ishistory' || token === 'barstate.isconfirmed') return 'true';
+    return token;
+  });
+}
+
 /**
  * 兼容性预检：PineTS 是 v5 运行时，v6 语法大多能跑，但**部分内建函数会被静默忽略**（不报错、也没输出）。
  * 这里把已知坑扫出来，给用户看得懂的话，而不是等到"图上什么都没有"。
@@ -114,18 +128,18 @@ export function preprocessPine(src, bars) {
 export function scanCompat(src) {
   const ver = (src.match(/^\s*\/\/\s*@version\s*=\s*(\d+)/m) || [])[1] || null;
   const rules = [
-    { re: /\bstrategy\s*\(/, msg: 'strategy() 回测声明 —— 初版只支持 indicator()', level: 'bad' },
+    { re: /\bstrategy\s*\(/, msg: 'strategy() 脚本请通过策略回测运行', level: 'warn' },
     { re: /\btable\s*\./, msg: 'table.* 表格绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
     { re: /\blabel\s*\./, msg: 'label.* 标签可上图，样式兼容性请以实际渲染为准', level: 'warn' },
     { re: /\b(line|box|polyline)\s*\./, msg: 'line/box/polyline 绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
-    { re: /\brequest\.security\s*\(\s*[^,)]*,\s*["'][^"']+["']/, msg: 'request.security 换周期/换品种：换周期可跑，跨品种拿不到数据（返回 null）', level: 'warn' },
+    { re: /\brequest\.security(?:_lower_tf)?\s*\(/, msg: 'request.security 需要对应品种和周期的行情；显式 lookahead_on 可能引用未来数据', level: 'warn' },
     { re: /\binput\.enum\b|\benum\s+[A-Z]\w*\s*$/m, msg: 'enum / input.enum 解析不稳，建议改用 input.string', level: 'warn' },
     { re: /\bmethod\s+\w+\s*\(/, msg: 'method 扩展方法支持不完整', level: 'warn' },
     { re: /\bvarip\b/, msg: 'varip 语义与 Pine 不同（这里等同于 var）', level: 'warn' },
     { re: /\bmatrix\s*\./, msg: 'matrix.* 未实现', level: 'bad' },
     { re: /\b(plotshape|plotchar|plotarrow)\s*\(/, msg: 'plotshape/plotchar 只会画数值，不带形状样式', level: 'warn' },
     { re: /\b(bgcolor|barcolor|fill)\s*\(/, msg: 'bgcolor/barcolor/fill 背景与填充不会绘制', level: 'warn' },
-    { re: /\bstrategy\.(entry|exit|close)\b/, msg: 'strategy.* 交易指令不执行', level: 'bad' }
+    { re: /\bstrategy\.(entry|exit|close)\b/, msg: 'strategy.* 交易指令在策略回测中执行', level: 'warn' }
   ];
   const hits = [];
   for (const r of rules) if (r.re.test(src)) hits.push({ msg: r.msg, level: r.level });
@@ -186,25 +200,133 @@ export function toPineBars(bars, spanMs) {
   }));
 }
 
+// Transfer a compact numeric buffer to the backtest worker instead of
+// allocating and cloning hundreds of thousands of candle objects twice.
+export function packPineBars(bars, spanMs) {
+  const span = candleSpan(bars, spanMs);
+  const packed = new Float64Array(bars.length * 8);
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], j = i * 8;
+    packed[j] = b.timestamp ?? b.openTime;
+    packed[j + 1] = b.openTime ?? b.timestamp;
+    packed[j + 2] = b.closeTime ?? packed[j + 1] + span;
+    packed[j + 3] = b.open;
+    packed[j + 4] = b.high;
+    packed[j + 5] = b.low;
+    packed[j + 6] = b.close;
+    packed[j + 7] = b.volume ?? 0;
+  }
+  return packed;
+}
+
+export function unpackPineBars(packed) {
+  const bars = new Array(packed.length / 8);
+  for (let i = 0; i < bars.length; i++) {
+    const j = i * 8;
+    bars[i] = { timestamp: packed[j], openTime: packed[j + 1], closeTime: packed[j + 2],
+      open: packed[j + 3], high: packed[j + 4], low: packed[j + 5],
+      close: packed[j + 6], volume: packed[j + 7] };
+  }
+  return bars;
+}
+
 /**
  * PineTS 只在 source 是 provider 对象时才会调 getSymbolInfo()，
  * 传裸数组会让 syminfo.mintick / tickerid 全是 nan。这里包一层最小值。
  */
-function pineSource(bars, symbol) {
-  const last = bars.length ? bars[bars.length - 1] : null;
+export function pineContractSymbol(value) {
+  const text = String(value || '').split(':').pop().toUpperCase();
+  const match = /^(ES|NQ|GC|MES|MNQ|MGC)(?:1!)?$/.exec(text);
+  return match?.[1] || null;
+}
+
+export function pineTimeframeSpan(value) {
+  const text = String(value);
+  let match = /^(\d+)m?$/.exec(text);
+  if (match) return Number(match[1]) * 60_000;
+  match = /^(\d+)[hH]$/.exec(text);
+  if (match) return Number(match[1]) * 3_600_000;
+  if (/^(?:1)?[dD]$/.test(text)) return 86_400_000;
+  if (/^(?:1)?[wW]$/.test(text)) return 7 * 86_400_000;
+  if (/^(?:1)?M$/.test(text)) return 30 * 86_400_000;
+  return null;
+}
+
+function pineCalendarTimeframe(value) {
+  if (/^(?:1)?[wW]$/.test(String(value))) return '1W';
+  if (/^(?:1)?M$/.test(String(value))) return '1M';
+  return null;
+}
+
+export const pineDataSymbol = symbol => ({ MES: 'ES', MNQ: 'NQ', MGC: 'GC' })[symbol] || symbol;
+
+function pineSymbolInfo(symbol, last) {
   const contract = Object.hasOwn(PF_CONTRACTS, symbol) ? PF_CONTRACTS[symbol] : null;
   const tick = { ES: 0.25, MES: 0.25, NQ: 0.25, MNQ: 0.25, GC: 0.1, MGC: 0.1 }[symbol];
   const magnifier = tick ? Math.round(1 / tick) : 10 ** decimalsFor(symbol, last?.close);
   const info = {
     tickerid: symbol || 'PINE', ticker: symbol || 'PINE', prefix: '', root: symbol || 'PINE',
     description: symbol || 'PINE', type: contract ? 'futures' : 'crypto', currency: 'USD', basecurrency: 'USD',
-    timezone: 'UTC', session: '24x7', volumetype: 'base',
+    timezone: contract ? 'America/New_York' : 'UTC',
+    session: contract ? '1800-1700:23456' : '24x7', volumetype: 'base',
     mintick: 1 / magnifier, minmove: 1, pricescale: magnifier, pointvalue: contract?.pointValue ?? 1, mincontract: contract ? 1 : 0,
     current_contract: '', main_tickerid: symbol || 'PINE', isin: '', country: ''
   };
+  return info;
+}
+
+/** PineTS evaluates security expressions against this provider. Only serve
+ * the primary dataset for the exact chart symbol/timeframe; secondary data is
+ * explicitly resolved, with a closed-candle cutoff. */
+function pineSource(bars, symbol, span, loadMarketData, primaryTimeframe) {
+  const primary = symbol || 'PINE';
+  const last = bars[bars.length - 1];
+  const first = bars[0];
+  const end = last?.closeTime;
+  const cache = new Map();
+  const resolve = value => {
+    if (value === primary || !value) return primary;
+    const contract = pineContractSymbol(value);
+    if (!contract) throw new Error(`没有行情：${value}`);
+    return contract;
+  };
   return {
-    getMarketData: async () => bars,
-    getSymbolInfo: async () => info
+    async getMarketData(ticker, timeframe, limit, start, stop) {
+      const requested = resolve(ticker);
+      const requestedSpan = pineTimeframeSpan(timeframe);
+      const calendar = pineCalendarTimeframe(timeframe);
+      if (!Number.isSafeInteger(requestedSpan) || requestedSpan < 60_000 || (!calendar && requestedSpan > 86_400_000))
+        throw new Error(`行情不支持周期：${timeframe}`);
+      if (requested === primary && requestedSpan === span && calendar === pineCalendarTimeframe(primaryTimeframe) && start == null && stop == null) return bars;
+      const cutoff = Math.min(stop ?? end, end);
+      const key = JSON.stringify([requested, requestedSpan, calendar, limit, start, cutoff]);
+      if (!cache.has(key)) cache.set(key, (async () => {
+        let data;
+        if (loadMarketData) {
+          data = await loadMarketData({ symbol: requested, spanMs: requestedSpan, timeframe: calendar || timeframe, limit, startTs: start, endTs: cutoff });
+        } else if (!calendar && pineDataSymbol(requested) === pineDataSymbol(primary) &&
+          requestedSpan >= span && requestedSpan % span === 0) {
+          // An indicator or direct caller without an archive can aggregate only
+          // within its loaded window. Do not expose a partial first/last bucket.
+          data = requestedSpan === span ? bars : aggregate(bars, requestedSpan).filter(b => b.timestamp >= first.openTime);
+        } else {
+          throw new Error(`没有 ${requested} / ${timeframe} 的独立行情数据`);
+        }
+        if (data?.traderTrainPacked) {
+          if (!data.length || data.at(-1).closeTime > cutoff || (start != null && data[0].openTime < start) ||
+              (Number.isSafeInteger(limit) && limit > 0 && data.length > limit))
+            throw new Error('辅助长区间行情边界不一致');
+          return data;
+        }
+        let result = toPineBars(data, requestedSpan).filter(b => b.closeTime <= cutoff &&
+          (start == null || b.openTime >= start));
+        if (Number.isSafeInteger(limit) && limit > 0) result = result.slice(-limit);
+        if (!result.length) throw new Error(`${requested} / ${timeframe} 在所选范围没有完整行情`);
+        return result;
+      })());
+      return cache.get(key);
+    },
+    getSymbolInfo: async ticker => pineSymbolInfo(resolve(ticker), last)
   };
 }
 
@@ -261,18 +383,27 @@ export function pickAlerts(list) {
 }
 
 /** 主线程内同步执行完整流程（Worker 不可用时的兜底） */
-export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs) {
+export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs, options = {}) {
   const span = candleSpan(pineBars, spanMs);
-  const timeframe = span === 86_400_000 ? '1D' : `${Math.max(1, Math.round(span / 60_000))}m`;
-  const pt = new PineTS(pineSource(pineBars, symbol), symbol || 'PINE', timeframe, pineBars.length);
-  const ctx = inputs && Object.keys(inputs).length
+  const timeframe = options.timeframe || (span === 86_400_000 ? '1D' : `${Math.max(1, Math.round(span / 60_000))}m`);
+  const pt = new PineTS(pineSource(pineBars, symbol, span, options.loadMarketData, timeframe), symbol || 'PINE', timeframe, pineBars.length);
+  let broker;
+  if (options.backtest) {
+    broker = createBacktestBroker({ symbol, spanMs: span, loadMarketData: options.loadMarketData,
+      lastClose: pineBars.at(-1)?.closeTime, pf: options.pf, magnifier: options.magnifier, loadTicks: options.loadTicks });
+    pt.setTraderTrainBroker(broker);
+    if (options.loadTicks) await broker.candles(pineBars[0]);
+  }
+  const ctx = options.Indicator
+    ? await pt.run(new options.Indicator(src, inputs || {}))
+    : inputs && Object.keys(inputs).length
     ? await (async () => {
         const base = await pt.run(src);
         if (typeof base.transpiledFn !== 'function') return base;
         return pt.runPretranspiled(base.transpiledFn, inputs);
       })()
     : await pt.run(src);
-  const { names, overlay, series, title } = toPineSeries(ctx);
-  return { names, overlay, series, title, plots: pickDrawings(ctx.plots), strategy: pickStrategy(ctx.strategy, PF_CONTRACTS[symbol]?.pointValue),
+  const output = options.strategyOnly ? {} : { ...toPineSeries(ctx), plots: pickDrawings(ctx.plots) };
+  return { ...output, strategy: pickStrategy(ctx.strategy, PF_CONTRACTS[symbol]?.pointValue), exam: broker?.exam,
     pineVersion: ctx.pineVersion ?? null, alerts: pickAlerts(ctx.alerts), ctx };
 }

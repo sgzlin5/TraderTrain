@@ -17,7 +17,7 @@ const CONFIG_BACKUP_KEY = 'transfer:config-backup';
 const SKIP_KV = new Set(['profiles', GC_PENDING_KEY, CONFIG_BACKUP_KEY]); // internal states must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
 const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace']);
-const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:'];
+const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:', 'bt:detail:'];
 const PROFILE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const SYMBOL_RE = /^[A-Za-z0-9._-]{0,32}$/;
 
@@ -53,6 +53,12 @@ function validateConfigValue(key, value) {
   }
   if (key === 'bt:runs') {
     if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error('配置文件中的回测存档无效');
+    return value;
+  }
+  if (key.startsWith('bt:detail:')) {
+    if (!value || typeof value !== 'object' || typeof value.src !== 'string' ||
+        !value.summary || (value.summary.rows != null && !Array.isArray(value.summary.rows)))
+      throw new Error('配置文件中的回测明细无效');
     return value;
   }
   if (key === 'pine:lib' || key === 'pine:applied') {
@@ -109,7 +115,7 @@ const reqp = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result
 
 export async function exportConfig() {
   const os = await txAll('kv', 'readonly');
-  const keys = (await reqp(os.getAllKeys())).filter(k => !SKIP_KV.has(k));
+  const keys = (await reqp(os.getAllKeys())).filter(k => !SKIP_KV.has(k) && !String(k).startsWith('ticks:'));
   const out = {};
   for (const k of keys) out[k] = await reqp(os.get(k));
   const payload = {
@@ -145,6 +151,12 @@ export async function importConfig(file) {
     entries.push([k, v]);
     bytes += JSON.stringify(v ?? null).length;
   }
+  const archives = entries.find(([key]) => key === 'bt:runs')?.[1];
+  if (archives) {
+    const keys = new Set(entries.map(([key]) => key));
+    if (archives.some(r => r.hasDetail && !keys.has(`bt:detail:${r.id}`)))
+      throw new Error('配置文件缺少完整回测明细');
+  }
   let backedUpAt = null;
   await kvTransaction(async kv => {
     const previous = {};
@@ -152,11 +164,15 @@ export async function importConfig(file) {
       const old = await kv.get(k);
       if (old !== undefined) previous[k] = old;
     }
+    const staleDetails = archives ? (await kv.keys()).filter(k => typeof k === 'string' &&
+      k.startsWith('bt:detail:') && !entries.some(([key]) => key === k)) : [];
+    for (const key of staleDetails) previous[key] = await kv.get(key);
     backedUpAt = new Date().toISOString();
     await kv.set(CONFIG_BACKUP_KEY, {
       app: CFG_APP, type: 'config-backup', version: 1, at: backedUpAt, kv: previous
     });
     for (const [k, v] of entries) await kv.set(k, v);
+    for (const key of staleDetails) await kv.remove(key);
   });
   return { keys: entries.length, bytes, exportedAt: obj.exportedAt || null, skipped, backupKey: CONFIG_BACKUP_KEY, backedUpAt };
 

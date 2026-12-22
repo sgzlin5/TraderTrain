@@ -9,11 +9,12 @@ TraderTrain — third-party notices
    Vela-NOTICE.txt 是上游 NOTICE 的原样副本；图表页面须保留 Vela 可见署名。
    exe 启动后许可证资料可在用户数据目录的 licenses/ 下查阅。
 
-2. Vela-PineTS 与 PineTS（上述 bundle 的 Pine 引擎及 app/vendor/pinets.min.browser.es.js）
+2. Vela-PineTS 与 PineTS（上述 bundle 的 Pine 引擎及 app/vendor/pinets.min.browser.es.js、app/vendor/pinets.backtest.bundle.js）
    GNU AGPL-3.0-only — https://github.com/LuxAlgo/Vela-pinets/blob/main/LICENSE
    PineTS 源码及许可：https://github.com/LuxAlgo/PineTS
    本仓库分发浏览器端运行时；再分发或网络提供服务时，应核对并履行 AGPL 对应义务。
    app/vendor/pinets.LICENSE 保留了 PineTS 的许可文本。
+   策略回测 bundle 由 tools/build_pinets_backtest.mjs 从 PineTS 0.13.1 源码映射重建，撮合扩展源码位于该构建脚本和 app/src/pineBacktestBroker.js。
 
 3. LuxAlgo 公开 Pine 指标源码（与本项目自有代码分开授权）
    CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/

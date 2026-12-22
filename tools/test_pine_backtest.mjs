@@ -1,0 +1,386 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
+import { runInThread, toPineBars, preprocessBacktestPine, packPineBars, unpackPineBars } from '../app/src/pineCore.js';
+import { fetchStrategyRange, futuresCalendarBounds, analyze, btParity } from '../app/src/backtest.js';
+import { journalReconcileStrategy } from '../app/src/report.js';
+import { PropFirmTrade } from '../app/src/propFirmTrade.js';
+import { pfEasternTimestamp } from '../app/src/propFirm.js';
+import { compactMinuteBars, packMinutePage, fetchLongMinuteRange } from '../app/src/longBacktest.js';
+import { parseTickFile } from '../app/src/tickStore.js';
+import { saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives, BT_KV } from '../app/src/btArchive.js';
+
+const MIN = 60_000;
+const origin = Date.UTC(2020, 0, 2, 14, 30);
+const bar = (minute, open, high = open, low = open, close = open) =>
+  ({ timestamp: origin + minute * MIN, open, high, low, close, volume: 1 });
+const run = (src, bars, options = {}) => runInThread(PineTS, preprocessBacktestPine(src),
+  toPineBars(bars, options.spanMs || MIN), options.inputs || null, options.symbol || 'ES',
+  options.spanMs || MIN, { backtest: true, Indicator, ...options });
+
+test('secondary market data uses the requested symbol, timeframe and confirmed close', async () => {
+  const primary = Array.from({ length: 10 }, (_, i) => bar(i, 100 + i));
+  const nq = primary.map(b => ({ ...b, close: b.close + 500 }));
+  const higher = [bar(0, 100, 104, 100, 104), bar(5, 105, 109, 105, 109)];
+  const requested = [];
+  const src = `//@version=5
+indicator("Requests")
+plot(request.security("CME_MINI:NQ1!", "1", close), "Other")
+plot(request.security(syminfo.tickerid, "5", close), "Higher")
+plot(request.security(syminfo.tickerid, "5", close[1], lookahead=barmerge.lookahead_on), "Previous")`;
+  const out = await run(src, primary, { loadMarketData: async req => {
+    requested.push(req);
+    return req.symbol === 'NQ' ? nq : higher;
+  } });
+  assert.deepEqual(out.series.Other, nq.map(b => b.close));
+  assert.deepEqual(out.series.Higher, [null, null, null, null, 104, 104, 104, 104, 104, 109]);
+  assert.deepEqual(out.series.Previous, [null, null, null, null, null, 104, 104, 104, 104, 104]);
+  assert.ok(requested.every(r => r.endTs === origin + 10 * MIN));
+});
+
+test('missing and unsupported secondary data never substitute chart candles', async () => {
+  const src = '//@version=5\nindicator("Missing")\nplot(request.security("UNKNOWN", "1", close))';
+  await assert.rejects(run(src, [bar(0, 100), bar(1, 101)]), /没有行情/);
+});
+
+test('nested security evaluates inner requests against their own symbol/timeframe', async () => {
+  const primary = Array.from({ length: 10 }, (_, i) => bar(i, 100 + i));
+  const gc = primary.map((b, i) => ({ ...b, open: 300 + i, high: 300 + i, low: 300 + i, close: 300 + i }));
+  const nq = [bar(0, 500), bar(5, 501)];
+  const src = `//@version=6
+indicator("Nested")
+inner=request.security("GC","1",close)
+plot(request.security("NQ","5",inner),"Dependent")
+plot(request.security("NQ","5",request.security("GC","1",close)),"Direct")`;
+  const out = await run(src, primary, { loadMarketData: async r => r.symbol === 'GC' ? gc : nq });
+  const expected = [null, null, null, null, 304, 304, 304, 304, 304, 309];
+  assert.deepEqual(out.series.Dependent, expected);
+  assert.deepEqual(out.series.Direct, expected);
+});
+
+test('compact minute history keeps one continuous strategy state across pages and bounds retained lookbacks', async () => {
+  const prices = Array.from({ length: 1800 }, (_, i) => bar(i, 100 + Math.round(Math.sin(i * .2) * 20) / 4));
+  const src = `//@version=5
+strategy("EMA",initial_capital=50000)
+a=ta.ema(close,5)
+b=ta.ema(close,20)
+plot(a)
+if ta.crossover(a,b)
+    strategy.entry("L",strategy.long,qty=1)
+if ta.crossunder(a,b)
+    strategy.close("L")`;
+  const normal = await run(src, prices);
+  const compact = compactMinuteBars([packMinutePage(prices.slice(0, 900)), packMinutePage(prices.slice(900))], 128);
+  const result = await runInThread(PineTS, preprocessBacktestPine(src), compact, null, 'ES', MIN,
+    { backtest: true, Indicator, strategyOnly: true });
+  assert.deepEqual(result.strategy, normal.strategy);
+  const baseline = analyze({ bars: prices, strategy: normal.strategy, symbol: 'ES' });
+  const summary = analyze({ bars: compact, strategy: result.strategy, symbol: 'ES', includePerBar: false });
+  assert.deepEqual(summary.curve, baseline.curve);
+  assert.equal(summary.equity, baseline.equity);
+  assert.equal('equityByBar' in summary, false);
+  const source = { async frame(anchor, span, count) { return prices.filter(b => b.timestamp <= anchor).slice(-count); } };
+  const full = await fetchLongMinuteRange({ first: prices[0].timestamp, __btSource: source },
+    { startTs: prices[0].timestamp, endTs: prices.at(-1).timestamp });
+  assert.equal(full.total, prices.length);
+  assert.equal(full.bars.at(-1).close, prices.at(-1).close);
+  await assert.rejects(runInThread(PineTS, '//@version=5\nindicator("History")\nplot(close[150])',
+    compact, null, 'ES', MIN, { backtest: true, Indicator, strategyOnly: true }), /超过 128 根/);
+});
+
+test('long cross-symbol requests preserve numeric alignment after secondary history is released', async () => {
+  const primary = Array.from({ length: 1200 }, (_, i) => bar(i, 100));
+  const other = primary.map((b, i) => ({ ...b, open: 500 + i % 20, high: 500 + i % 20,
+    low: 500 + i % 20, close: 500 + i % 20 }));
+  const src = `//@version=5
+strategy("Cross",initial_capital=50000,process_orders_on_close=true)
+v=request.security("NQ","1",ta.ema(close,5))
+if ta.crossover(v,510)
+    strategy.entry("L",strategy.long,qty=1)
+if ta.crossunder(v,510)
+    strategy.close("L")`;
+  const ordinary = await run(src, primary, { loadMarketData: async () => other });
+  const compact = compactMinuteBars([packMinutePage(primary)], 64);
+  const secondary = compactMinuteBars([packMinutePage(other)], 64);
+  const r = await runInThread(PineTS, src, compact, null, 'ES', MIN,
+    { backtest: true, Indicator, strategyOnly: true, loadMarketData: async () => secondary });
+  assert.deepEqual(r.strategy.closed, ordinary.strategy.closed);
+  assert.equal(r.strategy.equity, ordinary.strategy.equity);
+});
+
+test('week/month candles use New York session boundaries, DST and completed periods only', async () => {
+  const dates = [];
+  for (let day = 1; day <= 31; day++) {
+    const date = new Date(Date.UTC(2020, 2, day));
+    if (date.getUTCDay() > 0 && date.getUTCDay() < 6) dates.push(date);
+  }
+  const hours = dates.flatMap((date, i) => {
+    const previous = new Date(date.getTime() - 1440 * MIN).toISOString().slice(0, 10);
+    const start = pfEasternTimestamp(previous, 18 * 60);
+    return Array.from({ length: 23 }, (_, h) => ({ ...bar(0, 100 + i), timestamp: start + h * 60 * MIN }));
+  });
+  const source = { async frame(anchor, span, count) { return hours.filter(b => b.timestamp <= anchor).slice(-count); } };
+  const profile = { symbol: 'ES', first: hours[0].timestamp, last: hours.at(-1).timestamp, __btSource: source };
+  const endTs = pfEasternTimestamp('2020-03-31', 17 * 60) - MIN;
+  const weeks = await fetchStrategyRange(profile, { startTs: profile.first, endTs, spanMs: 7 * 1440 * MIN, timeframe: '1W' });
+  assert.equal(weeks.total, 4);
+  assert.equal(weeks.bars[0].timestamp, Date.UTC(2020, 2, 1, 23));
+  assert.equal(weeks.bars[1].timestamp, Date.UTC(2020, 2, 8, 22));
+  assert.equal(futuresCalendarBounds(weeks.bars[1].timestamp, '1W').closeTime, Date.UTC(2020, 2, 13, 21));
+  const month = await fetchStrategyRange(profile, { startTs: profile.first, endTs, spanMs: 30 * 1440 * MIN, timeframe: '1M' });
+  assert.equal(month.total, 1);
+  assert.equal(month.bars[0].closeTime, endTs + MIN);
+  const incomplete = await fetchStrategyRange(profile, { startTs: profile.first, endTs: endTs - MIN, spanMs: 30 * 1440 * MIN, timeframe: '1M' });
+  assert.equal(incomplete.total, 0);
+});
+
+test('Tick parser preserves same-timestamp sequence and rejects OHLC or unordered input', async () => {
+  const file = text => new File([text], 'ticks.csv');
+  const parsed = await parseTickFile(file('timestamp,price\n2020-01-02T14:30:00.001Z,100\n2020-01-02T14:30:00.001Z,101\n'));
+  assert.deepEqual([...parsed.pages[0].data], [origin + 1, 100, origin + 1, 101]);
+  await assert.rejects(parseTickFile(file('time,open,high,low,close\n2020-01-02T14:30:00Z,1,2,1,2')), /不接受 K 线/);
+  await assert.rejects(parseTickFile(file('timestamp,price\n2020-01-02T14:30:01Z,100\n2020-01-02T14:30:00Z,101')), /升序/);
+});
+
+test('true tick sequence controls execution and incomplete tick data is rejected', async () => {
+  const primary = [bar(0, 100), bar(1, 100, 106, 95, 100), bar(2, 100)];
+  const ticks = [{ timestamp: origin, price: 100 },
+    ...[100, 104, 106, 95, 100].map((price, i) => ({ timestamp: origin + MIN + i * 1000, price })),
+    { timestamp: origin + 2 * MIN, price: 100 }];
+  const src = `//@version=5
+strategy("Tick",process_orders_on_close=true,initial_capital=50000)
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=1)
+    strategy.exit("X","L",stop=96,limit=104)`;
+  const r = await run(src, primary, { loadTicks: async (from, to) => ticks.filter(t => t.timestamp >= from && t.timestamp < to) });
+  assert.equal(r.strategy.closed[0].exit_price, 104);
+  assert.equal(r.strategy.closed[0].exit_time, origin + MIN + 1000);
+  await assert.rejects(run(src, primary, { loadTicks: async (from, to) =>
+    ticks.filter(t => t.timestamp >= from && t.timestamp < to && t.price !== 106) }), /Tick 行情缺失/);
+});
+
+test('archive detail, rename, deletion, retention and failed transactions preserve records', async () => {
+  let data = new Map();
+  const transact = async work => {
+    const next = new Map(structuredClone([...data]));
+    const result = await work({ get: async k => next.get(k), set: async (k, v) => next.set(k, v),
+      remove: async k => next.delete(k), keys: async () => [...next.keys()] });
+    data = next; return result;
+  };
+  for (let i = 0; i < 32; i++) await saveBtArchive({ id: String(i), name: 'old' }, { src: 'strategy("a")', rows: [i] }, transact);
+  assert.equal(data.get(BT_KV).length, 30);
+  assert.equal(await readBtArchive('0', transact), null);
+  assert.equal(data.has('bt:detail:0'), false);
+  await renameBtArchive('31', 'renamed', transact);
+  const loaded = await readBtArchive('31', transact);
+  assert.equal(loaded.record.name, 'renamed');
+  assert.deepEqual(loaded.detail.rows, [31]);
+  await assert.rejects(saveBtArchive({ id: 'failed' }, {}, async () => { throw new Error('quota'); }), /quota/);
+  assert.equal(await readBtArchive('failed', transact), null);
+  assert.equal(await deleteBtArchive('31', transact), 29);
+  assert.equal(data.has('bt:detail:31'), false);
+  await clearBtArchives(transact);
+  assert.deepEqual(data.get(BT_KV), []);
+  assert.equal(data.size, 1);
+});
+
+test('historical barstate is confirmed even on the last bar and uses New York time', async () => {
+  const src = `//@version=5
+indicator("State")
+plot(barstate.islastconfirmedhistory ? 1 : 0, "Last")
+plot(barstate.isconfirmed ? 1 : 0, "Confirmed")
+plot(barstate.isrealtime ? 1 : 0, "Live")
+plot(hour, "Hour")`;
+  const out = await run(src, [bar(0, 100), bar(1, 101), bar(2, 102)]);
+  assert.deepEqual(out.series.Last, [0, 0, 1]);
+  assert.deepEqual(out.series.Confirmed, [1, 1, 1]);
+  assert.deepEqual(out.series.Live, [0, 0, 0]);
+  assert.deepEqual(out.series.Hour, [9, 9, 9]);
+  assert.match(preprocessBacktestPine('plot(close, "barstate.isconfirmed")'), /"barstate.isconfirmed"/);
+});
+
+test('backtest transfers preserve OHLCV and shortened session close times', () => {
+  const bars = [{ ...bar(0, 100, 103, 99, 101), openTime: origin, closeTime: origin + 10 * MIN }];
+  assert.deepEqual(unpackPineBars(packPineBars(bars, 15 * MIN)), bars);
+});
+
+test('input overrides apply before the first strategy evaluation', async () => {
+  const src = `//@version=5
+strategy("Input",process_orders_on_close=true)
+qty=input.int(1,"Lots")
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=qty)`;
+  const r = await run(src, [bar(0, 100), bar(1, 101)], { inputs: { Lots: 3 } });
+  assert.equal(r.strategy.open[0].size, 3);
+});
+
+test('lower timeframe fills follow the actual minute sequence instead of primary bar extremes', async () => {
+  const primary = [bar(0, 100), bar(5, 100, 106, 95, 100), bar(10, 100)];
+  const minutes = [bar(5, 100, 106, 100, 105), bar(6, 105, 105, 99, 99),
+    bar(7, 99, 99, 95, 95), bar(8, 95, 98, 95, 98), bar(9, 98, 100, 98, 100),
+    ...Array.from({ length: 5 }, (_, i) => bar(10 + i, 100))];
+  const script = extra => `//@version=5
+strategy("Bracket", initial_capital=50000, process_orders_on_close=true${extra})
+if bar_index == 0
+    strategy.entry("L", strategy.long, qty=1)
+    strategy.exit("X", "L", stop=96, limit=104)`;
+  const ordinary = await run(script(''), primary, { spanMs: 5 * MIN });
+  const precise = await run(script(', use_bar_magnifier=true'), primary, { spanMs: 5 * MIN,
+    loadMarketData: async ({ startTs, endTs }) => minutes.filter(b => b.timestamp >= startTs && b.timestamp < endTs) });
+  assert.equal(ordinary.strategy.closed[0].exit_price, 96);
+  assert.equal(precise.strategy.closed[0].exit_price, 104);
+  assert.equal(btParity(script(', use_bar_magnifier=true')).magnifier, true);
+  await assert.rejects(run(script(', use_bar_magnifier=true'), primary, { spanMs: 5 * MIN }), /需要已导入/);
+});
+
+test('PF mode enforces protection, contract limits, fixed fees and range expiry', async () => {
+  const src = (qty, stop) => `//@version=5
+strategy("PF", initial_capital=100000, commission_value=0, process_orders_on_close=true)
+if bar_index == 0
+    strategy.entry("L",strategy.long,qty=${qty})
+${stop ? '    strategy.exit("X","L",stop=90)' : ''}`;
+  const prices = [bar(0, 100), bar(1, 101), bar(2, 102)];
+  for (const [qty, stop] of [[1, false], [5, true]]) {
+    const r = await run(src(qty, stop), prices, { pf: true });
+    assert.equal(r.exam.rejected, 1);
+    assert.equal(r.strategy.closed.length, 0);
+  }
+  const r = await run(src(5, true), prices, { pf: true, symbol: 'MES' });
+  assert.equal(r.strategy.initial_capital, 50000);
+  assert.equal(r.strategy.pointValue, 5);
+  assert.equal(r.strategy.closed.length, 1);
+  assert.equal(r.strategy.closed[0].commission, 6.1);
+  assert.equal(r.strategy.open.length, 0);
+  assert.equal(r.exam.reason, 'range_expired');
+  const report = analyze({ bars: prices, strategy: r.strategy, symbol: 'ES' });
+  assert.equal(report.equity, r.strategy.equity);
+  assert.equal(journalReconcileStrategy(r.strategy, 'MES').ok, true);
+});
+
+test('PF liquidation matches manual assessment for both protective stops and adverse drawdown', async () => {
+  const prices = [bar(0, 100), bar(1, 100, 101, 40, 50), bar(2, 50)];
+  const src = stop => `//@version=5
+strategy("PF", process_orders_on_close=true)
+if bar_index == 0
+    strategy.entry("L", strategy.long, qty=1)
+    strategy.exit("X", "L", stop=${stop})`;
+  const protective = await run(src(90), prices, { pf: true });
+  assert.equal(protective.strategy.closed[0].exit_price, 90);
+  assert.equal(protective.exam.reason, 'range_expired');
+  const floor = await run(src(50), prices, { pf: true });
+  assert.equal(floor.exam.reason, 'drawdown');
+  const manual = new PropFirmTrade({ symbol: 'ES', startTs: prices[0].timestamp, startPrice: 100 });
+  assert.equal(manual.openMarket('long', 100, prices[0], { sl: 50 }).ok, true);
+  manual.onBar(prices[1]);
+  assert.equal(floor.strategy.closed[0].exit_price, manual.trades[0].exit);
+  assert.equal(floor.strategy.closed[0].profit, manual.trades[0].pnl);
+  assert.equal(floor.strategy.open.length, 0);
+});
+
+test('PF minute-bar strategy and manual exam use the same conservative stop/target order', async () => {
+  const prices = [bar(0, 100), bar(1, 100, 108, 94, 100), bar(2, 100)];
+  const src = `//@version=5
+strategy("PF",process_orders_on_close=true)
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=1)
+    strategy.exit("X","L",stop=95,limit=106)`;
+  const r = await run(src, prices, { pf: true });
+  const manual = new PropFirmTrade({ symbol: 'ES', startTs: prices[0].timestamp, startPrice: 100 });
+  manual.openMarket('long', 100, prices[0], { sl: 95, tp: 106 });
+  manual.onBar(prices[1]);
+  assert.equal(r.strategy.closed[0].exit_price, manual.trades[0].exit);
+  assert.equal(r.strategy.closed[0].profit, manual.trades[0].pnl);
+});
+
+test('PF intrabar limit entry defers take-profit until the following minute, as in manual replay', async () => {
+  const prices = [bar(0, 100), bar(1, 100, 107, 98, 104), bar(2, 104, 106, 103, 105)];
+  const src = `//@version=5
+strategy("PF")
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=1,limit=99)
+    strategy.exit("X","L",stop=95,limit=105)`;
+  const r = await run(src, prices, { pf: true });
+  const manual = new PropFirmTrade({ symbol: 'ES', startTs: prices[0].timestamp, startPrice: 100 });
+  manual.placeOrder('long', 'limit', prices[0], { price: 99, sl: 95, tp: 105 });
+  manual.onBar(prices[1]);
+  assert.equal(manual.trades.length, 0);
+  manual.onBar(prices[2]);
+  assert.equal(r.strategy.closed[0].exit_time, manual.trades[0].closeTs);
+  assert.equal(r.strategy.closed[0].profit, manual.trades[0].pnl);
+});
+
+test('PF rejects pending orders that exceed the combined position limit', async () => {
+  const src = `//@version=5
+strategy("PF",pyramiding=10)
+if bar_index==0
+    strategy.entry("A",strategy.long,qty=3,limit=99)
+    strategy.exit("A-close","A",stop=90)
+    strategy.entry("B",strategy.long,qty=3,limit=99)
+    strategy.exit("B-close","B",stop=90)`;
+  const r = await run(src, [bar(0, 100), bar(1, 100, 101, 98, 100), bar(2, 100)], { pf: true });
+  assert.equal(r.exam.rejected, 1);
+  assert.equal(r.strategy.closed.length, 1);
+  assert.equal(r.strategy.closed[0].size, 3);
+});
+
+test('a favorable segment before a stop entry cannot trigger a retroactive PF liquidation', async () => {
+  const src = `//@version=5
+strategy("PF")
+if bar_index==0
+    strategy.entry("L",strategy.long,qty=1,stop=150)
+    strategy.exit("X","L",stop=140)`;
+  const r = await run(src, [bar(0, 100), bar(1, 100, 160, 100, 160), bar(2, 160)], { pf: true });
+  assert.equal(r.strategy.closed[0].entry_price, 150);
+  assert.equal(r.strategy.closed[0].exit_price, 160);
+  assert.equal(r.exam.reason, 'range_expired');
+});
+
+test('PF forces daily settlement at 16:45 New York time and blocks new entries', async () => {
+  const start = Date.UTC(2020, 0, 2, 21, 43);
+  const prices = [100, 101, 102, 103].map((p, i) => ({ ...bar(i, p), timestamp: start + i * MIN }));
+  const src = `//@version=5
+strategy("PF",process_orders_on_close=true)
+if bar_index == 0 or bar_index == 2
+    strategy.entry("L",strategy.long,qty=1)
+    strategy.exit("X","L",stop=80)`;
+  const out = await run(src, prices, { pf: true });
+  assert.equal(out.strategy.closed[0].exit_price, 102);
+  assert.equal(out.strategy.closed[0].exit_time, start + 2 * MIN);
+  assert.equal(out.strategy.open.length, 0);
+  assert.equal(out.exam.rejected, 1);
+});
+
+test('PF passes only after multi-day profits meet the consistency requirement', async () => {
+  const prices = [];
+  for (let day = 0; day < 4; day++) {
+    const t = Date.UTC(2020, 0, 6 + day, 14, 30);
+    prices.push({ ...bar(0, 100), timestamp: t }, { ...bar(1, 106), timestamp: t + MIN },
+      { ...bar(2, 106), timestamp: t + 435 * MIN });
+  }
+  const src = `//@version=5
+strategy("PF",pyramiding=1,process_orders_on_close=true)
+if bar_index % 3 == 0
+    strategy.entry("L",strategy.long,qty=4)
+    strategy.exit("X","L",stop=90)
+if bar_index % 3 == 1
+    strategy.close("L")`;
+  const r = await run(src, prices, { pf: true });
+  assert.equal(r.exam.status, 'passed');
+  assert.equal(r.strategy.closed.length, 3);
+  assert.ok(r.strategy.equity > 53000);
+});
+
+test('futures daily candles align with evening session and exclude an incomplete trading day', async () => {
+  const start = Date.UTC(2020, 0, 2, 23);
+  const hours = Array.from({ length: 25 }, (_, i) => ({ ...bar(i, 100 + i), timestamp: start + i * 60 * MIN }));
+  const source = { async frame(anchor) { return hours.filter(b => b.timestamp <= anchor); } };
+  const profile = { symbol: 'ES', first: start, last: hours.at(-1).timestamp, __btSource: source };
+  const opts = { startTs: start, spanMs: 1440 * MIN, endTs: start + 22 * 60 * MIN + 59 * MIN };
+  const result = await fetchStrategyRange(profile, opts);
+  assert.equal(result.bars.length, 1);
+  assert.equal(result.bars[0].timestamp, start);
+  assert.equal(result.bars[0].closeTime, start + 23 * 60 * MIN);
+  assert.equal(result.bars[0].close, 122);
+  const partial = await fetchStrategyRange(profile, { ...opts, endTs: opts.endTs - MIN });
+  assert.equal(partial.bars.length, 0);
+});
