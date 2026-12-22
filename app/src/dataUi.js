@@ -37,12 +37,13 @@ async function renderProfiles() {
     if (loadProfile && pfSymbolSupported(p.symbol)) {
       const use = document.createElement('button');
       use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
+      use.className = 'btn db-btn db-btn-outline db-btn-sm';
       use.onclick = () => loadProfile(p);
       box.append(use);
     }
     const del = document.createElement('button');
     del.textContent = '删除';
-    del.className = 'ghost';
+    del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger';
     let armed = false, timer = null;
     del.onclick = async () => {
       if (!armed) {
@@ -75,6 +76,7 @@ async function renderAvail() {
     li.querySelector('strong').textContent = p.symbol;
     const btn = document.createElement('button');
     btn.textContent = tooBig ? '超 1 GB' : '导入';
+    btn.className = 'btn db-btn db-btn-primary db-btn-sm';
     btn.disabled = tooBig;
     btn.onclick = () => doImport(p);
     li.appendChild(btn);
@@ -241,7 +243,16 @@ function wireCsvImport() {
 
 function wireTickImport() {
   const input = $('tickFile'), symbol = $('tickSymbol'), list = $('tickList'), button = $('tickImport');
+  const pick = $('tickPick'), fileName = $('tickFileName');
   if (!input || !symbol || !list || !button) return;
+  const syncFile = () => {
+    if (!fileName) return;
+    const file = input.files?.[0];
+    fileName.textContent = file ? file.name : '未选择文件';
+  };
+  if (pick) pick.onclick = () => input.click?.();
+  input.addEventListener?.('change', syncFile);
+  syncFile();
   const status = (text, error = false) => {
     $('tickMsg').textContent = text;
     $('tickMsg').classList.toggle('warn', error);
@@ -261,7 +272,7 @@ function wireTickImport() {
       for (const archive of archives) {
         const li = document.createElement('li'), desc = document.createElement('span');
         desc.textContent = `${archive.name || 'Tick'} · ${archive.count.toLocaleString()} 笔 · ${fmtDay(archive.first)} → ${fmtDay(archive.last)}`;
-        const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '删除';
+        const del = document.createElement('button'); del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger'; del.textContent = '删除';
         del.onclick = async () => {
           if (del.textContent !== '确认删除') { del.textContent = '确认删除'; return; }
           try {
@@ -284,6 +295,7 @@ function wireTickImport() {
     try {
       const r = await importTickFile(symbol.value, input.files[0], n => status(`已解析 ${n.toLocaleString()} 笔 Tick`));
       input.value = '';
+      syncFile();
       status(`已导入 ${r.count.toLocaleString()} 笔真实 Tick`);
       await render(); await renderUsage();
     } catch (e) { status(`导入失败：${e.message}`, true); }

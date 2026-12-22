@@ -10,7 +10,7 @@ export const dataSections = `
     <ul id="availList" class="list"><li class="muted">读取中…</li></ul>
     <div id="progWrap" hidden>
       <progress id="prog" value="0" max="100"></progress>
-      <div class="prog-line"><span id="progText"></span><button id="cancel" class="btn ghost">取消</button></div>
+      <div class="prog-line"><span id="progText"></span><button id="cancel" class="btn ghost db-btn db-btn-ghost db-btn-sm">取消</button></div>
     </div>
     <p id="importMsg" class="msg" role="status"></p>
   </section>
@@ -19,16 +19,16 @@ export const dataSections = `
     <h3>从 ZIP / CSV 导入 <small>本地文件</small></h3>
     <div id="csvDrop" class="drop-zone">
       <span class="dz-main">把 .zip（内含多个 csv）或 .csv 拖到这里</span>
-      <button id="csvPick" class="btn ghost">选择文件</button>
+      <button id="csvPick" class="btn ghost db-btn db-btn-outline">选择文件</button>
       <input id="csvFile" type="file" accept=".zip,.csv,.txt,.tsv" multiple hidden>
     </div>
     <div class="csv-row">
       <label>品种 <input id="csvSymbol" placeholder="自动识别" size="10" autocomplete="off"></label>
-      <button id="csvGo" class="btn">导入</button>
+      <button id="csvGo" class="btn db-btn db-btn-primary">导入</button>
     </div>
     <div id="csvProgWrap" hidden>
       <progress id="csvProg" value="0" max="100"></progress>
-      <div class="prog-line"><span id="csvText"></span><button id="csvCancel" class="btn ghost">取消</button></div>
+      <div class="prog-line"><span id="csvText"></span><button id="csvCancel" class="btn ghost db-btn db-btn-ghost db-btn-sm">取消</button></div>
     </div>
     <p id="csvMsg" class="msg" role="status"></p>
     <p class="hint">只认 1 分钟基础数据；表头需含 open/high/low/close（时间列名 datetime/time/date 均可）；
@@ -39,8 +39,10 @@ export const dataSections = `
     <h3>Tick 行情 <small>策略精细撮合</small></h3>
     <div class="csv-row">
       <label>品种 <select id="tickSymbol"><option>ES</option><option>NQ</option><option>GC</option></select></label>
-      <input id="tickFile" type="file" accept=".csv,.tsv,.txt">
-      <button id="tickImport" class="btn">导入 Tick</button>
+      <input id="tickFile" type="file" accept=".csv,.tsv,.txt" hidden>
+      <button id="tickPick" class="btn ghost db-btn db-btn-outline" type="button">选择文件</button>
+      <span id="tickFileName" class="tick-file-name muted">未选择文件</span>
+      <button id="tickImport" class="btn db-btn db-btn-primary">导入 Tick</button>
     </div>
     <ul id="tickList" class="list"></ul>
     <p id="tickMsg" class="msg" role="status"></p>
@@ -50,13 +52,13 @@ export const dataSections = `
   <section>
     <h3>换机迁移 <small>配置 / 行情</small></h3>
     <div class="dl-row">
-      <button id="xferCfgExport" class="btn ghost" title="主题/版面/TAB/指标偏好/绘图/场次/档案 打包成一个 json">导出配置</button>
-      <button id="xferCfgImport" class="btn ghost" title="从另一台机器导出的 json 还原配置">导入配置</button>
+      <button id="xferCfgExport" class="btn ghost db-btn db-btn-outline" title="主题/版面/TAB/指标偏好/绘图/场次/档案 打包成一个 json">导出配置</button>
+      <button id="xferCfgImport" class="btn ghost db-btn db-btn-outline" title="从另一台机器导出的 json 还原配置">导入配置</button>
       <input id="xferCfgFile" type="file" accept=".json,application/json" hidden>
     </div>
     <div class="dl-row">
-      <button id="xferDataExport" class="btn ghost" title="把已导入的 K 线打包成 .ttdata（28 B/根，不压缩）">导出行情</button>
-      <button id="xferDataImport" class="btn ghost" title="读取 .ttdata，把行情与清单一起装回本机">导行情包</button>
+      <button id="xferDataExport" class="btn ghost db-btn db-btn-outline" title="把已导入的 K 线打包成 .ttdata（28 B/根，不压缩）">导出行情</button>
+      <button id="xferDataImport" class="btn ghost db-btn db-btn-outline" title="读取 .ttdata，把行情与清单一起装回本机">导行情包</button>
       <input id="xferDataFile" type="file" accept=".ttdata,.bin,application/octet-stream" hidden>
     </div>
     <div id="xferProgWrap" hidden>
