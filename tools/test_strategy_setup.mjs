@@ -75,6 +75,11 @@ test('strategy panel is separate from the indicator panel and receives setup con
   assert.match(read('app/src/btUi.js'), /applyStrategyLaunch/);
   assert.match(read('app/src/btUi.js'), /setStratTab/);
   assert.match(read('app/src/btUi.js'), /createStrategyEditor/);
+  const setupHtml = read('app/strategy.html');
+  assert.match(setupHtml, /id="stratEditorOverlay"/);
+  assert.match(read('app/src/strategySetupUi.js'), /dbStrategyEdit/);
+  assert.match(read('app/src/strategySetupUi.js'), /dbStrategyCardName/);
+  assert.match(read('app/src/strategySetupUi.js'), /createStrategyEditor/);
   assert.match(read('app/src/main.js'), /strategyLaunchRequested/);
   assert.match(read('app/src/main.js'), /STRATEGY_LAUNCH_KEY/);
 });

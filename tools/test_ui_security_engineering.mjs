@@ -89,7 +89,14 @@ test('dashboard navigation exposes strategy backtest setup next to PF exam', () 
   assert.match(read('app/src/main.js'), /applyStrategyLaunch/);
   assert.match(read('app/src/strategySetupUi.js'), /dbStrategyProfile/);
   assert.match(read('app/src/strategySetupUi.js'), /dbStrategyCapital/);
+  assert.match(read('app/src/strategySetupUi.js'), /dbStrategyEdit/);
+  assert.match(read('app/src/strategySetupUi.js'), /createStrategyEditor/);
+  assert.match(read('app/strategy.html'), /href="strategy-editor\.css"/);
+  assert.match(read('app/strategy.html'), /id="stratEditorOverlay"/);
+  assert.match(read('app/strategy.html'), /id="stratEditorSrc"/);
+  assert.match(read('app/index.html'), /href="strategy-editor\.css"/);
   assert.match(read('tools/serve.py'), /\["app", "strategy\.html"\]/);
+  assert.match(read('tools/serve.py'), /\["app", "strategy-editor\.css"\]/);
 });
 
 test('stored session report keeps name, note and trade reason as text', async t => {

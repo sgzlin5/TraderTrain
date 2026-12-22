@@ -1,9 +1,9 @@
 import { getProfiles } from './db.js';
 import { PF_START_EQUITY, pfContractFor, pfContractLabel, pfSymbolSupported } from './propFirm.js';
 import { fmtDay, fmtLocalInput, fmtTs } from './fmt.js';
-import {
-  SAMPLE_STRATEGY, STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY, hasStrategyDeclaration, parseUtcLocal, strategyRangeFor,
-} from './strategyLaunch.js';
+import { STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY, hasStrategyDeclaration, parseUtcLocal, strategyRangeFor } from './strategyLaunch.js';
+import { createStrategyEditor } from './strategyEditor.js';
+import { confirmWithKit } from './confirmKit.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'],
@@ -23,13 +23,20 @@ export function mountStrategySetup(root) {
       <label>品种 / 行情<select id="dbStrategyProfile" required></select><small id="dbStrategyCoverage"></small></label>
       <label>策略名称<input id="dbStrategyName" maxlength="80" placeholder="例如：SMA Cross"></label>
     </div>
-    <label class="db-strategy-source">Pine 策略源码
-      <span class="db-strategy-source-head">
-        <small>需包含 strategy()，支持 v5/v6</small>
-        <button id="dbStrategySample" class="db-strategy-link" type="button">填入示例策略</button>
-      </span>
-      <textarea id="dbStrategySrc" spellcheck="false" placeholder="粘贴 Pine 策略源码，例如 strategy(...)"></textarea>
-    </label>
+    <div class="db-strategy-source">
+      <div class="db-strategy-source-head">
+        <div><strong>策略源码</strong><small>需包含 strategy()，支持 v5/v6</small></div>
+        <div class="db-strategy-source-actions">
+          <button id="dbStrategyEdit" class="db-strategy-link primary" type="button">编辑代码</button>
+          <button id="dbStrategySample" class="db-strategy-link" type="button">填入示例</button>
+        </div>
+      </div>
+      <div class="db-strategy-summary">
+        <strong id="dbStrategyCardName">尚未填写策略源码</strong>
+        <span id="dbStrategyCardMeta">点击「编辑代码」粘贴 Pine 策略源码</span>
+      </div>
+      <textarea id="dbStrategySrc" hidden></textarea>
+    </div>
     <div class="db-new-grid">
       <label>回测周期<select id="dbStrategyPeriod">${PERIODS.map(([value, text]) => `<option value="${value}"${value === '1' ? ' selected' : ''}>${text}</option>`).join('')}</select></label>
       <label>回测时间<select id="dbStrategyRange">
@@ -89,6 +96,8 @@ export function mountStrategySetup(root) {
   const statusEl = $('dbStrategyStatus');
   const submitEl = $('dbStrategySubmit');
   const customEl = $('dbStrategyCustom');
+  const cardName = $('dbStrategyCardName');
+  const cardMeta = $('dbStrategyCardMeta');
   let profiles = [];
   let normalCapital = capitalEl.value || '100000';
 
@@ -99,6 +108,37 @@ export function mountStrategySetup(root) {
     statusEl.classList.toggle('db-new-error', error);
   };
   const rangeLabel = profile => `${fmtDay(profile.first)} → ${fmtDay(profile.last)}（UTC）`;
+
+  function renderStrategyCard() {
+    const src = srcEl.value || '';
+    const name = nameEl.value.trim();
+    const hasSrc = !!src.trim();
+    const ok = hasStrategyDeclaration(src);
+    const ver = /@version\s*=?\s*(\d+)/i.exec(src);
+    if (cardName) cardName.textContent = hasSrc ? (name || '策略') : (name || '尚未填写策略源码');
+    if (cardMeta) {
+      cardMeta.textContent = hasSrc
+        ? [ver ? `Pine v${ver[1]}` : 'Pine', ok ? '含 strategy()' : '缺少 strategy()', `${src.length} 字符`].join(' · ')
+        : '点击「编辑代码」粘贴 Pine 策略源码';
+    }
+  }
+
+  const confirmEditorClose = async opts => {
+    const result = confirmWithKit({ ...opts, destructive: true });
+    if (result) return result;
+    return globalThis.confirm(`${opts.title}${opts.desc ? `\n${opts.desc}` : ''}`);
+  };
+  const editor = createStrategyEditor({
+    $: id => document.getElementById(id),
+    confirmDialog: confirmEditorClose,
+    isBusy: () => false,
+    onSave: ({ name, src }) => {
+      srcEl.value = src;
+      nameEl.value = name;
+      renderStrategyCard();
+      say(`已保存策略：${name}`);
+    },
+  });
 
   function syncContract() {
     const profile = current();
@@ -216,6 +256,7 @@ export function mountStrategySetup(root) {
       globalThis.sessionStorage.removeItem(STRATEGY_LAUNCH_ERROR);
       if (draft) applyDraft(draft);
       else syncProfile();
+      renderStrategyCard();
       say(error || '', !!error);
     } catch (error) {
       submitEl.disabled = true;
@@ -233,9 +274,13 @@ export function mountStrategySetup(root) {
   });
   accountEl.addEventListener('change', syncAccount);
   contractEl.addEventListener('change', syncContract);
+  nameEl.addEventListener('input', renderStrategyCard);
+  $('dbStrategyEdit').addEventListener('click', () => {
+    editor?.open({ name: nameEl.value.trim(), src: srcEl.value });
+  });
   $('dbStrategySample').addEventListener('click', () => {
-    srcEl.value = SAMPLE_STRATEGY;
-    if (!nameEl.value.trim()) nameEl.value = 'SMA Cross';
+    editor?.open({ name: nameEl.value.trim(), src: srcEl.value });
+    editor?.sample();
     say('');
   });
 
@@ -244,8 +289,8 @@ export function mountStrategySetup(root) {
     const profile = current();
     if (!profile) { say('请先导入可用的本地行情', true); return; }
     const src = srcEl.value;
-    if (!src.trim()) { say('请粘贴 Pine 策略源码', true); return; }
-    if (!hasStrategyDeclaration(src)) { say('策略源码需要包含 strategy() 声明', true); return; }
+    if (!src.trim()) { say('请点击「编辑代码」填写 Pine 策略源码', true); editor?.open({ name: nameEl.value.trim(), src }); return; }
+    if (!hasStrategyDeclaration(src)) { say('策略源码需要包含 strategy() 声明', true); editor?.open({ name: nameEl.value.trim(), src }); return; }
     let range;
     try {
       range = strategyRangeFor(profile, rangeEl.value, fromEl.value, toEl.value);

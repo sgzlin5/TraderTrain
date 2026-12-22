@@ -1,0 +1,62 @@
+/* 策略源码编辑覆盖层：回测面板与首页策略设置页共用 */
+body.strat-editor-open{overflow:hidden}
+.strat-editor-overlay{position:fixed;inset:0;z-index:180;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:rgba(3,7,13,.72);backdrop-filter:blur(4px)}
+.strat-editor-overlay[hidden]{display:none!important}
+.strat-editor-dialog{width:min(1120px,96vw);height:min(860px,94vh);min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  border:1px solid var(--line-strong,var(--line,rgba(255,255,255,.075)));border-radius:12px;
+  background:linear-gradient(180deg,var(--surface,var(--panel,#0a141f)),var(--surface-2,var(--panel-2,#050a12)));
+  box-shadow:0 28px 80px rgba(0,0,0,.65);color:var(--text,#edf7fc)}
+.strat-editor-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px 14px;
+  border-bottom:1px solid var(--line,rgba(255,255,255,.075));background:linear-gradient(180deg,var(--tint,rgba(255,255,255,.03)),transparent)}
+.strat-editor-head .no{display:block;margin:0 0 5px;font:var(--fs-2xs,10px)/1 var(--mono,monospace);letter-spacing:2px;
+  color:var(--dimmer,var(--faint,#6f8b9e));text-transform:uppercase}
+.strat-editor-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.strat-editor-title-row h2{margin:0;font:600 var(--fs-xl,16px)/1.2 var(--sans,system-ui,sans-serif);letter-spacing:.2px;color:var(--text,#edf7fc)}
+.strat-editor-dirty{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--warn,var(--gold,#f0b429)) 42%,var(--line,rgba(255,255,255,.075)));
+  background:color-mix(in srgb,var(--warn,var(--gold,#f0b429)) 10%,transparent);
+  color:var(--warn,var(--gold,#f0b429));font:600 var(--fs-2xs,10px)/1 var(--mono,monospace)}
+.strat-editor-dirty[hidden]{display:none!important}
+.strat-editor-hint{margin:5px 0 0;color:var(--faint,#6f8b9e);font:var(--fs-xs,11px)/1.5 var(--mono,monospace)}
+#stratEditorOverlay #stratEditorClose{flex:none;height:30px;min-width:30px;padding:0 8px;border-radius:6px}
+.strat-editor-toolbar{flex:none;display:flex;align-items:flex-end;gap:10px;padding:12px 20px 10px}
+.strat-editor-name-field{flex:1;min-width:0;display:grid;gap:5px;color:var(--faint,#6f8b9e);
+  font:var(--fs-2xs,10px)/1 var(--mono,monospace);letter-spacing:.5px}
+#stratEditorOverlay #stratEditorName{width:100%;height:36px;padding:0 11px;border:1px solid var(--field-border,var(--line,rgba(255,255,255,.075)));
+  border-radius:7px;background:var(--field,var(--panel-2,#050a12));color:var(--text,#edf7fc);
+  font:600 var(--fs-md,13px)/1.2 var(--sans,system-ui,sans-serif)}
+#stratEditorOverlay #stratEditorName:focus{outline:0;border-color:var(--accent-line,var(--cyan,#b6efff));box-shadow:0 0 0 3px var(--accent-soft,rgba(120,180,255,.1))}
+#stratEditorOverlay .strat-editor-toolbar .btn{height:36px;padding:0 12px;border-radius:7px;font-size:var(--fs-xs,11px)}
+.strat-editor-code{flex:1;min-height:0;display:flex;margin:0 20px;border:1px solid var(--field-border,var(--line,rgba(255,255,255,.075)));
+  border-radius:8px;background:var(--field,var(--panel-2,#050a12));overflow:hidden}
+.strat-editor-gutter{flex:none;width:52px;margin:0;padding:12px 8px 12px 0;border-right:1px solid var(--line-soft,var(--line-2,rgba(255,255,255,.045)));
+  background:var(--tint,rgba(255,255,255,.03));color:var(--dimmer,var(--faint,#6f8b9e));font:12px/1.65 var(--mono,monospace);
+  text-align:right;white-space:pre;overflow:hidden;user-select:none}
+#stratEditorOverlay #stratEditorSrc{flex:1;min-width:0;width:auto;height:100%;min-height:0;margin:0;padding:12px 14px;border:0;border-radius:0;
+  background:transparent;color:var(--text,#edf7fc);font:12px/1.65 var(--mono,monospace);resize:none;outline:none;white-space:pre;overflow:auto;tab-size:2}
+#stratEditorOverlay #stratEditorSrc:focus{border:0;box-shadow:none}
+.strat-editor-msg{flex:none;min-height:18px;margin:8px 20px 0;color:var(--muted,#94a9bb);font:var(--fs-xs,11px)/1.5 var(--mono,monospace);overflow-wrap:anywhere}
+.strat-editor-msg.bad{color:var(--down,#ff6f85)}
+.strat-editor-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:12px 20px 16px;border-top:1px solid var(--line-soft,var(--line-2,rgba(255,255,255,.045)));margin-top:10px}
+.strat-editor-shortcut{color:var(--dimmer,var(--faint,#6f8b9e));font:var(--fs-2xs,10px)/1.4 var(--mono,monospace)}
+.strat-editor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#stratEditorOverlay .strat-editor-actions .btn{height:34px;padding:0 14px;border-radius:7px;font-size:var(--fs-xs,11px)}
+#stratEditorOverlay .strat-editor-actions .btn.primary{min-width:112px}
+#stratEditorOverlay .btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:720px){
+  .strat-editor-overlay{padding:10px}
+  .strat-editor-dialog{width:98vw;height:96vh;border-radius:10px}
+  .strat-editor-head,.strat-editor-toolbar{padding-left:14px;padding-right:14px}
+  .strat-editor-code{margin:0 14px}
+  .strat-editor-msg{margin-left:14px;margin-right:14px}
+  .strat-editor-foot{padding:10px 14px 14px}
+  .strat-editor-toolbar{align-items:stretch;flex-wrap:wrap}
+  .strat-editor-shortcut{display:none}
+  .strat-editor-actions{width:100%;justify-content:flex-end}
+}
+@media(max-width:520px){
+  #stratEditorOverlay .strat-editor-actions .btn{flex:1}
+  .strat-editor-gutter{width:42px}
+}
