@@ -52,7 +52,12 @@ test('strategy panel is separate from the indicator panel and receives setup con
   assert.match(strat, /id="stratSrc"/);
   assert.match(strat, /id="stratName"/);
   assert.match(strat, /id="btCapital"/);
+  assert.match(strat, /id="stratStatusBadge"/);
+  assert.match(strat, /id="stratTabs"/);
+  assert.match(strat, /id="stratCustomDates"/);
+  assert.match(strat, /data-strat-tab="history"/);
   assert.match(read('app/src/btUi.js'), /applyStrategyLaunch/);
+  assert.match(read('app/src/btUi.js'), /setStratTab/);
   assert.match(read('app/src/main.js'), /strategyLaunchRequested/);
   assert.match(read('app/src/main.js'), /STRATEGY_LAUNCH_KEY/);
 });

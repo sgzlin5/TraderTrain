@@ -470,87 +470,140 @@
   </section>
 </aside>
 
-<aside id="stratPanel" class="panel drawer wide" hidden>
-  <header class="panel-head">
-    <div><span class="no">05 / BACKTEST</span><strong>策略回测</strong></div>
+<aside id="stratPanel" class="panel drawer wide strat-panel" hidden>
+  <header class="panel-head strat-head">
+    <div class="strat-head-main">
+      <div class="strat-title-row">
+        <span class="no">05 / BACKTEST</span>
+        <strong>策略回测</strong>
+        <span id="stratStatusBadge" class="strat-status-badge" data-state="idle">待运行</span>
+      </div>
+      <p id="stratHeadSub" class="strat-head-sub">选择策略源码与回测设置，运行后查看统计、曲线与成交明细</p>
+    </div>
     <button aria-label="关闭" id="closeStrat" class="icon" title="关闭">✕</button>
   </header>
-  <section class="strat-body">
-    <div class="strat-editor">
-      <div class="row">
-        <input id="stratName" class="grow" placeholder="策略名称">
-        <button id="stratSample" class="btn ghost" type="button">示例</button>
+  <div class="strat-workspace">
+    <section class="strat-col strat-col-config" aria-label="策略与回测设置">
+      <div class="strat-card strat-source-card">
+        <div class="strat-card-head">
+          <div><span class="strat-card-kicker">SOURCE</span><h3>策略源码</h3></div>
+          <button id="stratSample" class="btn ghost strat-mini-btn" type="button">填入示例</button>
+        </div>
+        <input id="stratName" class="grow strat-name-input" placeholder="策略名称">
+        <textarea id="stratSrc" spellcheck="false" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
       </div>
-      <textarea id="stratSrc" spellcheck="false" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
-    </div>
-    <div class="strat-run">
-      <select id="btRange" class="sel" title="回测区间">
-        <option value="7">近 1 周</option>
-        <option value="30">近 1 月</option>
-        <option value="90" selected>近 3 月</option>
-        <option value="180">近 6 月</option>
-        <option value="365">近 1 年</option>
-        <option value="all">全部历史</option>
-        <option value="custom">自定义…</option>
-      </select>
-      <select id="btPeriod" class="sel" title="回测周期">
-        <option value="1" selected>1m</option>
-        <option value="5">5m</option>
-        <option value="15">15m</option>
-        <option value="30">30m</option>
-        <option value="60">1h</option>
-        <option value="240">4h</option>
-        <option value="1440">1D</option>
-        <option value="10080">1W</option>
-        <option value="43200">1M</option>
-      </select>
-      <select id="btContract" class="sel" title="期货合约规格">
-        <option value="standard">标准合约</option>
-        <option value="micro">Micro 微型</option>
-      </select>
-      <select id="btAccount" class="sel" title="策略账户规则">
-        <option value="normal">普通策略</option>
-        <option value="pf">PF 50K 模拟</option>
-      </select>
-      <label class="muted" title="普通策略账户的初始资金">本金 <input id="btCapital" type="number" min="1" step="1000" value="100000"></label>
-      <label class="muted" title="大于 1m 的主周期使用原始 1m K 线撮合"><input id="btMagnifier" type="checkbox"> 1m 精细撮合</label>
-      <label class="muted" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期"><input id="btTick" type="checkbox"> Tick 撮合</label>
-      <input type="datetime-local" id="btFrom" step="60" title="起始（UTC）">
-      <input type="datetime-local" id="btTo" step="60" title="结束（UTC）">
-      <button id="btRun" class="btn primary" title="运行回测（区间见左）">运行</button>
-      <button id="btCancel" class="btn ghost" hidden>取消</button>
-    </div>
-    <div id="btProg" class="bt-prog" hidden>
-      <div class="bt-track"><i id="btBar"></i></div>
-      <span id="btProgText" class="bt-prog-text">—</span>
-    </div>
-    <p id="stratMeta" class="meta-line">—</p>
-    <div id="stratStats" class="strat-stats"></div>
-    <div class="strat-sub"><span>权益曲线（逐 bar）</span><span id="stratCmpHint" class="muted"></span></div>
-    <canvas id="stratCurve" class="strat-curve"></canvas>
-    <div id="stratMonthly" class="strat-monthly"></div>
-    <div class="strat-actions">
-      <button id="btSave" class="btn" title="把本次结果存进历史">保存本次</button>
-      <button id="btRestore" class="btn ghost" hidden title="恢复此存档的策略源码和参数">恢复配置</button>
-      <button id="btExportTrades" class="btn ghost" title="导出当前这次回测的逐笔成交">导出成交 CSV</button>
-      <button id="btPlot" class="btn ghost" aria-pressed="false" title="把当前这次回测的成交画到 K 线图上（切周期/换品种后需重画）">画到图上</button>
-      <span id="btSavedHint" class="muted"></span>
-    </div>
-    <div class="strat-sub"><span>成交明细</span><span id="stratTradeHint" class="muted"></span></div>
-    <div id="stratTrades" class="strat-trades"></div>
-    <div class="strat-sub">
-      <span>历史回测（勾两个对比）</span>
-      <span class="grp">
-        <select id="btRunSym" class="sel" title="历史记录按品种筛选">
-          <option value="cur">当前品种</option>
-          <option value="all">全部品种</option>
-        </select>
-        <button id="btClearRuns" class="btn ghost">清空</button>
-      </span>
-    </div>
-    <div id="btRuns" class="bt-runs"></div>
-    <div id="btCompare" class="bt-compare" hidden></div>
-  </section>
+      <div class="strat-card strat-config-card">
+        <div class="strat-card-head">
+          <div><span class="strat-card-kicker">CONFIG</span><h3>回测设置</h3></div>
+        </div>
+        <div class="strat-config-grid">
+          <label class="strat-field"><span>区间</span>
+            <select id="btRange" class="sel" title="回测区间">
+              <option value="7">近 1 周</option>
+              <option value="30">近 1 月</option>
+              <option value="90" selected>近 3 月</option>
+              <option value="180">近 6 月</option>
+              <option value="365">近 1 年</option>
+              <option value="all">全部历史</option>
+              <option value="custom">自定义…</option>
+            </select>
+          </label>
+          <label class="strat-field"><span>周期</span>
+            <select id="btPeriod" class="sel" title="回测周期">
+              <option value="1" selected>1m</option>
+              <option value="5">5m</option>
+              <option value="15">15m</option>
+              <option value="30">30m</option>
+              <option value="60">1h</option>
+              <option value="240">4h</option>
+              <option value="1440">1D</option>
+              <option value="10080">1W</option>
+              <option value="43200">1M</option>
+            </select>
+          </label>
+          <label class="strat-field"><span>合约</span>
+            <select id="btContract" class="sel" title="期货合约规格">
+              <option value="standard">标准合约</option>
+              <option value="micro">Micro 微型</option>
+            </select>
+          </label>
+          <label class="strat-field"><span>账户</span>
+            <select id="btAccount" class="sel" title="策略账户规则">
+              <option value="normal">普通策略</option>
+              <option value="pf">PF 50K 模拟</option>
+            </select>
+          </label>
+          <label class="strat-field"><span>本金（USD）</span>
+            <input id="btCapital" type="number" min="1" step="1000" value="100000" title="普通策略账户的初始资金">
+          </label>
+          <div class="strat-field strat-field-checks">
+            <span>撮合</span>
+            <div class="strat-checks">
+              <label class="strat-check" title="大于 1m 的主周期使用原始 1m K 线撮合"><input id="btMagnifier" type="checkbox"><span>1m 精细</span></label>
+              <label class="strat-check" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期"><input id="btTick" type="checkbox"><span>Tick</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="strat-date-grid" id="stratCustomDates" hidden>
+          <label class="strat-field"><span>开始时间（UTC）</span><input type="datetime-local" id="btFrom" step="60" title="起始（UTC）"></label>
+          <label class="strat-field"><span>结束时间（UTC）</span><input type="datetime-local" id="btTo" step="60" title="结束（UTC）"></label>
+        </div>
+        <div class="strat-run-actions">
+          <button id="btRun" class="btn primary strat-run-btn" title="运行回测">运行回测</button>
+          <button id="btCancel" class="btn ghost" hidden>取消</button>
+          <span class="strat-run-hint">配置会随本次结果保存</span>
+        </div>
+        <div id="btProg" class="bt-prog" hidden>
+          <div class="bt-track"><i id="btBar"></i></div>
+          <span id="btProgText" class="bt-prog-text">—</span>
+        </div>
+      </div>
+    </section>
+    <section class="strat-col strat-col-result" aria-label="回测结果">
+      <div class="strat-card strat-result-card">
+        <div class="strat-result-head">
+          <div><span class="strat-card-kicker">RESULT</span><h3>结果概览</h3></div>
+          <div class="strat-result-tools">
+            <button id="btSave" class="btn" title="把本次结果存进历史">保存本次</button>
+            <button id="btRestore" class="btn ghost" hidden title="恢复此存档的策略源码和参数">恢复配置</button>
+            <button id="btExportTrades" class="btn ghost" title="导出当前这次回测的逐笔成交">导出成交 CSV</button>
+            <button id="btPlot" class="btn ghost" aria-pressed="false" title="把当前这次回测的成交画到 K 线图上（切周期/换品种后需重画）">画到图上</button>
+          </div>
+        </div>
+        <div id="stratMeta" class="strat-meta">—</div>
+        <div id="stratStats" class="strat-stats"></div>
+        <div class="strat-curve-card">
+          <div class="strat-sub"><span>权益曲线（逐 bar）</span><span id="stratCmpHint" class="muted"></span></div>
+          <canvas id="stratCurve" class="strat-curve"></canvas>
+          <div id="stratMonthly" class="strat-monthly"></div>
+        </div>
+        <div class="strat-result-foot"><span id="btSavedHint" class="muted"></span></div>
+      </div>
+      <div class="strat-card strat-records-card">
+        <div id="stratTabs" class="strat-tabs" role="tablist" aria-label="回测记录">
+          <button type="button" class="strat-tab on" data-strat-tab="trades" role="tab" aria-selected="true">成交明细 <span id="stratTradeHint" class="muted"></span></button>
+          <button type="button" class="strat-tab" data-strat-tab="history" role="tab" aria-selected="false">历史回测 <span id="stratHistoryCount" class="muted"></span></button>
+        </div>
+        <div class="strat-tab-panel" data-strat-panel="trades">
+          <div id="stratTrades" class="strat-trades"></div>
+        </div>
+        <div class="strat-tab-panel" data-strat-panel="history" hidden>
+          <div class="strat-history-bar">
+            <span>勾选两个存档可对比</span>
+            <span class="grp">
+              <select id="btRunSym" class="sel" title="历史记录按品种筛选">
+                <option value="cur">当前品种</option>
+                <option value="all">全部品种</option>
+              </select>
+              <button id="btClearRuns" class="btn ghost">清空</button>
+            </span>
+          </div>
+          <div id="btRuns" class="bt-runs"></div>
+          <div id="btCompare" class="bt-compare" hidden></div>
+        </div>
+      </div>
+    </section>
+  </div>
 </aside>
 
 <aside id="drawer" class="panel drawer" hidden>
