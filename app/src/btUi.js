@@ -12,13 +12,13 @@ import {
   BT_MAX_BARS, BT_SLOW_BARS, parseStrategyParams, periodTimeframe,
 } from './backtest.js';
 import { compileBacktest, cancelBacktest, parseInputs } from './pine.js';
-import { readEditorInputs, renderInputs } from './pineUi.js';
 import { drawCurve } from './pineStrategy.js';
 import { fmtPrice } from './instruments.js';
 import { fmtTs, fmtTsShort, fmtLocalInput } from './fmt.js';
 import { BT_ARCHIVE_SCHEMA_VERSION, readBtArchives, saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives,
   marketDataSnapshot, tickDataSnapshot } from './btArchive.js';
 import { pineDataSymbol } from './pineCore.js';
+import { SAMPLE_STRATEGY, parseUtcLocal } from './strategyLaunch.js';
 import { normalize, saveLayout } from './theme.js';
 import { kvGet, getProfiles } from './db.js';
 import { setBtTrades, btTradesOf } from './layerBus.js';
@@ -69,6 +69,18 @@ export function initBtUi(deps) {
 /* ---------------- 策略回测（区间 + 进度/取消 + 存档对比） ---------------- */
 
 const _bt = { busy: false, cancelled: false, controller: null, result: null, compare: [], plotOn: false };
+function strategySource() {
+  const own = $('stratSrc')?.value ?? '';
+  if (own.trim()) return own;
+  const legacy = $('pineSrc')?.value ?? '';
+  return /\bstrategy\s*\(/.test(legacy) ? legacy : '';
+}
+function strategyName() {
+  const own = $('stratName')?.value?.trim();
+  if (own) return own;
+  const legacy = $('pineSrc')?.value ?? '';
+  return /\bstrategy\s*\(/.test(legacy) ? ($('pineName')?.value?.trim() || '策略') : '';
+}
 const formatPeriod = value => {
   const period = Number(value) || 1;
   if (period >= 1440) return periodTimeframe(period);
@@ -82,8 +94,8 @@ function btRangeSpec() {
   const p = state.profile || {};
   const end = p.live?.last || p.last || Date.now();
   if (v === 'custom') {
-    const from = $('btFrom')?.value ? Date.parse($('btFrom').value + ':00Z') : null;
-    const to = $('btTo')?.value ? Date.parse($('btTo').value + ':00Z') : null;
+    const from = parseUtcLocal($('btFrom')?.value);
+    const to = parseUtcLocal($('btTo')?.value);
     return { startTs: Number.isFinite(from) ? from : end - 90 * 86400000, endTs: Number.isFinite(to) ? to : end, periodMin };
   }
   if (v === 'all') return { startTs: p.first || 0, endTs: end, periodMin };
@@ -115,8 +127,8 @@ function startBtPulse(from, label = '计算中') {
 
 /** 策略回测：区间取数 → worker 只跑 strategy → 逐 bar 权益/统计 → 可选存档 */
 async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {}) {
-  const src = srcOverride ?? $('pineSrc').value;
-  const name = nameOverride ?? ($('pineName').value.trim() || '策略');
+  const src = srcOverride ?? strategySource();
+  const name = nameOverride ?? (strategyName() || '策略');
   if (!src.trim()) { updateStatus('先粘贴脚本', true); return null; }
   if (!/\bstrategy\s*\(/.test(src)) {
     updateStatus('这个脚本没有 strategy()，没有回测数据', true);
@@ -133,6 +145,8 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
   const pf = opts.pf ?? $('btAccount')?.value === 'pf';
   const magnifier = opts.magnifier ?? !!$('btMagnifier')?.checked;
   const tick = opts.tick ?? !!$('btTick')?.checked;
+  const capitalInput = opts.capital ?? Number($('btCapital')?.value);
+  const capital = Number.isFinite(capitalInput) && capitalInput > 0 ? capitalInput : null;
   const symbol = pfContractLabel(prof.symbol, micro);
   if (!Number.isFinite(spec.startTs) || !Number.isFinite(spec.endTs) || spec.startTs > spec.endTs) {
     updateStatus('回测时间区间无效', true);
@@ -162,12 +176,10 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
       tickSnapshot = tickDataSnapshot(currentTicks);
       if (!tickSnapshot.length) throw new Error('该品种没有导入真实 Tick 行情');
     }
-    // 面板上的 input 值优先；没点过「检查代码」时面板是空的 → 从源码里取 input 的默认值
-    const inputs = readEditorInputs();
-    if (!Object.keys(inputs).length) {
-      for (const d of parseInputs(src)) {
-        if (d?.name && d.literal !== false && d.def !== undefined && d.def !== '') inputs[d.name] = d.def;
-      }
+    // 策略面板没有独立的参数编辑器 → 从源码里取 input 的默认值
+    const inputs = {};
+    for (const d of parseInputs(src)) {
+      if (d?.name && d.literal !== false && d.def !== undefined && d.def !== '') inputs[d.name] = d.def;
     }
     const reportFetch = p => btProgress(true, 0.3 * Math.min(1, p.got / estBars), `取数：已读 ${p.got.toLocaleString()} 根`);
     const compute = count => {
@@ -179,7 +191,7 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     if (useLong) {
       r = await compileBacktest({ src, longRange: { startTs: spec.startTs, endTs: spec.endTs },
         inputs, symbol, spanMs, timeframe, profileId: profileSnapshot.id,
-        profileSnapshot, profilesSnapshot, tickSnapshot, pf, magnifier, tick,
+        profileSnapshot, profilesSnapshot, tickSnapshot, capital, pf, magnifier, tick,
         onPhase: (phase, p) => {
           if (phase === 'fetch') reportFetch(p);
           if (phase === 'compute') compute(p.bars);
@@ -199,7 +211,7 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
       if (!fetched.bars.length) { btProgress(false); updateStatus('这个区间没有数据', true); return null; }
       compute(fetched.total);
       r = await compileBacktest({ src, bars: fetched.bars, inputs, symbol, spanMs, timeframe,
-        profileId: profileSnapshot.id, profileSnapshot, profilesSnapshot, tickSnapshot, pf, magnifier, tick });
+        profileId: profileSnapshot.id, profileSnapshot, profilesSnapshot, tickSnapshot, capital, pf, magnifier, tick });
     }
     clearInterval(pulse); pulse = 0;
     if (!r.ok) {
@@ -228,13 +240,15 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     if (pf) Object.assign(params, { initial_capital: '50000', commission_type: 'strategy.commission.cash_per_contract',
       commission_value: String(parity.commissionValue), default_qty_type: 'strategy.fixed', currency: 'USD' });
     _bt.result = { sum, name, src, range, executionRange, symbol: prof.symbol, contractSymbol: symbol, exam: r.exam, journal: r.journal,
-      strategy: r.strategy, request: { ...spec, profileId: profileSnapshot.id, micro, pf, magnifier, tick },
+      strategy: r.strategy, request: { ...spec, profileId: profileSnapshot.id, micro, pf, magnifier, tick, capital },
       tickData: r.tickData ?? (tick ? tickSnapshot : null),
       marketData: r.marketData?.length ? r.marketData : [profileSnapshot],
       pineVersion: r.pineVersion, engineRevision: r.engineRevision,
       params, inputs: inputs || {}, repaint, parity, openRows, at: Date.now() };
     renderAlerts(r.alerts || [], name);
     renderStratPanel(_bt.result);
+    $('indicatorPanel').hidden = true;
+    $('btnIndicator')?.classList.remove('on');
     $('pinePanel').hidden = true;
     $('stratPanel').hidden = false;
     if ($('btSave')) $('btSave').disabled = false;
@@ -257,6 +271,41 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
     if ($('btRun')) $('btRun').disabled = false;
     if ($('btCancel')) $('btCancel').hidden = true;
   }
+}
+
+/** 首页策略回测设置页提交后：把配置填回策略面板并立即开始回测 */
+async function applyStrategyLaunch(config) {
+  if (!config || typeof config !== 'object') return null;
+  const src = typeof config.src === 'string' ? config.src : '';
+  const name = typeof config.name === 'string' && config.name.trim() ? config.name.trim() : '策略';
+  if ($('stratSrc')) $('stratSrc').value = src;
+  if ($('stratName')) $('stratName').value = name;
+  if ($('btPeriod')) $('btPeriod').value = String(Math.max(1, Number(config.periodMin) || 1));
+  if ($('btRange')) $('btRange').value = 'custom';
+  if ($('btFrom')) $('btFrom').value = fmtLocalInput(config.startTs);
+  if ($('btTo')) $('btTo').value = fmtLocalInput(config.endTs);
+  $('btRange')?.dispatchEvent(new Event('change'));
+  if ($('btAccount')) {
+    $('btAccount').value = config.pf ? 'pf' : 'normal';
+    $('btAccount').dispatchEvent(new Event('change'));
+  }
+  if ($('btContract')) $('btContract').value = config.micro ? 'micro' : 'standard';
+  const capital = config.pf ? 50000 : Number(config.capital);
+  if ($('btCapital')) $('btCapital').value = String(Number.isFinite(capital) && capital > 0 ? capital : 100000);
+  if ($('btMagnifier')) $('btMagnifier').checked = !!config.magnifier;
+  if ($('btTick')) $('btTick').checked = !!config.tick;
+  $('indicatorPanel').hidden = true;
+  $('btnIndicator')?.classList.remove('on');
+  $('pinePanel').hidden = true;
+  $('stratPanel').hidden = false;
+  return runPineBacktest(src, name, {
+    range: { startTs: config.startTs, endTs: config.endTs, periodMin: Math.max(1, Number(config.periodMin) || 1) },
+    pf: !!config.pf,
+    micro: !!config.micro,
+    capital: Number.isFinite(capital) && capital > 0 ? capital : 100000,
+    magnifier: !!config.magnifier,
+    tick: !!config.tick,
+  });
 }
 
 function btCancel() {
@@ -676,17 +725,17 @@ async function btRestoreConfig() {
       return;
     }
   }
-  $('pineSrc').value = result.src;
-  $('pineName').value = result.name;
-  state.pineEntry = { src: result.src, name: result.name, inputs: { ...result.inputs } };
-  renderInputs(parseInputs(result.src), result.inputs);
+  if ($('stratSrc')) $('stratSrc').value = result.src;
+  if ($('stratName')) $('stratName').value = result.name;
   $('btRange').value = 'custom';
   $('btPeriod').value = String(request.periodMin);
   $('btFrom').value = fmtLocalInput(request.startTs);
   $('btTo').value = fmtLocalInput(request.endTs);
   $('btRange').dispatchEvent(new Event('change'));
   $('btAccount').value = request.pf ? 'pf' : 'normal';
+  $('btAccount').dispatchEvent(new Event('change'));
   $('btContract').value = request.micro ? 'micro' : 'standard';
+  if ($('btCapital') && request.capital != null) $('btCapital').value = String(request.capital);
   $('btMagnifier').checked = !!request.magnifier;
   if ($('btTick')) $('btTick').checked = !!request.tick;
   let changed = false, missing = false;
@@ -704,8 +753,10 @@ async function btRestoreConfig() {
       changed ||= JSON.stringify(current) !== JSON.stringify(result.tickData);
     }
   } catch { changed = true; }
-  $('pinePanel').hidden = false;
-  $('stratPanel').hidden = true;
+  $('indicatorPanel').hidden = true;
+  $('btnIndicator')?.classList.remove('on');
+  $('pinePanel').hidden = true;
+  $('stratPanel').hidden = false;
   updateStatus(missing
     ? '已恢复配置，但旧版存档缺少行情/Tick 快照，无法确认原始行情版本'
     : changed ? '已恢复配置，原始行情分片已更新，重新运行的结果可能不同' : '已恢复策略源码、参数和回测区间', !!changed || missing);
@@ -1045,6 +1096,27 @@ function wireBacktest() {
   };
   range?.addEventListener('change', syncCustom);
   syncCustom();
+  const account = $('btAccount');
+  const capitalEl = $('btCapital');
+  let normalCapital = capitalEl?.value || '100000';
+  const syncCapital = () => {
+    if (!capitalEl) return;
+    const pf = account?.value === 'pf';
+    if (pf) {
+      if (capitalEl.value && capitalEl.value !== '50000') normalCapital = capitalEl.value;
+      capitalEl.value = '50000';
+      capitalEl.disabled = true;
+    } else {
+      capitalEl.disabled = false;
+      if (capitalEl.value === '50000' && normalCapital) capitalEl.value = normalCapital;
+    }
+  };
+  account?.addEventListener('change', syncCapital);
+  syncCapital();
+  $('stratSample')?.addEventListener('click', () => {
+    if ($('stratSrc')) $('stratSrc').value = SAMPLE_STRATEGY;
+    if ($('stratName') && !$('stratName').value.trim()) $('stratName').value = 'SMA Cross';
+  });
   $('btRun').onclick = () => runPineBacktest();
   $('btCancel').onclick = () => btCancel();
   $('btSave').onclick = () => btSaveCurrent();
@@ -1062,6 +1134,7 @@ function wireBacktest() {
   });
   window.__TT_BT__ = {
     run: (opts) => runPineBacktest(null, null, opts || {}),
+    applyLaunch: (config) => applyStrategyLaunch(config),
     cancel: () => btCancel(),
     save: () => btSaveCurrent(),
     runs: () => btLoadRuns(),
@@ -1085,7 +1158,7 @@ function wireBacktest() {
 
 /* ---- 对外接口：main.js 只留同名薄壳；_bt 导出成活对象，属性读取照旧 ---- */
 export {
-  runPineBacktest, btCancel, btSaveCurrent, btExportTrades, btTogglePlot,
+  runPineBacktest, applyStrategyLaunch, btCancel, btSaveCurrent, btExportTrades, btTogglePlot,
   btClearRuns, renderBtRuns, btLoadRuns, btRangeSpec, btRenameRunInline, wireBacktest,
   btDeleteRun, btExportRun, btCsvText, wireContextMenu, renderStratPanel,
 };

@@ -9,6 +9,7 @@ header.innerHTML = `
     <a href="dashboard.html">控制台</a>
     <a href="challenge.html" data-setup-route="challenge">挑战</a>
     <a href="propfirm.html" data-setup-route="pf">PF 考试</a>
+    <a href="strategy.html" data-setup-route="strategy">策略回测</a>
     <a href="dashboard.html#data">数据</a>
     <a href="dashboard.html#help">教程</a>
   </nav>
@@ -35,9 +36,12 @@ const content = document.getElementById('setupContent');
 if (route === 'challenge') {
   const { mountChallengeSetup } = await import('./challengeSetupUi.js');
   mountChallengeSetup(content);
-} else {
+} else if (route === 'pf') {
   const { mountPfSetup } = await import('./pfSetupUi.js');
   mountPfSetup(content);
+} else if (route === 'strategy') {
+  const { mountStrategySetup } = await import('./strategySetupUi.js');
+  mountStrategySetup(content);
 }
 
 const ui = new URLSearchParams(location.search).get('ui');

@@ -432,7 +432,8 @@ export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs,
   let broker;
   if (options.backtest) {
     broker = createBacktestBroker({ symbol, spanMs: span, loadMarketData: options.loadMarketData,
-      lastClose: pineBars.at(-1)?.closeTime, pf: options.pf, magnifier: options.magnifier, loadTicks: options.loadTicks });
+      lastClose: pineBars.at(-1)?.closeTime, pf: options.pf, magnifier: options.magnifier, loadTicks: options.loadTicks,
+      capital: options.capital });
     pt.setTraderTrainBroker(broker);
     if (options.loadTicks) await broker.candles(pineBars[0]);
   }

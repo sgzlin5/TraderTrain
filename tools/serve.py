@@ -605,7 +605,7 @@ class Handler(SimpleHTTPRequestHandler):
                 rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"],
                         ["app", "native-workspace.html"], ["app", "native-workspace.css"], ["app", "vela-skin.css"],
                         ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"],
-                        ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "setup.css"],
+                        ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "strategy.html"], ["app", "setup.css"],
                         ["app", "register.html"], ["app", "register.css"],
                         ["app", "profile.html"], ["app", "profile.css"])
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))

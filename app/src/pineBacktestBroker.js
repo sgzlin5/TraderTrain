@@ -8,7 +8,7 @@ const positive = n => Number.isFinite(n) && n > 0;
 
 /** Local historical strategy broker. PF simulation shares rule calculations
  * with the manual exam but never writes to the real exam/leaderboard. */
-export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose, pf = false, magnifier = false, loadTicks = null }) {
+export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose, pf = false, magnifier = false, loadTicks = null, capital = null }) {
   const contract = PF_CONTRACTS[symbol];
   if (pf && !contract) throw new Error('PF 模拟仅支持 ES、NQ、GC 及微型合约');
   if (loadTicks && spanMs > 60 * MIN) throw new Error('Tick 撮合目前支持 1h 及以下主周期');
@@ -178,9 +178,12 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       return pathForCandle(candle, direction === 1 ? 'long' : direction === -1 ? 'short' : null);
     },
     strategyConfig() {
-      return exam ? { initial_capital: PF_START_EQUITY, currency: 'USD',
+      const config = {};
+      if (Number.isFinite(capital) && capital > 0) config.initial_capital = capital;
+      if (exam) Object.assign(config, { initial_capital: PF_START_EQUITY, currency: 'USD',
         commission_type: 'cash_per_contract', commission_value: contract.fee,
-        margin_long: 0, margin_short: 0, default_qty_type: 'fixed' } : {};
+        margin_long: 0, margin_short: 0, default_qty_type: 'fixed' });
+      return config;
     },
     enabled(config) { return !!(exam || magnifier || loadTicks || config?.use_bar_magnifier); },
     validatePending(context, time, price) {

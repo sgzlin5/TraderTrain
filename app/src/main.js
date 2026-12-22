@@ -55,6 +55,7 @@ import { acquireDailyRun, claimDailyAttempt, fetchDailyQuestion, prepareDailyRun
 import { submitDailyScore } from './leaderboard.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 import { PF_LAUNCH_ERROR, SESSION_LAUNCH_ERROR, backtestSetupUrl, sessionCursor, sessionProfile } from './sessionLaunch.js';
+import { STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY } from './strategyLaunch.js';
 import { normalizeReplayCfg, parseHM, fmtHM, addDays, etAt, snapForward, sessionReplayDay } from './replayModes.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import { dataSections } from './dataMarkup.js';
@@ -2316,6 +2317,7 @@ async function copyWindowShot() {
 // 这里只留同名薄壳，既有调用点不动；_bt 取的是 btUi 里那个活对象。
 const _bt = btUi.btState;
 const runPineBacktest = (...a) => btUi.runPineBacktest(...a);
+const applyStrategyLaunch = (...a) => btUi.applyStrategyLaunch(...a);
 const btCancel = () => btUi.btCancel();
 const wireContextMenu = () => btUi.wireContextMenu();
 const renderStratPanel = (...a) => btUi.renderStratPanel(...a);
@@ -2332,8 +2334,7 @@ const checkPine = () => pineUi.checkPine();
 const applyPine = () => pineUi.applyPine();
 
 function wirePine() {
-  $('closePine').onclick = () => { $('pinePanel').hidden = true; };
-  $('closePine').onclick = () => { $('pinePanel').hidden = true; };
+  $('closePine').onclick = () => { $('pinePanel').hidden = true; $('btnPine')?.classList.remove('on'); };
   $('pineSample').onclick = () => {
     $('pineSrc').value = SAMPLE_PINE;
     $('pineName').value = $('pineName').value || 'EMA 20/50';
@@ -2341,7 +2342,6 @@ function wirePine() {
   };
   $('pineCheck').onclick = () => checkPine();
   $('pineApply').onclick = () => applyPine();
-  $('pineBacktest').onclick = () => runPineBacktest();
   $('pineAlerts').onclick = () => { $('stratPanel').hidden = true; $('pinePanel').hidden = true; $('alertPanel').hidden = false; renderAlerts(state.pineAlerts || []); };
   $('closeAlerts').onclick = () => { $('alertPanel').hidden = true; };
   $('closeDrawMgr').onclick = () => { $('drawMgrPanel').hidden = true; };
@@ -3053,6 +3053,16 @@ async function boot() {
   const launchChallenge = !examId && query.get('launch') === 'challenge';
   const launchKind = examId ? 'pf' : launchChallenge ? 'challenge' : null;
   if (launchKind) $('chart').style.visibility = 'hidden';
+  const strategyLaunchRequested = !launchKind && query.has('strategyLaunch');
+  let strategyLaunch = null;
+  let strategyProfile = null;
+  const rejectStrategy = message => {
+    try { globalThis.sessionStorage.setItem(STRATEGY_LAUNCH_ERROR, message); } catch {}
+    const url = new URL('strategy.html', location.href);
+    const ui = query.get('ui');
+    if (ui) url.searchParams.set('ui', ui);
+    location.replace(url);
+  };
   $('drawer').insertAdjacentHTML('beforeend', dataSections);
   $('chartShortcuts').innerHTML = shortcutRows;
   $('wsHome').addEventListener('click', event => {
@@ -3123,6 +3133,25 @@ async function boot() {
   catch (err) { msg(`manifest 读取失败：${err.message}`, true); }
   await renderAvail();
   await refresh();
+  if (strategyLaunchRequested) {
+    try { strategyLaunch = JSON.parse(globalThis.sessionStorage.getItem(STRATEGY_LAUNCH_KEY) || 'null'); }
+    catch { strategyLaunch = null; }
+    if (!strategyLaunch || typeof strategyLaunch !== 'object') {
+      try { globalThis.sessionStorage.removeItem(STRATEGY_LAUNCH_KEY); } catch {}
+      rejectStrategy('请先在策略回测页选择设置并开始');
+      return;
+    }
+    strategyProfile = state.profiles.find(profile => profile.id === strategyLaunch.profileId);
+    if (!strategyProfile) {
+      rejectStrategy(state.profiles.length ? '找不到所选行情档案，请重新选择品种' : '本地行情为空，请先在数据页导入行情');
+      return;
+    }
+    if (!Number.isFinite(strategyLaunch.startTs) || !Number.isFinite(strategyLaunch.endTs) ||
+        strategyLaunch.startTs >= strategyLaunch.endTs) {
+      rejectStrategy('回测时间范围无效，请重新设置');
+      return;
+    }
+  }
   // exe 随包带了 data/bin，但档案只存在 IndexedDB 里 → 首次启动档案为空。
   // 这里主动问一次「要不要把内置档案导入本地」，否则新用户永远停在空状态。
   if (!launchKind) await offerPackagedImport();
@@ -3163,7 +3192,7 @@ async function boot() {
   }
 
   const requestedSession = launchKind ? null : query.get('session');
-  const launchId = launchKind ? null : requestedSession || globalThis.sessionStorage.getItem('tt:new-backtest');
+  const launchId = launchKind || strategyLaunchRequested ? null : requestedSession || globalThis.sessionStorage.getItem('tt:new-backtest');
   const launchSession = launchId ? await store.get(launchId) : null;
   const rejectSession = message => {
     globalThis.sessionStorage.setItem(SESSION_LAUNCH_ERROR, message);
@@ -3178,7 +3207,7 @@ async function boot() {
   }
   if (launchId && !launchSession) globalThis.sessionStorage.removeItem('tt:new-backtest');
   const activeSession = launchKind ? null : (launchSession || await store.get(await store.activeId()));
-  const backtestSession = (requestedSession || activeSession?.isolatedDrawings) ? activeSession : null;
+  const backtestSession = (requestedSession || (!strategyLaunchRequested && activeSession?.isolatedDrawings)) ? activeSession : null;
   const selectedProfile = backtestSession && sessionProfile(backtestSession, state.profiles);
   const replayStart = backtestSession && selectedProfile ? sessionCursor(backtestSession) ?? selectedProfile.last : null;
   state._dayWindow = selectedProfile ? sessionReplayDay(backtestSession) : null;
@@ -3189,7 +3218,7 @@ async function boot() {
   if (backtestSession && selectedProfile) $('chart').style.visibility = 'hidden';
   if (!launchKind && state.profiles.length) {
     const lastId = await kvGet('ui:profile').catch(() => null);
-    const pick = selectedProfile || state.profiles.find(p => p.id === lastId) || state.profiles.at(-1);
+    const pick = strategyProfile || selectedProfile || state.profiles.find(p => p.id === lastId) || state.profiles.at(-1);
     try { await loadProfile(pick, { replayStart, selectedSession: selectedProfile ? backtestSession : null }); }
     catch (error) {
       if (!requestedSession) throw error;
@@ -3341,14 +3370,36 @@ async function boot() {
   // 图表面板的旧直达链接仍可使用。
   const panel = query.get('panel');
   const PANEL_BTN = { challenge: 'wsChallenge', help: 'wsHelp', data: 'btnData', pf: 'btnPfPreview' };
-  if (panel === 'strat' || panel === 'pine') {
+  if (panel === 'strat') {
+    $('indicatorPanel').hidden = true;
+    $('btnIndicator')?.classList.remove('on');
+    $('pinePanel').hidden = true;
+    $('stratPanel').hidden = false;
+    if (strategyLaunch && strategyProfile && state.profile?.id === strategyProfile.id) {
+      const launch = strategyLaunch;
+      strategyLaunch = null;
+      try { globalThis.sessionStorage.removeItem(STRATEGY_LAUNCH_KEY); } catch {}
+      const clean = new URL(location.href);
+      clean.searchParams.delete('strategyLaunch');
+      globalThis.history.replaceState(null, '', `${clean.pathname}${clean.search}${clean.hash}`);
+      try {
+        await applyStrategyLaunch(launch);
+      } catch (e) {
+        logErr('strategy:launch', e);
+        updateStatus(`启动策略回测失败：${e?.message || e}`, true);
+      }
+    } else {
+      $('stratSrc')?.focus();
+      updateStatus('策略回测：粘贴 Pine v5/v6 strategy() 脚本后点击「运行」');
+    }
+  } else if (panel === 'pine') {
     $('indicatorPanel').hidden = true;
     $('btnIndicator')?.classList.remove('on');
     $('stratPanel').hidden = true;
     $('pinePanel').hidden = false;
     renderInputs(parseInputs($('pineSrc').value), {});
     $('pineSrc')?.focus();
-    updateStatus('策略回测：粘贴 Pine v5/v6 strategy() 脚本后点击「回测」');
+    updateStatus('自编指标：粘贴 Pine v5/v6 indicator 脚本后点击「保存并加图」');
   } else if (panel && PANEL_BTN[panel]) {
     try { $(PANEL_BTN[panel])?.click(); } catch (e) { logErr('panel:deeplink', e); }
   }

@@ -1056,6 +1056,8 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .cell{position:relative}
 
 /* 策略回测面板 */
+.strat-editor{display:flex;flex-direction:column;gap:6px}
+.strat-editor textarea{min-height:132px;max-height:280px}
 .strat-body{display:flex;flex-direction:column;gap:12px}
 .strat-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line-soft);
   border:1px solid var(--line-soft);border-radius:4px;overflow:hidden}
@@ -1073,8 +1075,9 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 .strat-run{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .strat-run .sel{height:26px;font:var(--fs-xs)/1 var(--mono);background:var(--panel-solid);
   color:var(--fg);border:1px solid var(--line);border-radius:3px;padding:0 6px}
-.strat-run input[type=datetime-local]{height:26px;width:150px;background:var(--panel-solid);color:var(--fg);
+.strat-run input[type=datetime-local],.strat-run input[type=number]{height:26px;width:150px;background:var(--panel-solid);color:var(--fg);
   border:1px solid var(--line);border-radius:3px;font:var(--fs-2xs)/1 var(--mono);padding:0 6px}
+.strat-run input[type=number]{width:88px}
 .strat-run input[hidden]{display:none}
 .bt-prog{display:flex;flex-direction:column;gap:4px}
 .bt-track{height:4px;background:var(--line-soft);border-radius:2px;overflow:hidden}

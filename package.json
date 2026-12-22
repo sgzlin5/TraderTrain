@@ -11,7 +11,7 @@
     "test:policy": "node tools/test_replay_policy.mjs",
     "test:fold": "node tools/test_live_fold.mjs",
     "test:unit": "npm run --silent test:record && npm run --silent test:policy && npm run --silent test:fold",
-    "test:pine-backtest": "node --test tools/test_pine_backtest.mjs tools/test_futures_backtest.mjs app/src/backtest.causality.test.mjs",
+    "test:pine-backtest": "node --test tools/test_pine_backtest.mjs tools/test_futures_backtest.mjs tools/test_strategy_setup.mjs app/src/backtest.causality.test.mjs",
     "build:pine-backtest": "node tools/build_pinets_backtest.mjs",
     "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js",
     "build:native-workspace": "esbuild tools/vela-workspace-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela-workspace.bundle.js",

@@ -812,6 +812,7 @@ async function renderIndicatorPanel() {
         state.pineEntry = { ...e };
         $('pineName').value = e.name;
         $('pineSrc').value = e.src || '';
+        $('stratPanel').hidden = true;
         $('pinePanel').hidden = false;
         $('indicatorPanel').hidden = true;
         $('btnIndicator').classList.remove('on');
@@ -933,7 +934,12 @@ function wireIndicatorPanel() {
     const el = $('indicatorPanel');
     el.hidden = !el.hidden;
     $('btnIndicator').classList.toggle('on', !el.hidden);
-    if (!el.hidden) { await renderIndicatorPanel(); updateIndBadge(); }
+    if (!el.hidden) {
+      $('stratPanel').hidden = true;
+      $('pinePanel').hidden = true;
+      await renderIndicatorPanel();
+      updateIndBadge();
+    }
   };
   $('closeIndicator').onclick = () => closeIndicatorPanel();
 
@@ -952,6 +958,7 @@ function wireIndicatorPanel() {
     // Pine 编辑器和指标库都贴右边，开一个要关另一个，否则编辑器被盖住（看起来像"点了没反应"）
     $('indicatorPanel').hidden = true;
     $('btnIndicator')?.classList.remove('on');
+    $('stratPanel').hidden = true;
     $('pinePanel').hidden = false;
     $('pineSrc').value = $('pineSrc').value || SAMPLE_PINE;
     renderInputs(parseInputs($('pineSrc').value), {});

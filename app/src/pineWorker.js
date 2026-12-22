@@ -49,7 +49,7 @@ export function localMarketData(profileId, profilesSnapshot) {
 
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.onmessage = async (e) => {
   const { id, src, bars, packed, longRange, inputs, symbol, spanMs, timeframe, mode, profileId, pf, magnifier, tick,
-    profileSnapshot, profilesSnapshot, tickSnapshot } = e.data || {};
+    profileSnapshot, profilesSnapshot, tickSnapshot, capital } = e.data || {};
   const t0 = performance.now();
   const backtest = mode === 'backtest';
   try {
@@ -70,7 +70,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.
     if (ticks && !ticks.archives.length) throw new Error('该品种没有导入真实 Tick 行情');
     const out = await runInThread(engine.PineTS, src, fetched?.bars || (packed ? unpackPineBars(packed) : bars), inputs, symbol, spanMs, {
       loadMarketData, timeframe, loadTicks: ticks?.read,
-      Indicator: backtest ? engine.Indicator : undefined, backtest, pf, magnifier, strategyOnly: backtest
+      Indicator: backtest ? engine.Indicator : undefined, backtest, pf, magnifier, capital, strategyOnly: backtest
     });
     if (backtest) {
       // 回测只回 strategy（series/plots 用不上）—— 但 alert() 要给（体积小、面板要显示）

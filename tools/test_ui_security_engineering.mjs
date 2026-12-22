@@ -76,11 +76,20 @@ test('backtest panel renders trade fields and monthly labels as escaped text', a
   }
 });
 
-test('dashboard navigation exposes strategy backtest next to PF exam', () => {
+test('dashboard navigation exposes strategy backtest setup next to PF exam', () => {
   const html = read('app/dashboard.html');
-  assert.match(html, /href="propfirm\.html">PF 考试<\/a>\s*<a[^>]*data-strategy-backtest>策略回测<\/a>/);
+  assert.match(html, /href="propfirm\.html">PF 考试<\/a>\s*<a[^>]*href="strategy\.html"[^>]*data-strategy-backtest>策略回测<\/a>/);
+  assert.doesNotMatch(html, /href="index\.html\?panel=strat"/);
   assert.match(read('app/src/dashboard.js'), /data-strategy-backtest/);
+  assert.match(read('app/src/dashboard.js'), /launchSetup\('strategy\.html'\)/);
+  assert.match(read('app/strategy.html'), /src="src\/setupPage\.js"/);
+  assert.match(read('app/src/setupPage.js'), /route === 'strategy'/);
+  assert.match(read('app/src/setupPage.js'), /mountStrategySetup/);
   assert.match(read('app/src/main.js'), /panel === 'strat'/);
+  assert.match(read('app/src/main.js'), /applyStrategyLaunch/);
+  assert.match(read('app/src/strategySetupUi.js'), /dbStrategyProfile/);
+  assert.match(read('app/src/strategySetupUi.js'), /dbStrategyCapital/);
+  assert.match(read('tools/serve.py'), /\["app", "strategy\.html"\]/);
 });
 
 test('stored session report keeps name, note and trade reason as text', async t => {

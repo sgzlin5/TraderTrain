@@ -422,19 +422,18 @@
 
 <aside id="pinePanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">02 / PINE</span><strong>策略 / 指标</strong></div>
+    <div><span class="no">02 / PINE</span><strong>自编指标</strong></div>
     <button aria-label="关闭" id="closePine" class="icon" title="关闭">✕</button>
   </header>
   <section>
     <div class="row">
-      <input id="pineName" class="grow" placeholder="策略 / 指标名称">
+      <input id="pineName" class="grow" placeholder="指标名称">
       <button id="pineSample" class="btn ghost">示例</button>
     </div>
-    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，支持 indicator 与 strategy()）"></textarea>
+    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，仅支持 indicator）"></textarea>
     <div class="row">
       <button id="pineCheck" class="btn">检查代码</button>
       <button id="pineApply" class="btn primary">保存并加图</button>
-      <button aria-label="需要脚本里有 strategy()" id="pineBacktest" class="btn" title="需要脚本里有 strategy()">回测</button>
       <button id="pineAlerts" class="btn" aria-label="脚本触发的提醒" title="脚本里 alert() 触发的提醒">提醒<span id="alertBadge" class="badge" hidden>0</span></button>
     </div>
     <p id="pineMsg" class="msg"></p>
@@ -477,6 +476,13 @@
     <button aria-label="关闭" id="closeStrat" class="icon" title="关闭">✕</button>
   </header>
   <section class="strat-body">
+    <div class="strat-editor">
+      <div class="row">
+        <input id="stratName" class="grow" placeholder="策略名称">
+        <button id="stratSample" class="btn ghost" type="button">示例</button>
+      </div>
+      <textarea id="stratSrc" spellcheck="false" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
+    </div>
     <div class="strat-run">
       <select id="btRange" class="sel" title="回测区间">
         <option value="7">近 1 周</option>
@@ -506,6 +512,7 @@
         <option value="normal">普通策略</option>
         <option value="pf">PF 50K 模拟</option>
       </select>
+      <label class="muted" title="普通策略账户的初始资金">本金 <input id="btCapital" type="number" min="1" step="1000" value="100000"></label>
       <label class="muted" title="大于 1m 的主周期使用原始 1m K 线撮合"><input id="btMagnifier" type="checkbox"> 1m 精细撮合</label>
       <label class="muted" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期"><input id="btTick" type="checkbox"> Tick 撮合</label>
       <input type="datetime-local" id="btFrom" step="60" title="起始（UTC）">

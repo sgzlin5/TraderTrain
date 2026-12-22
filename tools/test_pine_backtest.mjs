@@ -532,6 +532,19 @@ ${stop ? '    strategy.exit("X","L",stop=90)' : ''}`;
   assert.equal(journalReconcileStrategy(r.strategy, 'MES').ok, true);
 });
 
+test('normal strategy backtest honors the configured account capital', async () => {
+  const src = `//@version=5
+strategy("Capital", initial_capital=100000, commission_value=0, process_orders_on_close=true)
+if bar_index == 0
+    strategy.entry("L", strategy.long, qty=1)`;
+  const prices = [bar(0, 100), bar(1, 101), bar(2, 102)];
+  const normal = await run(src, prices);
+  assert.equal(normal.strategy.initial_capital, 100000);
+  const custom = await run(src, prices, { capital: 25000 });
+  assert.equal(custom.strategy.initial_capital, 25000);
+  assert.equal(custom.strategy.equity, 25100);
+});
+
 test('PF liquidation matches manual assessment for both protective stops and adverse drawdown', async () => {
   const prices = [bar(0, 100), bar(1, 100, 101, 40, 50), bar(2, 50)];
   const src = stop => `//@version=5

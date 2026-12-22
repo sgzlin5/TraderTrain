@@ -317,3 +317,69 @@
   .db-setup .db-pf-footnote{width:100%;max-width:none}
   .db-setup .db-pf-form #dbPfSubmit{width:100%}
 }
+
+/* 策略回测设置页 */
+.db-strategy{max-width:860px}
+.db-setup .db-strategy-form.db-section{display:grid;gap:16px;padding:22px;border-radius:12px;border-color:var(--line);
+  background:linear-gradient(180deg,var(--panel),var(--panel-2));box-shadow:0 12px 30px rgba(0,0,0,.16)}
+.db-strategy-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.db-strategy-head h2{margin:0}
+.db-setup .db-strategy-form label:not(.db-new-micro):not(.db-strategy-check){display:grid;gap:7px;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.db-setup .db-strategy-form label:not(.db-new-micro):not(.db-strategy-check)>small{font-weight:400;color:var(--faint);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+.db-setup .db-strategy-form input:not([type="checkbox"]),
+.db-setup .db-strategy-form select{width:100%;min-width:0;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;
+  background-color:var(--panel-2);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  transition:border-color .15s,box-shadow .15s,background-color .15s}
+.db-setup .db-strategy-form select{appearance:none;-webkit-appearance:none;padding-right:36px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2394a9bb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 12px center;background-size:12px}
+.db-setup .db-strategy-form input:not([type="checkbox"]):hover,
+.db-setup .db-strategy-form select:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 35%,var(--line))}
+.db-setup .db-strategy-form input:not([type="checkbox"]):focus,
+.db-setup .db-strategy-form select:focus{outline:0;border-color:var(--vela-accent,var(--cyan));background-color:var(--panel);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 18%,transparent)}
+.db-setup .db-strategy-form input:not([type="checkbox"]):focus-visible,
+.db-setup .db-strategy-form select:focus-visible{outline:0}
+.db-setup .db-strategy-form input::placeholder,
+.db-setup .db-strategy-form textarea::placeholder{color:var(--faint);opacity:.85}
+.db-setup .db-strategy-form input:disabled{cursor:not-allowed;opacity:.68}
+.db-setup .db-strategy-form .db-strategy-source{display:grid;gap:7px;margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.db-setup .db-strategy-form .db-strategy-source-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.db-setup .db-strategy-form .db-strategy-source-head small{font-weight:400;color:var(--faint);font-size:11.5px}
+.db-strategy-link{appearance:none;border:1px solid var(--line);border-radius:6px;padding:4px 9px;background:transparent;color:var(--ice);
+  font:600 11px/1.4 system-ui,sans-serif;cursor:pointer}
+.db-strategy-link:hover{border-color:var(--vela-accent,var(--cyan));background:color-mix(in srgb,var(--vela-accent,var(--cyan)) 10%,transparent)}
+.db-setup .db-strategy-form textarea{width:100%;min-height:170px;max-height:420px;resize:vertical;padding:11px 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--panel-2);color:var(--text);font:12px/1.6 var(--mono);tab-size:2}
+.db-setup .db-strategy-form textarea:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 35%,var(--line))}
+.db-setup .db-strategy-form textarea:focus{outline:0;border-color:var(--vela-accent,var(--cyan));background:var(--panel);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 18%,transparent)}
+.db-strategy-hint{margin:-4px 0 0;color:var(--faint);font:11.5px/1.55 var(--mono);overflow-wrap:anywhere}
+.db-strategy-checks{display:grid;gap:8px;align-content:start}
+.db-setup .db-strategy-form label.db-strategy-check{display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--line);
+  border-radius:9px;background:var(--panel-2);cursor:pointer;font-weight:400}
+.db-setup .db-strategy-form label.db-strategy-check:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 38%,var(--line))}
+.db-setup .db-strategy-form label.db-strategy-check input{flex:none;width:15px;height:15px;margin:2px 0 0;accent-color:var(--vela-accent,#2962ff)}
+.db-setup .db-strategy-form label.db-strategy-check span{display:grid;gap:2px;min-width:0}
+.db-setup .db-strategy-form label.db-strategy-check strong{font-size:12.5px;font-weight:600}
+.db-setup .db-strategy-form label.db-strategy-check small{font-weight:400;color:var(--faint);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.db-strategy-status{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.db-strategy-status.db-new-error{color:var(--down)}
+.db-setup .db-strategy-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  margin-top:2px;padding:16px 0 0;border-top:1px solid var(--line)}
+.db-setup .db-strategy-actions a{display:inline-flex;align-items:center;min-height:36px;padding:0 4px;color:var(--muted);font-size:12px}
+.db-setup .db-strategy-actions a:hover{color:var(--text)}
+.db-setup .db-strategy-form #dbStrategySubmit{height:40px;padding:0 22px;border-color:var(--vela-accent,#2962ff);border-radius:8px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,#2962ff) 86%,#fff),var(--vela-accent,#2962ff));
+  color:#fff;font:650 13px/1 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  box-shadow:0 8px 18px color-mix(in srgb,var(--vela-accent,#2962ff) 24%,transparent);transition:filter .15s,transform .15s,opacity .15s}
+.db-setup .db-strategy-form #dbStrategySubmit:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+.db-setup .db-strategy-form #dbStrategySubmit:disabled{opacity:.45;box-shadow:none;cursor:not-allowed}
+@media(max-width:720px){
+  .db-setup .db-strategy-form.db-section{padding:18px 16px;border-radius:10px}
+}
+@media(max-width:520px){
+  .db-setup .db-strategy-form #dbStrategySubmit{width:100%}
+  .db-setup .db-strategy-actions{flex-direction:column-reverse;align-items:stretch}
+  .db-setup .db-strategy-actions a{justify-content:center}
+}
