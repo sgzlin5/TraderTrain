@@ -66,8 +66,11 @@ export function mountStrategySetup(root) {
         <option value="micro">Micro 微型</option>
       </select><small id="dbStrategyContractInfo"></small></label>
       <div class="db-strategy-checks">
-        <label class="db-strategy-check"><input id="dbStrategyMagnifier" type="checkbox"><span><strong>1m 精细撮合</strong><small>大于 1m 周期使用原始 1m K 线撮合</small></span></label>
-        <label class="db-strategy-check"><input id="dbStrategyTick" type="checkbox"><span><strong>Tick 撮合</strong><small>需导入同源逐笔 Tick，支持 1h 及以下周期</small></span></label>
+        <span class="db-strategy-checks-label">撮合</span>
+        <div class="db-strategy-check-list">
+          <label class="db-strategy-check"><input id="dbStrategyMagnifier" type="checkbox"><span><strong>1m 精细撮合</strong><small>大于 1m 周期使用原始 1m K 线撮合</small></span></label>
+          <label class="db-strategy-check"><input id="dbStrategyTick" type="checkbox"><span><strong>Tick 撮合</strong><small>需导入同源逐笔 Tick，支持 1h 及以下周期</small></span></label>
+        </div>
       </div>
     </div>
     <p id="dbStrategyStatus" class="db-strategy-status" role="status"></p>
