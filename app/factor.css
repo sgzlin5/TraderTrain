@@ -6,6 +6,11 @@
 .factor-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .factor-card-head h2{margin:0;font-size:14px;font-weight:650;color:var(--text)}
 .factor-card-head p{margin:4px 0 0;color:var(--muted);font-size:11.5px;line-height:1.55}
+.factor-results-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.factor-results-tools label{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.factor-results-tools select{height:28px;padding:0 24px 0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:12px/1 var(--sans)}
+.factor-table .compare-cell{width:34px;text-align:center}
+.factor-table .compare-cell input{width:13px;height:13px;margin:0;accent-color:var(--cyan);cursor:pointer}
 .factor-eyebrow{display:block;margin-bottom:6px;color:var(--faint);font:10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase}
 .factor-group{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .factor-group:first-child{margin-top:0;padding-top:0;border-top:0}

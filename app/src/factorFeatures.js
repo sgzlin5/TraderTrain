@@ -136,7 +136,6 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
   const retStd20 = rollingStd(returns, 20);
 
   const series = {};
-  const allNeedDaily = false;
   const need = token => wanted.has(token);
   if (need('RET')) {
     const out = new Float64Array(n);
@@ -210,9 +209,5 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
 
   const names = Object.keys(series);
   const warmup = Math.max(0, ...names.map(token => featureWarmup([token])));
-  return { names, series, length: n, warmup, allNeedDaily };
-}
-
-export function ensureFeatureMatrix(bars, requested) {
-  return computeFeatureMatrix(bars, requested);
+  return { names, series, length: n, warmup };
 }

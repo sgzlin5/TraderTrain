@@ -141,7 +141,8 @@ function candidateResult(tokens, featureMatrix, bars, options) {
   }
   const analysis = analyzeFactor(bars, values, {
     ...options,
-    warmup: featureMatrix.warmup,
+    warmup: check.warmup,
+    includeDetails: false,
   });
   if (!analysis.ok) return null;
   return {
@@ -204,6 +205,7 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
   const yieldEvery = 12;
   let evaluated = 0;
   let lastProgress = 0;
+  let best = null;
 
   const evaluateTree = async tree => {
     const key = treeTokens(tree).join(' ');
@@ -213,12 +215,11 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
     evaluated++;
     if (result) {
       results.push(result);
-      results.sort((a, b) => (better(a, b) ? -1 : (better(b, a) ? 1 : 0)));
-      if (results.length > 160) results.length = 160;
+      if (better(result, best)) best = result;
     }
     if (onProgress && (evaluated - lastProgress >= yieldEvery || evaluated >= total)) {
       lastProgress = evaluated;
-      try { onProgress({ evaluated, total, best: results[0] || null, candidates: results.length }); } catch {}
+      try { onProgress({ evaluated, total, best, candidates: results.length }); } catch {}
     }
     if (evaluated % yieldEvery === 0 && yieldControl) await yieldControl();
     return result;
@@ -226,7 +227,6 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
 
   const population = [];
   const populationSize = Math.min(80, Math.max(16, Math.min(total, Math.round(Math.sqrt(total) * 3))));
-  const usedKeys = () => new Set(seen);
 
   if (mode === 'genetic') {
     let attempts = 0;
@@ -239,39 +239,34 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
       const result = await evaluateTree(tree);
       if (result) population.push({ tree, result });
     }
-    while (evaluated < total) {
+    let geneticAttempts = 0;
+    while (evaluated < total && geneticAttempts < total * 30) {
+      geneticAttempts++;
       if (isCancelled?.()) break;
-      // 从精英池中锦标赛选择
+      // 从精英池中做二元锦标赛选择
       const parentPick = () => {
         if (!population.length) return randomTree(rng, features, operators, maxLen);
-        const a = population[Math.floor(rng() * population.length)]?.tree;
-        const b = population[Math.floor(rng() * population.length)]?.tree;
-        const pickTree = rng() < 0.5 ? a : b;
-        return pickTree || randomTree(rng, features, operators, maxLen);
+        const a = population[Math.floor(rng() * population.length)];
+        const b = population[Math.floor(rng() * population.length)];
+        return (better(a.result, b.result) ? a : b).tree;
       };
       let child = parentPick();
       const roll = rng();
-      if (roll < 0.72 && population.length > 1) child = crossoverTrees(parentPick(), parentPick(), rng, maxLen);
-      if (roll >= 0.72 || rng() < 0.35) child = mutateTree(child, rng, features, operators, maxLen);
-      child = mutateTree(child, rng, features, operators, maxLen);
+      if (roll < 0.72 && population.length > 1) {
+        child = crossoverTrees(parentPick(), parentPick(), rng, maxLen);
+        if (rng() < 0.55) child = mutateTree(child, rng, features, operators, maxLen);
+      } else {
+        child = mutateTree(child, rng, features, operators, maxLen);
+      }
       if (rng() < 0.08) child = randomTree(rng, features, operators, maxLen);
       const key = treeTokens(child).join(' ');
-      if (seen.has(key)) {
-        // 重复个体：继续尝试，但不允许死循环
-        if (attempts++ > total * 20) break;
-        continue;
-      }
-      const before = evaluated;
+      if (seen.has(key)) continue;
       const result = await evaluateTree(child);
       if (result) {
         population.push({ tree: child, result });
         population.sort((a, b) => (better(a.result, b.result) ? -1 : (better(b.result, a.result) ? 1 : 0)));
         if (population.length > populationSize) population.length = populationSize;
       }
-      if (evaluated === before) {
-        if (usedKeys().size > total * 20 || attempts++ > total * 20) break;
-      }
-      if (attempts++ > total * 30) break;
     }
   } else {
     let attempts = 0;
@@ -288,7 +283,8 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
   const final = results
     .slice()
     .sort((a, b) => (better(a, b) ? -1 : (better(b, a) ? 1 : 0)))
-    .map(item => ({ ...item, expression: formatExpr(item.tokens) }));
+    .slice(0, 160)
+    .map(item => ({ ...item, expression: item.expr || formatExpr(item.tokens) }));
   if (onProgress) {
     try { onProgress({ evaluated, total, best: final[0] || null, candidates: final.length, done: true }); } catch {}
   }

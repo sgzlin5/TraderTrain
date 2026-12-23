@@ -75,14 +75,13 @@ export function formatExpr(tokens) {
 }
 
 export function tokensToName(tokens) {
-  const features = [];
-  const ops = [];
-  for (const token of tokens || []) {
-    if (FEATURE_MAP.has(token)) features.push(token);
-    else if (OPERATOR_MAP.has(token) && !ops.includes(token)) ops.push(token);
-  }
-  const name = [...features, ...ops].join('_').slice(0, 48);
-  return name || 'FACTOR';
+  const list = (tokens || []).map(token => String(token || '').trim().toUpperCase()).filter(Boolean);
+  const raw = list.join('_');
+  if (!raw) return 'FACTOR';
+  if (raw.length <= 48) return raw;
+  let hash = 5381;
+  for (let i = 0; i < raw.length; i++) hash = ((hash * 33) ^ raw.charCodeAt(i)) >>> 0;
+  return `${raw.slice(0, 40)}_${hash.toString(36).slice(0, 6)}`;
 }
 
 export function validateTokens(input, { features = FEATURE_TOKENS, maxLen = MAX_FORMULA_LEN } = {}) {

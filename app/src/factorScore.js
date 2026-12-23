@@ -136,6 +136,7 @@ export function analyzeFactor(bars, values, options = {}) {
   const ratio = Number.isFinite(Number(options.trainRatio)) ? clamp(Number(options.trainRatio), 0.5, 0.9) : 0.7;
   const lookback = Math.max(5, Number(options.lookback) || 60);
   const warmup = Math.max(0, Number(options.warmup) || 0);
+  const includeDetails = options.includeDetails !== false;
   const startIndex = Math.min(n - 1, Math.max(1, warmup + lookback));
   if (n - startIndex < 30) return { ok: false, error: 'warmup 后数据太少，请缩短周期或扩大时间范围' };
 
@@ -180,7 +181,7 @@ export function analyzeFactor(bars, values, options = {}) {
     const open = Number(bar?.open);
     const close = Number(bar?.close);
     if (!Number.isFinite(open) || !Number.isFinite(close) || open <= 0 || close <= 0) {
-      equity[i] = equity[i - 1] ?? capital;
+      equity[i] = i > startIndex ? equity[i - 1] : capital;
       positions[i] = pos;
       continue;
     }
@@ -222,19 +223,23 @@ export function analyzeFactor(bars, values, options = {}) {
     splitIndex: split,
     startIndex,
     bars: n,
-    trades,
     fees: +totalFees.toFixed(2),
     contract: { symbol, micro, pointValue, fee, slippage, costPerSide },
-    params: { capital, periodMin, lookback, threshold: options.threshold ?? 0.5, trainRatio: ratio, warmup },
+    params: { capital, periodMin, lookback, threshold: options.threshold ?? 0.5, trainRatio: ratio, warmup, pf: !!options.pf, pfRules: false },
   };
+  if (includeDetails) metrics.trades = trades;
   const scored = scoreMetrics(metrics, options);
-  const curve = downsample(Array.from(equity));
-  return {
+  const result = {
     ok: true,
     metrics,
     score: scored.score,
     passed: scored.passed,
     reasons: scored.reasons,
+  };
+  if (!includeDetails) return result;
+  const curve = downsample(Array.from(equity));
+  return {
+    ...result,
     curve,
     signals,
     positions,

@@ -5,7 +5,7 @@ import { PF_START_EQUITY, pfContractFor, pfContractLabel, pfSymbolSupported } fr
 import { fmtDay, fmtLocalInput, fmtTs } from './fmt.js';
 import { STRATEGY_LAUNCH_KEY, parseUtcLocal, strategyRangeFor } from './strategyLaunch.js';
 import { BT_MAX_BARS, fetchStrategyRange, periodTimeframe } from './backtest.js';
-import { FEATURES, OPERATORS, DEFAULT_FEATURES } from './factorVocab.js';
+import { FEATURES, OPERATORS, DEFAULT_FEATURES, validateTokens } from './factorVocab.js';
 import { computeFeatureMatrix } from './factorFeatures.js';
 import { executeTokens } from './factorVm.js';
 import { analyzeFactor } from './factorScore.js';
@@ -59,7 +59,7 @@ export function mountFactorLab(root) {
             <option value="all">全部历史</option>
             <option value="custom">自定义（UTC）</option>
           </select></label>
-          <label class="factor-field"><span>账户类型</span><select id="factorAccount"><option value="normal">普通策略账户</option><option value="pf">PF 50K 模拟</option></select></label>
+          <label class="factor-field"><span>账户类型</span><select id="factorAccount"><option value="normal">普通策略账户</option><option value="pf">PF 50K 资金近似（不执行 PF 规则）</option></select><small>PF 选项仅按 50K 初始资金近似评分，不校验 PF 规则</small></label>
         </div>
         <div class="factor-grid" id="factorCustom" hidden style="margin-top:10px">
           <label class="factor-field"><span>开始时间（UTC）</span><input id="factorFrom" type="datetime-local" step="60"></label>
@@ -92,6 +92,7 @@ export function mountFactorLab(root) {
           <label class="factor-field"><span>最小交易次数</span><input id="factorMinTrades" type="number" min="1" step="1" value="${DEFAULTS.minTrades}"></label>
           <label class="factor-field"><span>训练 / 验证比例</span><select id="factorTrainRatio"><option value="0.7" selected>70% / 30%</option><option value="0.8">80% / 20%</option><option value="0.6">60% / 40%</option></select></label>
         </div>
+        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交；1m 精细 / Tick 撮合暂未接入因子评分。</p>
         <div class="factor-actions">
           <button type="button" class="factor-btn primary" id="factorStart">开始搜索</button>
           <button type="button" class="factor-btn" id="factorCancel" disabled>取消</button>
@@ -105,12 +106,26 @@ export function mountFactorLab(root) {
       <section class="factor-card">
         <div class="factor-card-head">
           <div><span class="factor-eyebrow">RESULTS</span><h2>候选公式排行榜</h2><p id="factorSummary">设置完成后点击「开始搜索」。</p></div>
+          <div class="factor-results-tools">
+            <label>排序 <select id="factorSort">
+              <option value="score">综合分数</option>
+              <option value="net">净收益</option>
+              <option value="drawdown">最大回撤</option>
+              <option value="trades">交易次数</option>
+              <option value="valid">验证集收益</option>
+            </select></label>
+            <label>筛选 <select id="factorFilter"><option value="all">全部候选</option><option value="pass">仅已通过</option></select></label>
+          </div>
         </div>
         <div id="factorResults"><p class="factor-empty">还没有搜索结果。</p></div>
       </section>
       <section class="factor-card" id="factorDetail" hidden>
         <div class="factor-card-head"><div><span class="factor-eyebrow">DETAIL</span><h2>公式详情</h2><p id="factorDetailSub"></p></div></div>
         <div id="factorDetailBody"></div>
+      </section>
+      <section class="factor-card" id="factorCompareCard" hidden>
+        <div class="factor-card-head"><div><span class="factor-eyebrow">COMPARE</span><h2>公式对比</h2><p id="factorCompareSub"></p></div></div>
+        <div id="factorCompareBody"></div>
       </section>
       <section class="factor-card">
         <div class="factor-card-head">
@@ -130,7 +145,11 @@ export function mountFactorLab(root) {
     run: null,
     history: [],
     selectedId: null,
+    sort: 'score',
+    filter: 'all',
+    compareIds: [],
     detailCache: new Map(),
+    featureCache: new Map(),
   };
   let normalCapital = '100000';
 
@@ -273,6 +292,7 @@ export function mountFactorLab(root) {
       lookback: config.lookback ?? 60,
       threshold: config.threshold ?? 0.5,
       maxDDPct: config.maxDDPct ?? 0.5,
+      pf: !!config.pf,
       warmup,
     };
   }
@@ -295,6 +315,29 @@ export function mountFactorLab(root) {
     return result;
   }
 
+  function sortedResults() {
+    const run = state.run;
+    let list = (run?.results || []).slice();
+    if (state.filter === 'pass') list = list.filter(item => item.passed);
+    const num = (item, getter) => {
+      const value = Number(getter(item));
+      return Number.isFinite(value) ? value : 0;
+    };
+    const key = state.sort;
+    list.sort((a, b) => {
+      let diff = 0;
+      if (key === 'net') diff = num(b, x => x.metrics?.full?.netPct) - num(a, x => x.metrics?.full?.netPct);
+      else if (key === 'drawdown') diff = num(a, x => x.metrics?.full?.maxDDPct) - num(b, x => x.metrics?.full?.maxDDPct);
+      else if (key === 'trades') diff = num(b, x => x.metrics?.full?.trades) - num(a, x => x.metrics?.full?.trades);
+      else if (key === 'valid') diff = num(b, x => x.metrics?.valid?.netPct) - num(a, x => x.metrics?.valid?.netPct);
+      else diff = num(b, x => x.score) - num(a, x => x.score);
+      if (diff) return diff;
+      if (!!b.passed !== !!a.passed) return (b.passed ? 1 : 0) - (a.passed ? 1 : 0);
+      return num(b, x => x.score) - num(a, x => x.score);
+    });
+    return list;
+  }
+
   function renderResults() {
     const run = state.run;
     const box = $('factorResults');
@@ -306,14 +349,21 @@ export function mountFactorLab(root) {
       return;
     }
     const passed = run.results.filter(item => item.passed).length;
+    const list = sortedResults();
     summary.textContent = `找到 ${run.results.length} 个候选，${passed} 个通过验证${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${run.config?.periodMin ? ` · ${run.config.symbol} ${run.config.periodMin === 1440 ? '1D' : `${run.config.periodMin}m`}` : ''}`;
-    const rows = run.results.map((item, index) => {
+    if (!list.length) {
+      box.innerHTML = '<p class="factor-empty">当前筛选条件下没有公式。</p>';
+      return;
+    }
+    const rows = list.map((item, index) => {
       const full = item.metrics?.full || {};
       const valid = item.metrics?.valid || {};
       const selected = item.id === state.selectedId;
+      const compared = state.compareIds.includes(item.id);
       const reasons = (item.reasons || []).join('；');
       return `<tr data-factor-id="${escapeHtml(item.id)}" class="${selected ? 'on' : ''}" title="${escapeHtml(reasons)}">
         <td class="num muted">#${index + 1}</td>
+        <td class="compare-cell"><input type="checkbox" data-compare="${escapeHtml(item.id)}"${compared ? ' checked' : ''} aria-label="加入对比"></td>
         <td class="expr">${escapeHtml(item.expr || item.expression || '')}</td>
         <td class="num ${metricClass(item.score)}">${signed(item.score)}</td>
         <td class="num ${metricClass(full.netPct)}">${signed(full.netPct, 2, '%')}</td>
@@ -324,11 +374,89 @@ export function mountFactorLab(root) {
       </tr>`;
     }).join('');
     box.innerHTML = `<div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-      <th>排名</th><th>公式</th><th style="text-align:right">分数</th><th style="text-align:right">净收益</th><th style="text-align:right">最大回撤</th><th style="text-align:right">交易</th><th style="text-align:right">验证集</th><th>状态</th>
+      <th>排名</th><th>对比</th><th>公式</th><th style="text-align:right">分数</th><th style="text-align:right">净收益</th><th style="text-align:right">最大回撤</th><th style="text-align:right">交易</th><th style="text-align:right">验证集</th><th>状态</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
     box.querySelectorAll('tr[data-factor-id]').forEach(row => {
-      row.addEventListener('click', () => { void selectCandidate(row.dataset.factorId); });
+      row.addEventListener('click', event => {
+        if (event.target?.closest?.('[data-compare]')) return;
+        void selectCandidate(row.dataset.factorId);
+      });
     });
+    box.querySelectorAll('[data-compare]').forEach(input => {
+      input.addEventListener('change', event => {
+        event.stopPropagation();
+        toggleCompare(input.dataset.compare, input.checked);
+      });
+    });
+  }
+
+  function toggleCompare(id, checked) {
+    if (!state.run?.results?.some(item => item.id === id)) return;
+    if (checked) {
+      if (!state.compareIds.includes(id)) {
+        if (state.compareIds.length >= 2) {
+          setStatus('最多同时对比 2 个公式。', 'error');
+          renderResults();
+          return;
+        }
+        state.compareIds.push(id);
+      }
+    } else {
+      state.compareIds = state.compareIds.filter(item => item !== id);
+    }
+    renderResults();
+    void renderCompare();
+  }
+
+  async function renderCompare() {
+    const card = $('factorCompareCard');
+    const body = $('factorCompareBody');
+    if (!card || !body) return;
+    if (state.compareIds.length !== 2 || !state.run) {
+      card.hidden = true;
+      body.innerHTML = '';
+      return;
+    }
+    const [a, b] = state.compareIds.map(id => state.run.results.find(item => item.id === id)).filter(Boolean);
+    if (!a || !b) { card.hidden = true; return; }
+    card.hidden = false;
+    $('factorCompareSub').textContent = 'A / B 两条公式按相同区间和费用假设对比；曲线仅显示已通过/候选结果。';
+    body.innerHTML = '<p class="factor-empty">正在计算对比数据…</p>';
+    try {
+      const [da, db] = [await detailFor(a), await detailFor(b)];
+      if (state.compareIds.length !== 2) return;
+      const block = (label, item, detail) => {
+        const full = detail?.metrics?.full || item.metrics?.full || {};
+        const train = detail?.metrics?.train || item.metrics?.train || {};
+        const valid = detail?.metrics?.valid || item.metrics?.valid || {};
+        return `<div class="factor-detail-block">
+          <h3>${escapeHtml(label)} · ${escapeHtml(item.passed ? '已通过' : '未通过')}</h3>
+          <p class="factor-detail-expr">${escapeHtml(item.expr || item.expression || '')}</p>
+          <div class="factor-metrics" style="margin-top:10px">
+            ${metricCell('全区间收益', signed(full.netPct, 2, '%'), true)}
+            ${metricCell('最大回撤', `${(Number(full.maxDDPct || 0) * 100).toFixed(1)}%`)}
+            ${metricCell('夏普', Number(full.sharpe || 0).toFixed(2))}
+            ${metricCell('盈亏比', Number(full.profitFactor || 0).toFixed(2))}
+            ${metricCell('交易次数', String(Number(full.trades || 0)))}
+            ${metricCell('训练集', signed(train.netPct, 2, '%'), true)}
+            ${metricCell('验证集', signed(valid.netPct, 2, '%'), true)}
+            ${metricCell('手续费', `$${Number(full.fees || 0).toFixed(2)}`)}
+          </div>
+        </div>`;
+      };
+      body.innerHTML = `<div class="factor-detail-grid">${block('A', a, da)}${block('B', b, db)}</div>
+        <canvas id="factorCompareCurve" class="factor-curve" style="margin-top:12px" aria-label="对比权益曲线"></canvas>`;
+      requestAnimationFrame(() => {
+        try {
+          drawCurve($('factorCompareCurve'), [
+            { curve: da?.curve || [], color: '#8adeff', label: 'A' },
+            { curve: db?.curve || [], color: '#f0b90b', label: 'B' },
+          ]);
+        } catch {}
+      });
+    } catch (error) {
+      body.innerHTML = `<p class="factor-empty">对比计算失败：${escapeHtml(error?.message || error)}</p>`;
+    }
   }
 
   function detailOptions(config, warmup) {
@@ -346,11 +474,19 @@ export function mountFactorLab(root) {
       run.bars = fetched.bars;
       if (fetched.truncated) setStatus('行情超过单次上限，已截取最近区间的 K 线。');
     }
-    const matrix = computeFeatureMatrix(run.bars, candidate.features);
+    const check = validateTokens(candidate.tokens);
+    if (!check.ok) throw new Error(check.error);
+    const featureKey = [...candidate.features].sort().join(',');
+    let matrix = state.featureCache.get(featureKey);
+    if (!matrix) {
+      matrix = computeFeatureMatrix(run.bars, candidate.features);
+      state.featureCache.set(featureKey, matrix);
+    }
     const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
-    const analysis = analyzeFactor(run.bars, values, detailOptions(run.config, matrix.warmup));
-    state.detailCache.set(cacheKey, analysis);
-    return analysis;
+    const analysis = analyzeFactor(run.bars, values, detailOptions(run.config, check.warmup));
+    const detail = analysis.ok ? { ...analysis, values, warmup: check.warmup } : analysis;
+    state.detailCache.set(cacheKey, detail);
+    return detail;
   }
 
   function metricCell(label, value, arrow = false) {
@@ -374,6 +510,24 @@ export function mountFactorLab(root) {
       <span>${escapeHtml(fmtTs(trade.exitTime).slice(0, 16))}</span>
       <b class="${metricClass(trade.pnl)}">${signed(trade.pnl)}</b>
     </div>`).join('')}</div>` : '<p class="factor-empty">没有成交记录。</p>';
+    const previewRows = [];
+    if (analysis?.values && analysis?.signals && run?.bars?.length) {
+      const bars = run.bars;
+      for (let i = Math.max(0, bars.length - 20); i < bars.length; i++) {
+        previewRows.push({
+          time: bars[i].timestamp,
+          value: Number(analysis.values[i]) || 0,
+          signal: analysis.signals[i] || 0,
+          pos: analysis.positions?.[i] || 0,
+        });
+      }
+    }
+    const previewHtml = previewRows.length ? `<div class="factor-trades" style="margin-top:8px">${previewRows.reverse().map(row => `<div class="factor-trade-row">
+      <span>${escapeHtml(fmtTs(row.time).slice(5, 16))}</span>
+      <span>值 ${row.value.toFixed(4)}</span>
+      <span>信号 ${row.signal > 0 ? '多' : row.signal < 0 ? '空' : '空仓'}</span>
+      <b class="${metricClass(row.pos)}">${row.pos > 0 ? '持多' : row.pos < 0 ? '持空' : '空仓'}</b>
+    </div>`).join('')}</div>` : '<p class="factor-empty">暂无最近信号预览。</p>';
     body.innerHTML = `<div class="factor-detail-grid">
       <div class="factor-detail-block">
         <h3>公式</h3>
@@ -382,6 +536,7 @@ export function mountFactorLab(root) {
         <div class="factor-actions">
           <button type="button" class="factor-btn primary small" id="factorToPine">转成 Pine 策略</button>
           <button type="button" class="factor-btn small" id="factorCopyExpr">复制公式</button>
+          <button type="button" class="factor-btn small" id="factorSaveLib">保存到策略库</button>
         </div>
         <p class="factor-status" id="factorDetailStatus"></p>
       </div>
@@ -397,17 +552,20 @@ export function mountFactorLab(root) {
           ${metricCell('训练集', signed(train.netPct, 2, '%'), true)}
           ${metricCell('验证集', signed(valid.netPct, 2, '%'), true)}
         </div>
-        <p class="factor-status">区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))} · 手续费 $${Number(full.fees ?? 0).toFixed(2)}${run?.config?.pf ? ' · PF 50K 模拟' : ''}</p>
+        <p class="factor-status">区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))} · 手续费 $${Number(full.fees ?? 0).toFixed(2)}${run?.config?.pf ? ' · PF 50K 资金近似（不执行 PF 规则）' : ''}</p>
       </div>
     </div>
     <div class="factor-detail-block" style="margin-top:12px">
       <h3>权益曲线</h3>
       <canvas id="factorCurve" class="factor-curve" aria-label="因子权益曲线"></canvas>
+      <h3 style="margin-top:12px">最近 20 根信号</h3>
+      ${previewHtml}
       <h3 style="margin-top:12px">最近成交</h3>
       ${tradeHtml}
     </div>`;
     $('factorToPine').addEventListener('click', () => launchPine(candidate));
     $('factorCopyExpr').addEventListener('click', () => copyExpression(candidate));
+    $('factorSaveLib').addEventListener('click', () => { void saveToPineLibrary(candidate); });
     if (analysis?.curve?.length) {
       requestAnimationFrame(() => {
         try { drawCurve($('factorCurve'), analysis.curve); } catch {}
@@ -453,16 +611,55 @@ export function mountFactorLab(root) {
     }
   }
 
+  async function saveToPineLibrary(candidate) {
+    const config = state.run?.config;
+    if (!config) return;
+    const el = $('factorDetailStatus');
+    try {
+      const check = validateTokens(candidate.tokens);
+      if (!check.ok) throw new Error(check.error);
+      let pointValue = 1;
+      try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
+      const src = buildPineSource(candidate, {
+        name: candidate.name,
+        capital: config.capital,
+        fee: config.fee,
+        slippage: config.slippage,
+        pointValue,
+        warmup: check.warmup,
+        lookback: config.lookback ?? 60,
+        threshold: config.threshold ?? 0.5,
+      });
+      const { libSave } = await import('./pine.js');
+      await libSave({
+        id: `PF${Date.now().toString(36)}`,
+        name: `Factor Lab: ${candidate.name}`,
+        src,
+        inputs: {},
+        overlay: true,
+        savedAt: Date.now(),
+      });
+      if (el) el.textContent = '已保存到策略库（Pine 指标库）';
+    } catch (error) {
+      if (el) el.textContent = `保存到策略库失败：${error?.message || error}`;
+    }
+  }
+
   function launchPine(candidate) {
     const config = state.run?.config;
     if (!config) return;
     let src;
     try {
+      const check = validateTokens(candidate.tokens);
+      let pointValue = 1;
+      try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
       src = buildPineSource(candidate, {
         name: candidate.name,
         capital: config.capital,
         fee: config.fee,
         slippage: config.slippage,
+        pointValue,
+        warmup: check.ok ? check.warmup : 0,
         lookback: config.lookback ?? 60,
         threshold: config.threshold ?? 0.5,
       });
@@ -541,8 +738,11 @@ export function mountFactorLab(root) {
     state.run = { id: record.id, config, profile: state.profiles.find(p => p.id === config.profileId), bars: null,
       results: record.results || [], stats: record.stats || null };
     state.selectedId = null;
+    state.compareIds = [];
     state.detailCache.clear();
+    state.featureCache.clear();
     renderResults();
+    void renderCompare();
     if (state.run.results.length) await selectCandidate(state.run.results[0].id);
     setStatus(`已载入历史实验：${config.symbol || ''} ${config.periodMin || ''}m`, 'ok');
   }
@@ -612,10 +812,13 @@ export function mountFactorLab(root) {
     }
     const id = ++state.runId;
     state.selectedId = null;
+    state.compareIds = [];
     state.detailCache.clear();
+    state.featureCache.clear();
     state.run = { id, config, profile: currentProfile(), bars: null, results: [], stats: null };
     setBusy(true);
     $('factorDetail').hidden = true;
+    $('factorCompareCard').hidden = true;
     setStatus('正在读取本地行情…');
     progressEl.hidden = false;
     progressEl.value = 0;
@@ -626,7 +829,8 @@ export function mountFactorLab(root) {
       if (id !== state.runId) return;
       state.run.bars = fetched.bars;
       const truncatedNote = fetched.truncated ? '（超过单次上限，已截取最近区间）' : '';
-      setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线，正在计算特征并搜索…${truncatedNote}`);
+      const slowNote = fetched.bars.length > 200_000 ? '；K 线较多，搜索可能较慢，建议缩短区间或提高周期' : '';
+      setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线，正在计算特征并搜索…${truncatedNote}${slowNote}`);
       const worker = new Worker(new URL('./factorWorker.js', import.meta.url), { type: 'module' });
       state.worker = worker;
       worker.onmessage = async (event) => {
@@ -646,7 +850,9 @@ export function mountFactorLab(root) {
           state.run.featureWarmup = msg.featureWarmup;
           progressEl.hidden = true;
           setBusy(false);
+          state.compareIds = [];
           renderResults();
+          void renderCompare();
           const passed = state.run.results.filter(item => item.passed).length;
           setStatus(`搜索完成：找到 ${state.run.results.length} 个候选，${passed} 个通过验证。`, passed ? 'ok' : '');
           if (state.run.results.length) {
@@ -738,6 +944,8 @@ export function mountFactorLab(root) {
   });
   $('factorStart').addEventListener('click', () => { void startSearch(); });
   $('factorCancel').addEventListener('click', cancelSearch);
+  $('factorSort').addEventListener('change', () => { state.sort = $('factorSort').value; renderResults(); });
+  $('factorFilter').addEventListener('change', () => { state.filter = $('factorFilter').value; renderResults(); });
 
   setBusy(false);
   void (async () => {

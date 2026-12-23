@@ -37,6 +37,7 @@ test('factor vocab validates postfix tokens and formats expressions', () => {
   assert.deepEqual(ok.features, ['FOMO', 'DEV']);
   assert.equal(formatExpr(['FOMO', 'DEV', 'SUB']), 'SUB(FOMO, DEV)');
   assert.equal(tokensToName(['FOMO', 'DEV', 'SUB']), 'FOMO_DEV_SUB');
+  assert.notEqual(tokensToName(['FOMO', 'DEV', 'SUB']), tokensToName(['DEV', 'FOMO', 'SUB']));
   assert.equal(validateTokens([]).ok, false);
   assert.equal(validateTokens(['FOMO', 'SUB']).ok, false);
   assert.equal(validateTokens(['NOPE']).ok, false);
@@ -107,11 +108,36 @@ test('factor score uses next-bar open execution and computes finite metrics', ()
   for (const section of [result.metrics.full, result.metrics.train, result.metrics.valid]) {
     for (const value of Object.values(section)) assert.ok(Number.isFinite(value));
   }
-  assert.ok(result.metrics.full.fees > 0);
+  assert.equal(result.metrics.full.fees > 0, true);
   assert.ok(Number.isFinite(result.score));
   assert.ok(result.curve.length >= 2);
   const tiny = analyzeFactor(bars.slice(0, 20), new Float64Array(20), {});
   assert.equal(tiny.ok, false);
+});
+
+test('formula-specific warmup keeps search metrics and detail recomputation consistent', async () => {
+  const bars = makeBars(260);
+  const allFeatures = ['RET', 'PRESSURE', 'FOMO', 'DEV', 'LOG_VOL', 'RSI', 'ATR'];
+  const fullMatrix = computeFeatureMatrix(bars, allFeatures);
+  const search = await runFactorSearch({
+    featureMatrix: fullMatrix, bars,
+    config: {
+      features: allFeatures, mode: 'random', candidates: 12, maxLen: 5, seed: 31,
+      minTrades: 2, symbol: 'ES', capital: 100000, periodMin: 15, trainRatio: 0.7, fee: 1.75, slippage: 0,
+    },
+  });
+  const candidate = search.candidates[0];
+  assert.ok(candidate);
+  const check = validateTokens(candidate.tokens);
+  const subsetMatrix = computeFeatureMatrix(bars, candidate.features);
+  const values = executeTokens(candidate.tokens, subsetMatrix.series, subsetMatrix.length);
+  const detail = analyzeFactor(bars, values, {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.7, minTrades: 2, maxDDPct: 0.5, warmup: check.warmup,
+  });
+  assert.equal(detail.metrics.full.trades, candidate.metrics.full.trades);
+  assert.equal(detail.metrics.full.net, candidate.metrics.full.net);
+  assert.equal(detail.metrics.valid.net, candidate.metrics.valid.net);
 });
 
 test('factor search is reproducible and respects deduplication', async () => {
@@ -155,6 +181,42 @@ test('factor Pine export contains strategy() and compiles in the backtest engine
   const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
   assert.ok(out.strategy, 'generated Pine should produce strategy result');
   assert.ok(Array.isArray(out.strategy.closed));
+
+  // 高价 ES 合约在 100k 资金下也必须能成交（margin_long/margin_short=0）。
+  const highBars = bars.map(bar => ({
+    ...bar,
+    open: bar.open + 4400, high: bar.high + 4400, low: bar.low + 4400, close: bar.close + 4400,
+  }));
+  const highSrc = buildPineSource({ tokens: ['FOMO', 'DEV', 'SUB'], name: 'HighPrice', expr: 'SUB(FOMO, DEV)' }, {
+    name: 'HighPrice', capital: 100000, fee: 1.75, slippage: 0, pointValue: 50, warmup: 20, lookback: 60, threshold: 0.5,
+  });
+  assert.match(highSrc, /margin_long=0, margin_short=0/);
+  const highOut = await runInThread(PineTS, preprocessBacktestPine(highSrc), toPineBars(highBars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  assert.ok((highOut.strategy?.closed?.length || 0) + (highOut.strategy?.open?.length || 0) > 0, 'high-price ES strategy must open trades');
+});
+
+test('Pine export aligns warmup, execution bar and fees with factor score', async () => {
+  const bars = makeBars(600);
+  const tokens = ['FOMO', 'DEV', 'SUB'];
+  const warmup = validateTokens(tokens).warmup;
+  const matrix = computeFeatureMatrix(bars, ['RET', 'PRESSURE', 'FOMO', 'DEV', 'LOG_VOL']);
+  const values = executeTokens(tokens, matrix.series, matrix.length);
+  const score = analyzeFactor(bars, values, {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, minTrades: 2, trainRatio: 0.7, warmup,
+  });
+  assert.equal(score.ok, true);
+  const src = buildPineSource({ tokens, name: 'Parity', expr: 'SUB(FOMO, DEV)' }, {
+    capital: 100000, fee: 1.75, slippage: 0, pointValue: 50, warmup, lookback: 60, threshold: 0.5,
+  });
+  const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  const closed = out.strategy?.closed || [];
+  const open = out.strategy?.open || [];
+  assert.equal(closed.length + open.length, score.trades.length);
+  assert.equal(closed[0].entry_bar, score.trades[0].entryIndex);
+  assert.equal(closed[0].size > 0 ? 'long' : 'short', score.trades[0].side);
+  // ES tick rounding 0.25 会造成小幅价格差，净收益应在合理误差内接近。
+  assert.ok(Math.abs((out.strategy?.netprofit || 0) - score.metrics.full.net) < Math.max(250, Math.abs(score.metrics.full.net) * 0.05));
 });
 
 test('factor lab page, route and whitelist are wired', () => {
@@ -165,6 +227,13 @@ test('factor lab page, route and whitelist are wired', () => {
   assert.match(read('app/src/setupPage.js'), /mountFactorLab/);
   assert.match(read('app/dashboard.html'), /href="factor\.html">因子实验室<\/a>/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
+  const ui = read('app/src/factorLabUi.js');
+  assert.match(ui, /factorSort/);
+  assert.match(ui, /factorFilter/);
+  assert.match(ui, /factorCompareCard/);
+  assert.match(ui, /factorSaveLib/);
+  assert.match(ui, /最近 20 根信号/);
+  assert.match(ui, /PF 50K 资金近似/);
   assert.match(read('tools/serve.py'), /\["app", "factor\.html"\]/);
   assert.match(read('tools/serve.py'), /\["app", "factor\.css"\]/);
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorWorker.js')));
