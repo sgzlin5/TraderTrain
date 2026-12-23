@@ -123,6 +123,52 @@
           "summary": "每笔风险比例、止损保护、现实盈亏比、耐心与高概率 POI。"
         }
       ]
+    },
+    {
+      "id": "ict-market-structure-crt",
+      "title": "ICT：市场结构与 Candle Range Theory",
+      "subtitle": "Market Structure · Two Candle CRT · Candle Range Theory",
+      "category": "ICT",
+      "tags": ["ICT", "SMC", "市场结构", "BOS", "CHoCH", "CRT"],
+      "level": "进阶",
+      "description": "基于 Inner Circle Trader 网站的市场结构与 Candle Range Theory 教程整理的中文课程：从摆动点、BOS/CHoCH、诱导，到 Two Candle CRT 与经典 CRT 交易模型。",
+      "source": "Inner Circle Trader（innercircletrader.net）：Market Structure Playlist、Two Candle CRT、Candle Range Theory",
+      "licenseNote": "根据 innercircletrader.net 公开教程重新整理为中文学习笔记，配图来自原教程页面。",
+      "lessons": [
+        {
+          "id": "ict-ms-01",
+          "order": 1,
+          "title": "市场结构总览：趋势、摆动点与结构专题",
+          "file": "ict/market-structure-crt/lessons/01-market-structure.md",
+          "pages": "Market Structure Playlist",
+          "minutes": 10,
+          "tags": ["市场结构", "BOS", "CHoCH", "结构"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "市场结构是 ICT 的骨架：理解多头/空头/震荡、STH/ITH/LTH 层级与 BOS、CHoCH、MSS，再串联诱导和有效回调。"
+        },
+        {
+          "id": "ict-tcrt-02",
+          "order": 2,
+          "title": "Two Candle CRT：两根 K 线完成扫流动性并扩张",
+          "file": "ict/market-structure-crt/lessons/02-two-candle-crt.md",
+          "pages": "Two Candle CRT",
+          "minutes": 9,
+          "tags": ["CRT", "Two Candle CRT", "流动性", "Draw on Liquidity"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Two Candle CRT 把经典 CRT 的三根 K 线压缩为两根：第一根定区间，第二根同时完成扫流动性与向对手方流动性扩张。"
+        },
+        {
+          "id": "ict-crt-03",
+          "order": 3,
+          "title": "Candle Range Theory（CRT）：区间、扫荡与交付",
+          "file": "ict/market-structure-crt/lessons/03-candle-range-theory.md",
+          "pages": "Candle Range Theory",
+          "minutes": 12,
+          "tags": ["CRT", "Power of 3", "MSS", "区间"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "ICT Unicorn Model"],
+          "summary": "CRT 用高周期 K 线高低点定义区间，等待一侧流动性被扫后向另一侧交付；结合 MSS、止损与止盈规则形成完整交易流程。"
+        }
+      ]
     }
   ]
 }

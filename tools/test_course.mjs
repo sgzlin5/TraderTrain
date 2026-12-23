@@ -46,17 +46,23 @@ test('course markdown escapes raw HTML and rejects unsafe images', () => {
 
 test('course index and lesson assets are present', () => {
   const index = JSON.parse(read('app/courses/index.json'));
-  assert.ok(Array.isArray(index.courses) && index.courses.length >= 1);
-  const course = index.courses[0];
-  assert.equal(course.id, 'smc-trading-hub-3');
+  assert.ok(Array.isArray(index.courses) && index.courses.length >= 2);
+  const course = index.courses.find(item => item.id === 'smc-trading-hub-3');
+  assert.ok(course);
   assert.ok(course.lessons.length >= 8);
-  for (const lesson of course.lessons) {
-    const file = path.join(root, 'app/courses', lesson.file);
-    assert.ok(fs.existsSync(file), `missing lesson ${lesson.file}`);
-    const text = fs.readFileSync(file, 'utf8');
-    assert.ok(text.trim().length > 50, `lesson too short: ${lesson.file}`);
-    for (const match of text.matchAll(/!\[[^\]]*\]\((courses\/[^)]+)\)/g)) {
-      assert.ok(fs.existsSync(path.join(root, 'app', match[1])), `missing image ${match[1]}`);
+  const ictCourse = index.courses.find(item => item.id === 'ict-market-structure-crt');
+  assert.ok(ictCourse);
+  assert.equal(ictCourse.lessons.length, 3);
+  assert.deepEqual(ictCourse.lessons.map(lesson => lesson.id), ['ict-ms-01', 'ict-tcrt-02', 'ict-crt-03']);
+  for (const item of index.courses) {
+    for (const lesson of item.lessons) {
+      const file = path.join(root, 'app/courses', lesson.file);
+      assert.ok(fs.existsSync(file), `missing lesson ${lesson.file}`);
+      const text = fs.readFileSync(file, 'utf8');
+      assert.ok(text.trim().length > 50, `lesson too short: ${lesson.file}`);
+      for (const match of text.matchAll(/!\[[^\]]*\]\((courses\/[^)]+)\)/g)) {
+        assert.ok(fs.existsSync(path.join(root, 'app', match[1])), `missing image ${match[1]}`);
+      }
     }
   }
   const html = read('app/course.html');

@@ -78,7 +78,7 @@ cd TraderTrain
 
 Pine 编辑器还有独立的**策略回测**入口，可以按历史区间运行 `strategy()` 并保存比较结果。支持 ES、NQ、GC 标准及 Micro 合约规格、跨品种及多周期（含周线、月线和嵌套请求）行情、分钟及真实 Tick 精细撮合，以及与手动考试共享规则的 PF 50K 模拟。新存档保留源码、运行配置、引擎版本、行情档案和逐笔成交。
 
-控制台的**课程 / 知识库**页面提供本地结构化课程阅读器，支持 Markdown 课程、PDF 提取图表、搜索、学习进度、书签和相关指标。首门内置课程是根据 *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* 重新整理的中文 SMC 课程，涵盖结构、流动性、订单块、FVG、POI、多周期入场与风险管理。
+控制台的**课程 / 知识库**页面提供本地结构化课程阅读器，支持 Markdown 课程、PDF 提取图表、搜索、学习进度、书签和相关指标。内置课程包括根据 *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* 重新整理的中文 SMC 课程（结构、流动性、订单块、FVG、POI、多周期入场与风险管理），以及根据 Inner Circle Trader 网站教程整理的 ICT 课程（市场结构、Two Candle CRT 与 Candle Range Theory）。
 
 原生图表预览提供本地行情、图表与基础回放。下单、PF 考试和场次管理使用交易台。 [打开原生图表预览](http://127.0.0.1:8733/app/native-workspace.html)
 
