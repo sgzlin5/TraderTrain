@@ -6,16 +6,7 @@
 
 市场结构（Market Structure）是 ICT 方法的骨架。它由**摆动高点（Swing High）**、**摆动低点（Swing Low）**、**结构突破（BOS / CHoCH）**与**诱导（Inducement）**共同构成，用来说明市场当前是趋势还是震荡，以及趋势的方向。
 
-一旦能干净地读出市场结构，BOS、CHoCH、MSS、OTE、订单块等概念才有稳定的参照系。原站的市场结构专题页把相关文章整理成一个学习列表，建议按顺序阅读：
-
-1. [Market Structure in Trading – Beginner to Pro](https://innercircletrader.net/tutorials/market-structure-in-trading/)
-2. [3 Step Guide to Master Valid Pullback in Trading – SMC](https://innercircletrader.net/tutorials/3-step-guide-to-master-valid-pullback/)
-3. [Break of Structure (BOS) – Understanding Market Structure](https://innercircletrader.net/tutorials/break-of-structure-bos/)
-4. [Change of Character (CHOCH) in Trading – Market Structure](https://innercircletrader.net/tutorials/change-of-character-choch-in-trading/)
-5. [How to Identify Higher High and Higher Low in Bullish Market](https://innercircletrader.net/tutorials/higher-high-and-higher-low/)
-6. [How to Identify Lower High and Lower Low in Bearish Trend](https://innercircletrader.net/tutorials/lower-high-and-lower-low/)
-7. [Break of Structure VS Change of Character – BOS vs CHOCH](https://innercircletrader.net/tutorials/break-of-structure-vs-change-of-character/)
-8. [Inducement After Break of Structure (BOS)](https://innercircletrader.net/tutorials/inducement-after-break-of-structure/)
+一旦能干净地读出市场结构，BOS、CHoCH、MSS、OTE、订单块等概念才有稳定的参照系。原站的市场结构专题页把相关文章整理成学习列表；本课按学习顺序把核心内容整理如下。
 
 ## 什么是市场结构
 
