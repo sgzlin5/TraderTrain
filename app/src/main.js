@@ -57,6 +57,7 @@ import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 import { PF_LAUNCH_ERROR, SESSION_LAUNCH_ERROR, backtestSetupUrl, sessionCursor, sessionProfile } from './sessionLaunch.js';
 import { STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY } from './strategyLaunch.js';
 import { normalizeReplayCfg, parseHM, fmtHM, addDays, etAt, snapForward, sessionReplayDay } from './replayModes.js';
+import { loadEventCalendar, describeEventDay, formatCountdownText, formatEventLine } from './eventCalendar.js';
 import * as dataUi from './dataUi.js';  // [7h] 数据管理 + ZIP/CSV 导入
 import { dataSections } from './dataMarkup.js';
 import { shortcutRows } from './helpContent.js';
@@ -122,6 +123,7 @@ const state = {
   tools: null, drawStyles: null, selOverlay: null, drawTemplates: null,
   arq: null, store: null, indPrefs: {},
   workspace: null, wsLayout: '1', wsPeriods: null,
+  eventCalendar: [], eventCalendarMeta: null,
   tabs: [], activeTab: null
 };
 // 活动格子的图表 / 绘图 / Pine 与回放时钟都是 workspace 的视图，不再存副本。
@@ -848,11 +850,39 @@ function updateStatus(extra = '') {
 
 /* ---------------- 回放 ---------------- */
 
+function renderEventCountdown(cursor = null) {
+  const el = $('eventCountdown');
+  if (!el) return;
+  const ts = Number.isFinite(cursor) ? cursor : state.replay?.cursor;
+  const events = state.eventCalendar;
+  const visible = !!state.replayMode && Number.isFinite(ts) && Array.isArray(events) && events.length > 0;
+  if (!visible) {
+    el.hidden = true;
+    el.textContent = '';
+    el.removeAttribute('title');
+    delete el.dataset.state;
+    return;
+  }
+  const info = describeEventDay(events, ts);
+  if (info.state === 'none') {
+    el.hidden = true;
+    el.textContent = '';
+    el.removeAttribute('title');
+    delete el.dataset.state;
+    return;
+  }
+  el.hidden = false;
+  el.dataset.state = info.state;
+  el.textContent = formatCountdownText(info, ts);
+  el.title = info.today.map(event => formatEventLine(event, ts)).join('\n');
+}
+
 function renderReplay(s = null) {
   const st = s || (state.replay ? state.replay.state() : null);
   if (!st) return;
   $('cursorInfo').textContent = `游标 ${fmtTs(st.cursor)} · ${st.playing ? '播放中' : '暂停'} · ${st.speed}×`;
   $('play').textContent = st.playing ? '暂停' : '播放';
+  renderEventCountdown(st.cursor);
   renderDayProgress();
 }
 
@@ -3289,6 +3319,7 @@ async function boot() {
   window.__renderOvMenu__ = () => { renderOvMenu(); };
   window.__TT_RENDER_STRAT__ = (sum, name) => renderStratPanel(sum, name);
   window.__TT_RENDER_ALERTS__ = (list, name) => renderAlerts(list, name);
+  window.__TT_RENDER_EVENT_COUNTDOWN__ = (ts) => renderEventCountdown(ts);
   window.__TT_EXPORT_REPORT__ = (sess) => exportSessionReport(sess);
   window.__TT_RENDER_DRAWMGR__ = () => renderDrawMgr();
   window.__TT_RENDER_SESSION__ = () => { try { renderTrade(state.trade.snapshot()); } catch {} };
@@ -3305,6 +3336,15 @@ async function boot() {
   startBuildWatch();
   try { initDesk({ state, $, logErr, closeActiveTab: closeActiveChartTab }); } catch (e) { logErr('desk:init', e); }
   try { wireReplayModes(); } catch (e) { logErr('replayModes:init', e); }
+  try {
+    loadEventCalendar()
+      .then(({ events, meta }) => {
+        state.eventCalendar = events;
+        state.eventCalendarMeta = meta;
+        renderEventCountdown();
+      })
+      .catch(error => logErr('eventCalendar:load', error));
+  } catch (e) { logErr('eventCalendar:init', e); }
   try { wireJumpPop(); } catch (e) { logErr('jump:init', e); }
   try { initReport({ state, $, logErr, openPfPreview }); } catch (e) { logErr('report:init', e); }
   try { wireChallenge(); } catch (e) { logErr('challenge:init', e); }

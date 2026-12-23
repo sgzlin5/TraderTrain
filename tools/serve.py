@@ -612,6 +612,7 @@ class Handler(SimpleHTTPRequestHandler):
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "courses" and rel[-1].lower().endswith((".json", ".md", ".jpg", ".jpeg", ".png", ".webp")))
+                or (len(rel) == 3 and rel[1] == "data" and rel[-1].lower().endswith(".json"))
                 or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))
                 or (len(rel) == 3 and rel[1] == "fixtures" and rel[-1].endswith(".pine"))
             )
