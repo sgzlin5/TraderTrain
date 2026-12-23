@@ -24,6 +24,8 @@ TraderTrain is a Vela-powered futures trading simulator for manual backtesting, 
 
 ![Course library](docs/screenshots/course.jpg)
 
+![Factor Lab](docs/screenshots/factor-lab.jpg)
+
 > Backtest screenshots use local ES 1m data aggregated to 1h (2020–2024) and open-source strategies from GitHub (Supertrend + RSI, DMI Winner), sized at 1 contract with $100k initial capital.
 
 ## Quick Start
@@ -79,6 +81,8 @@ The evaluation begins with a simulated $50,000 account and applies local rules c
 The Pine editor also provides a dedicated **Strategy Backtest** feature for running `strategy()` scripts over a historical date range and saving the results for comparison. It supports standard and Micro contract specifications for ES, NQ and GC, cross-symbol and multi-timeframe requests (including weekly, monthly and nested requests), minute and actual Tick execution, and PF 50K simulation with shared manual exam rules. New archives retain source, configuration, engine version, data descriptors and individual trades.
 
 The **Courses / Knowledge Base** page provides a local structured course reader with Markdown lessons, extracted charts, search, lesson progress, bookmarks and related indicators. Built-in courses include a Chinese study edition of *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* covering SMC structure, liquidity, order blocks, FVG, POI, multi-timeframe entries and risk management, and an ICT course based on Inner Circle Trader tutorials covering market structure, Two Candle CRT and Candle Range Theory.
+
+The **Factor Lab** page searches factor formulas on local market data: 12 technical features and 12 StackVM operators, random/genetic search, train/validation splits, fees and slippage, drawdown and minimum-trade filters, a leaderboard, equity curves and saved experiments. Any candidate can be converted into a Pine `strategy()` and launched in the existing strategy backtest. It runs entirely offline without external APIs or PyTorch.
 
 The native chart preview supports local market data, charting, and basic replay. Order placement, PF evaluations, and session management are available in the full trading workspace. [Open the native chart preview](http://127.0.0.1:8733/app/native-workspace.html)
 

@@ -496,7 +496,7 @@ async function boot() {
   $('dbShortcuts').innerHTML = shortcutRows;
   let view = 'home', dataReady = null;
   const titles = { home: '控制台', data: '数据', help: '教程', report: '会话报告' };
-  const setupPages = { pf: 'propfirm.html', challenge: 'challenge.html' };
+  const setupPages = { pf: 'propfirm.html', challenge: 'challenge.html', factor: 'factor.html' };
   const showView = (focus = false) => {
     const section = location.hash.slice(1);
     if (Object.hasOwn(setupPages, section)) { location.replace(launchSetup(setupPages[section])); return; }

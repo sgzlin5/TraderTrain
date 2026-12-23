@@ -322,6 +322,8 @@
 .db-strategy{max-width:860px}
 .db-setup .db-strategy-form.db-section{display:grid;gap:16px;padding:22px;border-radius:12px;border-color:var(--line);
   background:linear-gradient(180deg,var(--panel),var(--panel-2));box-shadow:0 12px 30px rgba(0,0,0,.16)}
+.db-strategy-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.db-strategy-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .db-strategy-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
 .db-strategy-head h2{margin:0}
 .db-setup .db-strategy-form .db-new-grid{align-items:start}

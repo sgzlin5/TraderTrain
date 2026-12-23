@@ -18,6 +18,9 @@ export function mountStrategySetup(root) {
         <h2>回测设置</h2>
         <p>选择要回测的品种、时间范围和账户规模，点击「开始回测」后载入图表并自动运行。</p>
       </div>
+      <div class="db-strategy-head-actions">
+        <a class="db-strategy-link" href="factor.html">从因子实验室生成策略</a>
+      </div>
     </header>
     <div class="db-new-grid">
       <label>品种 / 行情<select id="dbStrategyProfile" required></select><small id="dbStrategyCoverage"></small></label>
