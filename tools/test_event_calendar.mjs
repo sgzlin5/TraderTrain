@@ -73,12 +73,20 @@ test('event calendar data file is present and valid', () => {
   const raw = JSON.parse(read('app/data/events.json'));
   assert.equal(raw.timezone, 'America/New_York');
   const events = normalizeCalendar(raw);
-  assert.ok(events.length >= 50);
+  assert.ok(events.length >= 250);
   assert.ok(events.every(e => e.impact === 'high'));
   assert.ok(events.some(e => e.id === 'cpi-2024-01-11' && e.ts === Date.parse('2024-01-11T13:30:00.000Z')));
   assert.ok(events.some(e => e.id === 'fomc-2024-01-31' && e.ts === Date.parse('2024-01-31T19:00:00.000Z')));
   assert.ok(events.some(e => e.id === 'nfp-2024-01-05' && e.ts === Date.parse('2024-01-05T13:30:00.000Z')));
   assert.ok(events.some(e => e.id === 'cpi-2026-07-14' && e.ts === Date.parse('2026-07-14T12:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'ppi-2024-01-12' && e.ts === Date.parse('2024-01-12T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'pce-2025-01-31' && e.ts === Date.parse('2025-01-31T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'gdp-2025-01-30' && e.ts === Date.parse('2025-01-30T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'ism-mfg-2026-01-02' && e.ts === Date.parse('2026-01-02T15:00:00.000Z')));
+  assert.ok(events.some(e => e.id === 'ism-svc-2026-01-06' && e.ts === Date.parse('2026-01-06T15:00:00.000Z')));
+  for (const category of ['PPI', 'PCE', 'GDP', 'PMI']) {
+    assert.ok(events.some(e => e.category === category), `missing category ${category}`);
+  }
 });
 
 test('replay bar wires local event calendar countdown', () => {

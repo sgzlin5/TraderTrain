@@ -1,12 +1,32 @@
 {
   "version": 1,
   "timezone": "America/New_York",
-  "note": "本地经济日历（重大美国数据）。时间为 UTC；按 America/New_York 日历日筛选今日事件。可自行编辑或替换此文件扩展历史/其他品种事件。",
+  "note": "本地经济日历（重大美国数据：CPI、非农、FOMC、PPI、PCE、GDP、ISM 制造业/服务业 PMI）。时间为 UTC；按 America/New_York 日历日筛选今日事件。可自行编辑或替换此文件扩展历史/其他品种事件。",
   "sources": [
     "FOMC: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-    "CPI / NFP: U.S. Bureau of Labor Statistics release schedules (2024–2026)"
+    "CPI / NFP / PPI: U.S. Bureau of Labor Statistics release schedules (2024–2026) and FRED release calendar",
+    "GDP / PCE: BEA release dates JSON (https://apps.bea.gov/API/signup/release_dates.json) and BEA 2024 schedule",
+    "PMI: ISM release calendar (first / third business day at 10:00 ET)"
   ],
   "events": [
+    {
+      "id": "ism-mfg-2024-01-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-01-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-01-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-01-04T15:00:00.000Z"
+    },
     {
       "id": "nfp-2024-01-05",
       "title": "美国非农就业报告",
@@ -26,6 +46,33 @@
       "timeUtc": "2024-01-11T13:30:00.000Z"
     },
     {
+      "id": "ppi-2024-01-12",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-01-12T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-01-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-01-25T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-01-26",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-01-26T13:30:00.000Z"
+    },
+    {
       "id": "fomc-2024-01-31",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -33,6 +80,15 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2024-01-31T19:00:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-02-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-02-01T15:00:00.000Z"
     },
     {
       "id": "nfp-2024-02-02",
@@ -44,6 +100,15 @@
       "timeUtc": "2024-02-02T13:30:00.000Z"
     },
     {
+      "id": "ism-svc-2024-02-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-02-05T15:00:00.000Z"
+    },
+    {
       "id": "cpi-2024-02-13",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -51,6 +116,51 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2024-02-13T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2024-02-16",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-02-16T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-02-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-02-28T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-02-29",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-02-29T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-03-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-03-01T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-03-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-03-05T15:00:00.000Z"
     },
     {
       "id": "nfp-2024-03-08",
@@ -71,6 +181,15 @@
       "timeUtc": "2024-03-12T12:30:00.000Z"
     },
     {
+      "id": "ppi-2024-03-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-03-14T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2024-03-20",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -78,6 +197,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2024-03-20T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2024-03-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-03-28T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-03-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-03-28T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-04-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-04-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-04-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-04-03T14:00:00.000Z"
     },
     {
       "id": "nfp-2024-04-05",
@@ -98,6 +253,42 @@
       "timeUtc": "2024-04-10T12:30:00.000Z"
     },
     {
+      "id": "ppi-2024-04-11",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-04-11T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-04-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-04-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-04-26",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-04-26T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-05-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-05-01T14:00:00.000Z"
+    },
+    {
       "id": "fomc-2024-05-01",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -116,6 +307,24 @@
       "timeUtc": "2024-05-03T12:30:00.000Z"
     },
     {
+      "id": "ism-svc-2024-05-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-05-03T14:00:00.000Z"
+    },
+    {
+      "id": "ppi-2024-05-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-05-14T12:30:00.000Z"
+    },
+    {
       "id": "cpi-2024-05-15",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -123,6 +332,42 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2024-05-15T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-05-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-05-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-05-31",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-05-31T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-06-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-06-03T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-06-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-06-05T14:00:00.000Z"
     },
     {
       "id": "nfp-2024-06-07",
@@ -152,6 +397,51 @@
       "timeUtc": "2024-06-12T18:00:00.000Z"
     },
     {
+      "id": "ppi-2024-06-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-06-13T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-06-27",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-06-27T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-06-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-06-28T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-07-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-07-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-07-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-07-03T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2024-07-05",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -170,6 +460,33 @@
       "timeUtc": "2024-07-11T12:30:00.000Z"
     },
     {
+      "id": "ppi-2024-07-12",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-07-12T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-07-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-07-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-07-26",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-07-26T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2024-07-31",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -177,6 +494,15 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2024-07-31T18:00:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-08-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-08-01T14:00:00.000Z"
     },
     {
       "id": "nfp-2024-08-02",
@@ -188,6 +514,24 @@
       "timeUtc": "2024-08-02T12:30:00.000Z"
     },
     {
+      "id": "ism-svc-2024-08-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-08-05T14:00:00.000Z"
+    },
+    {
+      "id": "ppi-2024-08-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-08-13T12:30:00.000Z"
+    },
+    {
       "id": "cpi-2024-08-14",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -195,6 +539,42 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2024-08-14T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-08-29",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-08-29T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-08-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-08-30T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-09-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-09-03T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-09-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-09-05T14:00:00.000Z"
     },
     {
       "id": "nfp-2024-09-06",
@@ -215,6 +595,15 @@
       "timeUtc": "2024-09-11T12:30:00.000Z"
     },
     {
+      "id": "ppi-2024-09-12",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-09-12T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2024-09-18",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -222,6 +611,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2024-09-18T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2024-09-26",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-09-26T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-09-27",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-09-27T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-10-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-10-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-10-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-10-03T14:00:00.000Z"
     },
     {
       "id": "nfp-2024-10-04",
@@ -242,6 +667,33 @@
       "timeUtc": "2024-10-10T12:30:00.000Z"
     },
     {
+      "id": "ppi-2024-10-11",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-10-11T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-10-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-10-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-10-31",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-10-31T12:30:00.000Z"
+    },
+    {
       "id": "nfp-2024-11-01",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -249,6 +701,24 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2024-11-01T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-11-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-11-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-11-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-11-05T15:00:00.000Z"
     },
     {
       "id": "fomc-2024-11-07",
@@ -269,6 +739,51 @@
       "timeUtc": "2024-11-13T13:30:00.000Z"
     },
     {
+      "id": "ppi-2024-11-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-11-14T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2024-11-27",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-11-27T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-11-27",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-11-27T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2024-12-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-12-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2024-12-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2024-12-04T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2024-12-06",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -287,6 +802,15 @@
       "timeUtc": "2024-12-11T13:30:00.000Z"
     },
     {
+      "id": "ppi-2024-12-12",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2024-12-12T13:30:00.000Z"
+    },
+    {
       "id": "fomc-2024-12-18",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -296,6 +820,42 @@
       "timeUtc": "2024-12-18T19:00:00.000Z"
     },
     {
+      "id": "gdp-2024-12-19",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2024-12-19T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2024-12-20",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2024-12-20T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-01-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-01-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-01-06",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-01-06T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-01-10",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -303,6 +863,15 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2025-01-10T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2025-01-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-01-14T13:30:00.000Z"
     },
     {
       "id": "cpi-2025-01-15",
@@ -323,6 +892,42 @@
       "timeUtc": "2025-01-29T19:00:00.000Z"
     },
     {
+      "id": "gdp-2025-01-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-01-30T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-01-31",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-01-31T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-02-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-02-03T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-02-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-02-05T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-02-07",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -339,6 +944,51 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2025-02-12T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2025-02-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-02-13T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2025-02-27",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-02-27T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-02-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-02-28T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-03-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-03-03T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-03-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-03-05T15:00:00.000Z"
     },
     {
       "id": "nfp-2025-03-07",
@@ -359,6 +1009,15 @@
       "timeUtc": "2025-03-12T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-03-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-03-13T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2025-03-19",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -366,6 +1025,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2025-03-19T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2025-03-27",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-03-27T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-03-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-03-28T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-04-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-04-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-04-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-04-03T14:00:00.000Z"
     },
     {
       "id": "nfp-2025-04-04",
@@ -386,6 +1081,42 @@
       "timeUtc": "2025-04-10T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-04-11",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-04-11T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2025-04-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-04-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-04-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-04-30T14:00:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-05-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-05-01T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-05-02",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -393,6 +1124,15 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2025-05-02T12:30:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-05-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-05-05T14:00:00.000Z"
     },
     {
       "id": "fomc-2025-05-07",
@@ -413,6 +1153,51 @@
       "timeUtc": "2025-05-13T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-05-15",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-05-15T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2025-05-29",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-05-29T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-05-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-05-30T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-06-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-06-02T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-06-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-06-04T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-06-06",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -431,6 +1216,15 @@
       "timeUtc": "2025-06-11T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-06-12",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-06-12T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2025-06-18",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -438,6 +1232,33 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2025-06-18T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2025-06-26",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-06-26T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-06-27",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-06-27T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-07-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-07-01T14:00:00.000Z"
     },
     {
       "id": "nfp-2025-07-03",
@@ -449,6 +1270,15 @@
       "timeUtc": "2025-07-03T12:30:00.000Z"
     },
     {
+      "id": "ism-svc-2025-07-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-07-03T14:00:00.000Z"
+    },
+    {
       "id": "cpi-2025-07-15",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -456,6 +1286,24 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2025-07-15T12:30:00.000Z"
+    },
+    {
+      "id": "ppi-2025-07-16",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-07-16T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2025-07-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-07-30T12:30:00.000Z"
     },
     {
       "id": "fomc-2025-07-30",
@@ -467,6 +1315,15 @@
       "timeUtc": "2025-07-30T18:00:00.000Z"
     },
     {
+      "id": "pce-2025-07-31",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-07-31T12:30:00.000Z"
+    },
+    {
       "id": "nfp-2025-08-01",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -474,6 +1331,24 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2025-08-01T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-08-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-08-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-08-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-08-05T14:00:00.000Z"
     },
     {
       "id": "cpi-2025-08-12",
@@ -485,6 +1360,51 @@
       "timeUtc": "2025-08-12T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-08-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-08-14T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2025-08-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-08-28T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-08-29",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-08-29T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-09-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-09-02T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-09-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-09-04T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-09-05",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -494,6 +1414,15 @@
       "timeUtc": "2025-09-05T12:30:00.000Z"
     },
     {
+      "id": "ppi-2025-09-10",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-09-10T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2025-09-17",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -501,6 +1430,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2025-09-17T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2025-09-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-09-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2025-09-26",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-09-26T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-10-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-10-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-10-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-10-03T14:00:00.000Z"
     },
     {
       "id": "cpi-2025-10-24",
@@ -521,6 +1486,24 @@
       "timeUtc": "2025-10-29T18:00:00.000Z"
     },
     {
+      "id": "ism-mfg-2025-11-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-11-03T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-11-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-11-05T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2025-11-20",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -528,6 +1511,42 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2025-11-20T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2025-11-25",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2025-11-25T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2025-12-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2025-12-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2025-12-03T15:00:00.000Z"
+    },
+    {
+      "id": "pce-2025-12-05",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2025-12-05T15:00:00.000Z"
     },
     {
       "id": "fomc-2025-12-10",
@@ -557,6 +1576,33 @@
       "timeUtc": "2025-12-18T13:30:00.000Z"
     },
     {
+      "id": "gdp-2025-12-23",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2025-12-23T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-01-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-01-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-01-06",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-01-06T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2026-01-09",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -575,6 +1621,33 @@
       "timeUtc": "2026-01-13T13:30:00.000Z"
     },
     {
+      "id": "ppi-2026-01-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-01-14T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2026-01-22",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-01-22T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-01-22",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-01-22T15:00:00.000Z"
+    },
+    {
       "id": "fomc-2026-01-28",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -582,6 +1655,33 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-01-28T19:00:00.000Z"
+    },
+    {
+      "id": "ppi-2026-01-30",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-01-30T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-02-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-02-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-02-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-02-04T15:00:00.000Z"
     },
     {
       "id": "nfp-2026-02-11",
@@ -602,6 +1702,51 @@
       "timeUtc": "2026-02-13T13:30:00.000Z"
     },
     {
+      "id": "gdp-2026-02-20",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-02-20T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-02-20",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-02-20T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2026-02-27",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-02-27T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-03-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-03-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-03-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-03-04T15:00:00.000Z"
+    },
+    {
       "id": "nfp-2026-03-06",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -620,6 +1765,33 @@
       "timeUtc": "2026-03-11T12:30:00.000Z"
     },
     {
+      "id": "gdp-2026-03-13",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-03-13T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-03-13",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-03-13T12:30:00.000Z"
+    },
+    {
+      "id": "ppi-2026-03-18",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-03-18T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2026-03-18",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -627,6 +1799,15 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-03-18T18:00:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-04-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-04-01T14:00:00.000Z"
     },
     {
       "id": "nfp-2026-04-03",
@@ -638,6 +1819,33 @@
       "timeUtc": "2026-04-03T12:30:00.000Z"
     },
     {
+      "id": "ism-svc-2026-04-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-04-03T14:00:00.000Z"
+    },
+    {
+      "id": "gdp-2026-04-09",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-04-09T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-04-09",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-04-09T12:30:00.000Z"
+    },
+    {
       "id": "cpi-2026-04-10",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -647,6 +1855,15 @@
       "timeUtc": "2026-04-10T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-04-14",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-04-14T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2026-04-29",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -654,6 +1871,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-04-29T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2026-04-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-04-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-04-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-04-30T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-05-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-05-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-05-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-05-05T14:00:00.000Z"
     },
     {
       "id": "nfp-2026-05-08",
@@ -674,6 +1927,51 @@
       "timeUtc": "2026-05-12T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-05-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-05-13T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2026-05-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-05-28T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-05-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-05-28T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-06-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-06-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-06-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-06-03T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2026-06-05",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -692,6 +1990,15 @@
       "timeUtc": "2026-06-10T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-06-11",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-06-11T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2026-06-17",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -699,6 +2006,33 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-06-17T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2026-06-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-06-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-06-25",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-06-25T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-07-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-07-01T14:00:00.000Z"
     },
     {
       "id": "nfp-2026-07-02",
@@ -710,6 +2044,15 @@
       "timeUtc": "2026-07-02T12:30:00.000Z"
     },
     {
+      "id": "ism-svc-2026-07-06",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-07-06T14:00:00.000Z"
+    },
+    {
       "id": "cpi-2026-07-14",
       "title": "美国 CPI 通胀数据",
       "titleEn": "Consumer Price Index",
@@ -719,6 +2062,15 @@
       "timeUtc": "2026-07-14T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-07-15",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-07-15T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2026-07-29",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -726,6 +2078,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-07-29T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2026-07-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-07-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-07-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-07-30T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-08-03",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-08-03T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-08-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-08-05T14:00:00.000Z"
     },
     {
       "id": "nfp-2026-08-07",
@@ -746,6 +2134,51 @@
       "timeUtc": "2026-08-12T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-08-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-08-13T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2026-08-26",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-08-26T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-08-26",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-08-26T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-09-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-09-01T14:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-09-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-09-03T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2026-09-04",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -753,6 +2186,15 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2026-09-04T12:30:00.000Z"
+    },
+    {
+      "id": "ppi-2026-09-10",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-09-10T12:30:00.000Z"
     },
     {
       "id": "cpi-2026-09-11",
@@ -773,6 +2215,33 @@
       "timeUtc": "2026-09-16T18:00:00.000Z"
     },
     {
+      "id": "gdp-2026-09-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-09-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-09-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-09-30T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-10-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-10-01T14:00:00.000Z"
+    },
+    {
       "id": "nfp-2026-10-02",
       "title": "美国非农就业报告",
       "titleEn": "Nonfarm Payrolls",
@@ -780,6 +2249,15 @@
       "impact": "high",
       "category": "NFP",
       "timeUtc": "2026-10-02T12:30:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-10-05",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-10-05T14:00:00.000Z"
     },
     {
       "id": "cpi-2026-10-14",
@@ -791,6 +2269,15 @@
       "timeUtc": "2026-10-14T12:30:00.000Z"
     },
     {
+      "id": "ppi-2026-10-15",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-10-15T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2026-10-28",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -798,6 +2285,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2026-10-28T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2026-10-29",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-10-29T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-10-29",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-10-29T12:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-11-02",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-11-02T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-11-04",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-11-04T15:00:00.000Z"
     },
     {
       "id": "nfp-2026-11-06",
@@ -816,6 +2339,51 @@
       "impact": "high",
       "category": "CPI",
       "timeUtc": "2026-11-10T13:30:00.000Z"
+    },
+    {
+      "id": "ppi-2026-11-13",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-11-13T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2026-11-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-11-25T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-11-25",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-11-25T13:30:00.000Z"
+    },
+    {
+      "id": "ism-mfg-2026-12-01",
+      "title": "美国 ISM 制造业 PMI",
+      "titleEn": "ISM Manufacturing PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "ism-svc-2026-12-03",
+      "title": "美国 ISM 服务业 PMI",
+      "titleEn": "ISM Services PMI",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PMI",
+      "timeUtc": "2026-12-03T15:00:00.000Z"
     },
     {
       "id": "nfp-2026-12-04",
@@ -845,6 +2413,33 @@
       "timeUtc": "2026-12-10T13:30:00.000Z"
     },
     {
+      "id": "ppi-2026-12-15",
+      "title": "美国 PPI 生产者物价指数",
+      "titleEn": "Producer Price Index",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PPI",
+      "timeUtc": "2026-12-15T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2026-12-23",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2026-12-23T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2026-12-23",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2026-12-23T13:30:00.000Z"
+    },
+    {
       "id": "fomc-2027-01-27",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -852,6 +2447,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2027-01-27T19:00:00.000Z"
+    },
+    {
+      "id": "gdp-2027-01-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-01-28T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-01-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-01-28T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2027-02-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-02-25T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-02-25",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-02-25T13:30:00.000Z"
     },
     {
       "id": "fomc-2027-03-17",
@@ -863,6 +2494,24 @@
       "timeUtc": "2027-03-17T18:00:00.000Z"
     },
     {
+      "id": "gdp-2027-03-31",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-03-31T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-03-31",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-03-31T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2027-04-28",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -870,6 +2519,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2027-04-28T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2027-04-29",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-04-29T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-04-29",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-04-29T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2027-05-27",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-05-27T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-05-27",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-05-27T12:30:00.000Z"
     },
     {
       "id": "fomc-2027-06-09",
@@ -881,6 +2566,24 @@
       "timeUtc": "2027-06-09T18:00:00.000Z"
     },
     {
+      "id": "gdp-2027-06-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-06-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-06-25",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-06-25T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2027-07-28",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -888,6 +2591,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2027-07-28T18:00:00.000Z"
+    },
+    {
+      "id": "gdp-2027-07-29",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-07-29T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-07-29",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-07-29T12:30:00.000Z"
+    },
+    {
+      "id": "gdp-2027-08-25",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-08-25T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-08-25",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-08-25T12:30:00.000Z"
     },
     {
       "id": "fomc-2027-09-15",
@@ -899,6 +2638,24 @@
       "timeUtc": "2027-09-15T18:00:00.000Z"
     },
     {
+      "id": "gdp-2027-09-30",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-09-30T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-09-30",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-09-30T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2027-10-27",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -908,6 +2665,24 @@
       "timeUtc": "2027-10-27T18:00:00.000Z"
     },
     {
+      "id": "gdp-2027-10-28",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-10-28T12:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-10-28",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-10-28T12:30:00.000Z"
+    },
+    {
       "id": "fomc-2027-11-17",
       "title": "美联储 FOMC 利率决议",
       "titleEn": "FOMC Statement",
@@ -915,6 +2690,42 @@
       "impact": "high",
       "category": "FOMC",
       "timeUtc": "2027-11-17T19:00:00.000Z"
+    },
+    {
+      "id": "gdp-2027-11-24",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-11-24T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-11-24",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-11-24T13:30:00.000Z"
+    },
+    {
+      "id": "gdp-2027-12-22",
+      "title": "美国 GDP 数据",
+      "titleEn": "Gross Domestic Product",
+      "currency": "USD",
+      "impact": "high",
+      "category": "GDP",
+      "timeUtc": "2027-12-22T13:30:00.000Z"
+    },
+    {
+      "id": "pce-2027-12-22",
+      "title": "美国 PCE 物价指数",
+      "titleEn": "Personal Income and Outlays (PCE)",
+      "currency": "USD",
+      "impact": "high",
+      "category": "PCE",
+      "timeUtc": "2027-12-22T13:30:00.000Z"
     }
   ]
 }
