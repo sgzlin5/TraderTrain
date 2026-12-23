@@ -17,6 +17,7 @@ import { marketDataSnapshot } from './btArchive.js';
 import { summarizePfExact } from './factorPf.js';
 import { restoreSelections } from './factorRestore.js';
 import { evaluateHistoryGuard } from './factorHistoryGuard.js';
+import { shouldUseLongRange, estimateRangeBars } from './factorLongRange.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'], ['240', '4h'], ['1440', '1D'],
@@ -171,8 +172,11 @@ export function mountFactorLab(root) {
     detailCache: new Map(),
     featureCache: new Map(),
     frozen: new Map(),
+    workerRunId: null,
   };
   let normalCapital = '100000';
+  let longRequestSeq = 0;
+  const pendingLongRequests = new Map();
   const cacheSet = (map, key, value, limit) => {
     map.delete(key);
     map.set(key, value);
@@ -627,6 +631,7 @@ export function mountFactorLab(root) {
       trades: (analysis.trades || []).slice(-50),
       openPosition: analysis.openPosition || null,
       preview: buildPreview(analysis, run?.bars),
+      splitTimes: analysis.splitTimes || null,
     };
   }
 
@@ -638,6 +643,7 @@ export function mountFactorLab(root) {
       trades: snapshot.trades || [],
       openPosition: snapshot.openPosition || null,
       preview: snapshot.preview || [],
+      splitTimes: snapshot.splitTimes || null,
       saved: true,
       frozenAt: snapshot.at,
     };
@@ -688,10 +694,22 @@ export function mountFactorLab(root) {
     if (frozen?.snapshot) return analysisFromSnapshot(frozen.snapshot);
     const cacheKey = candidate.id;
     if (state.detailCache.has(cacheKey)) return state.detailCache.get(cacheKey);
-    await ensureRunBars(run);
-    assertExperimentVersionReady(run);
     const check = validateTokens(candidate.tokens);
     if (!check.ok) throw new Error(check.error);
+    if (run.longRange) {
+      await ensureLongRangeReady(run);
+      const response = await requestLongWorker(run, {
+        type: 'detail',
+        tokens: candidate.tokens,
+        options: detailOptions(run.config, check.warmup, { evaluateTest: false }),
+      });
+      const detail = { ...response.result, warmup: check.warmup };
+      if (!detail.metrics) throw new Error('长区间详情结果无效');
+      cacheSet(state.detailCache, cacheKey, detail, 8);
+      return detail;
+    }
+    await ensureRunBars(run);
+    assertExperimentVersionReady(run);
     const matrix = await getFeatureMatrix(run, candidate.features);
     const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
     const analysis = analyzeFactor(run.bars, values, {
@@ -781,14 +799,18 @@ export function mountFactorLab(root) {
       <b class="${metricClass(row.pos)}">${row.pos > 0 ? '持多' : row.pos < 0 ? '持空' : '空仓'}</b>
     </div>`).join('')}</div>` : '<p class="factor-empty">暂无最近信号预览。</p>';
     const split = analysis?.metrics?.split || candidate.metrics?.split || null;
+    const splitTimes = analysis?.splitTimes || null;
     let splitText = '';
     if (split && run?.bars?.length) {
       const ts = idx => (idx >= 0 && idx < run.bars.length ? fmtTs(run.bars[idx].timestamp).slice(0, 16) : '—');
       splitText = ` · 训练 ${escapeHtml(ts(split.trainStart))} – ${escapeHtml(ts(split.trainEnd))} · 验证 ${escapeHtml(ts(split.validStart))} – ${escapeHtml(ts(split.validEnd))}${test ? ` · 测试 ${escapeHtml(ts(split.testStart))} – ${escapeHtml(ts(split.testEnd))}` : ''}`;
+    } else if (splitTimes) {
+      const ts = value => (value != null && Number.isFinite(Number(value)) ? fmtTs(Number(value)).slice(0, 16) : '—');
+      splitText = ` · 训练 ${escapeHtml(ts(splitTimes.trainStartTs))} – ${escapeHtml(ts(splitTimes.trainEndTs))} · 验证 ${escapeHtml(ts(splitTimes.validStartTs))} – ${escapeHtml(ts(splitTimes.validEndTs))}${test ? ` · 测试 ${escapeHtml(ts(splitTimes.testStartTs))} – ${escapeHtml(ts(splitTimes.testEndTs))}` : ''}`;
     }
     const snap = run?.rangeInfo || run?.historyRecord?.dataSnapshot || null;
     const rangeText = snap
-      ? `实际区间 ${escapeHtml(fmtTs(snap.actualStartTs || 0))} – ${escapeHtml(fmtTs(snap.actualEndTs || 0))} · ${Number(snap.bars || 0).toLocaleString()} 根 · 指纹 ${escapeHtml(String(snap.fingerprint || '—'))} · 引擎 ${escapeHtml(run?.versions?.engine || '—')}`
+      ? `实际区间 ${escapeHtml(fmtTs(snap.actualStartTs || 0))} – ${escapeHtml(fmtTs(snap.actualEndTs || 0))} · ${Number(snap.bars || 0).toLocaleString()} 根${snap.longRange ? '（1m 长区间）' : ''} · 指纹 ${escapeHtml(String(snap.fingerprint || '—'))} · 引擎 ${escapeHtml(run?.versions?.engine || '—')}`
       : `区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))}`;
     const mismatch = run?.dataMismatch;
     const mismatchHtml = mismatch
@@ -879,17 +901,28 @@ export function mountFactorLab(root) {
     const statusEl = () => $('factorDetailStatus');
     try {
       if (statusEl()) statusEl().textContent = '正在冻结公式并评估独立测试集…';
-      await ensureRunBars(run);
-      assertExperimentVersionReady(run);
       const check = validateTokens(candidate.tokens);
       if (!check.ok) throw new Error(check.error);
-      const matrix = await getFeatureMatrix(run, candidate.features);
-      const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
-      const analysis = analyzeFactor(run.bars, values, {
-        ...detailOptions(run.config, check.warmup, { evaluateTest: true }),
-        includeDetails: true,
-      });
-      if (!analysis.ok) throw new Error(analysis.error || '冻结评估失败');
+      let analysis;
+      if (run.longRange) {
+        await ensureLongRangeReady(run);
+        const response = await requestLongWorker(run, {
+          type: 'detail',
+          tokens: candidate.tokens,
+          options: detailOptions(run.config, check.warmup, { evaluateTest: true }),
+        });
+        analysis = { ...response.result, warmup: check.warmup };
+      } else {
+        await ensureRunBars(run);
+        assertExperimentVersionReady(run);
+        const matrix = await getFeatureMatrix(run, candidate.features);
+        const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
+        analysis = analyzeFactor(run.bars, values, {
+          ...detailOptions(run.config, check.warmup, { evaluateTest: true }),
+          includeDetails: true,
+        });
+      }
+      if (!analysis?.ok) throw new Error(analysis?.error || '冻结评估失败');
       const snapshot = snapshotFromAnalysis(analysis, run);
       state.frozen.set(candidate.id, { analysis, snapshot });
       state.detailCache.set(candidate.id, analysis);
@@ -929,8 +962,13 @@ export function mountFactorLab(root) {
         throw new Error('PF 真实复核需要选择 ATR 或固定点数止损模板');
       }
       if (statusEl()) statusEl().textContent = '正在按真实 PF 规则执行精确复核…';
-      const bars = await ensureRunBars(run);
-      assertExperimentVersionReady(run);
+      let bars = null;
+      if (run.longRange) {
+        await ensureLongRangeReady(run);
+      } else {
+        bars = await ensureRunBars(run);
+        assertExperimentVersionReady(run);
+      }
       const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
       if (!profile) throw new Error('找不到该实验使用的行情档案');
       const check = validateTokens(candidate.tokens);
@@ -950,41 +988,60 @@ export function mountFactorLab(root) {
         stopValue: config.stopValue,
       });
       const contractSymbol = pfContractLabel(config.symbol, config.micro);
-      const allProfiles = (await getProfiles()).map(marketDataSnapshot);
-      const profileSnapshot = marketDataSnapshot(profile);
+      const rawProfiles = await getProfiles();
+      const allProfiles = rawProfiles.map(marketDataSnapshot);
+      const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
+      const profileSnapshot = marketDataSnapshot(fullProfile);
       const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
       const { compileBacktest } = await import('./pine.js');
-      const result = await compileBacktest({
-        src,
-        bars,
-        symbol: contractSymbol,
-        spanMs: Math.max(60_000, Number(config.periodMin) * 60_000),
-        timeframe: periodTimeframe(config.periodMin),
-        profileId: profile.id,
-        profileSnapshot,
-        profilesSnapshot,
-        capital: config.capital,
-        pf: true,
-        magnifier: false,
-        tick: false,
-      });
+      const result = run.longRange
+        ? await compileBacktest({
+          src,
+          longRange: { startTs: run.longRange.startTs, endTs: run.longRange.endTs },
+          symbol: contractSymbol,
+          spanMs: 60_000,
+          timeframe: '1',
+          profileId: profile.id,
+          profileSnapshot,
+          profilesSnapshot,
+          capital: config.capital,
+          pf: true,
+          magnifier: false,
+          tick: false,
+        })
+        : await compileBacktest({
+          src,
+          bars,
+          symbol: contractSymbol,
+          spanMs: Math.max(60_000, Number(config.periodMin) * 60_000),
+          timeframe: periodTimeframe(config.periodMin),
+          profileId: profile.id,
+          profileSnapshot,
+          profilesSnapshot,
+          capital: config.capital,
+          pf: true,
+          magnifier: false,
+          tick: false,
+        });
       if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
       const pfSummary = summarizePfExact({
-        bars,
+        bars: bars || [],
         strategy: result.strategy || null,
         exam: result.exam || null,
         src,
         symbol: config.symbol,
         contractSymbol,
-        spanMs: Math.max(60_000, Number(config.periodMin) * 60_000),
+        spanMs: run.longRange ? 60_000 : Math.max(60_000, Number(config.periodMin) * 60_000),
+        precomputedSum: run.longRange ? result.sum : null,
+        precomputedRange: run.longRange ? result.range : null,
       });
       const summary = {
         at: Date.now(),
         ...pfSummary,
         range: {
           ...pfSummary.range,
-          requestedFrom: config.startTs ?? null,
-          requestedTo: config.endTs ?? null,
+          requestedFrom: run.longRange?.startTs ?? config.startTs ?? null,
+          requestedTo: run.longRange?.endTs ?? config.endTs ?? null,
         },
       };
       run.pfRechecks = { ...(run.pfRechecks || {}), [candidate.id]: summary };
@@ -1193,6 +1250,7 @@ export function mountFactorLab(root) {
   async function viewHistory(record) {
     if (!record) return;
     const config = record.config || {};
+    disposeWorker();
     state.frozen.clear();
     state.selectedId = null;
     state.compareIds = [];
@@ -1217,6 +1275,11 @@ export function mountFactorLab(root) {
         ? { saved: record.versions, current: currentVersions }
         : null,
       legacyRecord: !record.versions || !record.dataSnapshot,
+      longRange: record.dataSnapshot?.longRange ? {
+        startTs: record.dataSnapshot.requestedStartTs ?? record.dataSnapshot.actualStartTs ?? config.startTs,
+        endTs: record.dataSnapshot.requestedEndTs ?? record.dataSnapshot.actualEndTs ?? config.endTs,
+      } : null,
+      longRangeChecked: false,
     };
     for (const [id, snapshot] of Object.entries(record.frozen || {})) {
       if (snapshot && typeof snapshot === 'object') state.frozen.set(id, { snapshot });
@@ -1292,6 +1355,103 @@ export function mountFactorLab(root) {
     $('factorSettings')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }
 
+  function disposeWorker() {
+    if (state.worker) {
+      try { state.worker.terminate(); } catch {}
+      state.worker = null;
+    }
+    state.workerRunId = null;
+    for (const [key, pending] of [...pendingLongRequests]) {
+      pendingLongRequests.delete(key);
+      pending.reject(new Error('Worker 已重置'));
+    }
+  }
+
+  function createWorkerInstance(onMessage) {
+    const worker = new Worker(new URL('./factorWorker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = event => {
+      const msg = event.data || {};
+      if (msg.type === 'detailResult' || msg.type === 'detailError' || msg.type === 'rangeInfo') {
+        const pending = pendingLongRequests.get(msg.requestId);
+        if (pending) {
+          pendingLongRequests.delete(msg.requestId);
+          if (msg.type === 'detailError') pending.reject(new Error(msg.error || '长区间计算失败'));
+          else pending.resolve(msg);
+        }
+        return;
+      }
+      onMessage?.(msg, worker);
+    };
+    worker.onerror = event => {
+      const error = new Error(event.message || 'Worker 出错');
+      for (const [key, pending] of [...pendingLongRequests]) {
+        pendingLongRequests.delete(key);
+        pending.reject(error);
+      }
+      onMessage?.({ type: 'workerError', error: error.message || 'Worker 出错' }, worker);
+    };
+    return worker;
+  }
+
+  function ensureLongWorker(run) {
+    if (state.worker && state.workerRunId === run.id) return state.worker;
+    disposeWorker();
+    const worker = createWorkerInstance(null);
+    state.worker = worker;
+    state.workerRunId = run.id;
+    return worker;
+  }
+
+  function longMessageBase(run) {
+    const profile = run.profile || state.profiles.find(item => item.id === run.config?.profileId);
+    if (!profile) throw new Error('找不到该实验使用的行情档案');
+    const profileSnapshot = marketDataSnapshot(profile);
+    const allProfiles = state.profiles.map(marketDataSnapshot);
+    const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
+    const range = run.longRange || { startTs: run.config.startTs, endTs: run.config.endTs };
+    return {
+      runId: run.id,
+      longRange: { startTs: range.startTs, endTs: range.endTs },
+      config: run.config,
+      profileId: profile.id,
+      profileSnapshot,
+      profilesSnapshot,
+    };
+  }
+
+  function requestLongWorker(run, payload) {
+    const worker = ensureLongWorker(run);
+    const base = longMessageBase(run);
+    const requestId = `long-${++longRequestSeq}`;
+    return new Promise((resolve, reject) => {
+      pendingLongRequests.set(requestId, { resolve, reject });
+      try {
+        worker.postMessage({ ...base, ...payload, requestId });
+      } catch (error) {
+        pendingLongRequests.delete(requestId);
+        reject(error);
+      }
+    });
+  }
+
+  async function ensureLongRangeReady(run) {
+    if (!run?.longRange) return;
+    if (run.longRangeChecked) {
+      assertExperimentVersionReady(run);
+      return;
+    }
+    const response = await requestLongWorker(run, { type: 'rangeInfo' });
+    const current = response.rangeInfo;
+    if (!current) throw new Error('长区间行情快照缺失');
+    const saved = run.historyRecord?.dataSnapshot || run.rangeInfo;
+    if (saved && !sameDataSnapshot(saved, current)) {
+      run.dataMismatch = { saved, current };
+    }
+    if (!run.rangeInfo) run.rangeInfo = current;
+    run.longRangeChecked = true;
+    assertExperimentVersionReady(run);
+  }
+
   function cancelSearch() {
     if (!state.busy) return;
     if (!state.worker) {
@@ -1314,6 +1474,9 @@ export function mountFactorLab(root) {
       setStatus(error.message || String(error), 'error');
       return;
     }
+    const profile = currentProfile();
+    const useLongRange = shouldUseLongRange(config, profile);
+    disposeWorker();
     const id = ++state.runId;
     state.selectedId = null;
     state.compareIds = [];
@@ -1321,9 +1484,12 @@ export function mountFactorLab(root) {
     state.featureCache.clear();
     state.frozen.clear();
     state.run = {
-      id, config, profile: currentProfile(), bars: null, results: [], stats: null,
+      id, config, profile, bars: null, results: [], stats: null,
       rangeInfo: null, versions: factorVersions(), pfRechecks: {}, walkForward: null,
-      historyRecordId: null, historyRecord: null, dataMismatch: null,
+      historyRecordId: null, historyRecord: null, dataMismatch: null, versionMismatch: null,
+      legacyRecord: false,
+      longRange: useLongRange ? { startTs: config.startTs, endTs: config.endTs } : null,
+      longRangeChecked: false,
     };
     setBusy(true);
     $('factorDetail').hidden = true;
@@ -1332,22 +1498,6 @@ export function mountFactorLab(root) {
     progressEl.hidden = false;
     progressEl.value = 0;
     try {
-      const fetched = await fetchBarsFor(config, {
-        onProgress: progress => setStatus(`正在读取行情：${Number(progress.got || 0).toLocaleString()} 根…`),
-      });
-      if (id !== state.runId) return;
-      if (fetched.truncated) {
-        progressEl.hidden = true;
-        setBusy(false);
-        setStatus(`所选区间超过单次容量 ${BT_MAX_BARS.toLocaleString()} 根（已读取 ${fetched.bars.length.toLocaleString()} 根）；为避免静默截断，请缩短区间或提高周期后重试。`, 'error');
-        return;
-      }
-      state.run.bars = fetched.bars;
-      state.run.rangeInfo = buildDataSnapshot({ profile: currentProfile(), config, fetched, barCount: fetched.bars.length });
-      const slowNote = fetched.bars.length > 200_000 ? '；K 线较多，搜索可能较慢，建议缩短区间或提高周期' : '';
-      setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线（${config.runMode === 'walkforward' ? '滚动验证' : '三段切分'}），正在计算特征并搜索…${slowNote}`);
-      const worker = new Worker(new URL('./factorWorker.js', import.meta.url), { type: 'module' });
-      state.worker = worker;
       const persistRecord = async () => {
         const record = {
           id: `exp-${Date.now().toString(36)}`,
@@ -1373,10 +1523,27 @@ export function mountFactorLab(root) {
           setStatus(`计算完成，但保存实验失败：${error?.message || error}`, 'error');
         }
       };
-      worker.onmessage = async (event) => {
-        const msg = event.data || {};
+      const handleSearchMessage = async (msg, workerRef) => {
+        const clearWorker = () => {
+          try { workerRef.terminate(); } catch {}
+          if (state.worker === workerRef) {
+            state.worker = null;
+            state.workerRunId = null;
+          }
+        };
+        if (msg.type === 'workerError') {
+          clearWorker();
+          progressEl.hidden = true;
+          setBusy(false);
+          setStatus(`Worker 出错：${msg.error || '未知错误'}`, 'error');
+          return;
+        }
         if (msg.id !== state.runId) return;
         if (msg.type === 'progress') {
+          if (msg.phase === 'fetch') {
+            setStatus(`长区间读取 1m 行情：已读 ${Number(msg.got || 0).toLocaleString()} 根…`);
+            return;
+          }
           if (msg.phase === 'features') { setStatus('正在计算特征矩阵…'); return; }
           if (msg.phase === 'walkforward') {
             const percent = msg.total ? Math.min(100, Math.round((msg.evaluated / msg.total) * 100)) : 0;
@@ -1390,12 +1557,16 @@ export function mountFactorLab(root) {
           const best = msg.best ? ` · 最佳 ${signed(msg.best.score)}` : '';
           setStatus(`搜索中 ${msg.evaluated}/${msg.total} · ${percent}%${best}`);
         } else if (msg.type === 'result') {
-          worker.terminate();
-          state.worker = null;
+          const longRange = !!state.run.longRange;
+          if (!longRange) clearWorker();
           progressEl.hidden = true;
           setBusy(false);
           state.compareIds = [];
           state.run.featureWarmup = msg.featureWarmup;
+          if (msg.rangeInfo) {
+            state.run.rangeInfo = msg.rangeInfo;
+            if (longRange) state.run.longRangeChecked = true;
+          }
           if (msg.walkForward) {
             state.run.walkForward = msg.walkForward;
             state.run.results = [];
@@ -1412,35 +1583,59 @@ export function mountFactorLab(root) {
           renderResults();
           void renderCompare();
           const passed = state.run.results.filter(candidatePassed).length;
-          setStatus(`搜索完成：找到 ${state.run.results.length} 个候选，${passed} 个训练+验证通过。`, passed ? 'ok' : '');
+          setStatus(`搜索完成：找到 ${state.run.results.length} 个候选，${passed} 个训练+验证通过${longRange ? ` · 1m 长区间 ${Number(state.run.rangeInfo?.bars || 0).toLocaleString()} 根` : ''}。`, passed ? 'ok' : '');
           if (state.run.results.length) {
             await persistRecord();
             await selectCandidate(state.run.results[0].id);
           }
         } else if (msg.type === 'cancelled') {
-          worker.terminate();
-          state.worker = null;
+          clearWorker();
           progressEl.hidden = true;
           setBusy(false);
           setStatus('搜索已取消。');
         } else if (msg.type === 'error') {
-          worker.terminate();
-          state.worker = null;
+          clearWorker();
           progressEl.hidden = true;
           setBusy(false);
           setStatus(`搜索失败：${msg.error || '未知错误'}`, 'error');
         }
       };
-      worker.onerror = (event) => {
-        worker.terminate();
-        state.worker = null;
+      const worker = createWorkerInstance(handleSearchMessage);
+      state.worker = worker;
+      state.workerRunId = id;
+      if (useLongRange) {
+        if (!profile) throw new Error('找不到该实验使用的行情档案');
+        const profileSnapshot = marketDataSnapshot(profile);
+        const allProfiles = state.profiles.map(marketDataSnapshot);
+        const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
+        setStatus(`所选区间预计约 ${estimateRangeBars(config).toLocaleString()} 根 1m K 线，正在 Worker 中读取长区间并计算特征…`);
+        worker.postMessage({
+          type: 'search', id,
+          longRange: { startTs: config.startTs, endTs: config.endTs },
+          profileId: profile.id, profileSnapshot, profilesSnapshot, config,
+        });
+        return;
+      }
+      const fetched = await fetchBarsFor(config, {
+        onProgress: progress => setStatus(`正在读取行情：${Number(progress.got || 0).toLocaleString()} 根…`),
+      });
+      if (id !== state.runId) return;
+      if (fetched.truncated) {
+        disposeWorker();
         progressEl.hidden = true;
         setBusy(false);
-        setStatus(`Worker 出错：${event.message || '未知错误'}`, 'error');
-      };
+        setStatus(`所选区间超过单次容量 ${BT_MAX_BARS.toLocaleString()} 根（已读取 ${fetched.bars.length.toLocaleString()} 根）；为避免静默截断，请缩短区间或提高周期后重试。`, 'error');
+        return;
+      }
+      state.run.bars = fetched.bars;
+      state.run.rangeInfo = buildDataSnapshot({ profile: currentProfile(), config, fetched, barCount: fetched.bars.length });
+      state.run.longRangeChecked = true;
+      const slowNote = fetched.bars.length > 200_000 ? '；K 线较多，搜索可能较慢，建议缩短区间或提高周期' : '';
+      setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线（${config.runMode === 'walkforward' ? '滚动验证' : '三段切分'}），正在计算特征并搜索…${slowNote}`);
       worker.postMessage({ type: 'search', id, bars: fetched.bars, config });
     } catch (error) {
       if (id !== state.runId) return;
+      disposeWorker();
       progressEl.hidden = true;
       setBusy(false);
       setStatus(`读取或搜索失败：${error?.message || error}`, 'error');

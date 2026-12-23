@@ -19,27 +19,54 @@ function mix32(hash, value) {
   return Math.imul(hash ^ (value | 0), 0x01000193) >>> 0;
 }
 
+function hashBar(h1, h2, index, ts, open, high, low, close, volume) {
+  const tsLo = Number.isFinite(ts) ? Math.floor(ts) : 0;
+  h1 = mix32(h1, tsLo);
+  h2 = mix32(h2, Math.floor(tsLo / 0x100000000));
+  const values = [open, high, low, close];
+  const keys = ['open', 'high', 'low', 'close'];
+  for (let k = 0; k < 4; k++) {
+    const value = Number(values[k]);
+    const q = Number.isFinite(value) ? Math.round(value * 10000) : 0;
+    h1 = mix32(h1, q);
+    h2 = mix32(h2, q ^ (index + keys[k].length * 131));
+  }
+  const qv = Number.isFinite(volume) ? Math.round(volume * 100) : 0;
+  h1 = mix32(h1, qv);
+  h2 = mix32(h2, qv);
+  return [h1, h2];
+}
+
+/** 列式行情指纹；与普通对象数组指纹使用同一混合函数。 */
+export function fingerprintColumns(columns = {}, length = null) {
+  const n = Math.max(0, Math.floor(Number(length ?? columns?.timestamp?.length ?? columns?.close?.length ?? 0) || 0));
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < n; i++) {
+    [h1, h2] = hashBar(
+      h1, h2, i,
+      Number(columns.timestamp?.[i]), Number(columns.open?.[i]), Number(columns.high?.[i]),
+      Number(columns.low?.[i]), Number(columns.close?.[i]), Number(columns.volume?.[i]),
+    );
+  }
+  h1 = mix32(h1, n);
+  h2 = mix32(h2, n);
+  return `${n.toString(36)}-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
+}
+
 /** 轻量确定性行情指纹：覆盖时间戳、OHLC、成交量与实际根数。 */
 export function fingerprintBars(bars) {
+  if (bars && !Array.isArray(bars) && bars.columns) return fingerprintColumns(bars.columns, bars.length);
   const list = Array.isArray(bars) ? bars : [];
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < list.length; i++) {
     const bar = list[i] || {};
-    const ts = Number(bar.timestamp);
-    const tsLo = Number.isFinite(ts) ? Math.floor(ts) : 0;
-    h1 = mix32(h1, tsLo);
-    h2 = mix32(h2, Math.floor(tsLo / 0x100000000));
-    for (const key of ['open', 'high', 'low', 'close']) {
-      const value = Number(bar[key]);
-      const q = Number.isFinite(value) ? Math.round(value * 10000) : 0;
-      h1 = mix32(h1, q);
-      h2 = mix32(h2, q ^ (i + key.length * 131));
-    }
-    const volume = Number(bar.volume);
-    const qv = Number.isFinite(volume) ? Math.round(volume * 100) : 0;
-    h1 = mix32(h1, qv);
-    h2 = mix32(h2, qv);
+    [h1, h2] = hashBar(
+      h1, h2, i,
+      Number(bar.timestamp), Number(bar.open), Number(bar.high),
+      Number(bar.low), Number(bar.close), Number(bar.volume),
+    );
   }
   h1 = mix32(h1, list.length);
   h2 = mix32(h2, list.length);
@@ -47,12 +74,15 @@ export function fingerprintBars(bars) {
 }
 
 export function buildDataSnapshot({ profile = null, config = {}, fetched = null, barCount = null } = {}) {
-  const bars = Array.isArray(fetched?.bars) ? fetched.bars : [];
-  const count = Number.isFinite(Number(barCount)) ? Number(barCount) : bars.length;
+  const sourceBars = fetched?.bars;
+  const bars = Array.isArray(sourceBars) || (sourceBars && typeof sourceBars.length === 'number') ? sourceBars : [];
+  const count = Number.isFinite(Number(barCount)) ? Number(barCount) : (bars.length || 0);
+  const firstTs = Array.isArray(bars) ? bars[0]?.timestamp : bars?.columns?.timestamp?.[0];
+  const lastTs = Array.isArray(bars) ? bars[bars.length - 1]?.timestamp : bars?.columns?.timestamp?.[(bars.length || 0) - 1];
   const actualFrom = Number.isFinite(Number(fetched?.from)) ? Number(fetched.from)
-    : (bars.length ? Number(bars[0]?.timestamp) : null);
+    : (Number.isFinite(Number(firstTs)) ? Number(firstTs) : null);
   const actualTo = Number.isFinite(Number(fetched?.to)) ? Number(fetched.to)
-    : (bars.length ? Number(bars[bars.length - 1]?.timestamp) : null);
+    : (Number.isFinite(Number(lastTs)) ? Number(lastTs) : null);
   return {
     profileId: profile?.id || config.profileId || null,
     symbol: profile?.symbol || config.symbol || null,

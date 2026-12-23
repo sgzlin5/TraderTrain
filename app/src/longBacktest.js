@@ -74,7 +74,30 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
       get(target, key) { return indexKey(key) ? read(Number(key), field) : target[key]; }
     });
   }
-  const data = { length, at, column, traderTrainPacked: true, historyLimit,
+  /** 把分页紧凑数据一次性展开成列式 Float64Array，供因子长区间管线顺序计算。 */
+  function exportColumns() {
+    const out = {
+      timestamp: new Float64Array(length), open: new Float64Array(length),
+      high: new Float64Array(length), low: new Float64Array(length),
+      close: new Float64Array(length), volume: new Float64Array(length),
+    };
+    let base = 0;
+    for (const page of pages) {
+      const count = page.length / STRIDE;
+      for (let i = 0; i < count; i++) {
+        const j = i * STRIDE;
+        out.timestamp[base + i] = page[j];
+        out.open[base + i] = page[j + 1];
+        out.high[base + i] = page[j + 2];
+        out.low[base + i] = page[j + 3];
+        out.close[base + i] = page[j + 4];
+        out.volume[base + i] = page[j + 5];
+      }
+      base += count;
+    }
+    return out;
+  }
+  const data = { length, at, column, exportColumns, traderTrainPacked: true, historyLimit,
     map: fn => Array.from({ length }, (_, i) => fn(at(i), i)) };
   return new Proxy(data, { get(target, key) { return indexKey(key) ? at(Number(key)) : target[key]; } });
 }

@@ -5,6 +5,7 @@ import { executeTokens } from './factorVm.js';
 import { analyzeFactor } from './factorScore.js';
 import { validateTokens } from './factorVocab.js';
 import { downsampleCurve } from './factorVersion.js';
+import { createBarAccess } from './factorBars.js';
 
 function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
@@ -62,8 +63,13 @@ export function pickWalkForwardCandidate(candidates = [], { strict = true } = {}
 export async function runWalkForward({
   featureMatrix, bars, config = {}, onProgress, isCancelled, yieldControl,
 } = {}) {
-  if (!featureMatrix?.series || !Array.isArray(bars) || !bars.length) throw new Error('缺少行情或特征数据');
-  const n = bars.length;
+  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error('缺少行情或特征数据');
+  const barAccess = createBarAccess(bars);
+  const timeAt = index => {
+    const ts = barAccess.timestamp(index);
+    return Number.isFinite(ts) ? ts : null;
+  };
+  const n = barAccess.length;
   const lookback = Math.max(5, Number(config.lookback) || 60);
   const minWarmup = Math.max(1, (Number(featureMatrix.warmup) || 0) + lookback + 1);
   const warmupStart = Math.max(minWarmup, Number(config.wfWarmupBars) || minWarmup);
@@ -181,10 +187,10 @@ export async function runWalkForward({
       validEnd,
       testStart: win.testStart,
       testEnd: win.testEnd,
-      trainFromTs: bars[win.trainStart]?.timestamp ?? null,
-      trainToTs: bars[win.trainEnd]?.timestamp ?? null,
-      testFromTs: bars[win.testStart]?.timestamp ?? null,
-      testToTs: bars[win.testEnd]?.timestamp ?? null,
+      trainFromTs: timeAt(win.trainStart),
+      trainToTs: timeAt(win.trainEnd),
+      testFromTs: timeAt(win.testStart),
+      testToTs: timeAt(win.testEnd),
       frozen: {
         id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
         features: frozen.features, score: frozen.score, screenScore: frozen.screenScore,
@@ -237,8 +243,8 @@ export async function runWalkForward({
     minWindowNetPct: windowsWithMetrics.length
       ? +Math.min(...windowsWithMetrics.map(item => Number(item.metrics.netPct) || 0)).toFixed(2)
       : 0,
-    rangeStartTs: windowsWithMetrics.length ? bars[windowsWithMetrics[0].testStart]?.timestamp ?? null : null,
-    rangeEndTs: windowsWithMetrics.length ? bars[windowsWithMetrics[windowsWithMetrics.length - 1].testEnd]?.timestamp ?? null : null,
+    rangeStartTs: windowsWithMetrics.length ? timeAt(windowsWithMetrics[0].testStart) : null,
+    rangeEndTs: windowsWithMetrics.length ? timeAt(windowsWithMetrics[windowsWithMetrics.length - 1].testEnd) : null,
     curve: downsampleCurve(stitchedEquity, 240),
   };
   return {

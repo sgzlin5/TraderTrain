@@ -2,6 +2,7 @@
 // warmup 期统一填 0（不是 NaN/Inf）；调用方按 warmup 跳过最开始若干根。
 // 这里的公式与 factorPine.js 中的 Pine 定义逐项对齐；修改任一侧都必须同步测试。
 import { FEATURE_TOKENS, DEFAULT_FEATURES, featureWarmup } from './factorVocab.js';
+import { createBarAccess } from './factorBars.js';
 
 const EPS = 1e-9;
 
@@ -75,44 +76,44 @@ function rsiSeries(close, period = 14) {
 }
 
 // 与 Pine ta.atr(14) 对齐：第 0 根 TR=high-low，14 根播种，首值出现在下标 period-1。
-function atrSeries(bars, period = 14) {
-  const n = bars.length;
+function atrSeries(access, period = 14) {
+  const n = access.length;
   const out = new Float64Array(n);
   if (n < period) return out;
   const trueRange = (i) => {
-    const bar = bars[i] || {};
-    const high = safeFinite(Number(bar.high));
-    const low = safeFinite(Number(bar.low));
+    const high = safeFinite(access.high(i));
+    const low = safeFinite(access.low(i));
     if (i === 0) return high - low;
-    const prevClose = safeFinite(Number(bars[i - 1]?.close));
+    const prevClose = safeFinite(access.close(i - 1));
     return Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
   };
   let atr = 0;
   for (let i = 0; i < period; i++) atr += trueRange(i);
   atr /= period;
-  out[period - 1] = atr / Math.max(Math.abs(safeFinite(Number(bars[period - 1]?.close))), EPS);
+  out[period - 1] = atr / Math.max(Math.abs(safeFinite(access.close(period - 1))), EPS);
   for (let i = period; i < n; i++) {
     atr = (atr * (period - 1) + trueRange(i)) / period;
-    out[i] = atr / Math.max(Math.abs(safeFinite(Number(bars[i]?.close))), EPS);
+    out[i] = atr / Math.max(Math.abs(safeFinite(access.close(i))), EPS);
   }
   return out;
 }
 
 export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
-  const list = Array.isArray(bars) ? bars : [];
-  const n = list.length;
+  const access = createBarAccess(bars);
+  const n = access.length;
   const wanted = new Set((Array.isArray(requested) && requested.length ? requested : DEFAULT_FEATURES)
     .map(token => String(token || '').toUpperCase())
     .filter(token => FEATURE_TOKENS.includes(token)));
   if (!wanted.size) throw new Error('至少需要一个可用特征');
 
-  const close = new Float64Array(n);
+  const close = access.columnar && access.columns.close instanceof Float64Array
+    ? access.columns.close
+    : new Float64Array(n);
   const volume = new Float64Array(n);
   const returns = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const bar = list[i] || {};
-    close[i] = safeFinite(Number(bar.close));
-    volume[i] = Math.max(0, safeFinite(Number(bar.volume)));
+    if (!(access.columnar && close === access.columns.close)) close[i] = safeFinite(access.close(i));
+    volume[i] = Math.max(0, safeFinite(access.volume(i)));
     if (i > 0) {
       const prev = close[i - 1];
       returns[i] = prev > 0 ? Math.log(close[i] / prev) : 0;
@@ -138,10 +139,9 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
     const range = need('HL_RANGE') ? new Float64Array(n) : null;
     const closePos = need('CLOSE_POS') ? new Float64Array(n) : null;
     for (let i = 0; i < n; i++) {
-      const bar = list[i] || {};
-      const high = safeFinite(Number(bar.high));
-      const low = safeFinite(Number(bar.low));
-      const open = safeFinite(Number(bar.open));
+      const high = safeFinite(access.high(i));
+      const low = safeFinite(access.low(i));
+      const open = safeFinite(access.open(i));
       const c = close[i];
       const span = high - low;
       if (pressure) pressure[i] = safeFinite(span > 0 ? (c - open) / span : 0);
@@ -184,7 +184,7 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
     series.MOMENTUM_REV = out;
   }
   if (need('RSI')) series.RSI = rsiSeries(close, 14);
-  if (need('ATR')) series.ATR = atrSeries(list, 14);
+  if (need('ATR')) series.ATR = atrSeries(access, 14);
 
   const names = Object.keys(series);
   const warmup = Math.max(0, ...names.map(token => featureWarmup([token])));

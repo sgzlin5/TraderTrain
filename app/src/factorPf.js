@@ -22,6 +22,7 @@ function sanitizeDaily(daily) {
 
 export function summarizePfExact({
   bars = [], strategy = null, exam = null, src = '', symbol = 'ES', contractSymbol = null, spanMs = 60_000,
+  precomputedSum = null, precomputedRange = null,
 } = {}) {
   const executionRaw = exam?.execution && Number.isFinite(Number(exam.execution.from)) ? exam.execution : null;
   const execution = executionRaw ? {
@@ -32,10 +33,17 @@ export function summarizePfExact({
     endReason: executionRaw.endReason || null,
     finalPrice: finiteOrNull(executionRaw.finalPrice),
   } : null;
-  const scopedBars = execution ? barsInExecutionRange(bars, execution) : bars;
-  const sumRaw = analyzeBacktest({
+  const scopedBars = execution && Array.isArray(bars) && bars.length ? barsInExecutionRange(bars, execution) : bars;
+  const sumRaw = precomputedSum || analyzeBacktest({
     bars: scopedBars, strategy, spanMs, src, symbol, includePerBar: false,
   });
+  const rangeInfo = precomputedRange || null;
+  const rangeFrom = execution?.from ?? finiteOrNull(rangeInfo?.from) ?? finiteOrNull(bars?.[0]?.timestamp);
+  const rangeTo = execution?.to ?? finiteOrNull(rangeInfo?.to) ?? finiteOrNull(bars?.[bars.length - 1]?.timestamp);
+  const rangeTotal = execution?.bars ?? finiteOrNull(rangeInfo?.total) ?? (bars?.length || 0);
+  const dataFrom = finiteOrNull(rangeInfo?.from) ?? finiteOrNull(bars?.[0]?.timestamp) ?? rangeFrom;
+  const dataTo = finiteOrNull(rangeInfo?.to) ?? finiteOrNull(bars?.[bars.length - 1]?.timestamp) ?? rangeTo;
+  const dataBars = finiteOrNull(rangeInfo?.total) ?? (bars?.length || 0);
   const initialCapital = Number.isFinite(Number(strategy?.initial_capital))
     ? Number(strategy.initial_capital)
     : (Number.isFinite(Number(sumRaw?.initialCapital)) ? Number(sumRaw.initialCapital) : PF_START_EQUITY);
@@ -96,13 +104,13 @@ export function summarizePfExact({
     open,
     trades: closed + open,
     range: {
-      from: execution?.from ?? finiteOrNull(bars[0]?.timestamp),
-      to: execution?.to ?? finiteOrNull(bars[bars.length - 1]?.timestamp),
-      total: execution ? scopedBars.length : bars.length,
-      dataFrom: finiteOrNull(bars[0]?.timestamp),
-      dataTo: finiteOrNull(bars[bars.length - 1]?.timestamp),
-      dataBars: bars.length,
-      truncated: false,
+      from: rangeFrom,
+      to: rangeTo,
+      total: rangeTotal,
+      dataFrom,
+      dataTo,
+      dataBars,
+      truncated: !!rangeInfo?.truncated,
     },
   };
 }

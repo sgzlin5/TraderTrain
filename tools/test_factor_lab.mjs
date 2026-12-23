@@ -20,6 +20,12 @@ import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/fac
 import { summarizePfExact } from '../app/src/factorPf.js';
 import { restoreSelections } from '../app/src/factorRestore.js';
 import { evaluateHistoryGuard } from '../app/src/factorHistoryGuard.js';
+import {
+  shouldUseLongRange, estimateRangeBars, compactToColumnBars, barsToCompact,
+  longRangeSnapshot, compactAnalysisPayload, FACTOR_LONG_MAX_BARS,
+} from '../app/src/factorLongRange.js';
+import { compactMinuteBars, BT_LONG_MAX_BARS } from '../app/src/longBacktest.js';
+import { BT_MAX_BARS } from '../app/src/backtest.js';
 import { escapeHtml } from '../app/src/html.js';
 import { runInThread, preprocessBacktestPine, toPineBars } from '../app/src/pineCore.js';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
@@ -655,6 +661,109 @@ test('restore selections explicitly restore account, contract and stop template'
   assert.equal(legacy.stopType, 'none');
 });
 
+test('long-range compact bars match object arrays and reuse compact minute pipeline', () => {
+  assert.equal(FACTOR_LONG_MAX_BARS, BT_LONG_MAX_BARS);
+  assert.equal(shouldUseLongRange({ periodMin: 1, startTs: 0, endTs: BT_MAX_BARS * 60_000 }, null), true);
+  assert.equal(shouldUseLongRange({ periodMin: 5, startTs: 0, endTs: BT_MAX_BARS * 5 * 60_000 }, null), false);
+  assert.equal(estimateRangeBars({ periodMin: 1, startTs: 0, endTs: 600_000 }), 11);
+
+  const bars = makeBars(320, 60_000);
+  const compact = barsToCompact(bars, 100);
+  assert.equal(compact.length, bars.length);
+  const columns = compactToColumnBars(compact);
+  assert.equal(columns.length, bars.length);
+  const features = ['RET', 'PRESSURE', 'FOMO', 'DEV', 'LOG_VOL', 'RSI', 'ATR'];
+  const matrixBars = computeFeatureMatrix(bars, features);
+  const matrixColumns = computeFeatureMatrix(columns, features);
+  for (const name of features) {
+    assert.equal(matrixColumns.series[name].length, matrixBars.series[name].length);
+    for (let i = 0; i < bars.length; i++) {
+      assert.ok(Math.abs(matrixColumns.series[name][i] - matrixBars.series[name][i]) < 1e-12, `${name}[${i}] differs`);
+    }
+  }
+  assert.equal(fingerprintBars(columns), fingerprintBars(bars));
+  const tokens = ['FOMO', 'DEV', 'SUB'];
+  const valuesBars = executeTokens(tokens, matrixBars.series, matrixBars.length);
+  const valuesColumns = executeTokens(tokens, matrixColumns.series, matrixColumns.length);
+  const options = {
+    symbol: 'ES', capital: 100000, periodMin: 1, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
+    splitStartIndex: splitStartForConfig({ features, lookback: 60 }),
+    evaluateTest: false, includeDetails: true,
+  };
+  const resultBars = analyzeFactor(bars, valuesBars, options);
+  const resultColumns = analyzeFactor(columns, valuesColumns, options);
+  assert.equal(resultColumns.ok, true);
+  assert.deepEqual([...resultColumns.signals], [...resultBars.signals]);
+  assert.deepEqual([...resultColumns.equity], [...resultBars.equity]);
+  assert.equal(resultColumns.metrics.train.net, resultBars.metrics.train.net);
+  assert.equal(resultColumns.metrics.valid.net, resultBars.metrics.valid.net);
+  assert.equal(resultColumns.metrics.full.trades, resultBars.metrics.full.trades);
+  const snapshot = longRangeSnapshot({
+    fetched: { from: bars[0].timestamp, to: bars.at(-1).timestamp, total: bars.length, ms: 12 },
+    columnBars: columns,
+    config: { startTs: bars[0].timestamp, endTs: bars.at(-1).timestamp, periodMin: 1 },
+    profile: { id: 'es-long', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp },
+  });
+  assert.equal(snapshot.longRange, true);
+  assert.equal(snapshot.bars, bars.length);
+  assert.equal(snapshot.maxBars, BT_LONG_MAX_BARS);
+  assert.equal(snapshot.truncated, false);
+  assert.equal(snapshot.fingerprint, fingerprintBars(bars));
+  const payload = compactAnalysisPayload(resultColumns, columns, valuesColumns);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.preview.length, 20);
+  assert.ok(payload.preview.at(-1).time <= bars[resultColumns.metrics.endIndex].timestamp);
+  assert.equal(payload.curve.at(-1), resultColumns.metrics.valid.finalEquity);
+  assert.ok(Math.abs(payload.curve.at(-1) - resultColumns.metrics.valid.finalEquity) < 0.01);
+  assert.ok(payload.splitTimes && Number.isFinite(payload.splitTimes.trainStartTs));
+  assert.equal(payload.values, undefined);
+  assert.equal(payload.signals, undefined);
+  assert.ok(payload.trades.length <= 200);
+});
+
+test('long-range pipeline handles more than 750k 1m bars within capacity budget', () => {
+  const count = BT_MAX_BARS + 10_000;
+  const page = new Float64Array(count * 6);
+  const t0 = Date.UTC(2024, 0, 1);
+  for (let i = 0; i < count; i++) {
+    const j = i * 6;
+    const base = 100 + Math.sin(i / 5000) * 4 + (i % 1000) * 0.0001;
+    const open = Math.round(base / 0.25) * 0.25;
+    const close = Math.round((base + Math.sin(i / 100) * 0.5) / 0.25) * 0.25;
+    page[j] = t0 + i * 60_000;
+    page[j + 1] = open;
+    page[j + 2] = Math.max(open, close) + 0.5;
+    page[j + 3] = Math.min(open, close) - 0.5;
+    page[j + 4] = close;
+    page[j + 5] = 100 + (i % 60);
+  }
+  const started = performance.now();
+  const compact = compactMinuteBars([page]);
+  assert.equal(compact.length, count);
+  const columns = compactToColumnBars(compact);
+  const matrix = computeFeatureMatrix(columns, ['RET']);
+  const values = executeTokens(['RET'], matrix.series, matrix.length);
+  const config = {
+    features: ['RET'], lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2,
+    symbol: 'ES', capital: 100000, periodMin: 1, fee: 1.75, slippage: 0, minTrades: 2,
+  };
+  assert.equal(shouldUseLongRange({ periodMin: 1, startTs: t0, endTs: t0 + (count - 1) * 60_000 }, null), true);
+  const result = analyzeFactor(columns, values, {
+    symbol: 'ES', capital: 100000, periodMin: 1, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
+    splitStartIndex: splitStartForConfig(config), evaluateTest: false, includeDetails: false,
+  });
+  const elapsed = performance.now() - started;
+  assert.equal(result.ok, true);
+  assert.equal(result.metrics.bars, count);
+  assert.equal(result.metrics.evaluatedBars < count, true);
+  assert.equal(result.metrics.test, null);
+  assert.ok(result.metrics.split.testStart > result.metrics.split.validEnd);
+  assert.ok(result.metrics.valid.finalEquity > 0);
+  assert.ok(elapsed < 15_000, `long-range pipeline took ${Math.round(elapsed)} ms`);
+});
+
 test('factor lab page, routes and whitelist are wired', () => {
   const html = read('app/factor.html');
   assert.match(html, /data-setup="factor"/);
@@ -673,6 +782,7 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /行情快照指纹/);
   assert.match(dashboardHtml, /无合格候选的窗口记为跳过/);
   assert.match(dashboardHtml, /旧实验不能继续冻结或精确复核/);
+  assert.match(dashboardHtml, /1m 区间超过 75 万根时会自动走 Worker 长区间管线/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);
@@ -705,7 +815,18 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorRestore.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistorySchema.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistoryGuard.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorLongRange.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorBars.js')));
   assert.match(read('app/src/factorLabUi.js'), /evaluateHistoryGuard/);
+  assert.match(read('app/src/factorLabUi.js'), /shouldUseLongRange/);
+  assert.match(read('app/src/factorLabUi.js'), /requestLongWorker/);
+  assert.match(read('app/src/factorLabUi.js'), /ensureLongRangeReady/);
+  assert.match(read('app/src/factorWorker.js'), /fetchLongMinuteRange/);
+  assert.match(read('app/src/factorWorker.js'), /compactToColumnBars/);
+  assert.match(read('app/src/factorWorker.js'), /type === 'detail'/);
+  assert.match(read('app/src/longBacktest.js'), /exportColumns/);
+  assert.match(read('app/src/factorScore.js'), /createBarAccess/);
+  assert.match(read('app/src/factorFeatures.js'), /createBarAccess/);
   assert.match(read('app/src/factorWorker.js'), /runWalkForward/);
   assert.match(read('app/src/transfer.js'), /factor:history/);
   assert.match(read('tools/serve.py'), /\["app", "factor\.html"\]/);

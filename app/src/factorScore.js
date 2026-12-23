@@ -7,6 +7,7 @@
 import { pfContractFor } from './propFirm.js';
 import { FACTOR_ENGINE_VERSION } from './factorVersion.js';
 import { featureWarmup } from './factorVocab.js';
+import { createBarAccess } from './factorBars.js';
 
 const EPS = 1e-12;
 const SIGMA_EPS = 1e-9;
@@ -205,8 +206,12 @@ export function computeSplits({ length, startIndex, endIndex = null, trainRatio,
  * @param {object} options
  */
 export function analyzeFactor(bars, values, options = {}) {
-  const list = Array.isArray(bars) ? bars : [];
-  const n = list.length;
+  const access = createBarAccess(bars);
+  const n = access.length;
+  const timeAt = index => {
+    const ts = access.timestamp(index);
+    return Number.isFinite(ts) ? ts : null;
+  };
   if (n < 40) return { ok: false, error: '数据太少（至少需要 40 根 K 线）' };
   if (!values || values.length !== n) return { ok: false, error: '因子值长度与 K 线不一致' };
   const capital = Number.isFinite(Number(options.capital)) && Number(options.capital) > 0 ? Number(options.capital) : 100000;
@@ -275,8 +280,8 @@ export function analyzeFactor(bars, values, options = {}) {
       qty: 1,
       entryIndex,
       exitIndex: index,
-      entryTime: list[entryIndex]?.timestamp ?? null,
-      exitTime: list[index]?.timestamp ?? null,
+      entryTime: timeAt(entryIndex),
+      exitTime: timeAt(index),
       entryPrice,
       exitPrice: price,
       pnl: +pnl.toFixed(2),
@@ -289,9 +294,8 @@ export function analyzeFactor(bars, values, options = {}) {
   };
 
   for (let i = loopStart; i <= processEnd; i++) {
-    const bar = list[i];
-    const rawOpen = Number(bar?.open);
-    const rawClose = Number(bar?.close);
+    const rawOpen = access.open(i);
+    const rawClose = access.close(i);
     if (!Number.isFinite(rawOpen) || !Number.isFinite(rawClose) || rawOpen <= 0 || rawClose <= 0) {
       equity[i] = i > loopStart ? equity[i - 1] : capital;
       positions[i] = pos;
@@ -316,8 +320,7 @@ export function analyzeFactor(bars, values, options = {}) {
   }
 
   if (pos !== 0) {
-    const last = list[processEnd];
-    const lastClose = Number(last?.close);
+    const lastClose = access.close(processEnd);
     if (options.closeAtEnd === true && Number.isFinite(lastClose) && lastClose > 0) {
       // 显式窗口/期末平仓选项：按最后一根收盘平仓，用于滚动验证的窗口边界。
       closePosition(roundToTick(lastClose, tickSize), processEnd);
@@ -327,7 +330,7 @@ export function analyzeFactor(bars, values, options = {}) {
         side: pos > 0 ? 'long' : 'short',
         qty: 1,
         entryIndex,
-        entryTime: list[entryIndex]?.timestamp ?? null,
+        entryTime: timeAt(entryIndex),
         entryPrice,
         markPrice: Number.isFinite(lastClose) ? lastClose : entryPrice,
         entryCost: +entryCost.toFixed(2),
