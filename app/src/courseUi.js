@@ -21,13 +21,6 @@ const state = {
   category: 'all',
 };
 
-const appUrl = (file) => {
-  const url = new URL(file, location.href);
-  const ui = new URLSearchParams(location.search).get('ui');
-  if (ui) url.searchParams.set('ui', ui);
-  return url.href;
-};
-
 async function loadStored() {
   try {
     const [progress, bookmarks, last] = await Promise.all([
@@ -280,11 +273,6 @@ function renderReader() {
         onClick: () => toggleBookmark(lesson.id),
       }),
     );
-    const desk = document.createElement('a');
-    desk.className = 'course-btn course-btn-desk';
-    desk.href = appUrl('index.html');
-    desk.textContent = '打开交易台';
-    actions.append(desk);
   }
   $('coursePrevSlot')?.replaceChildren(actionButton({
     id: 'coursePrev',
