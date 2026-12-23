@@ -243,6 +243,11 @@ test('factor lab page, route and whitelist are wired', () => {
   assert.match(read('app/src/setupPage.js'), /data-setup-route="factor">因子实验室<\/a>/);
   assert.match(read('app/src/setupPage.js'), /mountFactorLab/);
   assert.match(read('app/dashboard.html'), /href="factor\.html">因子实验室<\/a>/);
+  const dashboardHtml = read('app/dashboard.html');
+  assert.match(dashboardHtml, /id="dbFactorGuide"/);
+  assert.match(dashboardHtml, /因子实验室使用指南/);
+  assert.match(dashboardHtml, /最多显示排名前 160 个候选/);
+  assert.match(dashboardHtml, /PF 50K 资金近似/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);

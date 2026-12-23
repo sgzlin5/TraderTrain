@@ -197,6 +197,12 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 .db-guide li+li{margin-top:12px}
 .db-guide p{margin:4px 0 0}
 .db-guide a,.db-pf-form a{color:var(--ice);text-decoration:underline;text-underline-offset:2px}
+.db-help-wide{grid-column:1/-1}
+.db-section h3{margin:16px 0 8px;font-size:13px;color:var(--text)}
+.db-guide-lead{margin:0 0 12px;color:var(--muted);font-size:12px;line-height:1.6}
+.db-guide code{padding:1px 5px;border-radius:4px;background:var(--panel-2);color:var(--ice);font:11.5px/1.4 var(--mono)}
+.db-guide-notes{margin:0;padding-inline-start:20px;color:var(--muted);font-size:12px;line-height:1.75}
+.db-guide-notes li+li{margin-top:4px}
 .db-shortcuts{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
 .db-shortcuts td{padding:8px 0;border-top:1px solid var(--line-2)}
 .db-shortcuts td:first-child{padding-right:16px;white-space:nowrap;color:var(--muted)}
