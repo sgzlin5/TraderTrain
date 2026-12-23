@@ -8,11 +8,14 @@ import { BT_MAX_BARS, fetchStrategyRange, periodTimeframe } from './backtest.js'
 import { FEATURES, OPERATORS, DEFAULT_FEATURES, validateTokens } from './factorVocab.js';
 import { computeFeatureMatrix } from './factorFeatures.js';
 import { executeTokens } from './factorVm.js';
-import { analyzeFactor, experimentWarmupForConfig, splitStartForConfig } from './factorScore.js';
+import { analyzeFactor, experimentExecutionMeta, experimentWarmupForConfig, splitStartForConfig } from './factorScore.js';
 import { buildPineSource } from './factorPine.js';
 import { loadFactorHistory, saveFactorExperiment, updateFactorExperiment, deleteFactorExperiment } from './factorStore.js';
 import { drawCurve } from './pineStrategy.js';
-import { buildDataSnapshot, factorVersions, profileSignature, versionsCompatible, sameDataSnapshot, downsampleCurve } from './factorVersion.js';
+import {
+  buildDataSnapshot, factorVersions, profileSignature, versionsCompatible, sameDataSnapshot,
+  downsampleCurve, fingerprintBars, contentFingerprintMatches, resolveSnapshotRange,
+} from './factorVersion.js';
 import { marketDataSnapshot } from './btArchive.js';
 import { summarizePfExact } from './factorPf.js';
 import { restoreSelections } from './factorRestore.js';
@@ -428,11 +431,24 @@ export function mountFactorLab(root) {
     }
     const s = wf.summary || {};
     const invalidWindows = rawWindows.length - windows.length;
-    const truncatedNote = s.windowDataTruncated || wf.truncated
-      ? ` · 窗口明细已截断（保存 ${windows.length}/${Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length)}）`
+    const truncated = !!(s.windowDataTruncated || wf.truncated || wf.windowDataTruncated);
+    const requestedWindows = Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length);
+    const retained = wf.retainedSummary && typeof wf.retainedSummary === 'object' ? wf.retainedSummary : null;
+    const truncatedNote = truncated
+      ? ` · 窗口明细已截断（保存 ${windows.length}/${requestedWindows}）`
       : '';
     const invalidNote = invalidWindows > 0 ? ` · 跳过异常窗口 ${invalidWindows}` : '';
-    summary.textContent = `滚动验证 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${truncatedNote}${invalidNote}`;
+    const fullLabel = truncated ? '完整回测汇总' : '滚动验证';
+    summary.textContent = `${fullLabel} 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${truncatedNote}${invalidNote}`;
+    const retainedHtml = truncated && retained ? `<div class="factor-metrics" style="margin-bottom:12px">
+      ${metricCell('保留明细窗口', String(Number(retained.windows || 0)))}
+      ${metricCell('保留明细合格', `${Number(retained.qualifiedWindows || 0)}/${Number(retained.windows || 0)}`)}
+      ${metricCell('保留明细跳过', String(Number(retained.skippedWindows || 0)))}
+      ${metricCell('保留明细空仓', String(Number(retained.emptyWindows || 0)))}
+      ${metricCell('保留明细交易', String(Number(retained.trades || 0)))}
+      ${metricCell('保留明细净收益', `$${Number(retained.net || 0).toFixed(2)}`, true)}
+    </div>
+    <p class="factor-status">完整汇总来自全部 ${Number(s.windows ?? requestedWindows)} 个窗口；窗口明细仅保存前 ${windows.length} 个，以下表格与“保留明细”统计只基于已保存窗口，未保存窗口（第 ${windows.length + 1}–${requestedWindows} 个）的收益和交易不计入保留明细。</p>` : '';
     const rows = windows.map((win, index) => {
       const m = win.metrics && typeof win.metrics === 'object' ? win.metrics : {};
       const statusText = win.status === 'no_candidate'
@@ -463,11 +479,12 @@ export function mountFactorLab(root) {
       ${metricCell('最差窗口', signed(s.minWindowNetPct, 2, '%'), true)}
       ${metricCell('手续费', `$${Number(s.fees || 0).toFixed(2)}`)}
     </div>
+    ${retainedHtml}
     <canvas id="factorWfCurve" class="factor-curve" aria-label="滚动验证样本外权益曲线"></canvas>
     <div class="factor-table-wrap" style="margin-top:12px"><table class="factor-table"><thead><tr>
       <th>窗口</th><th>区间</th><th>冻结公式</th><th style="text-align:right">测试收益</th><th style="text-align:right">最大回撤</th><th style="text-align:right">交易</th><th>状态</th>
     </tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="factor-status">每个窗口独立搜索训练、验证筛选并冻结公式，再在后续测试窗评估；窗口边界按最后一根收盘平仓。预热 ${Number(wf.stats?.config?.warmupStart || 0)} 根 · 训练窗 ${Number(wf.stats?.config?.trainBars || 0)} 根 · 测试窗 ${Number(wf.stats?.config?.testBars || 0)} 根 · 步长 ${Number(wf.stats?.config?.stepBars || 0)} 根。${truncatedNote ? `窗口明细：保存 ${windows.length} / 请求 ${Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length)}（已截断）。` : ''}</p>`;
+    <p class="factor-status">每个窗口独立搜索训练、验证筛选并冻结公式，再在后续测试窗评估；窗口边界按最后一根收盘平仓。预热 ${Number(wf.stats?.config?.warmupStart || 0)} 根 · 训练窗 ${Number(wf.stats?.config?.trainBars || 0)} 根 · 测试窗 ${Number(wf.stats?.config?.testBars || 0)} 根 · 步长 ${Number(wf.stats?.config?.stepBars || 0)} 根。${truncatedNote ? `窗口明细：保存 ${windows.length} / 请求 ${requestedWindows}（已截断，完整汇总与保留明细已分开显示）。` : ''}</p>`;
     $('factorDetail').hidden = true;
     if (s.curve?.length) {
       requestAnimationFrame(() => {
@@ -639,6 +656,8 @@ export function mountFactorLab(root) {
       openPosition: analysis.openPosition || null,
       preview: buildPreview(analysis, run?.bars),
       splitTimes: analysis.splitTimes || null,
+      versions: factorVersions(),
+      execution: experimentExecutionMeta(run?.config || {}),
     };
   }
 
@@ -659,9 +678,10 @@ export function mountFactorLab(root) {
   async function ensureRunBars(run) {
     if (run.bars) return run.bars;
     const saved = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
-    const restoreEnd = saved?.coverageEndTs ?? saved?.actualEndTs;
-    const config = saved && saved.actualStartTs != null && restoreEnd != null
-      ? { ...run.config, startTs: saved.actualStartTs, endTs: restoreEnd }
+    const resolved = resolveSnapshotRange(saved, run.config);
+    if (resolved?.legacy) run.legacyRange = resolved;
+    const config = resolved
+      ? { ...run.config, startTs: resolved.startTs, endTs: resolved.endTs }
       : run.config;
     setStatus('正在读取该实验的行情以计算详情…');
     const fetched = await fetchBarsFor(config);
@@ -831,6 +851,9 @@ export function mountFactorLab(root) {
     const legacyHtml = run?.legacyRecord
       ? '<p class="factor-status error">该历史实验缺少完整的行情/引擎版本快照，只能查看已保存结果，不能继续冻结或复核；请恢复配置后重新运行新实验。</p>'
       : '';
+    const legacyRangeHtml = run?.legacyRange
+      ? `<p class="factor-status">旧版快照缺少收盘覆盖边界，已按原始请求/周期边界恢复（${escapeHtml(run.legacyRange.source)}）；建议恢复配置后重跑为新实验。</p>`
+      : '';
     const savedHtml = analysis?.saved ? '<p class="factor-status">正在显示实验保存时的冻结快照。</p>' : '';
     const openHtml = openPos
       ? ` · 期末未平仓：${openPos.side === 'long' ? '多' : '空'} @ ${Number(openPos.entryPrice).toFixed(2)}，浮动 ${signed(openPos.unrealized)}`
@@ -857,6 +880,7 @@ export function mountFactorLab(root) {
         ${mismatchHtml}
         ${versionHtml}
         ${legacyHtml}
+        ${legacyRangeHtml}
       </div>
       <div class="factor-detail-block">
         <h3>评分概览（训练 / 验证 / 独立测试）</h3>
@@ -971,11 +995,17 @@ export function mountFactorLab(root) {
       }
       if (statusEl()) statusEl().textContent = '正在按真实 PF 规则执行精确复核…';
       let bars = null;
+      let actualInputFingerprint = null;
+      const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
       if (run.longRange) {
         await ensureLongRangeReady(run);
       } else {
         bars = await ensureRunBars(run);
         assertExperimentVersionReady(run);
+        actualInputFingerprint = fingerprintBars(bars);
+        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualInputFingerprint)) {
+          throw new Error(`PF 复核使用的行情内容与原实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualInputFingerprint}），已中止；请重跑新实验。`);
+        }
       }
       const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
       if (!profile) throw new Error('找不到该实验使用的行情档案');
@@ -999,10 +1029,9 @@ export function mountFactorLab(root) {
       const rawProfiles = await getProfiles();
       const allProfiles = rawProfiles.map(marketDataSnapshot);
       const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
-      const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
+      const currentProfileSignature = profileSignature(fullProfile);
       if (savedSnapshot?.profileSignature) {
-        const currentSignature = profileSignature(fullProfile);
-        if (currentSignature && currentSignature !== savedSnapshot.profileSignature) {
+        if (currentProfileSignature && currentProfileSignature !== savedSnapshot.profileSignature) {
           throw new Error('行情档案已被修改或重新导入（档案签名与实验快照不一致），PF 精确复核已中止；请重新运行新实验。');
         }
       }
@@ -1039,11 +1068,20 @@ export function mountFactorLab(root) {
           tick: false,
         });
       if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
-      if (run.longRange && run.rangeInfo) {
-        const info = run.rangeInfo;
+      let actualFingerprint = actualInputFingerprint;
+      if (run.longRange) {
         const range = result.range || null;
-        const rangeMismatch = range && (
-          (range.total != null && Number(range.total) !== Number(info.bars)) ||
+        const contentFingerprint = result.dataFingerprint ?? range?.fingerprint ?? null;
+        if (!contentFingerprint) {
+          throw new Error('PF 复核未返回实际行情内容指纹，无法校验数据版本，已中止；请重试或重跑新实验。');
+        }
+        actualFingerprint = contentFingerprint;
+        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualFingerprint)) {
+          throw new Error(`PF 复核实际读取的行情内容与实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualFingerprint}），已中止；请重跑新实验。`);
+        }
+        const info = run.rangeInfo || run.historyRecord?.dataSnapshot;
+        const rangeMismatch = info && range && (
+          (range.total != null && info.bars != null && Number(range.total) !== Number(info.bars)) ||
           (range.from != null && info.actualStartTs != null && Number(range.from) !== Number(info.actualStartTs)) ||
           (range.to != null && info.actualEndTs != null && Number(range.to) !== Number(info.actualEndTs))
         );
@@ -1062,18 +1100,41 @@ export function mountFactorLab(root) {
         precomputedSum: run.longRange ? result.sum : null,
         precomputedRange: run.longRange ? result.range : null,
       });
+      const actualBars = run.longRange ? (result.range?.total ?? savedSnapshot?.bars ?? null) : (bars?.length ?? savedSnapshot?.bars ?? null);
+      const actualFrom = run.longRange ? (result.range?.from ?? savedSnapshot?.actualStartTs ?? null) : (savedSnapshot?.actualStartTs ?? null);
+      const actualTo = run.longRange ? (result.range?.to ?? savedSnapshot?.actualEndTs ?? null) : (savedSnapshot?.actualEndTs ?? null);
       const summary = {
         at: Date.now(),
         ...pfSummary,
+        dataFingerprint: actualFingerprint ?? null,
+        dataset: {
+          fingerprint: actualFingerprint ?? null,
+          bars: actualBars,
+          from: actualFrom,
+          to: actualTo,
+          profileSignature: currentProfileSignature ?? savedSnapshot?.profileSignature ?? null,
+          profileId: profile.id,
+          symbol: profile.symbol,
+          periodMin: Number(config.periodMin) || null,
+          longRange: !!run.longRange,
+        },
         dataSnapshot: savedSnapshot ? {
-          fingerprint: savedSnapshot.fingerprint ?? null,
-          bars: savedSnapshot.bars ?? null,
-          actualStartTs: savedSnapshot.actualStartTs ?? null,
-          actualEndTs: savedSnapshot.actualEndTs ?? null,
+          fingerprint: actualFingerprint ?? savedSnapshot.fingerprint ?? null,
+          expectedFingerprint: savedSnapshot.fingerprint ?? null,
+          bars: actualBars,
+          actualStartTs: actualFrom,
+          actualEndTs: actualTo,
           coverageEndTs: savedSnapshot.coverageEndTs ?? null,
-          profileSignature: savedSnapshot.profileSignature ?? null,
+          profileSignature: currentProfileSignature ?? savedSnapshot.profileSignature ?? null,
           longRange: !!savedSnapshot.longRange,
-        } : null,
+        } : (actualFingerprint ? {
+          fingerprint: actualFingerprint,
+          bars: actualBars,
+          actualStartTs: actualFrom,
+          actualEndTs: actualTo,
+          profileSignature: currentProfileSignature ?? null,
+          longRange: !!run.longRange,
+        } : null),
         versions: factorVersions(),
         range: {
           ...pfSummary.range,
@@ -1214,8 +1275,8 @@ export function mountFactorLab(root) {
       name: `Factor Lab: ${candidate.name}`,
       src,
       periodMin: config.periodMin,
-      startTs: state.run?.rangeInfo?.actualStartTs ?? config.startTs,
-      endTs: state.run?.rangeInfo?.coverageEndTs ?? state.run?.rangeInfo?.actualEndTs ?? config.endTs,
+      startTs: resolveSnapshotRange(state.run?.rangeInfo, config)?.startTs ?? state.run?.rangeInfo?.actualStartTs ?? config.startTs,
+      endTs: resolveSnapshotRange(state.run?.rangeInfo, config)?.endTs ?? state.run?.rangeInfo?.coverageEndTs ?? state.run?.rangeInfo?.actualEndTs ?? config.endTs,
       pf: false,
       micro: !!config.micro,
       capital: config.capital,
@@ -1245,12 +1306,15 @@ export function mountFactorLab(root) {
       box.innerHTML = '<p class="factor-empty">还没有历史实验。</p>';
       return;
     }
+    const currentVersions = factorVersions();
     box.innerHTML = state.history.map(record => {
       const config = record.config || {};
       const best = record.results?.[0];
       const when = record.at ? fmtTs(record.at).slice(0, 16) : '—';
       const isWf = !!record.walkForward;
       const modeText = isWf ? '滚动验证' : (record.stats?.mode === 'genetic' ? '遗传搜索' : '随机搜索');
+      const compatible = !!(record.versions && versionsCompatible(record.versions, currentVersions));
+      const versionText = compatible ? ` · ${record.versions.engine}` : ' · 旧版本/需重跑';
       const dataText = record.dataSnapshot
         ? `${Number(record.dataSnapshot.bars || 0).toLocaleString()} 根 · ${String(record.dataSnapshot.fingerprint || '').slice(0, 12)}`
         : '旧记录无数据快照';
@@ -1259,10 +1323,11 @@ export function mountFactorLab(root) {
         : `候选 ${Number(record.results?.length || 0)} · 最佳 ${best ? `${signed(best.score)}（${signed(best.metrics?.valid?.netPct, 2, '%')} 验证）` : '—'}`;
       return `<div class="factor-history-row" data-history-id="${escapeHtml(record.id)}">
         <div><strong>${escapeHtml(`${config.symbol || ''} · ${config.periodMin === 1440 ? '1D' : `${config.periodMin || '?'}m`} · ${modeText}`)}</strong>
-          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${record.frozen && Object.keys(record.frozen).length ? ` · 已冻结 ${Object.keys(record.frozen).length}` : ''}</small></div>
+          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${escapeHtml(versionText)}${record.frozen && Object.keys(record.frozen).length ? ` · 已冻结 ${Object.keys(record.frozen).length}` : ''}</small></div>
         <div class="factor-actions" style="margin-top:0">
           <button type="button" class="factor-btn small" data-history-view>查看结果</button>
           <button type="button" class="factor-btn small" data-history-restore>恢复配置</button>
+          <button type="button" class="factor-btn small" data-history-rerun>重跑新实验</button>
           <button type="button" class="factor-btn small" data-history-delete>删除</button>
         </div>
       </div>`;
@@ -1272,6 +1337,12 @@ export function mountFactorLab(root) {
       const record = state.history.find(item => item.id === id);
       row.querySelector('[data-history-view]')?.addEventListener('click', () => { void viewHistory(record); });
       row.querySelector('[data-history-restore]')?.addEventListener('click', () => restoreConfig(record?.config));
+      row.querySelector('[data-history-rerun]')?.addEventListener('click', () => {
+        if (!record?.config) return;
+        restoreConfig(record.config);
+        setStatus('已恢复配置，正在用当前版本重跑为新实验…', 'ok');
+        void startSearch();
+      });
       row.querySelector('[data-history-delete]')?.addEventListener('click', async () => {
         try {
           state.history = await deleteFactorExperiment(id);
@@ -1294,6 +1365,9 @@ export function mountFactorLab(root) {
     state.detailCache.clear();
     state.featureCache.clear();
     const currentVersions = factorVersions();
+    const resolvedLongRange = record.dataSnapshot?.longRange
+      ? resolveSnapshotRange(record.dataSnapshot, config)
+      : null;
     state.run = {
       id: record.id,
       config,
@@ -1312,10 +1386,8 @@ export function mountFactorLab(root) {
         ? { saved: record.versions, current: currentVersions }
         : null,
       legacyRecord: !record.versions || !record.dataSnapshot,
-      longRange: record.dataSnapshot?.longRange ? {
-        startTs: record.dataSnapshot.requestedStartTs ?? record.dataSnapshot.actualStartTs ?? config.startTs,
-        endTs: record.dataSnapshot.requestedEndTs ?? record.dataSnapshot.actualEndTs ?? config.endTs,
-      } : null,
+      legacyRange: resolvedLongRange?.legacy ? resolvedLongRange : null,
+      longRange: resolvedLongRange ? { startTs: resolvedLongRange.startTs, endTs: resolvedLongRange.endTs } : null,
       longRangeChecked: false,
     };
     for (const [id, snapshot] of Object.entries(record.frozen || {})) {
@@ -1537,10 +1609,23 @@ export function mountFactorLab(root) {
     progressEl.value = 0;
     try {
       const persistRecord = async () => {
+        const split = state.run.results[0]?.metrics?.split || null;
+        const firstWindow = state.run.walkForward?.windows?.[0] || null;
+        const boundaries = split ? {
+          trainStart: split.trainStart, trainEnd: split.trainEnd,
+          validStart: split.validStart, validEnd: split.validEnd,
+          testStart: split.testStart, testEnd: split.testEnd,
+        } : (firstWindow ? {
+          trainStart: firstWindow.trainStart, trainEnd: firstWindow.trainEnd,
+          validStart: firstWindow.validStart, validEnd: firstWindow.validEnd,
+          testStart: firstWindow.testStart, testEnd: firstWindow.testEnd,
+        } : null);
         const record = {
-          id: `exp-${Date.now().toString(36)}`,
+          id: `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           at: Date.now(),
           config: state.run.config,
+          execution: experimentExecutionMeta(state.run.config),
+          boundaries,
           stats: state.run.stats,
           versions: state.run.versions,
           dataSnapshot: state.run.rangeInfo,

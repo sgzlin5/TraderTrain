@@ -6,7 +6,7 @@
 //   · 期末不强制平仓，分别输出已实现、浮动与最终权益。
 import { pfContractFor } from './propFirm.js';
 import { FACTOR_ENGINE_VERSION } from './factorVersion.js';
-import { maxExpressionWarmup } from './factorVocab.js';
+import { MAX_FORMULA_LEN, maxExpressionWarmup } from './factorVocab.js';
 import { createBarAccess } from './factorBars.js';
 
 const EPS = 1e-12;
@@ -37,6 +37,28 @@ export function experimentWarmupForConfig(config = {}) {
 export function splitStartForConfig(config = {}) {
   const lookback = Math.max(5, Number(config.lookback) || 60);
   return Math.max(1, experimentWarmupForConfig(config) + lookback);
+}
+
+/** 新版本实验持久化的公式执行配置与有效起点，用于历史复现和版本审计。 */
+export function experimentExecutionMeta(config = {}) {
+  const lookback = Math.max(5, Number(config.lookback) || 60);
+  const threshold = Number.isFinite(Number(config.threshold)) ? Number(config.threshold) : 0.5;
+  const trainRatio = Number.isFinite(Number(config.trainRatio)) ? Number(config.trainRatio) : 0.6;
+  const validRatio = Number.isFinite(Number(config.validRatio)) ? Number(config.validRatio) : 0.2;
+  const maxLen = Math.max(2, Math.min(MAX_FORMULA_LEN, Math.floor(Number(config.maxLen) || MAX_FORMULA_LEN)));
+  return {
+    engine: FACTOR_ENGINE_VERSION,
+    warmup: experimentWarmupForConfig(config),
+    splitStartIndex: splitStartForConfig(config),
+    lookback,
+    threshold,
+    trainRatio,
+    validRatio,
+    maxLen,
+    features: Array.isArray(config.features) ? config.features.slice() : [],
+    operators: Array.isArray(config.operators) ? config.operators.slice() : [],
+    runMode: config.runMode === 'walkforward' ? 'walkforward' : 'single',
+  };
 }
 
 export function roundToTick(value, tickSize) {

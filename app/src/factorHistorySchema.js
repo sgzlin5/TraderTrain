@@ -196,6 +196,34 @@ function sanitizeStats(value, state) {
   return plainObject(out) ? out : null;
 }
 
+function computeRetainedSummary(windows) {
+  const tested = windows.filter(item => (item.status === 'tested' || !item.status) && plainObject(item.metrics));
+  const noCandidateWindows = windows.filter(item => item.status === 'no_candidate').length;
+  const errorWindows = windows.filter(item => item.status === 'error').length;
+  const skippedWindows = windows.length - tested.length;
+  const emptyWindows = tested.filter(item => (Number(item.metrics.trades) || 0) === 0).length;
+  const positiveWindows = tested.filter(item => (Number(item.metrics.net) || 0) > 0).length;
+  const trades = tested.reduce((sum, item) => sum + (Number(item.metrics.trades) || 0), 0);
+  const net = +tested.reduce((sum, item) => sum + (Number(item.metrics.net) || 0), 0).toFixed(2);
+  const fees = +windows.reduce((sum, item) => sum + (Number(item.metrics?.fees) || 0), 0).toFixed(2);
+  const netPcts = tested.map(item => Number(item.metrics.netPct)).filter(Number.isFinite);
+  return {
+    windows: windows.length,
+    completedWindows: tested.length,
+    qualifiedWindows: tested.length,
+    skippedWindows,
+    noCandidateWindows,
+    errorWindows,
+    emptyWindows,
+    positiveWindows,
+    trades,
+    net,
+    fees,
+    avgWindowNetPct: netPcts.length ? +(netPcts.reduce((a, b) => a + b, 0) / netPcts.length).toFixed(2) : 0,
+    minWindowNetPct: netPcts.length ? +Math.min(...netPcts).toFixed(2) : 0,
+  };
+}
+
 function sanitizeWalkForward(value) {
   const src = plainObject(value);
   if (!src) return null;
@@ -217,53 +245,58 @@ function sanitizeWalkForward(value) {
       if (clean !== undefined && clean !== null) trades.push(clean);
     }
     out.trades = trades;
+    if (limit < src.trades.length) {
+      out.tradesTruncated = true;
+      out.requestedTrades = src.trades.length;
+      out.savedTrades = trades.length;
+    }
   }
-  let requestedWindows = 0;
-  let truncated = false;
-  if (Array.isArray(src.windows)) {
-    requestedWindows = src.windows.length;
-    const windows = [];
-    for (let i = 0; i < src.windows.length; i++) {
-      if (windows.length >= MAX_WALKFORWARD_WINDOWS) { truncated = true; break; }
-      if (wfState.nodes > wfState.maxNodes) { truncated = true; break; }
-      const raw = src.windows[i];
-      if (!plainObject(raw)) { truncated = true; continue; }
+  const sourceWindows = Array.isArray(src.windows) ? src.windows : null;
+  const previousTruncated = src.truncated === true || src.windowDataTruncated === true ||
+    src.summary?.windowDataTruncated === true || src.retainedSummary != null;
+  let requestedWindows = Number.isFinite(Number(src.requestedWindows))
+    ? Math.max(Number(src.requestedWindows), sourceWindows?.length || 0)
+    : (Number.isFinite(Number(out.summary?.requestedWindows))
+      ? Math.max(Number(out.summary.requestedWindows), sourceWindows?.length || 0)
+      : (sourceWindows?.length || 0));
+  if (Number.isFinite(Number(out.summary?.windows))) {
+    requestedWindows = Math.max(requestedWindows, Number(out.summary.windows));
+  }
+  const windows = [];
+  let droppedInvalid = false;
+  if (sourceWindows) {
+    for (let i = 0; i < sourceWindows.length; i++) {
+      if (windows.length >= MAX_WALKFORWARD_WINDOWS) { droppedInvalid = true; break; }
+      if (wfState.nodes > wfState.maxNodes) { droppedInvalid = true; break; }
+      const raw = sourceWindows[i];
+      if (!plainObject(raw)) { droppedInvalid = true; continue; }
       const clean = sanitizeValue(raw, wfState, 1);
       if (plainObject(clean)) windows.push(clean);
-      else truncated = true;
+      else droppedInvalid = true;
     }
-    const saved = windows.length;
-    if (saved !== requestedWindows) truncated = true;
-    out.windows = windows;
-    if (truncated) {
-      out.truncated = true;
-      out.requestedWindows = requestedWindows;
-      out.savedWindows = saved;
-      if (out.summary && plainObject(out.summary)) {
-        const summary = { ...out.summary };
-        const clampCount = (key) => {
-          if (summary[key] != null && Number.isFinite(Number(summary[key]))) {
-            summary[key] = Math.min(Number(summary[key]), saved);
-          }
-        };
-        summary.windows = saved;
-        summary.requestedWindows = requestedWindows;
-        summary.savedWindows = saved;
-        summary.droppedWindows = Math.max(0, requestedWindows - saved);
-        summary.windowDataTruncated = true;
-        for (const key of ['completedWindows', 'qualifiedWindows', 'positiveWindows', 'skippedWindows',
-          'noCandidateWindows', 'errorWindows', 'emptyWindows']) clampCount(key);
-        out.summary = summary;
-      }
-      if (out.stats && plainObject(out.stats)) {
-        out.stats = { ...out.stats, windows: saved, requestedWindows, truncated: true };
-      }
-    }
-  } else if (src.windows != null) {
-    out.windows = [];
+  }
+  const saved = windows.length;
+  const truncated = previousTruncated || droppedInvalid || requestedWindows > saved || (src.windows != null && !sourceWindows);
+  if (sourceWindows || src.windows != null) out.windows = windows;
+  if (truncated) {
+    requestedWindows = Math.max(requestedWindows, saved);
     out.truncated = true;
-    out.requestedWindows = 0;
-    out.savedWindows = 0;
+    out.requestedWindows = requestedWindows;
+    out.savedWindows = saved;
+    out.retainedSummary = computeRetainedSummary(windows);
+    if (out.summary && plainObject(out.summary)) {
+      const summary = { ...out.summary };
+      const summaryWindows = Number.isFinite(Number(summary.windows)) ? Number(summary.windows) : requestedWindows;
+      summary.windows = Math.max(summaryWindows, requestedWindows);
+      summary.requestedWindows = requestedWindows;
+      summary.savedWindows = saved;
+      summary.droppedWindows = Math.max(0, requestedWindows - saved);
+      summary.windowDataTruncated = true;
+      out.summary = summary;
+    }
+    if (out.stats && plainObject(out.stats)) {
+      out.stats = { ...out.stats, requestedWindows, savedWindows: saved, windowDataTruncated: true };
+    }
   }
   return out;
 }
@@ -287,6 +320,12 @@ export function sanitizeFactorRecord(record) {
   out.pfRechecks = sanitizeMap(src.pfRechecks, (value, st) => sanitizePfRecheck(value, st), state);
   const versions = sanitizeVersions(src.versions);
   if (versions) out.versions = versions;
+  for (const key of ['execution', 'boundaries']) {
+    if (src[key] != null) {
+      const clean = sanitizeValue(src[key], state, 1);
+      if (plainObject(clean)) out[key] = clean;
+    }
+  }
   const snapshot = sanitizeDataSnapshot(src.dataSnapshot, state);
   if (snapshot) out.dataSnapshot = snapshot;
   const stats = sanitizeStats(src.stats, state);

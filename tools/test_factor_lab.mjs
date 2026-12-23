@@ -10,13 +10,14 @@ import { computeFeatureMatrix } from '../app/src/factorFeatures.js';
 import { executeTokens } from '../app/src/factorVm.js';
 import {
   buildSignals, analyzeFactor, computeSplits, roundToTick,
-  experimentWarmupForConfig, splitStartForConfig,
+  experimentExecutionMeta, experimentWarmupForConfig, splitStartForConfig,
 } from '../app/src/factorScore.js';
 import { runFactorSearch } from '../app/src/factorSearch.js';
 import { buildPineSource, featurePineLines } from '../app/src/factorPine.js';
 import { buildWalkForwardWindows, pickWalkForwardCandidate, runWalkForward } from '../app/src/factorWalkForward.js';
 import {
   buildDataSnapshot, factorVersions, fingerprintBars, profileSignature, sameDataSnapshot, versionsCompatible,
+  resolveSnapshotRange, contentFingerprintMatches,
 } from '../app/src/factorVersion.js';
 import { sanitizeFactorHistory } from '../app/src/factorStore.js';
 import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/factorHistorySchema.js';
@@ -544,8 +545,10 @@ test('PF exact check rejects no-stop strategies and accepts ATR stop templates',
 
 test('experiment snapshots fingerprint data and history sanitization is strict', () => {
   const versions = factorVersions();
-  assert.equal(versions.engine, 'factor-score-2');
-  assert.ok(versions.lab && versions.features && versions.vocab);
+  assert.equal(versions.engine, 'factor-score-3');
+  assert.equal(versions.vocab, 'factor-vocab-2');
+  assert.equal(versions.storeSchema, 3);
+  assert.ok(versions.lab && versions.features);
   const bars = makeBars(120);
   const fp1 = fingerprintBars(bars);
   const fp2 = fingerprintBars(bars.map(bar => ({ ...bar })));
@@ -580,6 +583,11 @@ test('experiment snapshots fingerprint data and history sanitization is strict',
     versionMismatch: { saved: versions, current: { ...versions, engine: 'old' } },
   }).code, 'version');
   assert.equal(evaluateHistoryGuard({ historyRecord: record, rangeInfo: snapshot, versions }).code, 'ok');
+  const oldVersions = { ...versions, engine: 'factor-score-2', vocab: 'factor-vocab-1' };
+  assert.equal(evaluateHistoryGuard({
+    historyRecord: { ...record, versions: oldVersions },
+    rangeInfo: snapshot, versions: oldVersions,
+  }, versions).code, 'version', 'guard must compare saved versions with actual current versions');
   assert.equal(evaluateHistoryGuard({ historyRecord: { ...record, dataSnapshot: null }, versions }).code, 'legacy');
   assert.equal(evaluateHistoryGuard({
     historyRecord: record, rangeInfo: snapshot, versions,
@@ -611,6 +619,8 @@ test('factor history sanitizer removes unsafe nested structures and UI escapes d
     },
     frozen: {},
     versions: factorVersions(),
+    execution: { engine: 'factor-score-3', warmup: 21, splitStartIndex: 81, lookback: 60, maxLen: 8 },
+    boundaries: { trainStart: 81, trainEnd: 310, validStart: 311, validEnd: 420, testStart: 421, testEnd: 520 },
     dataSnapshot: { fingerprint: 'abc', bars: 10 },
     stats: { evaluated: 5 },
   };
@@ -633,6 +643,10 @@ test('factor history sanitizer removes unsafe nested structures and UI escapes d
   const keptGood = clean.find(item => item.id === 'exp-good');
   assert.ok(keptGood);
   assert.equal(keptGood.results[0].name, '中文公式');
+  assert.equal(keptGood.versions.engine, 'factor-score-3');
+  assert.equal(keptGood.execution.warmup, 21);
+  assert.equal(keptGood.execution.splitStartIndex, 81);
+  assert.equal(keptGood.boundaries.testStart, 421);
   assert.equal(keptGood.pfRechecks['factor-ret'].exam.reason, maliciousReason);
   assert.ok(!escapeHtml(keptGood.pfRechecks['factor-ret'].exam.reason).includes('<img'));
   const keptWeird = clean.find(item => item.id === 'exp-weird');
@@ -894,9 +908,65 @@ test('snapshot coverage end restores the last completed bar for higher timeframe
   ));
   const shortenedSnap = buildDataSnapshot({ profile, config, fetched: { ...fetched, bars: shortened }, barCount: 120 });
   assert.equal(shortenedSnap.coverageEndTs, last + 8 * 60_000);
+  assert.equal(resolveSnapshotRange(shortenedSnap, config).source, 'coverage');
+  assert.equal(resolveSnapshotRange({ ...shortenedSnap, coverageEndTs: null }, config).source, 'actualClose');
+  // 旧版快照没有 actualCloseTs / coverageEndTs / profileSignature，使用原始请求截止时间恢复。
+  const oldSnapshot = { ...snapshot };
+  delete oldSnapshot.actualCloseTs;
+  delete oldSnapshot.coverageEndTs;
+  delete oldSnapshot.profileSignature;
+  const oldResolved = resolveSnapshotRange(oldSnapshot, config);
+  assert.equal(oldResolved.source, 'requested');
+  assert.equal(oldResolved.legacy, true);
+  assert.equal(oldResolved.endTs, snapshot.requestedEndTs);
+  const oldRestored = await fetchStrategyRange(profile, {
+    startTs: oldResolved.startTs, endTs: oldResolved.endTs, spanMs: span, timeframe: '15', maxBars: BT_MAX_BARS,
+  });
+  assert.equal(oldRestored.bars.length, 120);
+  assert.equal(fingerprintBars(oldRestored.bars), fingerprintBars(bars));
+  const noRequested = { ...oldSnapshot };
+  delete noRequested.requestedStartTs;
+  delete noRequested.requestedEndTs;
+  const derived = resolveSnapshotRange(noRequested, { periodMin: 15 });
+  assert.equal(derived.source, 'derived');
+  assert.equal(derived.endTs, last + span - 60_000);
+  for (const periodMin of [1, 5, 15, 30, 60, 240, 1440]) {
+    const periodMs = periodMin * 60_000;
+    const base = 1_700_000_000_000;
+    const snap = {
+      periodMin, actualStartTs: base, actualEndTs: base + periodMs,
+      requestedStartTs: base, requestedEndTs: base + periodMs * 2 - 60_000,
+      coverageEndTs: base + periodMs * 2 - 60_000,
+    };
+    assert.equal(resolveSnapshotRange(snap, { periodMin }).endTs, snap.coverageEndTs);
+  }
   const sig = profileSignature(profile);
   assert.equal(profileSignature({ ...profile }), sig);
   assert.notEqual(profileSignature({ ...profile, chunks: [{ key: 'es/2024', bars: 120, bytes: 100 }] }), sig);
+});
+
+test('compact content fingerprint detects same-timestamp bar changes despite identical profile signature', () => {
+  const bars = makeBars(120, 60_000);
+  const originalFp = fingerprintBars(bars);
+  const compactFp = barsToCompact(bars, 50).fingerprint();
+  assert.equal(compactFp, originalFp);
+  const changed = bars.map((bar, index) => (index === 60
+    ? { ...bar, high: bar.high + 0.5, close: bar.close + 0.25, volume: bar.volume + 10 }
+    : bar));
+  const changedFp = barsToCompact(changed, 50).fingerprint();
+  assert.notEqual(changedFp, originalFp);
+  assert.equal(changed[60].timestamp, bars[60].timestamp);
+  assert.equal(changed.length, bars.length);
+  const profile = {
+    id: 'es-live-content', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp,
+    chunks: [{ key: 'es-live-content/2024', year: 2024, bars: 120, bytes: 3360 }],
+    live: { last: bars.at(-1).timestamp, days: [{ date: '2024-01-01', first: bars[0].timestamp, last: bars.at(-1).timestamp }] },
+  };
+  const sig = profileSignature(profile);
+  assert.equal(profileSignature({ ...profile }), sig);
+  const saved = { fingerprint: originalFp, bars: bars.length };
+  assert.equal(contentFingerprintMatches(saved, compactFp), true);
+  assert.equal(contentFingerprintMatches(saved, changedFp), false);
 });
 
 test('operator history warmup is cumulative and shared by scoring and Pine', async () => {
@@ -915,6 +985,14 @@ test('operator history warmup is cumulative and shared by scoring and Pine', asy
   };
   assert.equal(experimentWarmupForConfig(config), 20);
   assert.equal(splitStartForConfig(config), 80);
+  const meta = experimentExecutionMeta(config);
+  assert.equal(meta.engine, 'factor-score-3');
+  assert.equal(meta.warmup, 20);
+  assert.equal(meta.splitStartIndex, 80);
+  assert.equal(meta.lookback, 60);
+  assert.deepEqual(meta.features, ['RET']);
+  assert.deepEqual(meta.operators, ['JUMP']);
+  assert.equal(meta.maxLen, 2);
   const bars = makeBars(600);
   const matrix = computeFeatureMatrix(bars, ['RET']);
   const retValues = executeTokens(['RET'], matrix.series, matrix.length);
@@ -998,10 +1076,66 @@ test('large walk-forward archives preserve thousands of windows without null cor
   assert.equal(cleanedBad.truncated, true);
   assert.equal(cleanedBad.requestedWindows, 3);
   assert.equal(cleanedBad.savedWindows, 1);
-  assert.equal(cleanedBad.summary.windows, 1);
-  assert.equal(cleanedBad.summary.completedWindows, 1);
+  assert.equal(cleanedBad.summary.windows, 3);
+  assert.equal(cleanedBad.summary.completedWindows, 3);
+  assert.equal(cleanedBad.summary.savedWindows, 1);
   assert.equal(cleanedBad.summary.windowDataTruncated, true);
-  assert.equal(cleanedBad.stats.windows, 1);
+  assert.equal(cleanedBad.retainedSummary.windows, 1);
+  assert.equal(cleanedBad.retainedSummary.completedWindows, 1);
+  assert.equal(cleanedBad.stats.windows, 3);
+  assert.equal(cleanedBad.stats.savedWindows, 1);
+
+  // 20,001 个窗口：唯一盈利窗口被截断时，完整汇总与保留明细必须分开，重复净化不丢元数据。
+  const many = Array.from({ length: 20_000 }, (_, i) => ({
+    index: i + 1, status: 'no_candidate', frozen: null, metrics: null,
+  }));
+  many.push({
+    index: 20_001, status: 'tested', frozen: { expr: 'RET', tokens: ['RET'] },
+    metrics: { net: 100, netPct: 0.1, trades: 10, maxDDPct: 0.01, fees: 5 },
+  });
+  const truncatedInput = {
+    ...record,
+    id: 'exp-wf-truncated',
+    walkForward: {
+      summary: {
+        windows: 20_001, completedWindows: 1, qualifiedWindows: 1, skippedWindows: 20_000,
+        noCandidateWindows: 20_000, errorWindows: 0, emptyWindows: 0, positiveWindows: 1,
+        trades: 10, net: 100, netPct: 0.1, fees: 5, curve: [100000, 100100],
+      },
+      stats: { mode: 'walkforward', windows: 20_001, evaluated: 99 },
+      trades: [],
+      windows: many,
+    },
+  };
+  const first = sanitizeImportedHistory([truncatedInput])[0].walkForward;
+  assert.equal(first.windows.length, 20_000);
+  assert.ok(first.windows.every(item => item && typeof item === 'object'));
+  assert.equal(first.truncated, true);
+  assert.equal(first.requestedWindows, 20_001);
+  assert.equal(first.savedWindows, 20_000);
+  assert.equal(first.summary.windows, 20_001);
+  assert.equal(first.summary.completedWindows, 1);
+  assert.equal(first.summary.noCandidateWindows, 20_000);
+  assert.equal(first.summary.net, 100);
+  assert.equal(first.summary.windowDataTruncated, true);
+  assert.equal(first.retainedSummary.windows, 20_000);
+  assert.equal(first.retainedSummary.completedWindows, 0);
+  assert.equal(first.retainedSummary.skippedWindows, 20_000);
+  assert.equal(first.retainedSummary.noCandidateWindows, 20_000);
+  assert.equal(first.retainedSummary.net, 0);
+  assert.equal(first.retainedSummary.trades, 0);
+  const firstRecord = sanitizeImportedHistory([truncatedInput])[0];
+  const second = sanitizeImportedHistory([firstRecord])[0].walkForward;
+  assert.equal(second.windows.length, 20_000);
+  assert.equal(second.truncated, true);
+  assert.equal(second.requestedWindows, 20_001);
+  assert.equal(second.savedWindows, 20_000);
+  assert.equal(second.summary.windows, 20_001);
+  assert.equal(second.summary.completedWindows, 1);
+  assert.equal(second.summary.windowDataTruncated, true);
+  assert.equal(second.retainedSummary.windows, 20_000);
+  assert.equal(second.retainedSummary.completedWindows, 0);
+  assert.equal(second.retainedSummary.net, 0);
 });
 
 test('walk-forward uses window-local slices with identical full-history results', async () => {
@@ -1102,6 +1236,9 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /1m 区间超过 75 万根时会自动走 Worker 长区间管线/);
   assert.match(dashboardHtml, /共同预热期会同时考虑启用特征、允许算子和最大公式长度/);
   assert.match(dashboardHtml, /末根已验证 K 线的完成边界/);
+  assert.match(dashboardHtml, /完整回测汇总与已保留窗口明细统计/);
+  assert.match(dashboardHtml, /实际读取行情的内容指纹/);
+  assert.match(dashboardHtml, /重跑新实验/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);
@@ -1139,6 +1276,15 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(read('app/src/factorLabUi.js'), /windowDataTruncated/);
   assert.match(read('app/src/factorVocab.js'), /maxExpressionWarmup/);
   assert.match(read('app/src/longBacktest.js'), /shouldCancel/);
+  assert.match(read('app/src/longBacktest.js'), /function fingerprint/);
+  assert.match(read('app/src/pineWorker.js'), /dataFingerprint/);
+  assert.match(read('app/src/factorLabUi.js'), /experimentExecutionMeta\(state\.run\.config\)/);
+  assert.match(read('app/src/factorLabUi.js'), /data-history-rerun/);
+  assert.match(read('app/src/factorLabUi.js'), /resolveSnapshotRange/);
+  assert.match(read('app/src/factorLabUi.js'), /contentFingerprintMatches/);
+  assert.match(read('app/src/factorLabUi.js'), /dataFingerprint/);
+  assert.match(read('app/src/factorLabUi.js'), /retainedSummary/);
+  assert.match(read('app/src/factorHistoryGuard.js'), /versionsCompatible\(record\.versions, currentVersions\)/);
   const searchSrc = read('app/src/factorSearch.js');
   assert.ok(!/Array\.isArray\(bars\)/.test(searchSrc));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorPf.js')));

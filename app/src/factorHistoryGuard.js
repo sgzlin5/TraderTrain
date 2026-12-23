@@ -27,11 +27,11 @@ export function evaluateHistoryGuard(run, currentVersions = factorVersions()) {
       message: '旧实验缺少数据/引擎版本快照，不能继续冻结或复核；请恢复配置并重新运行保存为新实验。',
     };
   }
-  if (run.versionMismatch || !versionsCompatible(record.versions, run.versions || currentVersions)) {
+  if (run.versionMismatch || !versionsCompatible(record.versions, currentVersions)) {
     return {
       ok: false,
       code: 'version',
-      message: '引擎或公式版本与历史实验不一致，不能继续冻结或复核；请重新运行并保存为新实验。',
+      message: '引擎或公式版本与历史实验不一致，不能继续冻结或复核；请重建配置并重新运行保存为新实验。',
     };
   }
   const mismatch = run.dataMismatch || (run.rangeInfo && !sameDataSnapshot(record.dataSnapshot, run.rangeInfo)

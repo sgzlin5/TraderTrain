@@ -1,4 +1,5 @@
 import { BarSource } from './source.js';
+import { createFingerprintStream } from './factorVersion.js';
 
 const MIN = 60_000;
 const STRIDE = 6;
@@ -97,7 +98,19 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
     }
     return out;
   }
-  const data = { length, at, column, exportColumns, traderTrainPacked: true, historyLimit,
+  /** 直接按分页内容计算指纹，不展开列式副本。 */
+  function fingerprint() {
+    const stream = createFingerprintStream();
+    for (const page of pages) {
+      const count = page.length / STRIDE;
+      for (let i = 0; i < count; i++) {
+        const j = i * STRIDE;
+        stream.push(page[j], page[j + 1], page[j + 2], page[j + 3], page[j + 4], page[j + 5]);
+      }
+    }
+    return stream.finish();
+  }
+  const data = { length, at, column, exportColumns, fingerprint, traderTrainPacked: true, historyLimit,
     map: fn => Array.from({ length }, (_, i) => fn(at(i), i)) };
   return new Proxy(data, { get(target, key) { return indexKey(key) ? at(Number(key)) : target[key]; } });
 }

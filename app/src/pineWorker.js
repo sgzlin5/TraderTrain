@@ -64,6 +64,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.
       if (!fetched.total) throw new Error('这个区间没有数据');
     }
     if (backtest) { try { self.postMessage({ id, phase: 'start', bars: fetched?.total }); } catch {} }
+    const contentFingerprint = fetched?.bars?.fingerprint ? fetched.bars.fingerprint() : null;
     const computeStarted = performance.now();
     const engine = backtest ? await import('../vendor/pinets.backtest.bundle.js') : await import('../vendor/pinets.min.browser.es.js');
     const ticks = backtest && tick ? await createTickReader(pineDataSymbol(symbol), tickSnapshot ?? []) : null;
@@ -84,7 +85,11 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.
         exam: out.exam || null,
         journal,
         sum,
-        range: fetched && { from: fetched.from, to: fetched.to, total: fetched.total, ms: fetched.ms, truncated: false },
+        range: fetched && {
+          from: fetched.from, to: fetched.to, total: fetched.total, ms: fetched.ms, truncated: false,
+          fingerprint: contentFingerprint,
+        },
+        dataFingerprint: contentFingerprint,
         longRange: !!longRange,
         marketData: await loadMarketData?.profilesUsed() || [],
         tickData: ticks?.archives || null,

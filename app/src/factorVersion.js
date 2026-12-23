@@ -1,9 +1,9 @@
 // 因子实验室：版本与数据快照。实验存档用它判断当前行情/引擎是否与保存时一致。
-export const FACTOR_LAB_VERSION = '2.0.0';
-export const FACTOR_ENGINE_VERSION = 'factor-score-2';
+export const FACTOR_LAB_VERSION = '2.1.0';
+export const FACTOR_ENGINE_VERSION = 'factor-score-3';
 export const FACTOR_FEATURE_VERSION = 'factor-features-2';
-export const FACTOR_VOCAB_VERSION = 'factor-vocab-1';
-export const FACTOR_STORE_SCHEMA_VERSION = 2;
+export const FACTOR_VOCAB_VERSION = 'factor-vocab-2';
+export const FACTOR_STORE_SCHEMA_VERSION = 3;
 
 export function factorVersions() {
   return {
@@ -35,6 +35,24 @@ function hashBar(h1, h2, index, ts, open, high, low, close, volume) {
   h1 = mix32(h1, qv);
   h2 = mix32(h2, qv);
   return [h1, h2];
+}
+
+/** 流式行情指纹器：供紧凑分页行情顺序计算，与对象数组/列式指纹算法一致。 */
+export function createFingerprintStream() {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let index = 0;
+  return {
+    push(timestamp, open, high, low, close, volume) {
+      [h1, h2] = hashBar(h1, h2, index++, Number(timestamp), Number(open), Number(high), Number(low), Number(close), Number(volume));
+    },
+    get count() { return index; },
+    finish() {
+      const a = mix32(h1, index);
+      const b = mix32(h2, index);
+      return `${index.toString(36)}-${a.toString(16).padStart(8, '0')}-${b.toString(16).padStart(8, '0')}`;
+    },
+  };
 }
 
 /** 列式行情指纹；与普通对象数组指纹使用同一混合函数。 */
@@ -102,6 +120,45 @@ export function profileSignature(profile) {
   return `${text.length.toString(36)}-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
 }
 
+/**
+ * 统一解析历史快照的恢复区间。
+ * 新快照使用 coverageEndTs / actualCloseTs；旧快照优先使用原始请求截止时间，
+ * 再退化到按周期推算，并标记 legacy/source 供页面提示。
+ */
+export function resolveSnapshotRange(snapshot, config = {}) {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const num = value => (value != null && Number.isFinite(Number(value)) ? Number(value) : null);
+  const periodMin = Number(snapshot.periodMin) || Number(config.periodMin) || 1;
+  const periodMs = Math.max(60_000, periodMin * 60_000);
+  const actualStart = num(snapshot.actualStartTs);
+  const actualEnd = num(snapshot.actualEndTs);
+  const requestedStart = num(snapshot.requestedStartTs) ?? num(config.startTs);
+  const requestedEnd = num(snapshot.requestedEndTs) ?? num(config.endTs);
+  const coverage = num(snapshot.coverageEndTs);
+  const actualClose = num(snapshot.actualCloseTs);
+  let endTs = null;
+  let source = null;
+  let legacy = false;
+  if (coverage != null) {
+    endTs = coverage;
+    source = 'coverage';
+  } else if (actualClose != null) {
+    endTs = actualClose - 60_000;
+    source = 'actualClose';
+  } else if (requestedEnd != null && (actualEnd == null || requestedEnd >= actualEnd)) {
+    endTs = requestedEnd;
+    source = 'requested';
+    legacy = true;
+  } else if (actualEnd != null) {
+    endTs = actualEnd + periodMs - 60_000;
+    source = 'derived';
+    legacy = true;
+  }
+  const startTs = actualStart ?? requestedStart;
+  if (endTs == null || startTs == null) return null;
+  return { startTs, endTs, periodMs, source, legacy };
+}
+
 export function buildDataSnapshot({ profile = null, config = {}, fetched = null, barCount = null } = {}) {
   const sourceBars = fetched?.bars;
   const bars = Array.isArray(sourceBars) || (sourceBars && typeof sourceBars.length === 'number') ? sourceBars : [];
@@ -150,6 +207,10 @@ export function versionsCompatible(saved, current = factorVersions()) {
   if (!saved || typeof saved !== 'object' || !current) return false;
   return ['engine', 'features', 'vocab'].every(key =>
     typeof saved[key] === 'string' && saved[key] === current[key]);
+}
+
+export function contentFingerprintMatches(saved, actual) {
+  return !!(saved && actual && saved.fingerprint && actual === saved.fingerprint);
 }
 
 export function downsampleCurve(values, maxPoints = 160) {
