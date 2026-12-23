@@ -41,11 +41,15 @@ export function buildWalkForwardWindows({ length, warmupStart, trainBars, testBa
   return windows;
 }
 
-export function pickWalkForwardCandidate(candidates = []) {
+export function pickWalkForwardCandidate(candidates = [], { strict = true } = {}) {
   if (!candidates.length) return null;
-  const trainPassed = candidates.filter(item => item.passed);
-  const both = trainPassed.filter(item => item.validPassed);
-  const pool = both.length ? both : (trainPassed.length ? trainPassed : candidates);
+  const both = candidates.filter(item => item.passed && item.validPassed);
+  let pool = both;
+  if (!strict && !pool.length) {
+    const trainPassed = candidates.filter(item => item.passed);
+    pool = trainPassed.length ? trainPassed : candidates;
+  }
+  if (!pool.length) return null;
   return pool.slice().sort((a, b) => {
     const diff = (Number(b.screenScore) || 0) - (Number(a.screenScore) || 0);
     if (diff) return diff;
@@ -132,7 +136,8 @@ export async function runWalkForward({
         index: wi + 1, trainStart: win.trainStart, trainEnd: win.trainEnd,
         validStart, validEnd, testStart: win.testStart, testEnd: win.testEnd,
         frozen: null, metrics: null,
-        error: '该窗口没有可评估的公式',
+        status: 'no_candidate',
+        error: '无训练+验证合格候选，本窗口跳过测试',
       });
       continue;
     }
@@ -157,6 +162,7 @@ export async function runWalkForward({
           validPassed: frozen.validPassed,
         },
         metrics: null,
+        status: 'error',
         error: testResult?.error || '测试窗口评估失败',
       });
       continue;
@@ -186,6 +192,7 @@ export async function runWalkForward({
         validReasons: frozen.validReasons,
       },
       metrics: testResult.metrics.full,
+      status: 'tested',
     });
     onProgress?.({
       phase: 'walkforward', window: wi + 1, windowCount: windows.length,
@@ -194,7 +201,11 @@ export async function runWalkForward({
     });
   }
 
-  const windowsWithMetrics = results.filter(item => item.metrics);
+  const windowsWithMetrics = results.filter(item => item.status === 'tested' && item.metrics);
+  const noCandidateWindows = results.filter(item => item.status === 'no_candidate').length;
+  const errorWindows = results.filter(item => item.status === 'error').length;
+  const skippedWindows = results.length - windowsWithMetrics.length;
+  const emptyWindows = windowsWithMetrics.filter(item => (Number(item.metrics.trades) || 0) === 0).length;
   const net = +windowsWithMetrics.reduce((sum, item) => sum + (Number(item.metrics.net) || 0), 0).toFixed(2);
   const wins = allTrades.filter(trade => trade.pnl > 0);
   const losses = allTrades.filter(trade => trade.pnl < 0);
@@ -205,6 +216,11 @@ export async function runWalkForward({
   const summary = {
     windows: windows.length,
     completedWindows: windowsWithMetrics.length,
+    qualifiedWindows: windowsWithMetrics.length,
+    skippedWindows,
+    noCandidateWindows,
+    errorWindows,
+    emptyWindows,
     positiveWindows: windowsWithMetrics.filter(item => (item.metrics.net || 0) > 0).length,
     trades: allTrades.length,
     net,

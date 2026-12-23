@@ -78,6 +78,12 @@ export function sameDataSnapshot(a, b) {
     a.profileId === b.profileId;
 }
 
+export function versionsCompatible(saved, current = factorVersions()) {
+  if (!saved || typeof saved !== 'object' || !current) return false;
+  return ['engine', 'features', 'vocab'].every(key =>
+    typeof saved[key] === 'string' && saved[key] === current[key]);
+}
+
 export function downsampleCurve(values, maxPoints = 160) {
   const list = Array.isArray(values) || ArrayBuffer.isView(values) ? Array.from(values) : [];
   if (list.length <= maxPoints) return list.map(Number);

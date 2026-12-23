@@ -5,12 +5,22 @@ import path from 'node:path';
 import { validateTokens, formatExpr, tokensToName, FEATURE_TOKENS, OPERATOR_TOKENS } from '../app/src/factorVocab.js';
 import { computeFeatureMatrix } from '../app/src/factorFeatures.js';
 import { executeTokens } from '../app/src/factorVm.js';
-import { buildSignals, analyzeFactor, computeSplits, roundToTick } from '../app/src/factorScore.js';
+import {
+  buildSignals, analyzeFactor, computeSplits, roundToTick,
+  experimentWarmupForConfig, splitStartForConfig,
+} from '../app/src/factorScore.js';
 import { runFactorSearch } from '../app/src/factorSearch.js';
 import { buildPineSource, featurePineLines } from '../app/src/factorPine.js';
 import { buildWalkForwardWindows, pickWalkForwardCandidate, runWalkForward } from '../app/src/factorWalkForward.js';
-import { buildDataSnapshot, factorVersions, fingerprintBars, sameDataSnapshot } from '../app/src/factorVersion.js';
+import {
+  buildDataSnapshot, factorVersions, fingerprintBars, sameDataSnapshot, versionsCompatible,
+} from '../app/src/factorVersion.js';
 import { sanitizeFactorHistory } from '../app/src/factorStore.js';
+import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/factorHistorySchema.js';
+import { summarizePfExact } from '../app/src/factorPf.js';
+import { restoreSelections } from '../app/src/factorRestore.js';
+import { evaluateHistoryGuard } from '../app/src/factorHistoryGuard.js';
+import { escapeHtml } from '../app/src/html.js';
 import { runInThread, preprocessBacktestPine, toPineBars } from '../app/src/pineCore.js';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
 
@@ -189,6 +199,85 @@ test('factor score uses next-bar open, tick rounding, three-way split and explic
   assert.ok(splits.trainEnd < splits.validStart && splits.validEnd < splits.testStart);
 });
 
+test('unfrozen analysis never exposes test-segment signals, equity or curve tail', () => {
+  const bars = makeBars(600);
+  const config = {
+    features: ['RET', 'FOMO', 'DEV', 'LOG_VOL', 'ATR'], lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  const matrix = computeFeatureMatrix(bars, config.features);
+  const values = executeTokens(['RET'], matrix.series, matrix.length);
+  const options = {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
+    splitStartIndex: splitStartForConfig(config), evaluateTest: false, includeDetails: true,
+  };
+  const result = analyzeFactor(bars, values, options);
+  assert.equal(result.ok, true);
+  const split = result.metrics.split;
+  assert.equal(result.metrics.test, null);
+  assert.equal(result.metrics.endIndex, split.validEnd);
+  assert.equal(result.signals.length, split.validEnd + 1);
+  assert.equal(result.equity.length, split.validEnd + 1);
+  assert.equal(result.positions.length, split.validEnd + 1);
+  assert.equal(result.visibleEndIndex, split.validEnd);
+  assert.ok(Math.abs(result.curve.at(-1) - result.metrics.valid.finalEquity) < 0.01);
+  assert.ok(result.signals.length <= split.testStart);
+  // 改变测试段数据不影响冻结前的可见信号、权益和曲线。
+  const changedBars = bumpBars(bars, split.testStart, bars.length - 1);
+  const changedMatrix = computeFeatureMatrix(changedBars, config.features);
+  const changedValues = executeTokens(['RET'], changedMatrix.series, changedMatrix.length);
+  const changed = analyzeFactor(changedBars, changedValues, options);
+  assert.deepEqual([...changed.signals], [...result.signals]);
+  assert.deepEqual([...changed.equity], [...result.equity]);
+  assert.deepEqual(changed.curve, result.curve);
+  assert.equal(changed.metrics.valid.finalEquity, result.metrics.valid.finalEquity);
+  // 冻结后才计算完整测试段。
+  const frozen = analyzeFactor(bars, values, { ...options, evaluateTest: true });
+  assert.equal(frozen.signals.length, bars.length);
+  assert.ok(frozen.metrics.test);
+  assert.equal(frozen.metrics.valid.finalEquity, result.metrics.valid.finalEquity);
+});
+
+test('Pine export uses experiment-wide warmup and matches quick-score trades', async () => {
+  const bars = makeBars(600);
+  const config = {
+    features: ['RET', 'FOMO', 'DEV', 'LOG_VOL', 'ATR'], lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2, symbol: 'ES', capital: 100000, periodMin: 15,
+    fee: 1.75, slippage: 0, minTrades: 2,
+  };
+  const matrix = computeFeatureMatrix(bars, config.features);
+  const tokens = ['RET'];
+  const check = validateTokens(tokens, { features: config.features });
+  const values = executeTokens(tokens, matrix.series, matrix.length);
+  const score = analyzeFactor(bars, values, {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
+    splitStartIndex: splitStartForConfig(config), includeDetails: true,
+  });
+  assert.equal(score.ok, true);
+  const experimentWarmup = experimentWarmupForConfig(config);
+  assert.equal(experimentWarmup, 21);
+  assert.equal(splitStartForConfig(config), 81);
+  const src = buildPineSource({ tokens, expr: check.expression, name: 'ExperimentWarmup' }, {
+    capital: 100000, fee: 1.75, slippage: 0, pointValue: 50,
+    warmup: experimentWarmup, lookback: 60, threshold: 0.5,
+  });
+  assert.match(src, /longCond = bar_index >= 80/);
+  const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  const closed = out.strategy?.closed || [];
+  assert.ok(closed.length > 0);
+  assert.equal(closed.length, score.trades.length);
+  assert.equal(closed[0].entry_bar, score.trades[0].entryIndex);
+  assert.equal(score.trades[0].entryIndex, 81);
+  for (let i = 0; i < closed.length; i++) {
+    assert.equal(closed[i].entry_bar, score.trades[i].entryIndex);
+    assert.equal(closed[i].exit_bar, score.trades[i].exitIndex);
+    assert.equal(closed[i].size > 0 ? 'long' : 'short', score.trades[i].side);
+  }
+  assert.ok(Math.abs((out.strategy?.netprofit || 0) - score.metrics.full.netRealized) < 20);
+});
+
 test('formula-specific warmup keeps search metrics and detail recomputation consistent', async () => {
   const bars = makeBars(320);
   const allFeatures = ['RET', 'PRESSURE', 'FOMO', 'DEV', 'LOG_VOL', 'RSI', 'ATR'];
@@ -282,6 +371,13 @@ test('walk-forward windows are non-overlapping, deterministic and freeze before 
     { id: 'c', passed: true, validPassed: true, score: 4, screenScore: 12 },
   ]);
   assert.equal(pick.id, 'c');
+  assert.equal(pickWalkForwardCandidate([
+    { id: 'a', passed: true, validPassed: false, score: 10, screenScore: 9 },
+    { id: 'b', passed: false, validPassed: true, score: 5, screenScore: 8 },
+  ]), null, 'strict walk-forward must not freeze failing candidates');
+  assert.equal(pickWalkForwardCandidate([
+    { id: 'a', passed: true, validPassed: false, score: 10, screenScore: 9 },
+  ], { strict: false })?.id, 'a');
 
   const bars = makeBars(600);
   const features = ['FOMO', 'DEV'];
@@ -320,6 +416,15 @@ test('walk-forward windows are non-overlapping, deterministic and freeze before 
     assert.equal(changed.walkForward.windows[i].metrics?.net, first.walkForward.windows[i].metrics?.net);
   }
   assert.notEqual(changed.walkForward.windows.at(-1).metrics?.net, last.metrics?.net);
+
+  const noCandidateConfig = { ...config, candidates: 4, maxLen: 3, minTrades: 9999 };
+  const noCandidate = await runWalkForward({ featureMatrix: matrix, bars, config: noCandidateConfig });
+  assert.equal(noCandidate.walkForward.summary.windows, 5);
+  assert.equal(noCandidate.walkForward.summary.completedWindows, 0);
+  assert.equal(noCandidate.walkForward.summary.skippedWindows, 5);
+  assert.equal(noCandidate.walkForward.summary.noCandidateWindows, 5);
+  assert.equal(noCandidate.walkForward.summary.trades, 0);
+  assert.ok(noCandidate.walkForward.windows.every(item => item.status === 'no_candidate' && item.frozen === null));
 });
 
 test('factor Pine export contains strategy() and compiles in the backtest engine', async () => {
@@ -406,6 +511,24 @@ test('PF exact check rejects no-stop strategies and accepts ATR stop templates',
   assert.ok(((accepted.strategy?.closed?.length || 0) + (accepted.strategy?.open?.length || 0)) > 0, 'ATR stop strategy should open under PF rules');
   assert.equal(accepted.exam?.rejected || 0, 0);
   assert.ok(['passed', 'failed', 'active'].includes(accepted.exam?.status), 'PF result must report exam status');
+  const summary = summarizePfExact({
+    bars, strategy: accepted.strategy, exam: accepted.exam, src: withStop,
+    symbol: 'ES', contractSymbol: 'ES', spanMs: 60_000,
+  });
+  assert.ok(summary.sum, 'exact PF summary must include analyze() stats');
+  assert.equal(summary.sum.trades, (accepted.strategy?.closed?.length || 0) + (accepted.strategy?.open?.length || 0));
+  assert.ok(Number.isFinite(summary.exam.profit));
+  assert.ok(summary.exam.target >= 3000);
+  assert.ok(Number.isFinite(summary.exam.floor));
+  assert.ok(summary.exam.tradingDays >= 1);
+  assert.ok(Number.isFinite(summary.exam.execution?.from));
+  assert.ok(Number.isFinite(summary.exam.execution?.to));
+  assert.equal(summary.range.total, summary.exam.execution.bars);
+  assert.equal(summary.range.dataBars, bars.length);
+  assert.equal(summary.range.truncated, false);
+  assert.equal(summary.exam.status, accepted.exam.status);
+  assert.ok(summary.trades > 0);
+  assert.ok(summary.closed > 0 || summary.open > 0);
 });
 
 test('experiment snapshots fingerprint data and history sanitization is strict', () => {
@@ -434,6 +557,102 @@ test('experiment snapshots fingerprint data and history sanitization is strict',
   const clean = sanitizeFactorHistory([...raw, null, { id: '' }, { id: 'bad', config: [] }]);
   assert.equal(clean.length, 30);
   assert.equal(clean[0].id, 'exp-0');
+  assert.equal(versionsCompatible(versions), true);
+  assert.equal(versionsCompatible({ ...versions, engine: 'old-engine' }), false);
+  assert.equal(versionsCompatible(null), false);
+  const record = { dataSnapshot: snapshot, versions };
+  assert.equal(evaluateHistoryGuard({}).ok, true);
+  assert.equal(evaluateHistoryGuard({ historyRecord: record, rangeInfo: snapshot, versions }).code, 'ok');
+  assert.equal(evaluateHistoryGuard({ historyRecord: { ...record, dataSnapshot: null }, versions }).code, 'legacy');
+  assert.equal(evaluateHistoryGuard({
+    historyRecord: record, rangeInfo: snapshot, versions,
+    versionMismatch: { saved: { ...versions, engine: 'old' }, current: versions },
+  }).code, 'version');
+  assert.equal(evaluateHistoryGuard({
+    historyRecord: record, rangeInfo: snapshot, versions,
+    dataMismatch: { saved: snapshot, current: { ...snapshot, fingerprint: 'changed' } },
+  }).code, 'data');
+});
+
+test('factor history sanitizer removes unsafe nested structures and UI escapes dynamic text', () => {
+  const maliciousReason = '<img src=x onerror=alert(1)>';
+  const good = {
+    id: 'exp-good',
+    schemaVersion: 2,
+    at: Date.now(),
+    config: { profileId: 'es-1', symbol: 'ES', periodMin: 15, features: ['FOMO'], operators: ['ADD'], fee: 1.75 },
+    results: [{
+      id: 'factor-ret', name: '中文公式', tokens: ['RET'], expr: 'RET', features: ['RET'],
+      score: 1.2, screenScore: 1.1, passed: true, validPassed: true,
+      metrics: { full: { net: 1 }, test: null },
+    }],
+    pfRechecks: {
+      'factor-ret': {
+        exam: { status: 'failed', reason: maliciousReason, profit: 0, target: 3000, floor: 48000, rejected: 2 },
+        sum: { net: 1, maxDD: 2 },
+      },
+    },
+    frozen: {},
+    versions: factorVersions(),
+    dataSnapshot: { fingerprint: 'abc', bars: 10 },
+    stats: { evaluated: 5 },
+  };
+  const badConfig = { id: 'exp-bad', config: [] };
+  const cyclic = { id: 'exp-cycle', config: { profileId: 'es-2', symbol: 'ES', periodMin: 15 } };
+  cyclic.self = cyclic;
+  const weird = {
+    id: 'exp-weird',
+    config: { features: 'not-array', periodMin: '15', pf: 'yes', unknown: () => {} },
+    results: [
+      { id: 'bad-empty', tokens: [], expr: '<script>alert(1)</script>' },
+      { id: 'ok', tokens: ['RET'], name: '安全公式', metrics: { fn: () => {}, ok: 1 } },
+    ],
+    pfRechecks: {
+      x: { exam: { status: '<script>', reason: 42, daily: { '2024-01-01': 'evil', '2024-01-02': 10 } } },
+    },
+  };
+  const clean = sanitizeImportedHistory([good, badConfig, cyclic, weird, null, { id: '' }]);
+  assert.equal(clean.length, 3);
+  const keptGood = clean.find(item => item.id === 'exp-good');
+  assert.ok(keptGood);
+  assert.equal(keptGood.results[0].name, '中文公式');
+  assert.equal(keptGood.pfRechecks['factor-ret'].exam.reason, maliciousReason);
+  assert.ok(!escapeHtml(keptGood.pfRechecks['factor-ret'].exam.reason).includes('<img'));
+  const keptWeird = clean.find(item => item.id === 'exp-weird');
+  assert.deepEqual(keptWeird.config.features, []);
+  assert.equal(keptWeird.config.periodMin, 15);
+  assert.equal(keptWeird.config.pf, false);
+  assert.equal(keptWeird.results.length, 1);
+  assert.equal(keptWeird.results[0].id, 'ok');
+  assert.equal(keptWeird.results[0].metrics.ok, 1);
+  assert.equal(keptWeird.results[0].metrics.fn, undefined);
+  assert.equal(keptWeird.pfRechecks.x.exam.status, 'unknown');
+  assert.equal(keptWeird.pfRechecks.x.exam.reason, null);
+  assert.deepEqual(keptWeird.pfRechecks.x.exam.daily, { '2024-01-02': 10 });
+  assert.throws(() => sanitizeImportedHistory('not-array'), /无效/);
+});
+
+test('restore selections explicitly restore account, contract and stop template', () => {
+  const pf = restoreSelections({
+    pf: true, micro: true, capital: 50000, fee: 2.3, slippage: 0.25,
+    stopType: 'points', stopValue: 4, periodMin: 5, trainRatio: 0.7, validRatio: 0.15,
+    runMode: 'walkforward', wfTrainBars: 300, wfTestBars: 50, wfStepBars: 75, wfWarmupBars: 10,
+  });
+  assert.equal(pf.account, 'pf');
+  assert.equal(pf.contract, 'micro');
+  assert.equal(pf.stopType, 'points');
+  assert.equal(pf.stopValue, 4);
+  assert.equal(pf.runMode, 'walkforward');
+  assert.equal(pf.wfStepBars, 75);
+  assert.equal(pf.fee, 2.3);
+  const normal = restoreSelections({ pf: false, micro: false, fee: 1.75, stopType: 'none', stopValue: 2 });
+  assert.equal(normal.account, 'normal');
+  assert.equal(normal.contract, 'standard');
+  assert.equal(normal.stopType, 'none');
+  const legacy = restoreSelections({});
+  assert.equal(legacy.account, 'normal');
+  assert.equal(legacy.contract, 'standard');
+  assert.equal(legacy.stopType, 'none');
 });
 
 test('factor lab page, routes and whitelist are wired', () => {
@@ -452,6 +671,8 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /真实滚动验证/);
   assert.match(dashboardHtml, /精确 PF 复核/);
   assert.match(dashboardHtml, /行情快照指纹/);
+  assert.match(dashboardHtml, /无合格候选的窗口记为跳过/);
+  assert.match(dashboardHtml, /旧实验不能继续冻结或精确复核/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);
@@ -469,8 +690,22 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(ui, /fetched\.truncated/);
   assert.match(ui, /compileBacktest/);
   assert.match(ui, /pf: true/);
+  assert.match(ui, /escapeHtml\(String\(value/);
+  assert.match(ui, /experimentWarmupForConfig\(config\)/);
+  assert.match(ui, /summarizePfExact/);
+  assert.match(ui, /assertExperimentVersionReady/);
+  assert.match(ui, /restoreSelections/);
   assert.match(read('app/src/factorStore.js'), /kvTransaction/);
+  assert.match(read('app/src/factorStore.js'), /factorHistorySchema/);
+  assert.match(read('app/src/transfer.js'), /sanitizeFactorHistory/);
   assert.match(read('app/src/factorVersion.js'), /fingerprintBars/);
+  assert.match(read('app/src/factorVersion.js'), /versionsCompatible/);
+  assert.match(read('app/src/factorWalkForward.js'), /status: 'no_candidate'/);
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorPf.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorRestore.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistorySchema.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistoryGuard.js')));
+  assert.match(read('app/src/factorLabUi.js'), /evaluateHistoryGuard/);
   assert.match(read('app/src/factorWorker.js'), /runWalkForward/);
   assert.match(read('app/src/transfer.js'), /factor:history/);
   assert.match(read('tools/serve.py'), /\["app", "factor\.html"\]/);

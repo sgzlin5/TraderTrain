@@ -8,12 +8,15 @@ import { BT_MAX_BARS, fetchStrategyRange, periodTimeframe } from './backtest.js'
 import { FEATURES, OPERATORS, DEFAULT_FEATURES, validateTokens } from './factorVocab.js';
 import { computeFeatureMatrix } from './factorFeatures.js';
 import { executeTokens } from './factorVm.js';
-import { analyzeFactor, splitStartForConfig } from './factorScore.js';
+import { analyzeFactor, experimentWarmupForConfig, splitStartForConfig } from './factorScore.js';
 import { buildPineSource } from './factorPine.js';
 import { loadFactorHistory, saveFactorExperiment, updateFactorExperiment, deleteFactorExperiment } from './factorStore.js';
 import { drawCurve } from './pineStrategy.js';
-import { buildDataSnapshot, factorVersions, sameDataSnapshot, downsampleCurve } from './factorVersion.js';
+import { buildDataSnapshot, factorVersions, versionsCompatible, sameDataSnapshot, downsampleCurve } from './factorVersion.js';
 import { marketDataSnapshot } from './btArchive.js';
+import { summarizePfExact } from './factorPf.js';
+import { restoreSelections } from './factorRestore.js';
+import { evaluateHistoryGuard } from './factorHistoryGuard.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'], ['240', '4h'], ['1440', '1D'],
@@ -418,9 +421,14 @@ export function mountFactorLab(root) {
       return;
     }
     const s = wf.summary || {};
-    summary.textContent = `滚动验证 ${s.completedWindows ?? 0}/${s.windows ?? wf.windows.length} 窗口 · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}`;
+    summary.textContent = `滚动验证 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? wf.windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}`;
     const rows = wf.windows.map((win, index) => {
       const m = win.metrics || {};
+      const statusText = win.status === 'no_candidate'
+        ? '无合格候选（跳过）'
+        : (win.status === 'error'
+          ? `评估失败：${win.error || '未知错误'}`
+          : (win.metrics ? ((Number(win.metrics.trades) || 0) === 0 ? '已测试（空仓）' : '已冻结并测试') : (win.error || '无候选')));
       return `<tr>
         <td class="num muted">#${index + 1}</td>
         <td>${escapeHtml(fmtTs(win.trainFromTs || 0).slice(0, 16))} – ${escapeHtml(fmtTs(win.testToTs || 0).slice(0, 10))}</td>
@@ -428,7 +436,7 @@ export function mountFactorLab(root) {
         <td class="num ${metricClass(m.netPct)}">${m.trades != null ? signed(m.netPct, 2, '%') : '—'}</td>
         <td class="num">${m.maxDDPct != null ? `${(Number(m.maxDDPct) * 100).toFixed(1)}%` : '—'}</td>
         <td class="num">${m.trades != null ? Number(m.trades) : '—'}</td>
-        <td>${escapeHtml(win.error || (win.frozen ? '已冻结并测试' : '无候选'))}</td>
+        <td>${escapeHtml(statusText)}</td>
       </tr>`;
     }).join('');
     box.innerHTML = `<div class="factor-metrics" style="margin-bottom:12px">
@@ -436,6 +444,9 @@ export function mountFactorLab(root) {
       ${metricCell('期末权益', `$${Number(s.finalEquity || 0).toFixed(2)}`)}
       ${metricCell('最大回撤', `${(Number(s.maxDDPct || 0) * 100).toFixed(1)}%`)}
       ${metricCell('样本外交易', String(Number(s.trades || 0)))}
+      ${metricCell('合格/总窗口', `${Number(s.qualifiedWindows ?? s.completedWindows ?? 0)}/${Number(s.windows ?? wf.windows.length)}`)}
+      ${metricCell('跳过窗口', `${Number(s.skippedWindows || 0)}（无候选 ${Number(s.noCandidateWindows || 0)} / 失败 ${Number(s.errorWindows || 0)}）`)}
+      ${metricCell('空仓窗口', String(Number(s.emptyWindows || 0)))}
       ${metricCell('盈利窗口', `${Number(s.positiveWindows || 0)}/${Number(s.completedWindows || 0)}`)}
       ${metricCell('窗口均值', signed(s.avgWindowNetPct, 2, '%'), true)}
       ${metricCell('最差窗口', signed(s.minWindowNetPct, 2, '%'), true)}
@@ -593,7 +604,10 @@ export function mountFactorLab(root) {
     if (Array.isArray(analysis?.preview)) return analysis.preview;
     const rows = [];
     if (analysis?.values && analysis?.signals && Array.isArray(bars) && bars.length) {
-      for (let i = Math.max(0, bars.length - 20); i < bars.length; i++) {
+      const signalLength = Math.min(analysis.signals.length, bars.length, analysis.values.length);
+      const metricEnd = Number.isFinite(Number(analysis.metrics?.endIndex)) ? Number(analysis.metrics.endIndex) + 1 : signalLength;
+      const end = Math.min(signalLength, metricEnd);
+      for (let i = Math.max(0, end - 20); i < end; i++) {
         rows.push({
           time: bars[i].timestamp,
           value: Number(analysis.values[i]) || 0,
@@ -661,6 +675,11 @@ export function mountFactorLab(root) {
     return matrix;
   }
 
+  function assertExperimentVersionReady(run) {
+    const guard = evaluateHistoryGuard(run, factorVersions());
+    if (!guard.ok) throw new Error(guard.message);
+  }
+
   async function detailFor(candidate) {
     const run = state.run;
     if (!run) return null;
@@ -670,6 +689,7 @@ export function mountFactorLab(root) {
     const cacheKey = candidate.id;
     if (state.detailCache.has(cacheKey)) return state.detailCache.get(cacheKey);
     await ensureRunBars(run);
+    assertExperimentVersionReady(run);
     const check = validateTokens(candidate.tokens);
     if (!check.ok) throw new Error(check.error);
     const matrix = await getFeatureMatrix(run, candidate.features);
@@ -678,14 +698,15 @@ export function mountFactorLab(root) {
       ...detailOptions(run.config, check.warmup, { evaluateTest: false }),
       includeDetails: true,
     });
-    const detail = analysis.ok ? { ...analysis, values, warmup: check.warmup } : analysis;
+    const visibleEnd = analysis.ok ? analysis.metrics.endIndex : values.length - 1;
+    const detail = analysis.ok ? { ...analysis, values: values.slice(0, visibleEnd + 1), warmup: check.warmup } : analysis;
     cacheSet(state.detailCache, cacheKey, detail, 8);
     return detail;
   }
 
   function metricCell(label, value, arrow = false) {
     const cls = arrow ? metricClass(value) : '';
-    return `<div class="factor-metric"><span>${escapeHtml(label)}</span><b class="${cls}">${value}</b></div>`;
+    return `<div class="factor-metric"><span>${escapeHtml(label)}</span><b class="${cls}">${escapeHtml(String(value ?? ''))}</b></div>`;
   }
 
   function pfResultLabel(result) {
@@ -708,11 +729,14 @@ export function mountFactorLab(root) {
         ${metricCell('目标', exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
         ${metricCell('动态底线', exam.floor != null ? `$${Number(exam.floor).toFixed(2)}` : '—')}
         ${metricCell('拒绝订单', String(Number(exam.rejected || 0)))}
+        ${metricCell('交易天数', String(Number(exam.tradingDays || 0)))}
         ${metricCell('精确成交', `${Number(result.closed || 0)} 平 / ${Number(result.open || 0)} 持仓`)}
         ${metricCell('精确净盈亏', sum.net != null ? signed(sum.net) : '—', true)}
         ${metricCell('精确最大回撤', sum.maxDD != null ? `$${Number(sum.maxDD).toFixed(2)}` : '—')}
+        ${metricCell('一致性目标', exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
+        ${metricCell('最大单日盈利', exam.maxDailyProfit != null ? `$${Number(exam.maxDailyProfit).toFixed(2)}` : '—')}
       </div>
-      <p class="factor-status">账户 ${escapeHtml(result.contractSymbol || '')} · 初始资金 $${Number(sum.initialCapital || PF_START_EQUITY).toFixed(0)} · 止损模板 ${escapeHtml(runStopText())} · 精确复核只执行真实 PF 规则，不替代上方快速评分。</p>
+      <p class="factor-status">账户 ${escapeHtml(result.contractSymbol || '')} · 初始资金 $${Number(sum.initialCapital || PF_START_EQUITY).toFixed(0)} · 止损模板 ${escapeHtml(runStopText())} · 执行区间 ${escapeHtml(fmtTs(exam.execution?.from ?? result.range?.from ?? 0).slice(0, 16))} – ${escapeHtml(fmtTs(exam.execution?.to ?? result.range?.to ?? 0).slice(0, 16))} · 终止 ${escapeHtml(exam.reason || exam.execution?.endReason || '—')} · 精确复核只执行真实 PF 规则，不替代上方快速评分。</p>
     </div>`;
   }
 
@@ -768,7 +792,14 @@ export function mountFactorLab(root) {
       : `区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))}`;
     const mismatch = run?.dataMismatch;
     const mismatchHtml = mismatch
-      ? `<p class="factor-status error">当前行情与实验保存快照不一致（保存 ${escapeHtml(String(mismatch.saved?.fingerprint || '—'))} / 当前 ${escapeHtml(String(mismatch.current?.fingerprint || '—'))}）；详情基于当前行情重算，已保存的排行榜仍保留。</p>`
+      ? `<p class="factor-status error">当前行情与实验保存快照不一致（保存 ${escapeHtml(String(mismatch.saved?.fingerprint || '—'))} / 当前 ${escapeHtml(String(mismatch.current?.fingerprint || '—'))}）；不能继续冻结或复核，请恢复配置后重新运行新实验。</p>`
+      : '';
+    const versionMismatch = run?.versionMismatch;
+    const versionHtml = versionMismatch
+      ? `<p class="factor-status error">实验保存的引擎/公式版本与当前版本不一致（保存 ${escapeHtml(String(versionMismatch.saved?.engine || '—'))} / 当前 ${escapeHtml(String(versionMismatch.current?.engine || '—'))}）；旧记录不可继续冻结或复核，请重新运行新实验。</p>`
+      : '';
+    const legacyHtml = run?.legacyRecord
+      ? '<p class="factor-status error">该历史实验缺少完整的行情/引擎版本快照，只能查看已保存结果，不能继续冻结或复核；请恢复配置后重新运行新实验。</p>'
       : '';
     const savedHtml = analysis?.saved ? '<p class="factor-status">正在显示实验保存时的冻结快照。</p>' : '';
     const openHtml = openPos
@@ -794,6 +825,8 @@ export function mountFactorLab(root) {
         <p class="factor-status" id="factorDetailStatus"></p>
         ${savedHtml}
         ${mismatchHtml}
+        ${versionHtml}
+        ${legacyHtml}
       </div>
       <div class="factor-detail-block">
         <h3>评分概览（训练 / 验证 / 独立测试）</h3>
@@ -847,6 +880,7 @@ export function mountFactorLab(root) {
     try {
       if (statusEl()) statusEl().textContent = '正在冻结公式并评估独立测试集…';
       await ensureRunBars(run);
+      assertExperimentVersionReady(run);
       const check = validateTokens(candidate.tokens);
       if (!check.ok) throw new Error(check.error);
       const matrix = await getFeatureMatrix(run, candidate.features);
@@ -896,6 +930,7 @@ export function mountFactorLab(root) {
       }
       if (statusEl()) statusEl().textContent = '正在按真实 PF 规则执行精确复核…';
       const bars = await ensureRunBars(run);
+      assertExperimentVersionReady(run);
       const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
       if (!profile) throw new Error('找不到该实验使用的行情档案');
       const check = validateTokens(candidate.tokens);
@@ -908,7 +943,7 @@ export function mountFactorLab(root) {
         fee: config.fee,
         slippage: config.slippage,
         pointValue,
-        warmup: check.warmup,
+        warmup: experimentWarmupForConfig(config),
         lookback: config.lookback ?? 60,
         threshold: config.threshold ?? 0.5,
         stopType: config.stopType,
@@ -934,31 +969,23 @@ export function mountFactorLab(root) {
         tick: false,
       });
       if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
-      const exam = result.exam || null;
-      const sum = result.sum || null;
-      const strategy = result.strategy || null;
-      const closed = (strategy?.closed || []).length;
-      const open = (strategy?.open || []).length;
+      const pfSummary = summarizePfExact({
+        bars,
+        strategy: result.strategy || null,
+        exam: result.exam || null,
+        src,
+        symbol: config.symbol,
+        contractSymbol,
+        spanMs: Math.max(60_000, Number(config.periodMin) * 60_000),
+      });
       const summary = {
         at: Date.now(),
-        contractSymbol,
-        exam: exam ? {
-          status: exam.status, reason: exam.reason || null, profit: exam.profit ?? null,
-          target: exam.target ?? null, floor: exam.floor ?? null, rejected: exam.rejected ?? 0,
-          day: exam.day ?? null, execution: exam.execution ?? null,
-        } : null,
-        sum: sum ? {
-          net: sum.net ?? null, trades: sum.trades ?? null, openTrades: sum.openTrades ?? null,
-          maxDD: sum.maxDD ?? null, maxDDPct: sum.maxDDPct ?? null, winRate: sum.winRate ?? null,
-          pf: sum.pf ?? null, fees: sum.fees ?? null, bars: sum.bars ?? null,
-          initialCapital: sum.initialCapital ?? null, equity: sum.equity ?? null,
-        } : null,
-        closed,
-        open,
-        trades: closed + open,
-        range: result.range ? {
-          from: result.range.from, to: result.range.to, total: result.range.total, truncated: result.range.truncated,
-        } : null,
+        ...pfSummary,
+        range: {
+          ...pfSummary.range,
+          requestedFrom: config.startTs ?? null,
+          requestedTo: config.endTs ?? null,
+        },
       };
       run.pfRechecks = { ...(run.pfRechecks || {}), [candidate.id]: summary };
       candidate.pfRecheck = summary;
@@ -1040,7 +1067,7 @@ export function mountFactorLab(root) {
         fee: config.fee,
         slippage: config.slippage,
         pointValue,
-        warmup: check.warmup,
+        warmup: experimentWarmupForConfig(config),
         lookback: config.lookback ?? 60,
         threshold: config.threshold ?? 0.5,
         stopType: config.stopType,
@@ -1075,7 +1102,7 @@ export function mountFactorLab(root) {
         fee: config.fee,
         slippage: config.slippage,
         pointValue,
-        warmup: check.ok ? check.warmup : 0,
+        warmup: experimentWarmupForConfig(config),
         lookback: config.lookback ?? 60,
         threshold: config.threshold ?? 0.5,
         stopType: config.stopType,
@@ -1171,6 +1198,7 @@ export function mountFactorLab(root) {
     state.compareIds = [];
     state.detailCache.clear();
     state.featureCache.clear();
+    const currentVersions = factorVersions();
     state.run = {
       id: record.id,
       config,
@@ -1180,11 +1208,15 @@ export function mountFactorLab(root) {
       stats: record.stats || null,
       walkForward: record.walkForward || null,
       rangeInfo: record.dataSnapshot || null,
-      versions: record.versions || factorVersions(),
+      versions: record.versions || currentVersions,
       historyRecord: record,
       historyRecordId: record.id,
       pfRechecks: record.pfRechecks || {},
       dataMismatch: null,
+      versionMismatch: record.versions && !versionsCompatible(record.versions, currentVersions)
+        ? { saved: record.versions, current: currentVersions }
+        : null,
+      legacyRecord: !record.versions || !record.dataSnapshot,
     };
     for (const [id, snapshot] of Object.entries(record.frozen || {})) {
       if (snapshot && typeof snapshot === 'object') state.frozen.set(id, { snapshot });
@@ -1201,6 +1233,7 @@ export function mountFactorLab(root) {
 
   function restoreConfig(config) {
     if (!config || typeof config !== 'object') return;
+    const sel = restoreSelections(config);
     if (state.profiles.some(item => item.id === config.profileId)) $('factorProfile').value = config.profileId;
     if ([...$('factorPeriod').options].some(o => o.value === String(config.periodMin))) $('factorPeriod').value = String(config.periodMin);
     if (Number.isFinite(config.startTs) && Number.isFinite(config.endTs)) {
@@ -1208,16 +1241,20 @@ export function mountFactorLab(root) {
       $('factorFrom').value = fmtLocalInput(config.startTs);
       $('factorTo').value = fmtLocalInput(config.endTs);
     }
-    if (config.pf) $('factorAccount').value = 'pf';
+    $('factorAccount').value = sel.account;
+    $('factorContract').value = sel.contract;
     if (config.capital != null) {
-      if (config.pf) normalCapital = String(config.capital === PF_START_EQUITY ? normalCapital : config.capital);
-      else { $('factorCapital').value = String(config.capital); normalCapital = String(config.capital); }
+      if (sel.pf) normalCapital = String(sel.capital === PF_START_EQUITY ? normalCapital : (sel.capital ?? PF_START_EQUITY));
+      else {
+        const capital = sel.capital ?? (Number.isFinite(Number(config.capital)) && Number(config.capital) > 0 ? Number(config.capital) : 100000);
+        $('factorCapital').value = String(capital);
+        normalCapital = String(capital);
+      }
     }
-    if (config.micro) $('factorContract').value = 'micro';
-    if (config.fee != null) { $('factorFee').value = String(config.fee); $('factorFee').dataset.edited = '1'; }
-    if (config.slippage != null) $('factorSlippage').value = String(config.slippage);
-    if (config.stopType && ['atr', 'points', 'none'].includes(config.stopType)) $('factorStopType').value = config.stopType;
-    if (config.stopValue != null) $('factorStopValue').value = String(config.stopValue);
+    if (sel.fee != null) { $('factorFee').value = String(sel.fee); $('factorFee').dataset.edited = '1'; }
+    if (sel.slippage != null) $('factorSlippage').value = String(sel.slippage);
+    $('factorStopType').value = sel.stopType;
+    $('factorStopValue').value = String(sel.stopValue);
     if (Array.isArray(config.features)) {
       root.querySelectorAll('#factorFeatures input[data-feature]').forEach(input => {
         input.checked = config.features.includes(input.dataset.feature);
@@ -1235,19 +1272,19 @@ export function mountFactorLab(root) {
     if (config.maxLen != null && [...$('factorMaxLen').options].some(o => o.value === String(config.maxLen))) $('factorMaxLen').value = String(config.maxLen);
     if (config.seed != null) $('factorSeed').value = String(config.seed);
     if (config.minTrades != null) $('factorMinTrades').value = String(config.minTrades);
-    if (config.trainRatio != null) {
+    if (sel.trainRatio != null) {
       const options = [...$('factorTrainRatio').options];
-      const exact = config.validRatio != null
-        ? options.find(o => Math.abs(Number(o.value) - Number(config.trainRatio)) < 1e-6 && Math.abs(Number(o.dataset.valid) - Number(config.validRatio)) < 1e-6)
+      const exact = sel.validRatio != null
+        ? options.find(o => Math.abs(Number(o.value) - sel.trainRatio) < 1e-6 && Math.abs(Number(o.dataset.valid) - sel.validRatio) < 1e-6)
         : null;
-      const match = exact || options.find(o => Math.abs(Number(o.value) - Number(config.trainRatio)) < 1e-6);
+      const match = exact || options.find(o => Math.abs(Number(o.value) - sel.trainRatio) < 1e-6);
       if (match) $('factorTrainRatio').value = match.value;
     }
-    if (config.runMode) $('factorRunMode').value = config.runMode === 'walkforward' ? 'walkforward' : 'single';
-    if (config.wfTrainBars != null) $('factorWfTrain').value = String(config.wfTrainBars);
-    if (config.wfTestBars != null) $('factorWfTest').value = String(config.wfTestBars);
-    if (config.wfStepBars != null) $('factorWfStep').value = String(config.wfStepBars);
-    if (config.wfWarmupBars != null) $('factorWfWarmup').value = String(config.wfWarmupBars);
+    $('factorRunMode').value = sel.runMode;
+    $('factorWfTrain').value = String(sel.wfTrainBars);
+    $('factorWfTest').value = String(sel.wfTestBars);
+    $('factorWfStep').value = String(sel.wfStepBars);
+    $('factorWfWarmup').value = String(sel.wfWarmupBars);
     syncRunMode();
     syncAccount();
     syncProfile();

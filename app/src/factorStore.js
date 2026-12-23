@@ -2,16 +2,17 @@
 // 所有读改写都在同一个 IndexedDB 事务里完成，避免多标签页并发保存/删除互相覆盖。
 import { kvGet, kvTransaction } from './db.js';
 import { FACTOR_STORE_SCHEMA_VERSION } from './factorVersion.js';
+import { sanitizeFactorHistory as sanitizeHistory } from './factorHistorySchema.js';
 
 export const FACTOR_HISTORY_KEY = 'factor:history';
 const MAX_HISTORY = 30;
 
 export function sanitizeFactorHistory(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(item => item && typeof item === 'object' && !Array.isArray(item))
-    .filter(item => typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 128)
-    .slice(0, MAX_HISTORY);
+  try {
+    return sanitizeHistory(raw).slice(0, MAX_HISTORY);
+  } catch {
+    return [];
+  }
 }
 
 export async function loadFactorHistory() {

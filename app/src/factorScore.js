@@ -23,11 +23,16 @@ function contractFor(symbol, micro) {
   }
 }
 
+/** 实验级共同预热期：由本次启用特征集合决定，所有候选公式与 Pine 导出共用。 */
+export function experimentWarmupForConfig(config = {}) {
+  const features = Array.isArray(config.features) && config.features.length ? config.features : ['FOMO', 'DEV'];
+  return featureWarmup(features);
+}
+
 /** 实验级固定切分起点：只由启用特征集合与 lookback 决定，与单个公式的 warmup 无关。 */
 export function splitStartForConfig(config = {}) {
   const lookback = Math.max(5, Number(config.lookback) || 60);
-  const features = Array.isArray(config.features) ? config.features : [];
-  return Math.max(1, featureWarmup(features.length ? features : ['FOMO', 'DEV']) + lookback);
+  return Math.max(1, experimentWarmupForConfig(config) + lookback);
 }
 
 export function roundToTick(value, tickSize) {
@@ -38,8 +43,12 @@ export function roundToTick(value, tickSize) {
 }
 
 /** 因子值 -> 目标仓位（-1 / 0 / 1），用滚动 lookback 的 z-score 阈值。 */
-export function buildSignals(values, { lookback = 60, threshold = 0.5 } = {}) {
-  const n = values?.length || 0;
+export function buildSignals(values, { lookback = 60, threshold = 0.5, length = null } = {}) {
+  const total = values?.length || 0;
+  const limit = length != null && Number.isFinite(Number(length))
+    ? Math.max(0, Math.min(total, Math.floor(Number(length))))
+    : total;
+  const n = limit;
   const signals = new Int8Array(n);
   if (!n) return signals;
   const period = Math.max(5, Math.floor(Number(lookback) || 60));
@@ -238,10 +247,13 @@ export function analyzeFactor(bars, values, options = {}) {
   const processEnd = flat ? loopEnd : (includeTest ? loopEnd : Math.min(loopEnd, splits.validEnd));
   if (processEnd < loopStart) return { ok: false, error: '训练区间不足，无法评估' };
 
-  const signals = buildSignals(values, { lookback, threshold: options.threshold ?? 0.5 });
-  const equity = new Float64Array(n);
+  // 未冻结（evaluateTest:false）时，可见信号/持仓/权益严格截止到 processEnd，
+  // 不读取也不返回测试段数据；冻结后才扩展到完整评估区间。
+  const visibleLength = processEnd + 1;
+  const signals = buildSignals(values, { lookback, threshold: options.threshold ?? 0.5, length: visibleLength });
+  const equity = new Float64Array(visibleLength);
   equity.fill(capital);
-  const positions = new Int8Array(n);
+  const positions = new Int8Array(visibleLength);
   const trades = [];
   let realizedClosed = 0;
   let totalFees = 0;
@@ -354,6 +366,7 @@ export function analyzeFactor(bars, values, options = {}) {
         curve: downsample(equity),
         signals, positions, trades, equity,
         openPosition,
+        visibleEndIndex: processEnd,
       };
     }
     return result;
@@ -429,6 +442,7 @@ export function analyzeFactor(bars, values, options = {}) {
       trades,
       equity,
       openPosition,
+      visibleEndIndex: processEnd,
     };
   }
   return result;

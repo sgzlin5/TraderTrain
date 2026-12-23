@@ -10,6 +10,7 @@ import {
 import { decodeBars, encodeBars, liveDays, readLiveRange } from './liveStore.js';
 import { normalizeTemplateStore } from './drawStyles.js';
 import { BT_DETAIL_PREFIX, validateArchiveDetail, validateArchiveIndex } from './btArchive.js';
+import { sanitizeFactorHistory } from './factorHistorySchema.js';
 
 const MAGIC = 'TTDATA1\n';
 const CFG_APP = 'TraderTrain';
@@ -53,16 +54,8 @@ function validateConfigValue(key, value) {
     return value;
   }
   if (key === 'factor:history') {
-    if (!Array.isArray(value) || value.length > 30) throw new Error('配置文件中的因子实验历史无效');
-    for (const item of value) {
-      if (!item || typeof item !== 'object' || Array.isArray(item) ||
-          typeof item.id !== 'string' || !item.id || item.id.length > 128 ||
-          (item.config != null && (typeof item.config !== 'object' || Array.isArray(item.config))) ||
-          (item.results != null && !Array.isArray(item.results))) {
-        throw new Error('配置文件中的因子实验历史结构无效');
-      }
-    }
-    return value;
+    if (!Array.isArray(value)) throw new Error('配置文件中的因子实验历史无效');
+    return sanitizeFactorHistory(value);
   }
   if (key === 'bt:runs') {
     validateArchiveIndex(value);
