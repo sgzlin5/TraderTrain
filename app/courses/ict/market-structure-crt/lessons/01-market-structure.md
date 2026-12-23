@@ -17,8 +17,6 @@
 7. [Break of Structure VS Change of Character – BOS vs CHOCH](https://innercircletrader.net/tutorials/break-of-structure-vs-change-of-character/)
 8. [Inducement After Break of Structure (BOS)](https://innercircletrader.net/tutorials/inducement-after-break-of-structure/)
 
-![市场结构专题列表](courses/ict/market-structure-crt/assets/01-market-structure-playlist.jpg)
-
 ## 什么是市场结构
 
 市场结构就是价格真实走出的行为：摆动高点、摆动低点、结构突破和诱导之间的关系。它回答两个问题：

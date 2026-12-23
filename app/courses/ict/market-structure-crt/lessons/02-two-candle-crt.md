@@ -11,8 +11,6 @@ Candle Range Theory（CRT）是一个围绕“区间—流动性—交付”展�
 - **第一根 K 线**：建立区间。
 - **第二根 K 线**：先从区间一侧取走流动性，然后向对手方的流动性吸引点（Draw on Liquidity）激进扩张。
 
-![Two Candle CRT 封面](courses/ict/market-structure-crt/assets/02-two-candle-crt.jpg)
-
 ## 什么是 Two Candle CRT
 
 Two Candle CRT 是 Candle Range Theory 的一种变体，完整的价格交付过程只跨越两根 K 线：

@@ -8,8 +8,6 @@ Candle Range Theory（CRT）把高周期的**一根 K 线**映射成低周期上
 
 需要先说明：CRT 并不是 ICT 原创的概念，而是从 ICT 的**流动性扫荡（Liquidity Sweep）**、**Power of 3**以及**交易时段高低点流动性**等概念中衍生出来的模型。
 
-![Candle Range Theory 封面](courses/ict/market-structure-crt/assets/03-crt-cover.jpg)
-
 ## 什么是 Candle Range
 
 在理解 Candle Range Theory 之前，先要理解 K 线：
