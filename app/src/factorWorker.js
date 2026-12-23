@@ -37,6 +37,7 @@ async function ensureLongData(msg) {
     startTs: Number(range.startTs),
     endTs: Number(range.endTs),
     maxBars: BT_LONG_MAX_BARS,
+    shouldCancel: () => msg.id != null && cancelled.has(msg.id),
     onProgress: progress => {
       try {
         self.postMessage({ type: 'progress', id: progressId, requestId: msg.requestId, phase: 'fetch', ...progress });
@@ -143,7 +144,8 @@ self.onmessage = async (event) => {
   try {
     await runSearchMessage(msg);
   } catch (error) {
-    self.postMessage({ type: 'error', id, error: String(error?.message || error).slice(0, 500) });
+    if (cancelled.has(id)) self.postMessage({ type: 'cancelled', id });
+    else self.postMessage({ type: 'error', id, error: String(error?.message || error).slice(0, 500) });
   } finally {
     cancelled.delete(id);
   }

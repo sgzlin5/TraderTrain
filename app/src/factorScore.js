@@ -6,7 +6,7 @@
 //   · 期末不强制平仓，分别输出已实现、浮动与最终权益。
 import { pfContractFor } from './propFirm.js';
 import { FACTOR_ENGINE_VERSION } from './factorVersion.js';
-import { featureWarmup } from './factorVocab.js';
+import { maxExpressionWarmup } from './factorVocab.js';
 import { createBarAccess } from './factorBars.js';
 
 const EPS = 1e-12;
@@ -24,10 +24,13 @@ function contractFor(symbol, micro) {
   }
 }
 
-/** 实验级共同预热期：由本次启用特征集合决定，所有候选公式与 Pine 导出共用。 */
+/** 实验级共同预热期：由启用特征、允许算子和最大公式长度共同决定，所有候选与 Pine 导出共用。 */
 export function experimentWarmupForConfig(config = {}) {
-  const features = Array.isArray(config.features) && config.features.length ? config.features : ['FOMO', 'DEV'];
-  return featureWarmup(features);
+  return maxExpressionWarmup({
+    features: config.features,
+    operators: config.operators,
+    maxLen: config.maxLen,
+  });
 }
 
 /** 实验级固定切分起点：只由启用特征集合与 lookback 决定，与单个公式的 warmup 无关。 */
@@ -233,7 +236,7 @@ export function analyzeFactor(bars, values, options = {}) {
   const includeTest = options.evaluateTest !== false && options.flat !== true;
   const startIndex = Math.max(1, warmup + lookback);
   const splitStart = options.splitStartIndex != null && Number.isFinite(Number(options.splitStartIndex))
-    ? Math.max(startIndex, Math.floor(Number(options.splitStartIndex)))
+    ? Math.max(1, Math.floor(Number(options.splitStartIndex)))
     : startIndex;
   const loopEnd = Math.min(n - 1, Number.isFinite(Number(options.loopEnd)) ? Math.max(0, Math.floor(Number(options.loopEnd))) : n - 1);
   let loopStart = Math.max(startIndex, Number.isFinite(Number(options.loopStart)) ? Math.max(0, Math.floor(Number(options.loopStart))) : splitStart);
@@ -242,7 +245,7 @@ export function analyzeFactor(bars, values, options = {}) {
 
   const splits = flat ? null : computeSplits({
     length: n,
-    startIndex: Math.max(loopStart, options.segments ? loopStart : splitStart),
+    startIndex: options.segments ? loopStart : splitStart,
     endIndex: loopEnd,
     trainRatio: ratio,
     validRatio,

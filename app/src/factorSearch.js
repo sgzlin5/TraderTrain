@@ -192,7 +192,7 @@ function better(a, b) {
  * 运行搜索。返回候选数组；yieldControl 用于 Worker 在批次间让出事件循环以接收取消消息。
  */
 export async function runFactorSearch({ featureMatrix, bars, config = {}, onProgress, isCancelled, yieldControl } = {}) {
-  if (!featureMatrix?.series || !Array.isArray(bars) || !bars.length) throw new Error('缺少行情或特征数据');
+  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error('缺少行情或特征数据');
   const features = Array.isArray(config.features) && config.features.length ? config.features : FEATURE_TOKENS;
   const operators = Array.isArray(config.operators) && config.operators.length ? config.operators : OPERATOR_TOKENS;
   const maxLen = Math.max(2, Math.min(MAX_FORMULA_LEN, Math.floor(Number(config.maxLen) || MAX_FORMULA_LEN)));
@@ -218,9 +218,10 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
     maxLen,
     splitStartIndex: Number.isFinite(Number(config.splitStartIndex))
       ? Number(config.splitStartIndex)
-      : (Number.isFinite(Number(featureMatrix?.warmup))
-        ? Math.max(1, Number(featureMatrix.warmup) + Math.max(5, Number(config.lookback) || 60))
-        : splitStartForConfig(config)),
+      : splitStartForConfig({
+        ...config,
+        features: Array.isArray(config.features) && config.features.length ? config.features : featureMatrix.names,
+      }),
     loopStart: config.loopStart,
     loopEnd: config.loopEnd,
     segments: config.segments || null,

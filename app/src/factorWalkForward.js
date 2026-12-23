@@ -2,10 +2,10 @@
 // 输出拼接后的样本外权益与交易；窗口边界默认按最后一根收盘平仓，避免跨窗口持仓归属不清。
 import { runFactorSearch } from './factorSearch.js';
 import { executeTokens } from './factorVm.js';
-import { analyzeFactor } from './factorScore.js';
+import { analyzeFactor, experimentWarmupForConfig } from './factorScore.js';
 import { validateTokens } from './factorVocab.js';
 import { downsampleCurve } from './factorVersion.js';
-import { createBarAccess } from './factorBars.js';
+import { createBarAccess, sliceBars, sliceFeatureMatrix } from './factorBars.js';
 
 function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
@@ -71,13 +71,16 @@ export async function runWalkForward({
   };
   const n = barAccess.length;
   const lookback = Math.max(5, Number(config.lookback) || 60);
-  const minWarmup = Math.max(1, (Number(featureMatrix.warmup) || 0) + lookback + 1);
+  const experimentWarmup = Math.max(experimentWarmupForConfig(config), Number(featureMatrix.warmup) || 0);
+  const minWarmup = Math.max(1, experimentWarmup + lookback + 1);
   const warmupStart = Math.max(minWarmup, Number(config.wfWarmupBars) || minWarmup);
   const trainBars = Math.max(20, Math.floor(Number(config.wfTrainBars) || 300));
   const testBars = Math.max(5, Math.floor(Number(config.wfTestBars) || 100));
   const stepBars = Math.max(1, Math.floor(Number(config.wfStepBars) || testBars));
   const testRatio = clamp(Number.isFinite(Number(config.validRatio)) ? Number(config.validRatio) : 0.2, 0.05, 0.45);
   const trainRatio = clamp(Number.isFinite(Number(config.trainRatio)) ? Number(config.trainRatio) : 0.6, 0.35, 0.9);
+  const slicePrefix = experimentWarmup + lookback;
+  const runStarted = performance.now();
   const windows = buildWalkForwardWindows({ length: n, warmupStart, trainBars, testBars, stepBars });
   if (!windows.length) {
     const need = warmupStart + trainBars + testBars;
@@ -96,17 +99,23 @@ export async function runWalkForward({
 
   for (let wi = 0; wi < windows.length; wi++) {
     if (isCancelled?.()) { cancelled = true; break; }
+    const windowStarted = performance.now();
     const win = windows[wi];
     const trainLen = Math.max(1, Math.min(trainBars - 1, Math.floor(trainBars * (1 - internalValid))));
     const validStart = win.trainStart + trainLen;
     const validEnd = win.trainEnd;
+    // 只截取当前训练窗口及必要的 lookback + 算子历史前缀，避免每个候选重复扫描完整历史。
+    const searchSliceStart = Math.max(0, win.trainStart - slicePrefix);
+    const searchShift = searchSliceStart;
+    const windowBars = sliceBars(bars, searchSliceStart, win.trainEnd + 1);
+    const windowMatrix = sliceFeatureMatrix(featureMatrix, searchSliceStart, win.trainEnd + 1);
     const segments = {
-      trainStart: win.trainStart,
-      trainEnd: validStart - 1,
-      validStart,
-      validEnd,
-      testStart: win.testStart,
-      testEnd: win.testEnd,
+      trainStart: win.trainStart - searchShift,
+      trainEnd: validStart - 1 - searchShift,
+      validStart: validStart - searchShift,
+      validEnd: validEnd - searchShift,
+      testStart: win.testStart - searchShift,
+      testEnd: win.testEnd - searchShift,
     };
     onProgress?.({
       phase: 'walkforward', window: wi + 1, windowCount: windows.length,
@@ -114,12 +123,13 @@ export async function runWalkForward({
       stage: 'search',
     });
     const search = await runFactorSearch({
-      featureMatrix,
-      bars,
+      featureMatrix: windowMatrix,
+      bars: windowBars,
       config: {
         ...config,
-        loopStart: win.trainStart,
-        loopEnd: win.trainEnd,
+        loopStart: win.trainStart - searchShift,
+        loopEnd: win.trainEnd - searchShift,
+        splitStartIndex: win.trainStart - searchShift,
         segments,
       },
       isCancelled,
@@ -141,27 +151,35 @@ export async function runWalkForward({
       results.push({
         index: wi + 1, trainStart: win.trainStart, trainEnd: win.trainEnd,
         validStart, validEnd, testStart: win.testStart, testEnd: win.testEnd,
+        searchSliceStart, searchSliceBars: windowBars.length,
         frozen: null, metrics: null,
         status: 'no_candidate',
         error: '无训练+验证合格候选，本窗口跳过测试',
+        elapsedMs: Math.round(performance.now() - windowStarted),
       });
       continue;
     }
     const check = validateTokens(frozen.tokens, { features: featureMatrix.names, maxLen: config.maxLen });
     if (!check.ok) throw new Error(`窗口 ${wi + 1} 冻结公式无效：${check.error}`);
-    const values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
-    const testResult = analyzeFactor(bars, values, {
+    const testSliceStart = Math.max(0, win.testStart - slicePrefix);
+    const testShift = testSliceStart;
+    const testBars = sliceBars(bars, testSliceStart, win.testEnd + 1);
+    const testMatrix = sliceFeatureMatrix(featureMatrix, testSliceStart, win.testEnd + 1);
+    const values = executeTokens(check.tokens, testMatrix.series, testMatrix.length);
+    const testResult = analyzeFactor(testBars, values, {
       symbol: config.symbol, micro: !!config.micro, capital, periodMin: config.periodMin,
       fee: config.fee, slippage: config.slippage, minTrades: config.minTrades,
       trainRatio, validRatio: testRatio, lookback, threshold: config.threshold ?? 0.5,
       maxDDPct: config.maxDDPct, tickSize: config.tickSize, pf: !!config.pf,
       warmup: check.warmup, includeDetails: true, flat: true,
-      loopStart: win.testStart, loopEnd: win.testEnd, closeAtEnd: true,
+      loopStart: win.testStart - testShift, loopEnd: win.testEnd - testShift, closeAtEnd: true,
     });
     if (!testResult?.ok) {
       results.push({
         index: wi + 1, trainStart: win.trainStart, trainEnd: win.trainEnd,
         validStart, validEnd, testStart: win.testStart, testEnd: win.testEnd,
+        searchSliceStart, searchSliceBars: windowBars.length,
+        testSliceStart, testSliceBars: testBars.length,
         frozen: {
           id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
           score: frozen.score, screenScore: frozen.screenScore, passed: frozen.passed,
@@ -170,15 +188,26 @@ export async function runWalkForward({
         metrics: null,
         status: 'error',
         error: testResult?.error || '测试窗口评估失败',
+        elapsedMs: Math.round(performance.now() - windowStarted),
       });
       continue;
     }
-    for (let i = win.testStart; i <= win.testEnd; i++) {
+    const relStart = win.testStart - testShift;
+    const relEnd = win.testEnd - testShift;
+    for (let i = relStart; i <= relEnd; i++) {
       stitchedEquity.push(cumulativeBase + (testResult.equity[i] - capital));
     }
     cumulativeBase = stitchedEquity[stitchedEquity.length - 1];
-    const trades = (testResult.trades || []).map(trade => ({ ...trade, window: wi + 1 }));
+    const trades = (testResult.trades || []).map(trade => ({
+      ...trade,
+      entryIndex: trade.entryIndex + testShift,
+      exitIndex: trade.exitIndex + testShift,
+      window: wi + 1,
+    }));
     allTrades.push(...trades);
+    testResult.metrics.bars = n;
+    testResult.metrics.startIndex = win.testStart;
+    testResult.metrics.endIndex = win.testEnd;
     results.push({
       index: wi + 1,
       trainStart: win.trainStart,
@@ -191,6 +220,8 @@ export async function runWalkForward({
       trainToTs: timeAt(win.trainEnd),
       testFromTs: timeAt(win.testStart),
       testToTs: timeAt(win.testEnd),
+      searchSliceStart, searchSliceBars: windowBars.length,
+      testSliceStart, testSliceBars: testBars.length,
       frozen: {
         id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
         features: frozen.features, score: frozen.score, screenScore: frozen.screenScore,
@@ -199,6 +230,7 @@ export async function runWalkForward({
       },
       metrics: testResult.metrics.full,
       status: 'tested',
+      elapsedMs: Math.round(performance.now() - windowStarted),
     });
     onProgress?.({
       phase: 'walkforward', window: wi + 1, windowCount: windows.length,
@@ -221,6 +253,8 @@ export async function runWalkForward({
   const dd = maxDrawdown(stitchedEquity);
   const summary = {
     windows: windows.length,
+    totalBars: n,
+    elapsedMs: Math.round(performance.now() - runStarted),
     completedWindows: windowsWithMetrics.length,
     qualifiedWindows: windowsWithMetrics.length,
     skippedWindows,
@@ -258,6 +292,7 @@ export async function runWalkForward({
         candidatesPerWindow: totalPerWindow,
         evaluated: totalEvaluated,
         cancelled,
+        slicedWindows: true,
         config: {
           warmupStart, trainBars, testBars, stepBars,
           trainRatio, validRatio: testRatio,

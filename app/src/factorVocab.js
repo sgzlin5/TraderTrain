@@ -39,18 +39,70 @@ export const DEFAULT_FEATURES = ['RET', 'PRESSURE', 'FOMO', 'DEV', 'LOG_VOL'];
 
 export const MAX_FORMULA_LEN = 12;
 
+// 特征自身的历史预热需求（根）。
+export const FEATURE_WARMUP = Object.freeze({
+  FOMO: 20, DEV: 20, VOL_CLUSTER: 20, VOL_TREND: 20, LOG_VOL: 21,
+  RSI: 14, ATR: 14, MOMENTUM_REV: 5,
+});
+
+// 算子需要额外向前回溯的历史根数；按表达式树路径累计。
+export const OPERATOR_HISTORY_WARMUP = Object.freeze({
+  JUMP: 20, DECAY: 2, DELAY1: 1, MAX3: 2,
+});
+
+/** 按后缀表达式树计算累计历史需求；对独立特征列表返回最大特征预热。 */
 export function featureWarmup(tokens) {
-  let warmup = 0;
-  for (const token of tokens || []) {
-    if (token === 'FOMO' || token === 'DEV' || token === 'VOL_CLUSTER' || token === 'VOL_TREND') warmup = Math.max(warmup, 20);
-    else if (token === 'LOG_VOL') warmup = Math.max(warmup, 21);
-    else if (token === 'RSI' || token === 'ATR') warmup = Math.max(warmup, 14);
-    else if (token === 'MOMENTUM_REV') warmup = Math.max(warmup, 5);
-    else if (token === 'JUMP') warmup = Math.max(warmup, 20);
-    else if (token === 'DECAY' || token === 'MAX3') warmup = Math.max(warmup, 2);
-    else if (token === 'DELAY1') warmup = Math.max(warmup, 1);
+  const stack = [];
+  for (const raw of tokens || []) {
+    const token = String(raw || '').toUpperCase();
+    if (FEATURE_MAP.has(token)) {
+      stack.push(FEATURE_WARMUP[token] || 0);
+      continue;
+    }
+    const op = OPERATOR_MAP.get(token);
+    if (!op) continue;
+    if (op.arity === 1) {
+      if (!stack.length) continue;
+      const child = stack.pop();
+      stack.push(child + (OPERATOR_HISTORY_WARMUP[token] || 0));
+    } else {
+      if (stack.length < op.arity) continue;
+      const args = stack.splice(stack.length - op.arity, op.arity);
+      stack.push(Math.max(...args));
+    }
   }
-  return warmup;
+  return stack.length ? (stack.length === 1 ? stack[0] : Math.max(...stack)) : 0;
+}
+
+/**
+ * 实验级共同预热：在启用特征、允许算子与最大长度约束下，任意合法表达式的最大累计历史需求。
+ * 用动态规划按 token 预算求最长历史路径；足够覆盖所有候选公式，保证切分边界一致。
+ */
+export function maxExpressionWarmup({ features = null, operators = null, maxLen = MAX_FORMULA_LEN } = {}) {
+  const allowedFeatures = (Array.isArray(features) && features.length ? features : FEATURE_TOKENS)
+    .map(token => String(token || '').toUpperCase())
+    .filter(token => FEATURE_MAP.has(token));
+  let maxFeature = 0;
+  for (const token of allowedFeatures) maxFeature = Math.max(maxFeature, FEATURE_WARMUP[token] || 0);
+  const allowedOps = (Array.isArray(operators) && operators.length ? operators : OPERATOR_TOKENS)
+    .map(token => OPERATOR_MAP.get(String(token || '').toUpperCase()))
+    .filter(Boolean);
+  const length = Math.max(1, Math.min(MAX_FORMULA_LEN, Math.floor(Number(maxLen) || MAX_FORMULA_LEN)));
+  const dp = new Array(length + 1).fill(maxFeature);
+  for (let l = 2; l <= length; l++) {
+    let best = dp[l - 1];
+    for (const op of allowedOps) {
+      if (op.arity > l - 1) continue;
+      const childBudget = l - op.arity;
+      if (childBudget < 1) continue;
+      const result = op.arity === 1
+        ? dp[childBudget] + (OPERATOR_HISTORY_WARMUP[op.token] || 0)
+        : dp[childBudget];
+      if (result > best) best = result;
+    }
+    dp[l] = best;
+  }
+  return dp[length];
 }
 
 export function formatExpr(tokens) {

@@ -73,16 +73,51 @@ export function fingerprintBars(bars) {
   return `${list.length.toString(36)}-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
 }
 
+/** 档案描述符签名：用于检测另一标签页重新导入/覆盖同 ID 行情。 */
+export function profileSignature(profile) {
+  if (!profile || typeof profile !== 'object') return null;
+  const chunks = Array.isArray(profile.chunks)
+    ? profile.chunks.map(chunk => [
+      String(chunk?.key ?? chunk?.year ?? ''),
+      Number.isFinite(Number(chunk?.bars)) ? Number(chunk.bars) : null,
+      Number.isFinite(Number(chunk?.bytes)) ? Number(chunk.bytes) : null,
+    ]).sort((a, b) => a[0].localeCompare(b[0]))
+    : [];
+  const live = profile.live ? {
+    last: Number.isFinite(Number(profile.live.last)) ? Number(profile.live.last) : null,
+    days: Array.isArray(profile.live.days) ? profile.live.days.length : null,
+  } : null;
+  const text = JSON.stringify({
+    id: profile.id ?? null, symbol: profile.symbol ?? null,
+    first: Number.isFinite(Number(profile.first)) ? Number(profile.first) : null,
+    last: Number.isFinite(Number(profile.last)) ? Number(profile.last) : null,
+    chunks, live,
+  });
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    h1 = mix32(h1, text.charCodeAt(i));
+    h2 = mix32(h2, text.charCodeAt(i) + i);
+  }
+  return `${text.length.toString(36)}-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
+}
+
 export function buildDataSnapshot({ profile = null, config = {}, fetched = null, barCount = null } = {}) {
   const sourceBars = fetched?.bars;
   const bars = Array.isArray(sourceBars) || (sourceBars && typeof sourceBars.length === 'number') ? sourceBars : [];
   const count = Number.isFinite(Number(barCount)) ? Number(barCount) : (bars.length || 0);
   const firstTs = Array.isArray(bars) ? bars[0]?.timestamp : bars?.columns?.timestamp?.[0];
+  const lastBar = Array.isArray(bars) ? bars[bars.length - 1] : null;
   const lastTs = Array.isArray(bars) ? bars[bars.length - 1]?.timestamp : bars?.columns?.timestamp?.[(bars.length || 0) - 1];
   const actualFrom = Number.isFinite(Number(fetched?.from)) ? Number(fetched.from)
     : (Number.isFinite(Number(firstTs)) ? Number(firstTs) : null);
   const actualTo = Number.isFinite(Number(fetched?.to)) ? Number(fetched.to)
     : (Number.isFinite(Number(lastTs)) ? Number(lastTs) : null);
+  const periodMs = Math.max(60_000, (Number(config.periodMin) || 1) * 60_000);
+  const lastCloseTs = lastBar && Number.isFinite(Number(lastBar.closeTime))
+    ? Number(lastBar.closeTime)
+    : (Number.isFinite(Number(lastTs)) ? Number(lastTs) + periodMs : null);
+  const coverageEndTs = lastCloseTs != null ? lastCloseTs - 60_000 : actualTo;
   return {
     profileId: profile?.id || config.profileId || null,
     symbol: profile?.symbol || config.symbol || null,
@@ -91,10 +126,13 @@ export function buildDataSnapshot({ profile = null, config = {}, fetched = null,
     requestedEndTs: Number.isFinite(Number(config.endTs)) ? Number(config.endTs) : null,
     actualStartTs: actualFrom,
     actualEndTs: actualTo,
+    actualCloseTs: lastCloseTs,
+    coverageEndTs,
     bars: count,
     maxBars: Number.isFinite(Number(fetched?.maxBars)) ? Number(fetched.maxBars) : null,
     truncated: !!fetched?.truncated,
     fingerprint: bars.length ? fingerprintBars(bars) : (fetched?.fingerprint || null),
+    profileSignature: profileSignature(profile),
     profileFirst: Number.isFinite(Number(profile?.first)) ? Number(profile.first) : null,
     profileLast: Number.isFinite(Number(profile?.last)) ? Number(profile.last) : null,
   };

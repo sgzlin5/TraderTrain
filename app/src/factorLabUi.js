@@ -12,7 +12,7 @@ import { analyzeFactor, experimentWarmupForConfig, splitStartForConfig } from '.
 import { buildPineSource } from './factorPine.js';
 import { loadFactorHistory, saveFactorExperiment, updateFactorExperiment, deleteFactorExperiment } from './factorStore.js';
 import { drawCurve } from './pineStrategy.js';
-import { buildDataSnapshot, factorVersions, versionsCompatible, sameDataSnapshot, downsampleCurve } from './factorVersion.js';
+import { buildDataSnapshot, factorVersions, profileSignature, versionsCompatible, sameDataSnapshot, downsampleCurve } from './factorVersion.js';
 import { marketDataSnapshot } from './btArchive.js';
 import { summarizePfExact } from './factorPf.js';
 import { restoreSelections } from './factorRestore.js';
@@ -418,25 +418,32 @@ export function mountFactorLab(root) {
     const box = $('factorResults');
     const summary = $('factorSummary');
     const wf = run?.walkForward;
-    if (!wf?.windows?.length) {
-      box.innerHTML = '<p class="factor-empty">还没有滚动验证结果。</p>';
+    const rawWindows = Array.isArray(wf?.windows) ? wf.windows : [];
+    const windows = rawWindows.filter(win => win && typeof win === 'object' && !Array.isArray(win));
+    if (!wf || !windows.length) {
+      box.innerHTML = '<p class="factor-empty">还没有有效的滚动验证窗口结果。</p>';
       summary.textContent = '设置完成后点击「开始搜索」。';
       $('factorDetail').hidden = true;
       return;
     }
     const s = wf.summary || {};
-    summary.textContent = `滚动验证 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? wf.windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}`;
-    const rows = wf.windows.map((win, index) => {
-      const m = win.metrics || {};
+    const invalidWindows = rawWindows.length - windows.length;
+    const truncatedNote = s.windowDataTruncated || wf.truncated
+      ? ` · 窗口明细已截断（保存 ${windows.length}/${Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length)}）`
+      : '';
+    const invalidNote = invalidWindows > 0 ? ` · 跳过异常窗口 ${invalidWindows}` : '';
+    summary.textContent = `滚动验证 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${truncatedNote}${invalidNote}`;
+    const rows = windows.map((win, index) => {
+      const m = win.metrics && typeof win.metrics === 'object' ? win.metrics : {};
       const statusText = win.status === 'no_candidate'
         ? '无合格候选（跳过）'
         : (win.status === 'error'
-          ? `评估失败：${win.error || '未知错误'}`
-          : (win.metrics ? ((Number(win.metrics.trades) || 0) === 0 ? '已测试（空仓）' : '已冻结并测试') : (win.error || '无候选')));
+          ? `评估失败：${String(win.error || '未知错误')}`
+          : (win.metrics ? ((Number(win.metrics.trades) || 0) === 0 ? '已测试（空仓）' : '已冻结并测试') : String(win.error || '无候选')));
       return `<tr>
         <td class="num muted">#${index + 1}</td>
-        <td>${escapeHtml(fmtTs(win.trainFromTs || 0).slice(0, 16))} – ${escapeHtml(fmtTs(win.testToTs || 0).slice(0, 10))}</td>
-        <td class="expr">${escapeHtml(win.frozen?.expr || '—')}</td>
+        <td>${escapeHtml(fmtTs(Number(win.trainFromTs) || 0).slice(0, 16))} – ${escapeHtml(fmtTs(Number(win.testToTs) || 0).slice(0, 10))}</td>
+        <td class="expr">${escapeHtml(String(win.frozen?.expr ?? '—'))}</td>
         <td class="num ${metricClass(m.netPct)}">${m.trades != null ? signed(m.netPct, 2, '%') : '—'}</td>
         <td class="num">${m.maxDDPct != null ? `${(Number(m.maxDDPct) * 100).toFixed(1)}%` : '—'}</td>
         <td class="num">${m.trades != null ? Number(m.trades) : '—'}</td>
@@ -448,7 +455,7 @@ export function mountFactorLab(root) {
       ${metricCell('期末权益', `$${Number(s.finalEquity || 0).toFixed(2)}`)}
       ${metricCell('最大回撤', `${(Number(s.maxDDPct || 0) * 100).toFixed(1)}%`)}
       ${metricCell('样本外交易', String(Number(s.trades || 0)))}
-      ${metricCell('合格/总窗口', `${Number(s.qualifiedWindows ?? s.completedWindows ?? 0)}/${Number(s.windows ?? wf.windows.length)}`)}
+      ${metricCell('合格/总窗口', `${Number(s.qualifiedWindows ?? s.completedWindows ?? 0)}/${Number(s.windows ?? windows.length)}`)}
       ${metricCell('跳过窗口', `${Number(s.skippedWindows || 0)}（无候选 ${Number(s.noCandidateWindows || 0)} / 失败 ${Number(s.errorWindows || 0)}）`)}
       ${metricCell('空仓窗口', String(Number(s.emptyWindows || 0)))}
       ${metricCell('盈利窗口', `${Number(s.positiveWindows || 0)}/${Number(s.completedWindows || 0)}`)}
@@ -460,7 +467,7 @@ export function mountFactorLab(root) {
     <div class="factor-table-wrap" style="margin-top:12px"><table class="factor-table"><thead><tr>
       <th>窗口</th><th>区间</th><th>冻结公式</th><th style="text-align:right">测试收益</th><th style="text-align:right">最大回撤</th><th style="text-align:right">交易</th><th>状态</th>
     </tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="factor-status">每个窗口独立搜索训练、验证筛选并冻结公式，再在后续测试窗评估；窗口边界按最后一根收盘平仓。预热 ${Number(wf.stats?.config?.warmupStart || 0)} 根 · 训练窗 ${Number(wf.stats?.config?.trainBars || 0)} 根 · 测试窗 ${Number(wf.stats?.config?.testBars || 0)} 根 · 步长 ${Number(wf.stats?.config?.stepBars || 0)} 根。</p>`;
+    <p class="factor-status">每个窗口独立搜索训练、验证筛选并冻结公式，再在后续测试窗评估；窗口边界按最后一根收盘平仓。预热 ${Number(wf.stats?.config?.warmupStart || 0)} 根 · 训练窗 ${Number(wf.stats?.config?.trainBars || 0)} 根 · 测试窗 ${Number(wf.stats?.config?.testBars || 0)} 根 · 步长 ${Number(wf.stats?.config?.stepBars || 0)} 根。${truncatedNote ? `窗口明细：保存 ${windows.length} / 请求 ${Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length)}（已截断）。` : ''}</p>`;
     $('factorDetail').hidden = true;
     if (s.curve?.length) {
       requestAnimationFrame(() => {
@@ -652,8 +659,9 @@ export function mountFactorLab(root) {
   async function ensureRunBars(run) {
     if (run.bars) return run.bars;
     const saved = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
-    const config = saved && saved.actualStartTs != null && saved.actualEndTs != null
-      ? { ...run.config, startTs: saved.actualStartTs, endTs: saved.actualEndTs }
+    const restoreEnd = saved?.coverageEndTs ?? saved?.actualEndTs;
+    const config = saved && saved.actualStartTs != null && restoreEnd != null
+      ? { ...run.config, startTs: saved.actualStartTs, endTs: restoreEnd }
       : run.config;
     setStatus('正在读取该实验的行情以计算详情…');
     const fetched = await fetchBarsFor(config);
@@ -991,6 +999,13 @@ export function mountFactorLab(root) {
       const rawProfiles = await getProfiles();
       const allProfiles = rawProfiles.map(marketDataSnapshot);
       const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
+      const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
+      if (savedSnapshot?.profileSignature) {
+        const currentSignature = profileSignature(fullProfile);
+        if (currentSignature && currentSignature !== savedSnapshot.profileSignature) {
+          throw new Error('行情档案已被修改或重新导入（档案签名与实验快照不一致），PF 精确复核已中止；请重新运行新实验。');
+        }
+      }
       const profileSnapshot = marketDataSnapshot(fullProfile);
       const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
       const { compileBacktest } = await import('./pine.js');
@@ -1024,6 +1039,18 @@ export function mountFactorLab(root) {
           tick: false,
         });
       if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
+      if (run.longRange && run.rangeInfo) {
+        const info = run.rangeInfo;
+        const range = result.range || null;
+        const rangeMismatch = range && (
+          (range.total != null && Number(range.total) !== Number(info.bars)) ||
+          (range.from != null && info.actualStartTs != null && Number(range.from) !== Number(info.actualStartTs)) ||
+          (range.to != null && info.actualEndTs != null && Number(range.to) !== Number(info.actualEndTs))
+        );
+        if (rangeMismatch) {
+          throw new Error('PF 复核读取的行情范围与实验快照不一致，已中止；请重新运行新实验。');
+        }
+      }
       const pfSummary = summarizePfExact({
         bars: bars || [],
         strategy: result.strategy || null,
@@ -1038,6 +1065,16 @@ export function mountFactorLab(root) {
       const summary = {
         at: Date.now(),
         ...pfSummary,
+        dataSnapshot: savedSnapshot ? {
+          fingerprint: savedSnapshot.fingerprint ?? null,
+          bars: savedSnapshot.bars ?? null,
+          actualStartTs: savedSnapshot.actualStartTs ?? null,
+          actualEndTs: savedSnapshot.actualEndTs ?? null,
+          coverageEndTs: savedSnapshot.coverageEndTs ?? null,
+          profileSignature: savedSnapshot.profileSignature ?? null,
+          longRange: !!savedSnapshot.longRange,
+        } : null,
+        versions: factorVersions(),
         range: {
           ...pfSummary.range,
           requestedFrom: run.longRange?.startTs ?? config.startTs ?? null,
@@ -1178,7 +1215,7 @@ export function mountFactorLab(root) {
       src,
       periodMin: config.periodMin,
       startTs: state.run?.rangeInfo?.actualStartTs ?? config.startTs,
-      endTs: state.run?.rangeInfo?.actualEndTs ?? config.endTs,
+      endTs: state.run?.rangeInfo?.coverageEndTs ?? state.run?.rangeInfo?.actualEndTs ?? config.endTs,
       pf: false,
       micro: !!config.micro,
       capital: config.capital,
@@ -1396,6 +1433,7 @@ export function mountFactorLab(root) {
   function ensureLongWorker(run) {
     if (state.worker && state.workerRunId === run.id) return state.worker;
     disposeWorker();
+    if (run?.longRange) run.longRangeChecked = false;
     const worker = createWorkerInstance(null);
     state.worker = worker;
     state.workerRunId = run.id;

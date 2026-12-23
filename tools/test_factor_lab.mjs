@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateTokens, formatExpr, tokensToName, FEATURE_TOKENS, OPERATOR_TOKENS } from '../app/src/factorVocab.js';
+import {
+  validateTokens, formatExpr, tokensToName, featureWarmup, maxExpressionWarmup,
+  FEATURE_TOKENS, OPERATOR_TOKENS,
+} from '../app/src/factorVocab.js';
 import { computeFeatureMatrix } from '../app/src/factorFeatures.js';
 import { executeTokens } from '../app/src/factorVm.js';
 import {
@@ -13,7 +16,7 @@ import { runFactorSearch } from '../app/src/factorSearch.js';
 import { buildPineSource, featurePineLines } from '../app/src/factorPine.js';
 import { buildWalkForwardWindows, pickWalkForwardCandidate, runWalkForward } from '../app/src/factorWalkForward.js';
 import {
-  buildDataSnapshot, factorVersions, fingerprintBars, sameDataSnapshot, versionsCompatible,
+  buildDataSnapshot, factorVersions, fingerprintBars, profileSignature, sameDataSnapshot, versionsCompatible,
 } from '../app/src/factorVersion.js';
 import { sanitizeFactorHistory } from '../app/src/factorStore.js';
 import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/factorHistorySchema.js';
@@ -24,8 +27,9 @@ import {
   shouldUseLongRange, estimateRangeBars, compactToColumnBars, barsToCompact,
   longRangeSnapshot, compactAnalysisPayload, FACTOR_LONG_MAX_BARS,
 } from '../app/src/factorLongRange.js';
-import { compactMinuteBars, BT_LONG_MAX_BARS } from '../app/src/longBacktest.js';
-import { BT_MAX_BARS } from '../app/src/backtest.js';
+import { compactMinuteBars, fetchLongMinuteRange, BT_LONG_MAX_BARS } from '../app/src/longBacktest.js';
+import { BT_MAX_BARS, fetchStrategyRange } from '../app/src/backtest.js';
+import { sliceBars, sliceFeatureMatrix } from '../app/src/factorBars.js';
 import { escapeHtml } from '../app/src/html.js';
 import { runInThread, preprocessBacktestPine, toPineBars } from '../app/src/pineCore.js';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
@@ -248,7 +252,8 @@ test('unfrozen analysis never exposes test-segment signals, equity or curve tail
 test('Pine export uses experiment-wide warmup and matches quick-score trades', async () => {
   const bars = makeBars(600);
   const config = {
-    features: ['RET', 'FOMO', 'DEV', 'LOG_VOL', 'ATR'], lookback: 60, threshold: 0.5,
+    features: ['RET', 'FOMO', 'DEV', 'LOG_VOL', 'ATR'], operators: ['SUB', 'ADD', 'MUL'],
+    lookback: 60, threshold: 0.5,
     trainRatio: 0.6, validRatio: 0.2, symbol: 'ES', capital: 100000, periodMin: 15,
     fee: 1.75, slippage: 0, minTrades: 2,
   };
@@ -302,7 +307,7 @@ test('formula-specific warmup keeps search metrics and detail recomputation cons
   const baseOptions = {
     symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
     lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2, maxDDPct: 0.5, warmup: check.warmup,
-    splitStartIndex: Math.max(1, fullMatrix.warmup + 60),
+    splitStartIndex: splitStartForConfig(config),
   };
   const detail = analyzeFactor(bars, values, { ...baseOptions, evaluateTest: false });
   assert.equal(detail.metrics.full.trades, candidate.metrics.full.trades);
@@ -389,7 +394,7 @@ test('walk-forward windows are non-overlapping, deterministic and freeze before 
   const features = ['FOMO', 'DEV'];
   const matrix = computeFeatureMatrix(bars, features);
   const config = {
-    features, mode: 'random', candidates: 18, maxLen: 4, seed: 7,
+    features, operators: ['SUB', 'ADD'], mode: 'random', candidates: 18, maxLen: 4, seed: 7,
     minTrades: 1, symbol: 'ES', capital: 100000, periodMin: 15, trainRatio: 0.6, validRatio: 0.2,
     fee: 1.75, slippage: 0, runMode: 'walkforward',
     wfWarmupBars: 100, wfTrainBars: 180, wfTestBars: 60, wfStepBars: 60,
@@ -568,6 +573,12 @@ test('experiment snapshots fingerprint data and history sanitization is strict',
   assert.equal(versionsCompatible(null), false);
   const record = { dataSnapshot: snapshot, versions };
   assert.equal(evaluateHistoryGuard({}).ok, true);
+  assert.equal(evaluateHistoryGuard({
+    dataMismatch: { saved: snapshot, current: { ...snapshot, fingerprint: 'changed' } },
+  }).code, 'data');
+  assert.equal(evaluateHistoryGuard({
+    versionMismatch: { saved: versions, current: { ...versions, engine: 'old' } },
+  }).code, 'version');
   assert.equal(evaluateHistoryGuard({ historyRecord: record, rangeInfo: snapshot, versions }).code, 'ok');
   assert.equal(evaluateHistoryGuard({ historyRecord: { ...record, dataSnapshot: null }, versions }).code, 'legacy');
   assert.equal(evaluateHistoryGuard({
@@ -722,7 +733,7 @@ test('long-range compact bars match object arrays and reuse compact minute pipel
   assert.ok(payload.trades.length <= 200);
 });
 
-test('long-range pipeline handles more than 750k 1m bars within capacity budget', () => {
+test('long-range pipeline handles more than 750k 1m bars within capacity budget', async () => {
   const count = BT_MAX_BARS + 10_000;
   const page = new Float64Array(count * 6);
   const t0 = Date.UTC(2024, 0, 1);
@@ -742,10 +753,11 @@ test('long-range pipeline handles more than 750k 1m bars within capacity budget'
   const compact = compactMinuteBars([page]);
   assert.equal(compact.length, count);
   const columns = compactToColumnBars(compact);
-  const matrix = computeFeatureMatrix(columns, ['RET']);
+  const matrix = computeFeatureMatrix(columns, ['RET', 'PRESSURE']);
   const values = executeTokens(['RET'], matrix.series, matrix.length);
   const config = {
-    features: ['RET'], lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2,
+    features: ['RET', 'PRESSURE'], operators: ['SUB'], lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
     symbol: 'ES', capital: 100000, periodMin: 1, fee: 1.75, slippage: 0, minTrades: 2,
   };
   assert.equal(shouldUseLongRange({ periodMin: 1, startTs: t0, endTs: t0 + (count - 1) * 60_000 }, null), true);
@@ -754,14 +766,319 @@ test('long-range pipeline handles more than 750k 1m bars within capacity budget'
     lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
     splitStartIndex: splitStartForConfig(config), evaluateTest: false, includeDetails: false,
   });
-  const elapsed = performance.now() - started;
   assert.equal(result.ok, true);
   assert.equal(result.metrics.bars, count);
   assert.equal(result.metrics.evaluatedBars < count, true);
   assert.equal(result.metrics.test, null);
   assert.ok(result.metrics.split.testStart > result.metrics.split.validEnd);
   assert.ok(result.metrics.valid.finalEquity > 0);
-  assert.ok(elapsed < 15_000, `long-range pipeline took ${Math.round(elapsed)} ms`);
+  // 真实搜索入口：列式行情直接进入 runFactorSearch（随机搜索至少一组候选）。
+  const search = await runFactorSearch({
+    featureMatrix: matrix,
+    bars: columns,
+    config: {
+      ...config, mode: 'random', candidates: 2, maxLen: 2, seed: 11, minTrades: 2,
+    },
+  });
+  const elapsed = performance.now() - started;
+  assert.ok(search.candidates.length >= 1 || search.stats.evaluated >= 1, 'long-range search entry must run candidates');
+  assert.ok(search.stats.evaluated >= 1);
+  assert.ok(elapsed < 20_000, `long-range search pipeline took ${Math.round(elapsed)} ms`);
+});
+
+test('long-range fetch cancellation and capacity errors are explicit', async () => {
+  const profile = { id: 'cancel-test', symbol: 'ES', chunks: [], __btSource: { frame: async () => [] } };
+  await assert.rejects(
+    fetchLongMinuteRange(profile, { startTs: 0, endTs: 10 * 60_000, shouldCancel: () => true }),
+    error => error?.name === 'AbortError' || /取消/.test(String(error?.message || error)),
+  );
+  const dataProfile = {
+    ...profile,
+    __btSource: {
+      frame: async anchor => [{ timestamp: anchor, open: 1, high: 1, low: 1, close: 1, volume: 1 }],
+    },
+  };
+  await assert.rejects(
+    fetchLongMinuteRange(dataProfile, { startTs: 0, endTs: 10 * 60_000, maxBars: 0 }),
+    /长区间回测最多/,
+  );
+});
+
+test('search and walk-forward accept columnar bars and match object arrays', async () => {
+  const bars = makeBars(600);
+  const columns = compactToColumnBars(barsToCompact(bars, 150));
+  const features = ['RET', 'DEV'];
+  const matrixBars = computeFeatureMatrix(bars, features);
+  const matrixColumns = computeFeatureMatrix(columns, features);
+  const baseConfig = {
+    features, operators: ['SUB', 'ADD', 'JUMP'], lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2, minTrades: 2, symbol: 'ES', capital: 100000,
+    periodMin: 15, fee: 1.75, slippage: 0,
+  };
+  for (const mode of ['random', 'genetic']) {
+    const config = { ...baseConfig, mode, candidates: 18, maxLen: 4, seed: 123 };
+    const objectSearch = await runFactorSearch({ featureMatrix: matrixBars, bars, config });
+    const columnSearch = await runFactorSearch({ featureMatrix: matrixColumns, bars: columns, config });
+    assert.ok(objectSearch.candidates.length >= 1);
+    assert.deepEqual(columnSearch.candidates.map(item => item.tokens), objectSearch.candidates.map(item => item.tokens));
+    assert.deepEqual(columnSearch.candidates.map(item => item.score), objectSearch.candidates.map(item => item.score));
+    assert.deepEqual(columnSearch.candidates.map(item => item.screenScore), objectSearch.candidates.map(item => item.screenScore));
+    for (let i = 0; i < objectSearch.candidates.length; i++) {
+      const a = objectSearch.candidates[i];
+      const b = columnSearch.candidates[i];
+      assert.equal(b.metrics.train.net, a.metrics.train.net);
+      assert.equal(b.metrics.train.trades, a.metrics.train.trades);
+      assert.equal(b.metrics.valid.net, a.metrics.valid.net);
+      assert.equal(b.metrics.valid.trades, a.metrics.valid.trades);
+      assert.equal(b.validPassed, a.validPassed);
+    }
+  }
+  const wfConfig = {
+    features: ['FOMO', 'DEV'], operators: ['SUB', 'ADD'], mode: 'random', candidates: 10,
+    maxLen: 4, seed: 7, minTrades: 1, symbol: 'ES', capital: 100000, periodMin: 15,
+    trainRatio: 0.6, validRatio: 0.2, fee: 1.75, slippage: 0, runMode: 'walkforward',
+    wfWarmupBars: 100, wfTrainBars: 180, wfTestBars: 60, wfStepBars: 60,
+  };
+  const wfMatrixBars = computeFeatureMatrix(bars, wfConfig.features);
+  const wfMatrixColumns = computeFeatureMatrix(columns, wfConfig.features);
+  const wfBars = await runWalkForward({ featureMatrix: wfMatrixBars, bars, config: wfConfig });
+  const wfColumns = await runWalkForward({ featureMatrix: wfMatrixColumns, bars: columns, config: wfConfig });
+  assert.equal(wfColumns.walkForward.windows.length, wfBars.walkForward.windows.length);
+  assert.ok(wfBars.walkForward.windows.length >= 1);
+  assert.deepEqual(
+    wfColumns.walkForward.windows.map(item => item.frozen?.tokens || null),
+    wfBars.walkForward.windows.map(item => item.frozen?.tokens || null),
+  );
+  assert.deepEqual(
+    wfColumns.walkForward.windows.map(item => item.metrics?.net ?? null),
+    wfBars.walkForward.windows.map(item => item.metrics?.net ?? null),
+  );
+  assert.equal(wfColumns.walkForward.summary.netPct, wfBars.walkForward.summary.netPct);
+  assert.equal(wfColumns.walkForward.summary.trades, wfBars.walkForward.summary.trades);
+});
+
+test('snapshot coverage end restores the last completed bar for higher timeframes', async () => {
+  const bars = makeBars(120, 15 * 60_000);
+  const first = bars[0].timestamp;
+  const last = bars.at(-1).timestamp;
+  const span = 15 * 60_000;
+  const frame = async (anchor, spanMs, page) => bars.filter(bar => bar.timestamp <= anchor).slice(-page);
+  const profile = {
+    id: 'es-15m-restore', symbol: 'ES', first, last, bars: bars.length, chunks: [],
+    __btSource: { frame },
+  };
+  const fetched = await fetchStrategyRange(profile, {
+    startTs: first, endTs: last + span - 60_000, spanMs: span, timeframe: '15', maxBars: BT_MAX_BARS,
+  });
+  assert.equal(fetched.bars.length, 120);
+  assert.equal(fetched.bars.at(-1).timestamp, last);
+  const config = { profileId: profile.id, symbol: 'ES', periodMin: 15, startTs: first, endTs: last + span - 60_000 };
+  const snapshot = buildDataSnapshot({ profile, config, fetched, barCount: fetched.bars.length });
+  assert.equal(snapshot.actualEndTs, last);
+  assert.equal(snapshot.actualCloseTs, last + span);
+  assert.equal(snapshot.coverageEndTs, last + span - 60_000);
+  const restored = await fetchStrategyRange(profile, {
+    startTs: snapshot.actualStartTs, endTs: snapshot.coverageEndTs, spanMs: span, timeframe: '15', maxBars: BT_MAX_BARS,
+  });
+  assert.equal(restored.bars.length, 120);
+  assert.deepEqual(restored.bars.map(bar => bar.timestamp), bars.map(bar => bar.timestamp));
+  assert.equal(fingerprintBars(restored.bars), fingerprintBars(bars));
+  // 请求落在未完成高周期内部时仍排除该 K 线。
+  const partial = await fetchStrategyRange(profile, {
+    startTs: first, endTs: last + 5 * 60_000, spanMs: span, timeframe: '15', maxBars: BT_MAX_BARS,
+  });
+  assert.equal(partial.bars.length, 119);
+  // 缩短交易日时使用实际 closeTime。
+  const shortened = fetched.bars.map((bar, index) => (
+    index === fetched.bars.length - 1 ? { ...bar, closeTime: last + 9 * 60_000 } : bar
+  ));
+  const shortenedSnap = buildDataSnapshot({ profile, config, fetched: { ...fetched, bars: shortened }, barCount: 120 });
+  assert.equal(shortenedSnap.coverageEndTs, last + 8 * 60_000);
+  const sig = profileSignature(profile);
+  assert.equal(profileSignature({ ...profile }), sig);
+  assert.notEqual(profileSignature({ ...profile, chunks: [{ key: 'es/2024', bars: 120, bytes: 100 }] }), sig);
+});
+
+test('operator history warmup is cumulative and shared by scoring and Pine', async () => {
+  assert.equal(featureWarmup(['RET']), 0);
+  assert.equal(featureWarmup(['RET', 'JUMP']), 20);
+  assert.equal(featureWarmup(['RET', 'JUMP', 'JUMP']), 40);
+  assert.equal(featureWarmup(['RET', 'DELAY1', 'JUMP']), 21);
+  assert.equal(featureWarmup(['RET', 'DECAY', 'MAX3']), 4);
+  assert.equal(maxExpressionWarmup({ features: ['RET'], operators: ['JUMP'], maxLen: 2 }), 20);
+  assert.equal(maxExpressionWarmup({ features: ['RET'], operators: ['JUMP'], maxLen: 3 }), 40);
+  assert.equal(maxExpressionWarmup({ features: ['RET'], operators: ['DELAY1', 'DECAY'], maxLen: 4 }), 6);
+  const config = {
+    features: ['RET'], operators: ['JUMP'], maxLen: 2, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2, symbol: 'ES', capital: 100000, periodMin: 15,
+    fee: 1.75, slippage: 0, minTrades: 2,
+  };
+  assert.equal(experimentWarmupForConfig(config), 20);
+  assert.equal(splitStartForConfig(config), 80);
+  const bars = makeBars(600);
+  const matrix = computeFeatureMatrix(bars, ['RET']);
+  const retValues = executeTokens(['RET'], matrix.series, matrix.length);
+  const jumpTokens = ['RET', 'JUMP'];
+  const check = validateTokens(jumpTokens, { features: ['RET'], maxLen: 2 });
+  assert.equal(check.warmup, 20);
+  const jumpValues = executeTokens(jumpTokens, matrix.series, matrix.length);
+  const options = {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, trainRatio: 0.6, validRatio: 0.2, minTrades: 2,
+    splitStartIndex: splitStartForConfig(config), includeDetails: true, evaluateTest: false,
+  };
+  const retResult = analyzeFactor(bars, retValues, { ...options, warmup: 0 });
+  const jumpResult = analyzeFactor(bars, jumpValues, { ...options, warmup: check.warmup });
+  assert.equal(retResult.ok, true);
+  assert.equal(jumpResult.ok, true);
+  assert.deepEqual(retResult.metrics.split, jumpResult.metrics.split);
+  assert.equal(retResult.metrics.split.startIndex, 80);
+  assert.equal(retResult.metrics.split.trainEnd, jumpResult.metrics.split.trainEnd);
+  assert.equal(retResult.metrics.split.validEnd, jumpResult.metrics.split.validEnd);
+  const src = buildPineSource({ tokens: jumpTokens, expr: check.expression, name: 'JumpParity' }, {
+    capital: 100000, fee: 1.75, slippage: 0, pointValue: 50,
+    warmup: experimentWarmupForConfig(config), lookback: 60, threshold: 0.5,
+  });
+  assert.match(src, /longCond = bar_index >= 79/);
+  const fullJump = analyzeFactor(bars, jumpValues, { ...options, evaluateTest: true });
+  const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  const closed = out.strategy?.closed || [];
+  assert.ok(closed.length > 0);
+  assert.equal(closed.length, fullJump.trades.length);
+  for (let i = 0; i < closed.length; i++) {
+    assert.equal(closed[i].entry_bar, fullJump.trades[i].entryIndex);
+    assert.equal(closed[i].exit_bar, fullJump.trades[i].exitIndex);
+    assert.equal(closed[i].size > 0 ? 'long' : 'short', fullJump.trades[i].side);
+  }
+  assert.ok(Math.abs((out.strategy?.netprofit || 0) - fullJump.metrics.full.netRealized) < 20);
+});
+
+test('large walk-forward archives preserve thousands of windows without null corruption', () => {
+  const windows = Array.from({ length: 3000 }, (_, i) => ({
+    index: i + 1, status: 'tested',
+    trainStart: i, trainEnd: i + 10, testStart: i + 11, testEnd: i + 20,
+    trainFromTs: i * 60_000, trainToTs: (i + 10) * 60_000,
+    testFromTs: (i + 11) * 60_000, testToTs: (i + 20) * 60_000,
+    frozen: { id: `f${i}`, expr: 'RET', tokens: ['RET'] },
+    metrics: { net: i % 5, netPct: (i % 5) / 100, maxDDPct: 0.01, trades: 2 },
+  }));
+  const record = {
+    id: 'exp-wf-large', schemaVersion: 2, at: Date.now(),
+    config: { profileId: 'es', symbol: 'ES', periodMin: 15 },
+    results: [],
+    walkForward: {
+      summary: { windows: 3000, completedWindows: 3000, qualifiedWindows: 3000, trades: 6000, netPct: 1.2, curve: [1, 2] },
+      stats: { mode: 'walkforward', windows: 3000, evaluated: 123 },
+      trades: [],
+      windows,
+    },
+  };
+  const clean = sanitizeImportedHistory([record]);
+  assert.equal(clean.length, 1);
+  const wf = clean[0].walkForward;
+  assert.equal(wf.windows.length, 3000);
+  assert.ok(wf.windows.every(item => item && typeof item === 'object' && !Array.isArray(item)));
+  assert.equal(wf.summary.windows, 3000);
+  assert.equal(wf.summary.completedWindows, 3000);
+  assert.equal(wf.stats.windows, 3000);
+  assert.equal(wf.truncated, undefined);
+
+  const bad = {
+    ...record,
+    id: 'exp-wf-bad',
+    walkForward: {
+      summary: { windows: 3, completedWindows: 3, qualifiedWindows: 3 },
+      stats: { windows: 3 },
+      windows: [null, { index: 1, metrics: { net: 1 } }, 'bad'],
+    },
+  };
+  const cleanedBad = sanitizeImportedHistory([bad])[0].walkForward;
+  assert.equal(cleanedBad.windows.length, 1);
+  assert.ok(cleanedBad.windows.every(item => item && typeof item === 'object'));
+  assert.equal(cleanedBad.truncated, true);
+  assert.equal(cleanedBad.requestedWindows, 3);
+  assert.equal(cleanedBad.savedWindows, 1);
+  assert.equal(cleanedBad.summary.windows, 1);
+  assert.equal(cleanedBad.summary.completedWindows, 1);
+  assert.equal(cleanedBad.summary.windowDataTruncated, true);
+  assert.equal(cleanedBad.stats.windows, 1);
+});
+
+test('walk-forward uses window-local slices with identical full-history results', async () => {
+  const bars = makeBars(600);
+  const features = ['FOMO', 'DEV'];
+  const matrix = computeFeatureMatrix(bars, features);
+  const config = {
+    features, operators: ['SUB', 'ADD'], mode: 'random', candidates: 12, maxLen: 4, seed: 7,
+    minTrades: 1, symbol: 'ES', capital: 100000, periodMin: 15, trainRatio: 0.6, validRatio: 0.2,
+    fee: 1.75, slippage: 0, runMode: 'walkforward',
+    wfWarmupBars: 100, wfTrainBars: 180, wfTestBars: 60, wfStepBars: 60,
+  };
+  const result = await runWalkForward({ featureMatrix: matrix, bars, config });
+  const tested = result.walkForward.windows.filter(item => item.status === 'tested');
+  assert.ok(tested.length >= 1);
+  assert.ok(result.walkForward.windows.every(item => Number.isFinite(item.elapsedMs)));
+  assert.ok(result.walkForward.summary.elapsedMs >= 0);
+  assert.equal(result.walkForward.stats.slicedWindows, true);
+  for (const win of tested) {
+    assert.ok(win.searchSliceBars < bars.length);
+    assert.ok(win.testSliceBars < bars.length);
+    const check = validateTokens(win.frozen.tokens, { features, maxLen: config.maxLen });
+    assert.equal(check.ok, true);
+    const values = executeTokens(win.frozen.tokens, matrix.series, matrix.length);
+    const full = analyzeFactor(bars, values, {
+      symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+      lookback: 60, threshold: 0.5, warmup: check.warmup, includeDetails: true,
+      flat: true, loopStart: win.testStart, loopEnd: win.testEnd, closeAtEnd: true,
+    });
+    assert.equal(full.ok, true);
+    assert.equal(win.metrics.net, full.metrics.full.net);
+    assert.equal(win.metrics.trades, full.metrics.full.trades);
+    assert.equal(win.metrics.maxDDPct, full.metrics.full.maxDDPct);
+    const slicedTrades = result.walkForward.trades
+      .filter(trade => trade.window === win.index)
+      .map(trade => ({ entryIndex: trade.entryIndex, exitIndex: trade.exitIndex, side: trade.side, pnl: trade.pnl }));
+    const fullTrades = full.trades.map(trade => ({
+      entryIndex: trade.entryIndex, exitIndex: trade.exitIndex, side: trade.side, pnl: trade.pnl,
+    }));
+    assert.deepEqual(slicedTrades, fullTrades);
+  }
+  // 同一窗口、同一种子下，切窗口搜索与完整历史搜索的候选和评分一致。
+  const win = result.walkForward.windows[0];
+  const lookback = 60;
+  const prefix = experimentWarmupForConfig(config) + lookback;
+  const sliceStart = Math.max(0, win.trainStart - prefix);
+  const windowBars = sliceBars(bars, sliceStart, win.trainEnd + 1);
+  const windowMatrix = sliceFeatureMatrix(matrix, sliceStart, win.trainEnd + 1);
+  const fullSegments = {
+    trainStart: win.trainStart, trainEnd: win.validStart - 1,
+    validStart: win.validStart, validEnd: win.validEnd,
+    testStart: win.testStart, testEnd: win.testEnd,
+  };
+  const sliceSegments = {
+    trainStart: win.trainStart - sliceStart, trainEnd: win.validStart - 1 - sliceStart,
+    validStart: win.validStart - sliceStart, validEnd: win.validEnd - sliceStart,
+    testStart: win.testStart - sliceStart, testEnd: win.testEnd - sliceStart,
+  };
+  const fullSearch = await runFactorSearch({
+    featureMatrix: matrix, bars,
+    config: { ...config, loopStart: win.trainStart, loopEnd: win.trainEnd, segments: fullSegments },
+  });
+  const sliceSearch = await runFactorSearch({
+    featureMatrix: windowMatrix, bars: windowBars,
+    config: {
+      ...config, loopStart: win.trainStart - sliceStart, loopEnd: win.trainEnd - sliceStart,
+      splitStartIndex: win.trainStart - sliceStart, segments: sliceSegments,
+    },
+  });
+  assert.deepEqual(sliceSearch.candidates.map(item => item.tokens), fullSearch.candidates.map(item => item.tokens));
+  assert.deepEqual(sliceSearch.candidates.map(item => item.score), fullSearch.candidates.map(item => item.score));
+  for (let i = 0; i < fullSearch.candidates.length; i++) {
+    assert.equal(sliceSearch.candidates[i].metrics.train.net, fullSearch.candidates[i].metrics.train.net);
+    assert.equal(sliceSearch.candidates[i].metrics.train.trades, fullSearch.candidates[i].metrics.train.trades);
+    assert.equal(sliceSearch.candidates[i].metrics.valid.net, fullSearch.candidates[i].metrics.valid.net);
+    assert.equal(sliceSearch.candidates[i].metrics.valid.trades, fullSearch.candidates[i].metrics.valid.trades);
+  }
 });
 
 test('factor lab page, routes and whitelist are wired', () => {
@@ -783,6 +1100,8 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /无合格候选的窗口记为跳过/);
   assert.match(dashboardHtml, /旧实验不能继续冻结或精确复核/);
   assert.match(dashboardHtml, /1m 区间超过 75 万根时会自动走 Worker 长区间管线/);
+  assert.match(dashboardHtml, /共同预热期会同时考虑启用特征、允许算子和最大公式长度/);
+  assert.match(dashboardHtml, /末根已验证 K 线的完成边界/);
   assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);
@@ -811,6 +1130,17 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(read('app/src/factorVersion.js'), /fingerprintBars/);
   assert.match(read('app/src/factorVersion.js'), /versionsCompatible/);
   assert.match(read('app/src/factorWalkForward.js'), /status: 'no_candidate'/);
+  assert.match(read('app/src/factorWalkForward.js'), /sliceBars/);
+  assert.match(read('app/src/factorWalkForward.js'), /elapsedMs/);
+  assert.match(read('app/src/factorLabUi.js'), /coverageEndTs/);
+  assert.match(read('app/src/factorLabUi.js'), /profileSignature/);
+  assert.match(read('app/src/factorHistorySchema.js'), /MAX_WALKFORWARD_WINDOWS/);
+  assert.match(read('app/src/factorHistorySchema.js'), /windowDataTruncated/);
+  assert.match(read('app/src/factorLabUi.js'), /windowDataTruncated/);
+  assert.match(read('app/src/factorVocab.js'), /maxExpressionWarmup/);
+  assert.match(read('app/src/longBacktest.js'), /shouldCancel/);
+  const searchSrc = read('app/src/factorSearch.js');
+  assert.ok(!/Array\.isArray\(bars\)/.test(searchSrc));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorPf.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorRestore.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistorySchema.js')));

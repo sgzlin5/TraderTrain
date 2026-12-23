@@ -7,10 +7,12 @@ const MAX_NODES = 60_000;
 const MAX_STRING = 2048;
 const MAX_ARRAY = 2000;
 const MAX_KEYS = 300;
+export const MAX_WALKFORWARD_WINDOWS = 20_000;
+const MAX_WALKFORWARD_NODES = 1_500_000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 function sanitizeValue(value, state, depth = 0) {
-  if (state.nodes++ > MAX_NODES) return undefined;
+  if (state.nodes++ > (state.maxNodes ?? MAX_NODES)) return undefined;
   if (value == null) return value;
   const type = typeof value;
   if (type === 'string') {
@@ -194,15 +196,75 @@ function sanitizeStats(value, state) {
   return plainObject(out) ? out : null;
 }
 
-function sanitizeWalkForward(value, state) {
+function sanitizeWalkForward(value) {
   const src = plainObject(value);
   if (!src) return null;
-  const out = sanitizeValue(src, state, 1);
-  if (!plainObject(out)) return null;
-  if (out.summary && !plainObject(out.summary)) out.summary = null;
-  if (out.windows != null && !Array.isArray(out.windows)) out.windows = [];
-  if (out.trades != null && !Array.isArray(out.trades)) out.trades = [];
-  if (out.stats && !plainObject(out.stats)) out.stats = null;
+  const wfState = { nodes: 0, maxNodes: MAX_WALKFORWARD_NODES };
+  const out = {};
+  if (src.summary != null) {
+    const clean = sanitizeValue(src.summary, wfState, 1);
+    out.summary = plainObject(clean) ? clean : null;
+  }
+  if (src.stats != null) {
+    const clean = sanitizeValue(src.stats, wfState, 1);
+    out.stats = plainObject(clean) ? clean : null;
+  }
+  if (Array.isArray(src.trades)) {
+    const trades = [];
+    const limit = Math.min(src.trades.length, 5000);
+    for (let i = 0; i < limit; i++) {
+      const clean = sanitizeValue(src.trades[i], wfState, 2);
+      if (clean !== undefined && clean !== null) trades.push(clean);
+    }
+    out.trades = trades;
+  }
+  let requestedWindows = 0;
+  let truncated = false;
+  if (Array.isArray(src.windows)) {
+    requestedWindows = src.windows.length;
+    const windows = [];
+    for (let i = 0; i < src.windows.length; i++) {
+      if (windows.length >= MAX_WALKFORWARD_WINDOWS) { truncated = true; break; }
+      if (wfState.nodes > wfState.maxNodes) { truncated = true; break; }
+      const raw = src.windows[i];
+      if (!plainObject(raw)) { truncated = true; continue; }
+      const clean = sanitizeValue(raw, wfState, 1);
+      if (plainObject(clean)) windows.push(clean);
+      else truncated = true;
+    }
+    const saved = windows.length;
+    if (saved !== requestedWindows) truncated = true;
+    out.windows = windows;
+    if (truncated) {
+      out.truncated = true;
+      out.requestedWindows = requestedWindows;
+      out.savedWindows = saved;
+      if (out.summary && plainObject(out.summary)) {
+        const summary = { ...out.summary };
+        const clampCount = (key) => {
+          if (summary[key] != null && Number.isFinite(Number(summary[key]))) {
+            summary[key] = Math.min(Number(summary[key]), saved);
+          }
+        };
+        summary.windows = saved;
+        summary.requestedWindows = requestedWindows;
+        summary.savedWindows = saved;
+        summary.droppedWindows = Math.max(0, requestedWindows - saved);
+        summary.windowDataTruncated = true;
+        for (const key of ['completedWindows', 'qualifiedWindows', 'positiveWindows', 'skippedWindows',
+          'noCandidateWindows', 'errorWindows', 'emptyWindows']) clampCount(key);
+        out.summary = summary;
+      }
+      if (out.stats && plainObject(out.stats)) {
+        out.stats = { ...out.stats, windows: saved, requestedWindows, truncated: true };
+      }
+    }
+  } else if (src.windows != null) {
+    out.windows = [];
+    out.truncated = true;
+    out.requestedWindows = 0;
+    out.savedWindows = 0;
+  }
   return out;
 }
 
@@ -229,7 +291,7 @@ export function sanitizeFactorRecord(record) {
   if (snapshot) out.dataSnapshot = snapshot;
   const stats = sanitizeStats(src.stats, state);
   if (stats) out.stats = stats;
-  const walkForward = sanitizeWalkForward(src.walkForward, state);
+  const walkForward = sanitizeWalkForward(src.walkForward);
   if (walkForward) out.walkForward = walkForward;
   return out;
 }

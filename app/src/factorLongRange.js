@@ -2,7 +2,7 @@
 import { BT_MAX_BARS } from './backtest.js';
 import { BT_LONG_MAX_BARS, compactMinuteBars, packMinutePage } from './longBacktest.js';
 import { createBarAccess, createColumnBars } from './factorBars.js';
-import { fingerprintColumns } from './factorVersion.js';
+import { fingerprintColumns, profileSignature } from './factorVersion.js';
 
 export const FACTOR_LONG_MAX_BARS = BT_LONG_MAX_BARS;
 const MIN = 60_000;
@@ -78,18 +78,23 @@ export function longRangeSnapshot({ fetched, columnBars, config = {}, profile = 
   const total = Math.max(0, Math.floor(Number(fetched?.total ?? columnBars?.length ?? 0) || 0));
   const firstTs = columns.timestamp?.[0];
   const lastTs = columns.timestamp?.[total - 1];
+  const actualStartTs = Number.isFinite(Number(fetched?.from)) ? Number(fetched.from) : (Number.isFinite(Number(firstTs)) ? Number(firstTs) : null);
+  const actualEndTs = Number.isFinite(Number(fetched?.to)) ? Number(fetched.to) : (Number.isFinite(Number(lastTs)) ? Number(lastTs) : null);
   return {
     profileId: profile?.id || config.profileId || null,
     symbol: profile?.symbol || config.symbol || null,
     periodMin: 1,
     requestedStartTs: Number.isFinite(Number(config.startTs)) ? Number(config.startTs) : null,
     requestedEndTs: Number.isFinite(Number(config.endTs)) ? Number(config.endTs) : null,
-    actualStartTs: Number.isFinite(Number(fetched?.from)) ? Number(fetched.from) : (Number.isFinite(Number(firstTs)) ? Number(firstTs) : null),
-    actualEndTs: Number.isFinite(Number(fetched?.to)) ? Number(fetched.to) : (Number.isFinite(Number(lastTs)) ? Number(lastTs) : null),
+    actualStartTs,
+    actualEndTs,
+    actualCloseTs: actualEndTs != null ? actualEndTs + 60_000 : null,
+    coverageEndTs: actualEndTs,
     bars: total,
     maxBars: FACTOR_LONG_MAX_BARS,
     truncated: false,
     fingerprint: fingerprintColumns(columns, total),
+    profileSignature: profileSignature(profile),
     profileFirst: Number.isFinite(Number(profile?.first)) ? Number(profile.first) : null,
     profileLast: Number.isFinite(Number(profile?.last)) ? Number(profile.last) : null,
     longRange: true,

@@ -103,7 +103,7 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
 }
 
 /** Read the full selected 1m interval into packed pages in the worker. */
-export async function fetchLongMinuteRange(profile, { startTs, endTs, onProgress, maxBars = BT_LONG_MAX_BARS } = {}) {
+export async function fetchLongMinuteRange(profile, { startTs, endTs, onProgress, maxBars = BT_LONG_MAX_BARS, shouldCancel = null } = {}) {
   if (!profile || !Number.isFinite(startTs) || !Number.isFinite(endTs) || startTs > endTs)
     throw new Error('长区间回测时间无效');
   const source = profile.__btSource || new BarSource(profile);
@@ -111,7 +111,9 @@ export async function fetchLongMinuteRange(profile, { startTs, endTs, onProgress
   const pages = [];
   let count = 0, anchor = endTs;
   while (anchor >= startTs) {
+    if (shouldCancel?.()) throw new DOMException('用户取消', 'AbortError');
     const rows = await source.frame(anchor, MIN, PAGE);
+    if (shouldCancel?.()) throw new DOMException('用户取消', 'AbortError');
     if (!rows.length) break;
     const first = rows[0].timestamp;
     if (rows.at(-1).timestamp > anchor || !Number.isFinite(first)) throw new Error('长区间行情顺序无效');

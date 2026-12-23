@@ -2,7 +2,23 @@
 import { factorVersions, sameDataSnapshot, versionsCompatible } from './factorVersion.js';
 
 export function evaluateHistoryGuard(run, currentVersions = factorVersions()) {
-  if (!run?.historyRecord) return { ok: true, code: 'fresh', message: '' };
+  if (!run?.historyRecord) {
+    if (run?.versionMismatch) {
+      return {
+        ok: false,
+        code: 'version',
+        message: '引擎或公式版本与实验快照不一致，不能继续冻结或复核；请重新运行并保存为新实验。',
+      };
+    }
+    if (run?.dataMismatch) {
+      return {
+        ok: false,
+        code: 'data',
+        message: `行情快照与实验不一致（保存 ${run.dataMismatch.saved?.fingerprint || '—'} / 当前 ${run.dataMismatch.current?.fingerprint || '—'}），不能继续冻结或复核；请重新运行保存为新实验。`,
+      };
+    }
+    return { ok: true, code: 'fresh', message: '' };
+  }
   const record = run.historyRecord;
   if (!record.dataSnapshot || !record.versions) {
     return {
