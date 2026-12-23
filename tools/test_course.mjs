@@ -62,6 +62,10 @@ test('course index and lesson assets are present', () => {
   const html = read('app/course.html');
   assert.match(html, /href="course\.css"/);
   assert.match(html, /src="src\/courseUi\.js"/);
+  assert.match(html, /document\.body\.dataset\.uiKit = 'on'/);
+  assert.match(read('app/src/courseUi.js'), /initUiKit\(document\.body\)/);
+  assert.match(read('app/src/courseUi.js'), /document\.body\.dataset\.ui = uiEnabled \? 'vela' : 'legacy'/);
+  assert.match(read('app/course.css'), /body\[data-ui-kit="on"\] \.course-reader/);
   assert.match(read('app/dashboard.html'), /href="course\.html">课程<\/a>/);
   assert.match(read('app/src/setupPage.js'), /href="course\.html">课程<\/a>/);
   assert.match(read('tools/serve.py'), /\["app", "course\.html"\]/);

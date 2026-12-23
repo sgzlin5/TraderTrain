@@ -2,6 +2,7 @@ import { escapeHtml } from './html.js';
 import { kvGet, kvSet } from './db.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { renderMarkdown } from './courseMarkdown.js';
+import { uiEnabled, initUiKit, createButton } from './uiKit.js';
 
 const $ = id => document.getElementById(id);
 const PROGRESS_KEY = 'course:progress';
@@ -89,10 +90,59 @@ function lessonMatches(lesson) {
   return q.split(/\s+/).every(part => haystack.includes(part));
 }
 
-function renderTheme(theme) {
-  applyThemeMode(theme);
+function syncThemeLabel() {
   const btn = $('courseTheme');
   if (btn) btn.textContent = document.documentElement.dataset.mode === 'light' ? '☀' : '☾';
+}
+
+function renderTheme(theme) {
+  applyThemeMode(theme);
+  syncThemeLabel();
+}
+
+async function toggleTheme() {
+  const theme = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
+  renderTheme(theme);
+  await saveTheme(theme);
+}
+
+function continueLearning() {
+  const target = lessonById(state.lastId) || state.lessons.find(lesson => !state.progress[lesson.id]?.done) || state.lessons[0];
+  if (target) selectLesson(target.id);
+}
+
+function actionButton({ id, text, variant = 'outline', size = 'sm', onClick, className = '', disabled = false }) {
+  if (uiEnabled) {
+    const btn = createButton({ text, variant, size, onClick, disabled });
+    if (id) btn.el.id = id;
+    if (className) btn.el.classList.add(...className.split(/\s+/).filter(Boolean));
+    return btn.el;
+  }
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  if (id) btn.id = id;
+  btn.className = `course-btn${variant === 'default' ? ' primary' : ''}${className ? ` ${className}` : ''}`;
+  btn.textContent = text;
+  btn.disabled = !!disabled;
+  if (onClick) btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function setupKitControls() {
+  if (!uiEnabled) return;
+  const themeHost = document.querySelector('.db-meta');
+  if (themeHost) {
+    const themeBtn = createButton({ text: '', size: 'icon-sm', variant: 'ghost', label: '切换明暗', onClick: toggleTheme });
+    themeBtn.el.id = 'courseTheme';
+    themeHost.replaceChildren(themeBtn.el);
+    syncThemeLabel();
+  }
+  const continueSlot = $('courseContinue');
+  if (continueSlot) {
+    const btn = createButton({ text: '继续学习', variant: 'default', size: 'sm', onClick: continueLearning });
+    btn.el.id = 'courseContinue';
+    continueSlot.replaceWith(btn.el);
+  }
 }
 
 function renderProgress() {
@@ -202,24 +252,54 @@ function renderReader() {
     </div>
     <h1 class="course-reader-title">${escapeHtml(lesson.title)}</h1>
     ${lesson.summary ? `<p class="course-reader-summary">${escapeHtml(lesson.summary)}</p>` : ''}
-    <div class="course-reader-actions">
-      <button type="button" id="courseDoneBtn" class="course-btn ${done ? 'done' : 'primary'}">${done ? '✓ 已完成' : '标记已学'}</button>
-      <button type="button" id="courseBookmarkBtn" class="course-btn ${bookmarked ? 'done' : ''}">${bookmarked ? '★ 已收藏' : '☆ 收藏'}</button>
-      <a class="course-btn" href="${escapeHtml(appUrl('index.html'))}">打开交易台</a>
-    </div>
+    <div class="course-reader-actions" id="courseReaderActions"></div>
   </header>
   <div class="course-content">${contentHtml}</div>
   ${related}
   <footer class="course-lesson-footer">
-    <button type="button" class="course-btn" id="coursePrev" ${prev ? '' : 'disabled'}>← 上一课</button>
-    <button type="button" class="course-btn primary" id="courseNext" ${next ? '' : 'disabled'}>下一课 →</button>
+    <span id="coursePrevSlot"></span>
+    <span id="courseNextSlot"></span>
   </footer>
   ${source ? `<p class="course-source">来源：${source}</p>` : ''}`;
 
-  $('courseDoneBtn')?.addEventListener('click', () => toggleDone(lesson.id));
-  $('courseBookmarkBtn')?.addEventListener('click', () => toggleBookmark(lesson.id));
-  $('coursePrev')?.addEventListener('click', () => { if (prev) selectLesson(prev.id); });
-  $('courseNext')?.addEventListener('click', () => { if (next) selectLesson(next.id); });
+  const actions = $('courseReaderActions');
+  if (actions) {
+    actions.append(
+      actionButton({
+        id: 'courseDoneBtn',
+        text: done ? '✓ 已完成' : '标记已学',
+        variant: done ? 'outline' : 'default',
+        className: done ? 'is-done' : '',
+        onClick: () => toggleDone(lesson.id),
+      }),
+      actionButton({
+        id: 'courseBookmarkBtn',
+        text: bookmarked ? '★ 已收藏' : '☆ 收藏',
+        variant: 'outline',
+        className: bookmarked ? 'is-bookmarked' : '',
+        onClick: () => toggleBookmark(lesson.id),
+      }),
+    );
+    const desk = document.createElement('a');
+    desk.className = 'course-btn course-btn-desk';
+    desk.href = appUrl('index.html');
+    desk.textContent = '打开交易台';
+    actions.append(desk);
+  }
+  $('coursePrevSlot')?.replaceChildren(actionButton({
+    id: 'coursePrev',
+    text: '← 上一课',
+    variant: 'outline',
+    disabled: !prev,
+    onClick: () => { if (prev) selectLesson(prev.id); },
+  }));
+  $('courseNextSlot')?.replaceChildren(actionButton({
+    id: 'courseNext',
+    text: '下一课 →',
+    variant: 'default',
+    disabled: !next,
+    onClick: () => { if (next) selectLesson(next.id); },
+  }));
 }
 
 function selectLesson(id, { updateHash = true } = {}) {
@@ -277,23 +357,20 @@ async function init() {
       } catch {}
     }
   }
-  const themeButton = $('courseTheme');
-  renderTheme(await loadTheme());
-  if (themeButton) {
-    themeButton.addEventListener('click', async () => {
-      const theme = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
-      renderTheme(theme);
-      await saveTheme(theme);
-    });
+  const theme = await loadTheme();
+  renderTheme(theme);
+  if (uiEnabled) initUiKit(document.body);
+  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
+  if (uiEnabled) {
+    setupKitControls();
+  } else {
+    $('courseTheme')?.addEventListener('click', toggleTheme);
+    $('courseContinue')?.addEventListener('click', continueLearning);
   }
   const search = $('courseSearch');
   search?.addEventListener('input', () => {
     state.query = search.value;
     renderCatalog();
-  });
-  $('courseContinue')?.addEventListener('click', () => {
-    const target = lessonById(state.lastId) || state.lessons.find(lesson => !state.progress[lesson.id]?.done) || state.lessons[0];
-    if (target) selectLesson(target.id);
   });
   window.addEventListener('hashchange', () => {
     const id = lessonFromHash();

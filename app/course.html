@@ -9,6 +9,18 @@
 <link rel="stylesheet" href="course.css">
 </head>
 <body class="course-body">
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('ui') === 'legacy') return;
+  document.documentElement.dataset.uiKit = 'on';
+  document.body.dataset.uiKit = 'on';
+  try {
+    const theme = localStorage.getItem('tt:theme') || 'dark';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.mode = ['light', 'sky', 'amber'].includes(theme) ? 'light' : 'dark';
+  } catch {}
+})();
+</script>
 <header class="db-top">
   <a class="db-brand" href="dashboard.html"><span class="db-mark">◆</span> TraderTrain</a>
   <nav class="db-nav" aria-label="主导航">
