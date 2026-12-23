@@ -159,6 +159,7 @@ function candidateResult(tokens, featureMatrix, bars, options) {
       full: analysis.metrics.full,
       train: analysis.metrics.train,
       valid: analysis.metrics.valid,
+      walkForward: analysis.metrics.walkForward,
       splitIndex: analysis.metrics.splitIndex,
       bars: analysis.metrics.bars,
       fees: analysis.metrics.fees,
@@ -198,6 +199,7 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
     lookback: config.lookback,
     threshold: config.threshold,
     maxDDPct: config.maxDDPct,
+    pf: !!config.pf,
     maxLen,
   };
   const seen = new Set();

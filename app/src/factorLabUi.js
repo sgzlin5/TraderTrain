@@ -92,7 +92,7 @@ export function mountFactorLab(root) {
           <label class="factor-field"><span>最小交易次数</span><input id="factorMinTrades" type="number" min="1" step="1" value="${DEFAULTS.minTrades}"></label>
           <label class="factor-field"><span>训练 / 验证比例</span><select id="factorTrainRatio"><option value="0.7" selected>70% / 30%</option><option value="0.8">80% / 20%</option><option value="0.6">60% / 40%</option></select></label>
         </div>
-        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交；1m 精细 / Tick 撮合暂未接入因子评分。</p>
+        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交；1m 精细 / Tick 撮合暂未接入因子评分。评分用原始价格，Pine 回测按 tick 取整，结果可能有小幅差异。</p>
         <div class="factor-actions">
           <button type="button" class="factor-btn primary" id="factorStart">开始搜索</button>
           <button type="button" class="factor-btn" id="factorCancel" disabled>取消</button>
@@ -152,6 +152,11 @@ export function mountFactorLab(root) {
     featureCache: new Map(),
   };
   let normalCapital = '100000';
+  const cacheSet = (map, key, value, limit) => {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > limit) map.delete(map.keys().next().value);
+  };
 
   const statusEl = $('factorStatus');
   const progressEl = $('factorProgress');
@@ -478,14 +483,17 @@ export function mountFactorLab(root) {
     if (!check.ok) throw new Error(check.error);
     const featureKey = [...candidate.features].sort().join(',');
     let matrix = state.featureCache.get(featureKey);
-    if (!matrix) {
-      matrix = computeFeatureMatrix(run.bars, candidate.features);
+    if (matrix) {
+      state.featureCache.delete(featureKey);
       state.featureCache.set(featureKey, matrix);
+    } else {
+      matrix = computeFeatureMatrix(run.bars, candidate.features);
+      cacheSet(state.featureCache, featureKey, matrix, 4);
     }
     const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
     const analysis = analyzeFactor(run.bars, values, detailOptions(run.config, check.warmup));
     const detail = analysis.ok ? { ...analysis, values, warmup: check.warmup } : analysis;
-    state.detailCache.set(cacheKey, detail);
+    cacheSet(state.detailCache, cacheKey, detail, 8);
     return detail;
   }
 
@@ -499,6 +507,7 @@ export function mountFactorLab(root) {
     const full = analysis?.metrics?.full || candidate.metrics?.full || {};
     const train = analysis?.metrics?.train || candidate.metrics?.train || {};
     const valid = analysis?.metrics?.valid || candidate.metrics?.valid || {};
+    const wf = analysis?.metrics?.walkForward || candidate.metrics?.walkForward || {};
     const body = $('factorDetailBody');
     $('factorDetail').hidden = false;
     $('factorDetailSub').textContent = candidate.passed ? '已通过验证，可继续检查权益曲线或转成 Pine 策略。' : `未通过：${(candidate.reasons || []).join('；') || '未满足筛选条件'}`;
@@ -536,7 +545,7 @@ export function mountFactorLab(root) {
         <div class="factor-actions">
           <button type="button" class="factor-btn primary small" id="factorToPine">转成 Pine 策略</button>
           <button type="button" class="factor-btn small" id="factorCopyExpr">复制公式</button>
-          <button type="button" class="factor-btn small" id="factorSaveLib">保存到策略库</button>
+          <button type="button" class="factor-btn small" id="factorSaveLib">保存到 Pine 指标库</button>
         </div>
         <p class="factor-status" id="factorDetailStatus"></p>
       </div>
@@ -551,8 +560,10 @@ export function mountFactorLab(root) {
           ${metricCell('胜率', `${(Number(full.winRate || 0) * 100).toFixed(1)}%`)}
           ${metricCell('训练集', signed(train.netPct, 2, '%'), true)}
           ${metricCell('验证集', signed(valid.netPct, 2, '%'), true)}
+          ${metricCell('验证稳定性', wf.foldCount ? `${wf.positiveFolds || 0}/${wf.foldCount} 折盈利` : '—')}
+          ${metricCell('验证折均值', signed(wf.avgNetPct ?? valid.netPct, 2, '%'), true)}
         </div>
-        <p class="factor-status">区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))} · 手续费 $${Number(full.fees ?? 0).toFixed(2)}${run?.config?.pf ? ' · PF 50K 资金近似（不执行 PF 规则）' : ''}</p>
+        <p class="factor-status">区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))} · 手续费 $${Number(full.fees ?? 0).toFixed(2)}${run?.config?.pf ? ' · PF 50K 资金近似（不执行 PF 规则；转 Pine 按普通账户执行）' : ''}</p>
       </div>
     </div>
     <div class="factor-detail-block" style="margin-top:12px">
@@ -639,7 +650,7 @@ export function mountFactorLab(root) {
         overlay: true,
         savedAt: Date.now(),
       });
-      if (el) el.textContent = '已保存到策略库（Pine 指标库）';
+      if (el) el.textContent = '已保存到 Pine 指标库';
     } catch (error) {
       if (el) el.textContent = `保存到策略库失败：${error?.message || error}`;
     }
@@ -677,7 +688,7 @@ export function mountFactorLab(root) {
       periodMin: config.periodMin,
       startTs: config.startTs,
       endTs: config.endTs,
-      pf: !!config.pf,
+      pf: false,
       micro: !!config.micro,
       capital: config.capital,
       magnifier: false,

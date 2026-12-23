@@ -216,10 +216,33 @@ export function analyzeFactor(bars, values, options = {}) {
   const valid = summarizeSlice({ equity, positions, trades, startIndex: split, endIndex: n - 1, baseEquity: validBase, capital, periodMin });
   if (!full || !train || !valid) return { ok: false, error: '无法切分训练集/验证集' };
 
+  // Walk-forward：把验证区间再切成 1–3 段，检查收益是否只来自单一段。
+  const validLength = n - split;
+  const foldCount = validLength >= 120 ? 3 : (validLength >= 40 ? 2 : 1);
+  const folds = [];
+  const foldSize = Math.max(1, Math.floor(validLength / foldCount));
+  for (let f = 0; f < foldCount; f++) {
+    const fStart = split + f * foldSize;
+    const fEnd = f === foldCount - 1 ? n - 1 : Math.min(n - 1, fStart + foldSize - 1);
+    if (fEnd < fStart) continue;
+    const fBase = fStart > 0 ? equity[fStart - 1] : capital;
+    const fm = summarizeSlice({ equity, positions, trades, startIndex: fStart, endIndex: fEnd, baseEquity: fBase, capital, periodMin });
+    if (fm) folds.push(fm);
+  }
+  const foldNets = folds.map(fold => fold.netPct);
+  const walkForward = {
+    foldCount: folds.length,
+    positiveFolds: folds.filter(fold => fold.netPct > 0).length,
+    avgNetPct: folds.length ? +(foldNets.reduce((sum, value) => sum + value, 0) / folds.length).toFixed(2) : 0,
+    minNetPct: folds.length ? +Math.min(...foldNets).toFixed(2) : 0,
+    foldMetrics: folds.map(fold => ({ netPct: fold.netPct, maxDDPct: fold.maxDDPct, trades: fold.trades })),
+  };
+
   const metrics = {
     full,
     train,
     valid,
+    walkForward,
     splitIndex: split,
     startIndex,
     bars: n,
@@ -260,11 +283,16 @@ export function scoreMetrics(metrics, options = {}) {
   if ((valid.trades || 0) < minValidTrades) reasons.push(`验证集交易不足（${valid.trades || 0} < ${minValidTrades}）`);
   if ((full.maxDDPct || 0) > maxDDPct) reasons.push(`最大回撤过大（${((full.maxDDPct || 0) * 100).toFixed(1)}%）`);
   if ((valid.net || 0) <= 0) reasons.push('验证集未盈利');
+  const wf = metrics?.walkForward || {};
+  if ((wf.foldCount || 0) >= 2 && wf.positiveFolds === 0) reasons.push('验证折全部未盈利');
   const pf = Number.isFinite(full.profitFactor) ? full.profitFactor : 0;
-  const raw = (valid.netPct || 0) * 0.7 + (train.netPct || 0) * 0.3
+  const wfAvg = Number.isFinite(wf.avgNetPct) ? wf.avgNetPct : (valid.netPct || 0);
+  const positiveRatio = wf.foldCount ? (wf.positiveFolds || 0) / wf.foldCount : 1;
+  const raw = (valid.netPct || 0) * 0.45 + wfAvg * 0.25 + (train.netPct || 0) * 0.3
     - (full.maxDDPct || 0) * 100 * 0.8
     + clamp(Number(full.sharpe) || 0, -3, 5) * 0.5
-    + clamp(Math.log(Math.max(0.01, pf)), -2, 3) * 1.0;
+    + clamp(Math.log(Math.max(0.01, pf)), -2, 3) * 1.0
+    - (1 - positiveRatio) * 3;
   const passed = reasons.length === 0;
   const score = passed ? raw : raw - 100;
   return { score: +score.toFixed(2), passed, reasons };

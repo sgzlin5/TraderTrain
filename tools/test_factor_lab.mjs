@@ -108,9 +108,21 @@ test('factor score uses next-bar open execution and computes finite metrics', ()
   for (const section of [result.metrics.full, result.metrics.train, result.metrics.valid]) {
     for (const value of Object.values(section)) assert.ok(Number.isFinite(value));
   }
+  assert.ok(result.metrics.walkForward.foldCount >= 1);
+  assert.ok(result.metrics.walkForward.foldMetrics.length === result.metrics.walkForward.foldCount);
+  assert.ok(result.metrics.walkForward.positiveFolds <= result.metrics.walkForward.foldCount);
   assert.equal(result.metrics.full.fees > 0, true);
   assert.ok(Number.isFinite(result.score));
   assert.ok(result.curve.length >= 2);
+  const light = analyzeFactor(bars, values, {
+    symbol: 'ES', micro: false, capital: 100000, periodMin: 15,
+    fee: 1.75, slippage: 0, lookback: 30, threshold: 0.5, minTrades: 2, trainRatio: 0.7, warmup: 0,
+    includeDetails: false,
+  });
+  assert.equal(light.ok, true);
+  assert.equal(light.curve, undefined);
+  assert.equal(light.trades, undefined);
+  assert.equal(light.metrics.full.net, result.metrics.full.net);
   const tiny = analyzeFactor(bars.slice(0, 20), new Float64Array(20), {});
   assert.equal(tiny.ok, false);
 });
@@ -161,6 +173,11 @@ test('factor search is reproducible and respects deduplication', async () => {
   }
   const random = await runFactorSearch({ featureMatrix: matrix, bars, config: { ...config, mode: 'random', candidates: 18 } });
   assert.ok(random.candidates.length >= 1);
+  const cancelled = await runFactorSearch({
+    featureMatrix: matrix, bars, config: { ...config, mode: 'random', candidates: 50 }, isCancelled: () => true,
+  });
+  assert.equal(cancelled.stats.evaluated, 0);
+  assert.equal(cancelled.candidates.length, 0);
 });
 
 test('factor Pine export contains strategy() and compiles in the backtest engine', async () => {
