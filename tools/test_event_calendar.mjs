@@ -73,7 +73,7 @@ test('event calendar data file is present and valid', () => {
   const raw = JSON.parse(read('app/data/events.json'));
   assert.equal(raw.timezone, 'America/New_York');
   const events = normalizeCalendar(raw);
-  assert.ok(events.length >= 250);
+  assert.ok(events.length >= 1800);
   assert.ok(events.every(e => e.impact === 'high'));
   assert.ok(events.some(e => e.id === 'cpi-2024-01-11' && e.ts === Date.parse('2024-01-11T13:30:00.000Z')));
   assert.ok(events.some(e => e.id === 'fomc-2024-01-31' && e.ts === Date.parse('2024-01-31T19:00:00.000Z')));
@@ -84,6 +84,14 @@ test('event calendar data file is present and valid', () => {
   assert.ok(events.some(e => e.id === 'gdp-2025-01-30' && e.ts === Date.parse('2025-01-30T13:30:00.000Z')));
   assert.ok(events.some(e => e.id === 'ism-mfg-2026-01-02' && e.ts === Date.parse('2026-01-02T15:00:00.000Z')));
   assert.ok(events.some(e => e.id === 'ism-svc-2026-01-06' && e.ts === Date.parse('2026-01-06T15:00:00.000Z')));
+  // 2007–2023 historical coverage, with US release times normalized across DST.
+  assert.ok(events.some(e => e.id === 'cpi-2007-01-18' && e.ts === Date.parse('2007-01-18T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'nfp-2007-01-05' && e.ts === Date.parse('2007-01-05T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'gdp-2007-01-31' && e.ts === Date.parse('2007-01-31T13:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'fomc-2007-01-31' && e.ts === Date.parse('2007-01-31T19:15:00.000Z')));
+  assert.ok(events.some(e => e.id === 'cpi-2023-07-12' && e.ts === Date.parse('2023-07-12T12:30:00.000Z')));
+  assert.ok(events.some(e => e.id === 'fomc-2023-07-26' && e.ts === Date.parse('2023-07-26T18:00:00.000Z')));
+  assert.ok(events.some(e => e.id === 'ism-mfg-2007-01-03' && e.ts === Date.parse('2007-01-03T15:00:00.000Z')));
   for (const category of ['PPI', 'PCE', 'GDP', 'PMI']) {
     assert.ok(events.some(e => e.category === category), `missing category ${category}`);
   }
