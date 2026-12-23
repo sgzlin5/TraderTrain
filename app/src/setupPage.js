@@ -10,6 +10,7 @@ header.innerHTML = `
     <a href="challenge.html" data-setup-route="challenge">挑战</a>
     <a href="propfirm.html" data-setup-route="pf">PF 考试</a>
     <a href="strategy.html" data-setup-route="strategy">策略回测</a>
+    <a href="course.html">课程</a>
     <a href="dashboard.html#data">数据</a>
     <a href="dashboard.html#help">教程</a>
   </nav>

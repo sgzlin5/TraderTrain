@@ -606,11 +606,12 @@ class Handler(SimpleHTTPRequestHandler):
                         ["app", "native-workspace.html"], ["app", "native-workspace.css"], ["app", "vela-skin.css"],
                         ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"],
                         ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "strategy.html"], ["app", "setup.css"],
-                        ["app", "strategy-editor.css"],
+                        ["app", "strategy-editor.css"], ["app", "course.html"], ["app", "course.css"],
                         ["app", "register.html"], ["app", "register.css"],
                         ["app", "profile.html"], ["app", "profile.css"])
                 or (len(rel) >= 3 and rel[1] == "src" and rel[-1].endswith(".js"))
                 or (len(rel) >= 3 and rel[1] == "vendor" and rel[-1].endswith(".js"))
+                or (len(rel) >= 3 and rel[1] == "courses" and rel[-1].lower().endswith((".json", ".md", ".jpg", ".jpeg", ".png", ".webp")))
                 or (len(rel) == 3 and rel[1] == "assets" and rel[-1].lower().endswith((".svg", ".png", ".ico")))
                 or (len(rel) == 3 and rel[1] == "fixtures" and rel[-1].endswith(".pine"))
             )

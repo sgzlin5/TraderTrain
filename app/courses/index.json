@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "courses": [
+    {
+      "id": "smc-trading-hub-3",
+      "title": "Trading Hub 3.0：SMC 流动性交易手册",
+      "subtitle": "Identify Liquidity or Become Liquidity",
+      "category": "SMC",
+      "tags": ["SMC", "ICT", "流动性", "订单块", "FVG", "BOS", "CHoCH"],
+      "level": "进阶",
+      "description": "基于 Trading Hub 3.0 手册整理的中文 SMC 课程：从结构、失衡、订单块到流动性、POI、多周期入场与风控。",
+      "source": "Trading Hub 3.0 — Identify Liquidity or Become Liquidity（Member Handbook 2023，Mr. Khan）",
+      "licenseNote": "经用户确认允许提交；本课程为中文重新整理版，配图选自原 PDF。",
+      "lessons": [
+        {
+          "id": "smc-th3-01",
+          "order": 1,
+          "title": "Impulse 与 Correction：什么才算有效回调",
+          "file": "smc/trading-hub-3/lessons/01-impulse-correction.md",
+          "pages": "p6–p7",
+          "minutes": 6,
+          "tags": ["结构", "回调"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "区分推动与回调，理解有效回调的核心标准：前一根 K 线的高/低点是否被突破。"
+        },
+        {
+          "id": "smc-th3-02",
+          "order": 2,
+          "title": "结构映射：BOS、CHoCH 与 Pullback",
+          "file": "smc/trading-hub-3/lessons/02-structure-mapping.md",
+          "pages": "p8–p10",
+          "minutes": 10,
+          "tags": ["BOS", "CHoCH", "结构"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "SMC 的两大核心：结构与流动性；掌握 BOS、CHoCH、IDM 与完整收盘确认。"
+        },
+        {
+          "id": "smc-th3-03",
+          "order": 3,
+          "title": "Imbalance / FVG：失衡与公允价值缺口",
+          "file": "smc/trading-hub-3/lessons/03-imbalance-fvg.md",
+          "pages": "p11–p12",
+          "minutes": 7,
+          "tags": ["FVG", "Imbalance"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "FVG"],
+          "summary": "识别未回补的失衡区间，理解 mitigated / unmitigated 与极端失衡。"
+        },
+        {
+          "id": "smc-th3-04",
+          "order": 4,
+          "title": "Order Flow 与 Order Block",
+          "file": "smc/trading-hub-3/lessons/04-order-flow-order-block.md",
+          "pages": "p13–p15",
+          "minutes": 10,
+          "tags": ["Order Block", "Order Flow"],
+          "relatedIndicators": ["SMC", "ICT Unicorn Model"],
+          "summary": "订单流的方向、订单块的有效条件：失衡 + 前高/前低流动性扫荡。"
+        },
+        {
+          "id": "smc-th3-05",
+          "order": 5,
+          "title": "IFC Candle：机构资金蜡烛",
+          "file": "smc/trading-hub-3/lessons/05-ifc-candle.md",
+          "pages": "p16",
+          "minutes": 6,
+          "tags": ["IFC", "流动性"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "用 IFC 蜡烛识别扫掉主要止损后的反转位置，并等待 LTF 确认。"
+        },
+        {
+          "id": "smc-th3-06",
+          "order": 6,
+          "title": "流动性：零售模式、趋势线与 Smart Money Trap",
+          "file": "smc/trading-hub-3/lessons/06-liquidity-retail-traps.md",
+          "pages": "p17–p19",
+          "minutes": 9,
+          "tags": ["流动性", "SMT", "趋势线"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "识别零售交易者常看的趋势线、支撑阻力和突破陷阱，避免在订单块上盲目进场。"
+        },
+        {
+          "id": "smc-th3-07",
+          "order": 7,
+          "title": "Session 与 Daily 流动性",
+          "file": "smc/trading-hub-3/lessons/07-session-daily-liquidity.md",
+          "pages": "p20–p22",
+          "minutes": 8,
+          "tags": ["Session", "PDH", "PDL"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "亚洲、伦敦、纽约时段高低点与昨日高低点如何作为流动性，以及如何等待确认。"
+        },
+        {
+          "id": "smc-th3-08",
+          "order": 8,
+          "title": "POI 识别与多周期分析",
+          "file": "smc/trading-hub-3/lessons/08-poi-mtf.md",
+          "pages": "p23–p26",
+          "minutes": 9,
+          "tags": ["POI", "MTF"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "ICT Unicorn Model"],
+          "summary": "哪些位置可以作为 POI，以及 HTF 结构 + LTF 确认的两周期分析框架。"
+        },
+        {
+          "id": "smc-th3-09",
+          "order": 9,
+          "title": "入场类型：Flip、CHoCH、单 K 线缓解与 Ping Pong",
+          "file": "smc/trading-hub-3/lessons/09-entry-types.md",
+          "pages": "p27–p34",
+          "minutes": 12,
+          "tags": ["Flip", "CHoCH", "Entry"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "主要入场模块：Flip、CHoCH with/without IDM、单 K 线缓解与 Ping Pong 双向交易。"
+        },
+        {
+          "id": "smc-th3-10",
+          "order": 10,
+          "title": "风险管理与交易原则",
+          "file": "smc/trading-hub-3/lessons/10-risk-management.md",
+          "pages": "p35–p36",
+          "minutes": 6,
+          "tags": ["风控", "交易原则"],
+          "relatedIndicators": ["PF 规则", "策略回测"],
+          "summary": "每笔风险比例、止损保护、现实盈亏比、耐心与高概率 POI。"
+        }
+      ]
+    }
+  ]
+}

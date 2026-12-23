@@ -521,6 +521,9 @@ async function boot() {
   for (const link of document.querySelectorAll('.db-nav a[data-strategy-backtest]')) {
     link.href = launchSetup('strategy.html').href;
   }
+  for (const link of document.querySelectorAll('.db-nav a[href="course.html"]')) {
+    link.href = launchSetup('course.html').href;
+  }
   showView();
   window.addEventListener('hashchange', () => showView(true));
   document.addEventListener('keydown', event => {

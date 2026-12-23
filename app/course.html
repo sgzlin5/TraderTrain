@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程 / 知识库 · TraderTrain</title>
+<link rel="icon" href="assets/icon.ico">
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="course.css">
+</head>
+<body class="course-body">
+<header class="db-top">
+  <a class="db-brand" href="dashboard.html"><span class="db-mark">◆</span> TraderTrain</a>
+  <nav class="db-nav" aria-label="主导航">
+    <a href="dashboard.html">控制台</a>
+    <a href="challenge.html">挑战</a>
+    <a href="propfirm.html">PF 考试</a>
+    <a href="strategy.html">策略回测</a>
+    <a class="on" href="course.html" aria-current="page">课程</a>
+    <a href="dashboard.html#data">数据</a>
+    <a href="dashboard.html#help">教程</a>
+  </nav>
+  <div class="db-meta"><button class="db-icon" type="button" id="courseTheme" aria-label="切换明暗" title="切换明暗"></button></div>
+</header>
+
+<main class="db-main course-page" id="coursePage">
+  <header class="course-head">
+    <div>
+      <span class="db-kicker">ACADEMY</span>
+      <h1>课程 / 知识库</h1>
+      <p class="db-sub">本地结构化交易课程：按章节学习，记录进度与书签。</p>
+    </div>
+    <div class="course-head-actions">
+      <label class="course-search">
+        <span class="sr-only">搜索课程</span>
+        <input id="courseSearch" type="search" placeholder="搜索课程、标签、关键词…" autocomplete="off">
+      </label>
+      <button id="courseContinue" class="db-quick-btn" type="button">继续学习</button>
+    </div>
+  </header>
+
+  <section class="course-progress-card" aria-label="学习进度">
+    <div class="course-progress-head"><span>学习进度</span><b id="courseProgressText">— / —</b></div>
+    <progress id="courseProgress" max="100" value="0"></progress>
+  </section>
+
+  <div class="course-layout">
+    <aside class="course-sidebar" aria-label="课程目录">
+      <div id="courseFilters" class="course-filters"></div>
+      <div id="courseCatalog" class="course-catalog"><p class="course-empty">正在读取课程…</p></div>
+      <section class="course-bookmarks-box" id="courseBookmarksBox" hidden>
+        <h2>我的书签</h2>
+        <div id="courseBookmarks"></div>
+      </section>
+    </aside>
+    <article class="course-reader" id="courseReader" aria-live="polite">
+      <p class="course-empty">正在读取课程…</p>
+    </article>
+  </div>
+
+  <p class="course-foot">课程内容仅用于交易教育与本地回测练习，不构成投资建议。</p>
+</main>
+
+<script type="module" src="src/courseUi.js"></script>
+</body>
+</html>
