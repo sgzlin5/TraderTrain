@@ -7,6 +7,7 @@
 import { pfContractFor } from './propFirm.js';
 import { FACTOR_ENGINE_VERSION } from './factorVersion.js';
 import { MAX_FORMULA_LEN, maxExpressionWarmup } from './factorVocab.js';
+import { normalizeParamSearch, maxLookbackForConfig } from './factorParams.js';
 import { createBarAccess } from './factorBars.js';
 
 const EPS = 1e-12;
@@ -33,19 +34,20 @@ export function experimentWarmupForConfig(config = {}) {
   });
 }
 
-/** 实验级固定切分起点：只由启用特征集合与 lookback 决定，与单个公式的 warmup 无关。 */
+/** 实验级固定切分起点：由启用特征/算子/最大长度以及参数寻优中的最大 lookback 决定。 */
 export function splitStartForConfig(config = {}) {
-  const lookback = Math.max(5, Number(config.lookback) || 60);
-  return Math.max(1, experimentWarmupForConfig(config) + lookback);
+  return Math.max(1, experimentWarmupForConfig(config) + maxLookbackForConfig(config));
 }
 
 /** 新版本实验持久化的公式执行配置与有效起点，用于历史复现和版本审计。 */
 export function experimentExecutionMeta(config = {}) {
-  const lookback = Math.max(5, Number(config.lookback) || 60);
+  const lookback = maxLookbackForConfig(config);
   const threshold = Number.isFinite(Number(config.threshold)) ? Number(config.threshold) : 0.5;
   const trainRatio = Number.isFinite(Number(config.trainRatio)) ? Number(config.trainRatio) : 0.6;
   const validRatio = Number.isFinite(Number(config.validRatio)) ? Number(config.validRatio) : 0.2;
   const maxLen = Math.max(2, Math.min(MAX_FORMULA_LEN, Math.floor(Number(config.maxLen) || MAX_FORMULA_LEN)));
+  let paramSearch = null;
+  try { paramSearch = normalizeParamSearch(config.paramSearch); } catch { paramSearch = null; }
   return {
     engine: FACTOR_ENGINE_VERSION,
     warmup: experimentWarmupForConfig(config),
@@ -57,6 +59,7 @@ export function experimentExecutionMeta(config = {}) {
     maxLen,
     features: Array.isArray(config.features) ? config.features.slice() : [],
     operators: Array.isArray(config.operators) ? config.operators.slice() : [],
+    paramSearch,
     runMode: config.runMode === 'walkforward' ? 'walkforward' : 'single',
   };
 }

@@ -22,6 +22,10 @@ import {
 import { sanitizeFactorHistory } from '../app/src/factorStore.js';
 import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/factorHistorySchema.js';
 import { summarizePfExact } from '../app/src/factorPf.js';
+import {
+  normalizeParamSearch, generateParamCombos, maxLookbackForConfig, paramLabel, defaultParamsFromConfig,
+} from '../app/src/factorParams.js';
+import { summarizeStrategyRecheck, diffRecheckSummary } from '../app/src/factorRecheck.js';
 import { restoreSelections } from '../app/src/factorRestore.js';
 import { evaluateHistoryGuard } from '../app/src/factorHistoryGuard.js';
 import {
@@ -608,6 +612,7 @@ test('factor history sanitizer removes unsafe nested structures and UI escapes d
     config: { profileId: 'es-1', symbol: 'ES', periodMin: 15, features: ['FOMO'], operators: ['ADD'], fee: 1.75 },
     results: [{
       id: 'factor-ret', name: '中文公式', tokens: ['RET'], expr: 'RET', features: ['RET'],
+      params: { lookback: 30, threshold: 0.8, minTrades: 5 },
       score: 1.2, screenScore: 1.1, passed: true, validPassed: true,
       metrics: { full: { net: 1 }, test: null },
     }],
@@ -621,6 +626,11 @@ test('factor history sanitizer removes unsafe nested structures and UI escapes d
     versions: factorVersions(),
     execution: { engine: 'factor-score-3', warmup: 21, splitStartIndex: 81, lookback: 60, maxLen: 8 },
     boundaries: { trainStart: 81, trainEnd: 310, validStart: 311, validEnd: 420, testStart: 421, testEnd: 520 },
+    rechecks: {
+      'factor-ret': {
+        '1m': { status: 'matched', mode: '1m', quick: { net: 1, trades: 1 }, exact: { net: 1, trades: 1 }, diff: { net: 0, trades: 0 } },
+      },
+    },
     dataSnapshot: { fingerprint: 'abc', bars: 10 },
     stats: { evaluated: 5 },
   };
@@ -647,6 +657,9 @@ test('factor history sanitizer removes unsafe nested structures and UI escapes d
   assert.equal(keptGood.execution.warmup, 21);
   assert.equal(keptGood.execution.splitStartIndex, 81);
   assert.equal(keptGood.boundaries.testStart, 421);
+  assert.equal(keptGood.results[0].params.lookback, 30);
+  assert.equal(keptGood.results[0].params.threshold, 0.8);
+  assert.equal(keptGood.rechecks['factor-ret']['1m'].status, 'matched');
   assert.equal(keptGood.pfRechecks['factor-ret'].exam.reason, maliciousReason);
   assert.ok(!escapeHtml(keptGood.pfRechecks['factor-ret'].exam.reason).includes('<img'));
   const keptWeird = clean.find(item => item.id === 'exp-weird');
@@ -1215,6 +1228,175 @@ test('walk-forward uses window-local slices with identical full-history results'
   }
 });
 
+test('parameter optimization selects train-best params with fixed splits and reproducibility', async () => {
+  const bars = makeBars(600);
+  const features = ['FOMO', 'DEV'];
+  const matrix = computeFeatureMatrix(bars, features);
+  const paramSearch = normalizeParamSearch({
+    mode: 'grid', maxCombos: 4,
+    lookback: { min: 30, max: 60, step: 30 },
+    threshold: { min: 0.3, max: 0.8, step: 0.5 },
+    minTrades: { min: 1, max: 1, step: 1 },
+  });
+  assert.equal(paramSearch.lookback.min, 30);
+  assert.equal(generateParamCombos(paramSearch, 42).length, 4);
+  assert.deepEqual(generateParamCombos(paramSearch, 42), generateParamCombos(paramSearch, 42));
+  assert.equal(maxLookbackForConfig({ lookback: 60, paramSearch }), 60);
+  assert.equal(maxLookbackForConfig({
+    lookback: 60,
+    paramSearch: { mode: 'grid', lookback: { min: 30, max: 120, step: 30 } },
+  }), 120);
+  assert.throws(() => normalizeParamSearch({
+    mode: 'grid', lookback: { min: 100, max: 50, step: 10 },
+  }), /范围无效/);
+  assert.equal(paramLabel({ lookback: 30, threshold: 0.3, minTrades: 1 }), 'LB 30 · TH 0.3 · TR 1');
+  assert.deepEqual(defaultParamsFromConfig({ lookback: 45, threshold: 0.7, minTrades: 4 }), {
+    lookback: 45, threshold: 0.7, minTrades: 4,
+  });
+
+  const config = {
+    features, operators: ['SUB', 'ADD'], lookback: 60, threshold: 0.5, minTrades: 1,
+    trainRatio: 0.6, validRatio: 0.2, symbol: 'ES', capital: 100000, periodMin: 15,
+    fee: 1.75, slippage: 0, candidates: 12, maxLen: 4, seed: 7, mode: 'random',
+    paramSearch,
+  };
+  const first = await runFactorSearch({ featureMatrix: matrix, bars, config });
+  const second = await runFactorSearch({ featureMatrix: matrix, bars, config });
+  assert.ok(first.candidates.length >= 1);
+  assert.deepEqual(
+    first.candidates.map(item => ({ tokens: item.tokens, params: item.params, score: item.score })),
+    second.candidates.map(item => ({ tokens: item.tokens, params: item.params, score: item.score })),
+  );
+  const splitKey = item => JSON.stringify(item.metrics.split);
+  for (const candidate of first.candidates) {
+    assert.ok([30, 60].includes(candidate.params.lookback));
+    assert.ok([0.3, 0.8].includes(candidate.params.threshold));
+    assert.equal(candidate.params.minTrades, 1);
+    assert.equal(splitKey(candidate), splitKey(first.candidates[0]));
+    const check = validateTokens(candidate.tokens, { features, maxLen: config.maxLen });
+    assert.equal(check.ok, true);
+    const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
+    const detail = analyzeFactor(bars, values, {
+      symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+      lookback: candidate.params.lookback, threshold: candidate.params.threshold,
+      minTrades: candidate.params.minTrades, trainRatio: 0.6, validRatio: 0.2,
+      splitStartIndex: splitStartForConfig(config), warmup: check.warmup,
+      evaluateTest: false, includeDetails: false,
+    });
+    assert.equal(detail.ok, true);
+    assert.equal(detail.score, candidate.score);
+    assert.equal(detail.metrics.train.net, candidate.metrics.train.net);
+    assert.equal(detail.metrics.valid.net, candidate.metrics.valid.net);
+  }
+  // 选中参数必须是训练分数最优的参数组合。
+  const top = first.candidates[0];
+  const checkTop = validateTokens(top.tokens, { features, maxLen: config.maxLen });
+  const topValues = executeTokens(top.tokens, matrix.series, matrix.length);
+  const combos = generateParamCombos(config.paramSearch, config.seed);
+  let best = null;
+  for (const params of combos) {
+    const analysis = analyzeFactor(bars, topValues, {
+      symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+      lookback: params.lookback, threshold: params.threshold, minTrades: params.minTrades,
+      trainRatio: 0.6, validRatio: 0.2, splitStartIndex: splitStartForConfig(config),
+      warmup: checkTop.warmup, evaluateTest: false, includeDetails: false,
+    });
+    if (!analysis.ok) continue;
+    if (!best || (!!analysis.passed !== !!best.analysis.passed ? !!analysis.passed : analysis.score > best.analysis.score)) {
+      best = { params, analysis };
+    }
+  }
+  assert.equal(top.params.lookback, best.params.lookback);
+  assert.equal(top.params.threshold, best.params.threshold);
+  assert.equal(top.score, best.analysis.score);
+  // 修改独立测试段不影响公式、参数或训练分数。
+  const changed = bumpBars(bars, top.metrics.split.testStart, bars.length - 1);
+  const changedSearch = await runFactorSearch({
+    featureMatrix: computeFeatureMatrix(changed, features), bars: changed, config,
+  });
+  assert.deepEqual(changedSearch.candidates.map(item => item.tokens), first.candidates.map(item => item.tokens));
+  assert.deepEqual(changedSearch.candidates.map(item => item.params), first.candidates.map(item => item.params));
+  assert.deepEqual(changedSearch.candidates.map(item => item.score), first.candidates.map(item => item.score));
+  // 带参数优化起点的 Pine 导出与完整快速评分一致。
+  const quick = analyzeFactor(bars, topValues, {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: top.params.lookback, threshold: top.params.threshold, minTrades: top.params.minTrades,
+    trainRatio: 0.6, validRatio: 0.2, splitStartIndex: splitStartForConfig(config),
+    warmup: checkTop.warmup, evaluateTest: true, includeDetails: true,
+  });
+  const src = buildPineSource(top, {
+    capital: 100000, fee: 1.75, slippage: 0, pointValue: 50,
+    warmup: experimentWarmupForConfig(config), lookback: top.params.lookback,
+    threshold: top.params.threshold, startBar: splitStartForConfig(config) - 1,
+  });
+  const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  const closed = out.strategy?.closed || [];
+  assert.equal(closed.length, quick.trades.length);
+  if (closed.length) assert.equal(closed[0].entry_bar, quick.trades[0].entryIndex);
+
+  const wfConfig = {
+    ...config,
+    mode: 'random', candidates: 8, maxLen: 4, seed: 17, minTrades: 1,
+    runMode: 'walkforward', wfWarmupBars: 100, wfTrainBars: 180, wfTestBars: 60, wfStepBars: 60,
+  };
+  const wf = await runWalkForward({ featureMatrix: matrix, bars, config: wfConfig });
+  const testedWindows = wf.walkForward.windows.filter(item => item.status === 'tested');
+  assert.ok(testedWindows.length >= 1);
+  for (const win of testedWindows) {
+    assert.ok(win.frozen?.params && Number.isFinite(win.frozen.params.lookback));
+    assert.ok(Number.isFinite(win.metrics.net));
+  }
+});
+
+test('ordinary candidate 1m/Tick recheck summary and diff are explicit', async () => {
+  const bars = makeBars(320);
+  const matrix = computeFeatureMatrix(bars, ['RET']);
+  const tokens = ['RET'];
+  const check = validateTokens(tokens, { features: ['RET'] });
+  const values = executeTokens(tokens, matrix.series, matrix.length);
+  const quick = analyzeFactor(bars, values, {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 60, threshold: 0.5, minTrades: 2, trainRatio: 0.6, validRatio: 0.2,
+    splitStartIndex: splitStartForConfig({ features: ['RET'], operators: ['SUB', 'ADD'], lookback: 60 }),
+    warmup: check.warmup, evaluateTest: true, includeDetails: true,
+  });
+  const src = buildPineSource({ tokens, expr: 'RET', name: 'Recheck' }, {
+    capital: 100000, fee: 1.75, slippage: 0, pointValue: 50, warmup: 20, lookback: 60, threshold: 0.5,
+  });
+  const out = await runInThread(PineTS, preprocessBacktestPine(src), toPineBars(bars, 15 * 60_000), null, 'ES', 15 * 60_000, { backtest: true, Indicator });
+  const summary = summarizeStrategyRecheck({
+    mode: '1m', bars, strategy: out.strategy, src, symbol: 'ES', contractSymbol: 'ES', spanMs: 15 * 60_000,
+  });
+  assert.ok(summary.sum);
+  assert.equal(summary.dataFingerprint, fingerprintBars(bars));
+  assert.equal(summary.range.total, bars.length);
+  assert.equal(summary.closed, out.strategy.closed.length);
+  assert.equal(summary.versions.engine, 'factor-score-3');
+  const diff = diffRecheckSummary({
+    net: quick.metrics.full.netRealized,
+    trades: quick.trades.length,
+    open: quick.openPosition ? 1 : 0,
+    maxDD: quick.metrics.full.maxDD,
+  }, summary);
+  assert.ok(['matched', 'different'].includes(diff.status));
+  assert.ok(Number.isFinite(diff.diff.net));
+  assert.equal(diff.exact.net, summary.sum.net);
+  assert.equal(diff.quick.trades, quick.trades.length);
+  const identical = diffRecheckSummary(
+    { net: 100, trades: 5, open: 0 },
+    { sum: { net: 100, trades: 5 }, closed: 5, open: 0 },
+  );
+  assert.equal(identical.status, 'matched');
+  assert.equal(identical.diff.net, 0);
+  assert.equal(identical.diff.trades, 0);
+  const different = diffRecheckSummary(
+    { net: 100, trades: 5, open: 0 },
+    { sum: { net: 95, trades: 6 }, closed: 6, open: 0 },
+  );
+  assert.equal(different.status, 'different');
+  assert.equal(different.diff.trades, 1);
+});
+
 test('factor lab page, routes and whitelist are wired', () => {
   const html = read('app/factor.html');
   assert.match(html, /data-setup="factor"/);
@@ -1234,7 +1416,7 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /无合格候选的窗口记为跳过/);
   assert.match(dashboardHtml, /旧实验不能继续冻结或精确复核/);
   assert.match(dashboardHtml, /1m 区间超过 75 万根时会自动走 Worker 长区间管线/);
-  assert.match(dashboardHtml, /共同预热期会同时考虑启用特征、允许算子和最大公式长度/);
+  assert.match(dashboardHtml, /共同预热期会同时考虑启用特征、允许算子、最大公式长度和参数最大 lookback/);
   assert.match(dashboardHtml, /末根已验证 K 线的完成边界/);
   assert.match(dashboardHtml, /完整回测汇总与已保留窗口明细统计/);
   assert.match(dashboardHtml, /实际读取行情的内容指纹/);
@@ -1284,6 +1466,16 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(read('app/src/factorLabUi.js'), /contentFingerprintMatches/);
   assert.match(read('app/src/factorLabUi.js'), /dataFingerprint/);
   assert.match(read('app/src/factorLabUi.js'), /retainedSummary/);
+  assert.match(read('app/src/factorLabUi.js'), /factorParamMode/);
+  assert.match(read('app/src/factorLabUi.js'), /factorParamFields/);
+  assert.match(read('app/src/factorLabUi.js'), /factorRecheck1m/);
+  assert.match(read('app/src/factorLabUi.js'), /factorRecheckTick/);
+  assert.match(read('app/src/factorLabUi.js'), /tickSnapshot/);
+  assert.match(read('app/src/factorLabUi.js'), /magnifier/);
+  assert.match(read('app/src/factorHistorySchema.js'), /rechecks/);
+  assert.match(read('app/src/factorHistorySchema.js'), /params/);
+  assert.match(read('app/src/factorPine.js'), /config\.startBar/);
+  assert.match(read('app/src/factorWalkForward.js'), /frozenParams/);
   assert.match(read('app/src/factorHistoryGuard.js'), /versionsCompatible\(record\.versions, currentVersions\)/);
   const searchSrc = read('app/src/factorSearch.js');
   assert.ok(!/Array\.isArray\(bars\)/.test(searchSrc));
@@ -1291,6 +1483,8 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorRestore.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistorySchema.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorHistoryGuard.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorParams.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorRecheck.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorLongRange.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorBars.js')));
   assert.match(read('app/src/factorLabUi.js'), /evaluateHistoryGuard/);

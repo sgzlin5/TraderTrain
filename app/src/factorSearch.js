@@ -2,6 +2,7 @@
 import { FEATURES, OPERATORS, FEATURE_TOKENS, OPERATOR_TOKENS, MAX_FORMULA_LEN, tokensToName, formatExpr, validateTokens } from './factorVocab.js';
 import { executeTokens } from './factorVm.js';
 import { analyzeFactor, splitStartForConfig } from './factorScore.js';
+import { defaultParamsFromConfig, generateParamCombos } from './factorParams.js';
 
 export function createRng(seed = 42) {
   let state = (Number(seed) >>> 0) || 1;
@@ -130,22 +131,19 @@ function crossoverTrees(a, b, rng, maxLen) {
   return cloneTree(a);
 }
 
-function candidateResult(tokens, featureMatrix, bars, options) {
-  const check = validateTokens(tokens, { features: featureMatrix.names, maxLen: options.maxLen });
-  if (!check.ok) return null;
-  let values;
-  try {
-    values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
-  } catch {
-    return null;
-  }
-  const analysis = analyzeFactor(bars, values, {
-    ...options,
-    warmup: check.warmup,
-    includeDetails: false,
-    evaluateTest: false,
-  });
-  if (!analysis.ok) return null;
+function analysisBetter(a, b) {
+  if (!b) return true;
+  if (!!a.passed !== !!b.passed) return !!a.passed;
+  if (a.score !== b.score) return a.score > b.score;
+  return (Number(a.metrics?.train?.net) || 0) > (Number(b.metrics?.train?.net) || 0);
+}
+
+function buildCandidateResult(check, analysis, params) {
+  const normalizedParams = {
+    lookback: Number(params.lookback),
+    threshold: Number(params.threshold),
+    minTrades: Number(params.minTrades),
+  };
   return {
     id: `factor-${check.tokens.join('-').toLowerCase()}`,
     name: tokensToName(check.tokens),
@@ -153,6 +151,7 @@ function candidateResult(tokens, featureMatrix, bars, options) {
     expr: check.expression,
     expression: check.expression,
     features: check.features,
+    params: normalizedParams,
     // 搜索分数只来自训练段；验证分数仅用于搜索结束后的有限筛选。
     score: analysis.score,
     passed: analysis.passed,
@@ -179,6 +178,38 @@ function candidateResult(tokens, featureMatrix, bars, options) {
   };
 }
 
+function candidateResult(tokens, featureMatrix, bars, options, paramCombos) {
+  const check = validateTokens(tokens, { features: featureMatrix.names, maxLen: options.maxLen });
+  if (!check.ok) return null;
+  let values;
+  try {
+    values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
+  } catch {
+    return null;
+  }
+  let bestAnalysis = null;
+  let bestParams = null;
+  for (const params of paramCombos) {
+    const analysis = analyzeFactor(bars, values, {
+      ...options,
+      lookback: params.lookback,
+      threshold: params.threshold,
+      minTrades: params.minTrades,
+      warmup: check.warmup,
+      includeDetails: false,
+      evaluateTest: false,
+    });
+    if (!analysis.ok) continue;
+    // 参数选择只用训练分数，验证/测试数据不得参与参数寻优。
+    if (analysisBetter(analysis, bestAnalysis)) {
+      bestAnalysis = analysis;
+      bestParams = params;
+    }
+  }
+  if (!bestAnalysis || !bestParams) return null;
+  return buildCandidateResult(check, bestAnalysis, bestParams);
+}
+
 function better(a, b) {
   if (!b) return true;
   if (!!a.passed !== !!b.passed) return !!a.passed;
@@ -200,6 +231,8 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
   const mode = config.mode === 'genetic' ? 'genetic' : 'random';
   const seed = Number.isFinite(Number(config.seed)) ? Number(config.seed) : 42;
   const rng = createRng(seed);
+  const generatedCombos = generateParamCombos(config.paramSearch, seed);
+  const paramCombos = generatedCombos.length ? generatedCombos : [defaultParamsFromConfig(config)];
   const options = {
     symbol: config.symbol || 'ES',
     micro: !!config.micro,
@@ -237,7 +270,7 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
     const key = treeTokens(tree).join(' ');
     if (seen.has(key)) return null;
     seen.add(key);
-    const result = candidateResult(treeTokens(tree), featureMatrix, bars, options);
+    const result = candidateResult(treeTokens(tree), featureMatrix, bars, options, paramCombos);
     evaluated++;
     if (result) {
       results.push(result);
@@ -316,6 +349,9 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
   }
   return {
     candidates: final,
-    stats: { evaluated, total, unique: seen.size, passed: final.filter(item => item.passed).length, mode },
+    stats: {
+      evaluated, total, unique: seen.size, passed: final.filter(item => item.passed).length, mode,
+      paramCombos: paramCombos.length,
+    },
   };
 }

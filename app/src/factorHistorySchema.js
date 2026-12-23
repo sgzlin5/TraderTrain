@@ -122,6 +122,13 @@ function sanitizeCandidate(value, state) {
     reasons: sanitizeStringArray(src.reasons, 50, 500),
     validReasons: sanitizeStringArray(src.validReasons, 50, 500),
   };
+  if (plainObject(src.params)) {
+    const params = {};
+    for (const key of ['lookback', 'threshold', 'minTrades']) {
+      if (src.params[key] != null && Number.isFinite(Number(src.params[key]))) params[key] = Number(src.params[key]);
+    }
+    if (Object.keys(params).length) out.params = params;
+  }
   if (plainObject(src.metrics)) out.metrics = sanitizeValue(src.metrics, state, 1);
   if (plainObject(src.pfRecheck)) out.pfRecheck = sanitizePfRecheck(src.pfRecheck, state);
   return out;
@@ -320,7 +327,7 @@ export function sanitizeFactorRecord(record) {
   out.pfRechecks = sanitizeMap(src.pfRechecks, (value, st) => sanitizePfRecheck(value, st), state);
   const versions = sanitizeVersions(src.versions);
   if (versions) out.versions = versions;
-  for (const key of ['execution', 'boundaries']) {
+  for (const key of ['execution', 'boundaries', 'rechecks']) {
     if (src[key] != null) {
       const clean = sanitizeValue(src[key], state, 1);
       if (plainObject(clean)) out[key] = clean;

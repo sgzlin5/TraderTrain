@@ -3,6 +3,7 @@
 import { runFactorSearch } from './factorSearch.js';
 import { executeTokens } from './factorVm.js';
 import { analyzeFactor, experimentWarmupForConfig } from './factorScore.js';
+import { maxLookbackForConfig } from './factorParams.js';
 import { validateTokens } from './factorVocab.js';
 import { downsampleCurve } from './factorVersion.js';
 import { createBarAccess, sliceBars, sliceFeatureMatrix } from './factorBars.js';
@@ -71,15 +72,16 @@ export async function runWalkForward({
   };
   const n = barAccess.length;
   const lookback = Math.max(5, Number(config.lookback) || 60);
+  const maxLookback = maxLookbackForConfig(config);
   const experimentWarmup = Math.max(experimentWarmupForConfig(config), Number(featureMatrix.warmup) || 0);
-  const minWarmup = Math.max(1, experimentWarmup + lookback + 1);
+  const minWarmup = Math.max(1, experimentWarmup + maxLookback + 1);
   const warmupStart = Math.max(minWarmup, Number(config.wfWarmupBars) || minWarmup);
   const trainBars = Math.max(20, Math.floor(Number(config.wfTrainBars) || 300));
   const testBars = Math.max(5, Math.floor(Number(config.wfTestBars) || 100));
   const stepBars = Math.max(1, Math.floor(Number(config.wfStepBars) || testBars));
   const testRatio = clamp(Number.isFinite(Number(config.validRatio)) ? Number(config.validRatio) : 0.2, 0.05, 0.45);
   const trainRatio = clamp(Number.isFinite(Number(config.trainRatio)) ? Number(config.trainRatio) : 0.6, 0.35, 0.9);
-  const slicePrefix = experimentWarmup + lookback;
+  const slicePrefix = experimentWarmup + maxLookback;
   const runStarted = performance.now();
   const windows = buildWalkForwardWindows({ length: n, warmupStart, trainBars, testBars, stepBars });
   if (!windows.length) {
@@ -166,10 +168,16 @@ export async function runWalkForward({
     const testBars = sliceBars(bars, testSliceStart, win.testEnd + 1);
     const testMatrix = sliceFeatureMatrix(featureMatrix, testSliceStart, win.testEnd + 1);
     const values = executeTokens(check.tokens, testMatrix.series, testMatrix.length);
+    const frozenParams = frozen.params || {};
+    const testLookback = Math.max(5, Number(frozenParams.lookback) || lookback);
+    const testThreshold = Number.isFinite(Number(frozenParams.threshold))
+      ? Number(frozenParams.threshold) : (config.threshold ?? 0.5);
+    const testMinTrades = Number.isFinite(Number(frozenParams.minTrades))
+      ? Number(frozenParams.minTrades) : config.minTrades;
     const testResult = analyzeFactor(testBars, values, {
       symbol: config.symbol, micro: !!config.micro, capital, periodMin: config.periodMin,
-      fee: config.fee, slippage: config.slippage, minTrades: config.minTrades,
-      trainRatio, validRatio: testRatio, lookback, threshold: config.threshold ?? 0.5,
+      fee: config.fee, slippage: config.slippage, minTrades: testMinTrades,
+      trainRatio, validRatio: testRatio, lookback: testLookback, threshold: testThreshold,
       maxDDPct: config.maxDDPct, tickSize: config.tickSize, pf: !!config.pf,
       warmup: check.warmup, includeDetails: true, flat: true,
       loopStart: win.testStart - testShift, loopEnd: win.testEnd - testShift, closeAtEnd: true,
@@ -182,6 +190,7 @@ export async function runWalkForward({
         testSliceStart, testSliceBars: testBars.length,
         frozen: {
           id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
+          params: frozen.params || null,
           score: frozen.score, screenScore: frozen.screenScore, passed: frozen.passed,
           validPassed: frozen.validPassed,
         },
@@ -224,7 +233,8 @@ export async function runWalkForward({
       testSliceStart, testSliceBars: testBars.length,
       frozen: {
         id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
-        features: frozen.features, score: frozen.score, screenScore: frozen.screenScore,
+        features: frozen.features, params: frozen.params || null,
+        score: frozen.score, screenScore: frozen.screenScore,
         passed: frozen.passed, validPassed: frozen.validPassed,
         validReasons: frozen.validReasons,
       },

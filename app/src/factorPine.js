@@ -71,10 +71,15 @@ export function buildPineSource(candidate, config = {}) {
   const slippage = Number.isFinite(Number(config.slippage)) && Number(config.slippage) >= 0 ? Number(config.slippage) : 0;
   const pointValue = Number.isFinite(Number(config.pointValue)) && Number(config.pointValue) > 0 ? Number(config.pointValue) : 1;
   const effectiveCommission = fee + slippage * pointValue;
-  const lookback = Math.max(5, Math.floor(Number(config.lookback) || 60));
-  const threshold = Number.isFinite(Number(config.threshold)) ? Number(config.threshold) : 0.5;
+  const candidateParams = candidate && typeof candidate === 'object' && !Array.isArray(candidate) ? candidate.params || null : null;
+  const lookback = Math.max(5, Math.floor(Number(config.lookback ?? candidateParams?.lookback) || 60));
+  const threshold = Number.isFinite(Number(config.threshold))
+    ? Number(config.threshold)
+    : (Number.isFinite(Number(candidateParams?.threshold)) ? Number(candidateParams.threshold) : 0.5);
   const warmup = Number.isFinite(Number(config.warmup)) ? Math.max(0, Math.floor(Number(config.warmup))) : check.warmup;
-  const startBar = Math.max(0, warmup + lookback - 1);
+  const startBar = Number.isFinite(Number(config.startBar))
+    ? Math.max(0, Math.floor(Number(config.startBar)))
+    : Math.max(0, warmup + lookback - 1);
   const stopType = ['atr', 'points'].includes(config.stopType) ? config.stopType : 'none';
   const stopValue = Number.isFinite(Number(config.stopValue)) && Number(config.stopValue) > 0 ? Number(config.stopValue) : 2;
 

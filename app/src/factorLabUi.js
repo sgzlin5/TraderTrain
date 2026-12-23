@@ -1,5 +1,5 @@
 // 因子实验室页面：配置实验、读取本地行情、调用 Worker 搜索、展示排行榜/详情/权益曲线，并导出 Pine 策略。
-import { getProfiles } from './db.js';
+import { getProfiles, kvGet } from './db.js';
 import { escapeHtml } from './html.js';
 import { PF_START_EQUITY, pfContractFor, pfContractLabel, pfSymbolSupported } from './propFirm.js';
 import { fmtDay, fmtLocalInput, fmtTs } from './fmt.js';
@@ -16,11 +16,14 @@ import {
   buildDataSnapshot, factorVersions, profileSignature, versionsCompatible, sameDataSnapshot,
   downsampleCurve, fingerprintBars, contentFingerprintMatches, resolveSnapshotRange,
 } from './factorVersion.js';
-import { marketDataSnapshot } from './btArchive.js';
+import { marketDataSnapshot, tickDataSnapshot } from './btArchive.js';
+import { pineDataSymbol } from './pineCore.js';
 import { summarizePfExact } from './factorPf.js';
 import { restoreSelections } from './factorRestore.js';
 import { evaluateHistoryGuard } from './factorHistoryGuard.js';
 import { shouldUseLongRange, estimateRangeBars } from './factorLongRange.js';
+import { normalizeParamSearch, paramLabel, defaultParamsFromConfig } from './factorParams.js';
+import { summarizeStrategyRecheck, diffRecheckSummary } from './factorRecheck.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'], ['240', '4h'], ['1440', '1D'],
@@ -108,6 +111,19 @@ export function mountFactorLab(root) {
             <option value="0.8" data-valid="0.1">80% / 10% / 10%</option>
           </select></label>
           <label class="factor-field"><span>验证方式</span><select id="factorRunMode"><option value="single" selected>单次三段切分</option><option value="walkforward">真实滚动验证</option></select></label>
+          <label class="factor-field"><span>参数寻优</span><select id="factorParamMode"><option value="off" selected>关闭（默认参数）</option><option value="grid">网格搜索</option><option value="random">随机采样</option></select></label>
+        </div>
+        <div class="factor-grid" id="factorParamFields" hidden style="margin-top:10px">
+          <label class="factor-field"><span>最大参数组合</span><input id="factorParamMaxCombos" type="number" min="1" max="500" step="1" value="12"><small>训练段选参，验证筛选后冻结</small></label>
+          <label class="factor-field"><span>Lookback 最小</span><input id="factorParamLookbackMin" type="number" min="5" max="500" step="1" value="30"></label>
+          <label class="factor-field"><span>Lookback 最大</span><input id="factorParamLookbackMax" type="number" min="5" max="500" step="1" value="120"></label>
+          <label class="factor-field"><span>Lookback 步长</span><input id="factorParamLookbackStep" type="number" min="1" max="500" step="1" value="30"></label>
+          <label class="factor-field"><span>阈值最小</span><input id="factorParamThresholdMin" type="number" min="0" max="10" step="0.01" value="0.3"></label>
+          <label class="factor-field"><span>阈值最大</span><input id="factorParamThresholdMax" type="number" min="0" max="10" step="0.01" value="1.2"></label>
+          <label class="factor-field"><span>阈值步长</span><input id="factorParamThresholdStep" type="number" min="0.01" max="10" step="0.01" value="0.3"></label>
+          <label class="factor-field"><span>最少交易最小</span><input id="factorParamMinTradesMin" type="number" min="1" max="10000" step="1" value="5"></label>
+          <label class="factor-field"><span>最少交易最大</span><input id="factorParamMinTradesMax" type="number" min="1" max="10000" step="1" value="15"></label>
+          <label class="factor-field"><span>最少交易步长</span><input id="factorParamMinTradesStep" type="number" min="1" max="10000" step="1" value="5"></label>
         </div>
         <div class="factor-grid" id="factorWfFields" hidden style="margin-top:10px">
           <label class="factor-field"><span>训练窗口（根）</span><input id="factorWfTrain" type="number" min="20" step="1" value="600"></label>
@@ -115,7 +131,7 @@ export function mountFactorLab(root) {
           <label class="factor-field"><span>滚动步长（根）</span><input id="factorWfStep" type="number" min="1" step="1" value="150"><small>必须不小于测试窗口，避免样本外重叠</small></label>
           <label class="factor-field"><span>预热期（根）</span><input id="factorWfWarmup" type="number" min="0" step="1" value="0"><small>0 = 自动取特征预热 + 滚动窗口</small></label>
         </div>
-        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交并按合约 tick 取整；搜索只看训练段，独立测试段需冻结后才评估。1m 精细 / Tick 撮合未接入因子快速评分。</p>
+        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交并按合约 tick 取整；搜索只看训练段，参数寻优只在训练段选参，独立测试段需冻结后才评估。快速评分不执行 1m/Tick 撮合，精确复核在公式详情中提供。</p>
         <div class="factor-actions">
           <button type="button" class="factor-btn primary" id="factorStart">开始搜索</button>
           <button type="button" class="factor-btn" id="factorCancel" disabled>取消</button>
@@ -223,6 +239,10 @@ export function mountFactorLab(root) {
     $('factorWfFields').hidden = !walk;
   }
 
+  function syncParamFields() {
+    $('factorParamFields').hidden = $('factorParamMode').value === 'off';
+  }
+
   function syncContract() {
     const profile = currentProfile();
     const info = $('factorContractInfo');
@@ -307,6 +327,30 @@ export function mountFactorLab(root) {
     if (stopType !== 'none' && (!Number.isFinite(stopValueRaw) || stopValueRaw <= 0)) throw new Error('止损参数必须是正数');
     const stopValue = Number.isFinite(stopValueRaw) && stopValueRaw > 0 ? stopValueRaw : 2;
     if (pf && stopType === 'none') throw new Error('PF 真实复核需要选择 ATR 或固定点数止损模板');
+    const paramMode = ['grid', 'random'].includes($('factorParamMode')?.value) ? $('factorParamMode').value : 'off';
+    let paramSearch = null;
+    if (paramMode !== 'off') {
+      try {
+        paramSearch = normalizeParamSearch({
+          mode: paramMode,
+          maxCombos: $('factorParamMaxCombos')?.value,
+          lookback: {
+            min: $('factorParamLookbackMin')?.value, max: $('factorParamLookbackMax')?.value,
+            step: $('factorParamLookbackStep')?.value,
+          },
+          threshold: {
+            min: $('factorParamThresholdMin')?.value, max: $('factorParamThresholdMax')?.value,
+            step: $('factorParamThresholdStep')?.value,
+          },
+          minTrades: {
+            min: $('factorParamMinTradesMin')?.value, max: $('factorParamMinTradesMax')?.value,
+            step: $('factorParamMinTradesStep')?.value,
+          },
+        });
+      } catch (error) {
+        throw new Error(`参数寻优配置无效：${error?.message || error}`);
+      }
+    }
     return {
       profileId: profile.id,
       symbol: profile.symbol,
@@ -328,6 +372,7 @@ export function mountFactorLab(root) {
       wfTestBars,
       wfStepBars,
       wfWarmupBars,
+      paramSearch,
       candidates,
       maxLen,
       seed,
@@ -340,7 +385,14 @@ export function mountFactorLab(root) {
     };
   }
 
-  function scoreOptions(config, warmup = 0) {
+  function scoreOptions(config, warmup = 0, params = null) {
+    const override = params && typeof params === 'object' ? params : {};
+    const minTrades = Number.isFinite(Number(override.minTrades))
+      ? Number(override.minTrades) : config.minTrades;
+    const lookback = Number.isFinite(Number(override.lookback))
+      ? Number(override.lookback) : (config.lookback ?? 60);
+    const threshold = Number.isFinite(Number(override.threshold))
+      ? Number(override.threshold) : (config.threshold ?? 0.5);
     return {
       symbol: config.symbol,
       micro: !!config.micro,
@@ -348,15 +400,33 @@ export function mountFactorLab(root) {
       periodMin: config.periodMin,
       fee: config.fee,
       slippage: config.slippage,
-      minTrades: config.minTrades,
+      minTrades,
       trainRatio: config.trainRatio,
       validRatio: config.validRatio ?? 0.2,
-      lookback: config.lookback ?? 60,
-      threshold: config.threshold ?? 0.5,
+      lookback,
+      threshold,
       maxDDPct: config.maxDDPct ?? 0.5,
       pf: !!config.pf,
       splitStartIndex: splitStartForConfig(config),
       warmup,
+    };
+  }
+
+  function pineConfigForCandidate(candidate, config, pointValue = 1) {
+    const params = candidate?.params && typeof candidate.params === 'object'
+      ? candidate.params : defaultParamsFromConfig(config);
+    return {
+      name: candidate?.name,
+      capital: config.capital,
+      fee: config.fee,
+      slippage: config.slippage,
+      pointValue,
+      warmup: experimentWarmupForConfig(config),
+      lookback: Number.isFinite(Number(params.lookback)) ? Number(params.lookback) : (config.lookback ?? 60),
+      threshold: Number.isFinite(Number(params.threshold)) ? Number(params.threshold) : (config.threshold ?? 0.5),
+      startBar: splitStartForConfig(config) - 1,
+      stopType: config.stopType,
+      stopValue: config.stopValue,
     };
   }
 
@@ -624,8 +694,8 @@ export function mountFactorLab(root) {
     }
   }
 
-  function detailOptions(config, warmup, { evaluateTest = false } = {}) {
-    return { ...scoreOptions(config, warmup), evaluateTest };
+  function detailOptions(config, warmup, { evaluateTest = false, params = null } = {}) {
+    return { ...scoreOptions(config, warmup, params), evaluateTest };
   }
 
   function buildPreview(analysis, bars) {
@@ -729,7 +799,7 @@ export function mountFactorLab(root) {
       const response = await requestLongWorker(run, {
         type: 'detail',
         tokens: candidate.tokens,
-        options: detailOptions(run.config, check.warmup, { evaluateTest: false }),
+        options: detailOptions(run.config, check.warmup, { evaluateTest: false, params: candidate.params }),
       });
       const detail = { ...response.result, warmup: check.warmup };
       if (!detail.metrics) throw new Error('长区间详情结果无效');
@@ -741,7 +811,7 @@ export function mountFactorLab(root) {
     const matrix = await getFeatureMatrix(run, candidate.features);
     const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
     const analysis = analyzeFactor(run.bars, values, {
-      ...detailOptions(run.config, check.warmup, { evaluateTest: false }),
+      ...detailOptions(run.config, check.warmup, { evaluateTest: false, params: candidate.params }),
       includeDetails: true,
     });
     const visibleEnd = analysis.ok ? analysis.metrics.endIndex : values.length - 1;
@@ -786,6 +856,34 @@ export function mountFactorLab(root) {
     </div>`;
   }
 
+  function recheckHtml(rechecks) {
+    if (!rechecks || typeof rechecks !== 'object') return '';
+    const entries = [['1m', rechecks['1m']], ['tick', rechecks.tick]].filter(([, value]) => value && typeof value === 'object');
+    if (!entries.length) return '';
+    return `<div class="factor-detail-block" style="margin-top:12px">
+      <h3>普通候选 1m / Tick 精确复核</h3>
+      ${entries.map(([mode, item]) => {
+    const quick = item.quick || {};
+    const exact = item.exact || {};
+    const diff = item.diff || {};
+    const statusText = item.status === 'matched' ? '一致' : '存在差异';
+    const range = item.exact?.range || item.range || {};
+    return `<div style="margin-top:8px">
+        <div class="factor-metrics">
+          ${metricCell(`${mode === 'tick' ? 'Tick' : '1m'} 复核状态`, statusText)}
+          ${metricCell('快速净收益', quick.net != null ? `$${Number(quick.net).toFixed(2)}` : '—', true)}
+          ${metricCell('精确净收益', exact.net != null ? `$${Number(exact.net).toFixed(2)}` : '—', true)}
+          ${metricCell('净收益差', diff.net != null ? signed(diff.net) : '—', true)}
+          ${metricCell('快速/精确交易', `${Number(quick.trades ?? 0)} / ${Number(exact.trades ?? 0)}`)}
+          ${metricCell('精确最大回撤', exact.maxDD != null ? `$${Number(exact.maxDD).toFixed(2)}` : '—')}
+          ${metricCell('实际行情指纹', String(item.dataFingerprint || '—'))}
+        </div>
+        <p class="factor-status">执行区间 ${escapeHtml(fmtTs(range.from || 0).slice(0, 16))} – ${escapeHtml(fmtTs(range.to || 0).slice(0, 16))} · ${Number(range.total ?? 0).toLocaleString()} 根 · 撮合方式：${mode === 'tick' ? '真实 Tick' : '1m 精细'} · 精确复核结果独立保存。</p>
+      </div>`;
+  }).join('')}
+    </div>`;
+  }
+
   function runStopText() {
     const config = state.run?.config || {};
     if (config.stopType === 'atr') return `ATR × ${config.stopValue}`;
@@ -803,6 +901,7 @@ export function mountFactorLab(root) {
     const openPos = analysis?.openPosition || full.openPositionAtEnd || null;
     const frozen = !!frozenEntry(candidate.id) || !!test;
     const pfResult = run?.pfRechecks?.[candidate.id] || candidate.pfRecheck || frozenEntry(candidate.id)?.snapshot?.pfRecheck || null;
+    const recheckResult = run?.rechecks?.[candidate.id] || candidate.rechecks || null;
     const body = $('factorDetailBody');
     $('factorDetail').hidden = false;
     const validOk = candidate.validPassed !== false;
@@ -812,6 +911,7 @@ export function mountFactorLab(root) {
         ? `验证集未通过：${(candidate.validReasons || []).join('；') || '未满足验证筛选条件'}`
         : (frozen ? '已冻结；独立测试集结果仅供最终评估，不参与公式生成。' : '训练+验证已通过；点击「冻结并测试」查看独立测试集结果。'));
     const tokens = (candidate.tokens || []).map(token => `<span class="factor-token">${escapeHtml(token)}</span>`).join('');
+    const paramText = paramLabel(candidate.params || defaultParamsFromConfig(run?.config || {}));
     const trades = (analysis?.trades || []).slice(-30).reverse();
     const tradeHtml = trades.length ? `<div class="factor-trades">${trades.map(trade => `<div class="factor-trade-row">
       <span>${trade.side === 'long' ? '多' : '空'}</span>
@@ -868,9 +968,12 @@ export function mountFactorLab(root) {
         <h3>公式</h3>
         <p class="factor-detail-expr">${escapeHtml(candidate.expr || candidate.expression || '')}</p>
         <div class="factor-tokens">${tokens}</div>
+        <p class="factor-status">执行参数：${escapeHtml(paramText)}</p>
         <div class="factor-actions">
           ${frozen ? '' : '<button type="button" class="factor-btn primary small" id="factorFreeze">冻结并测试</button>'}
           ${run?.config?.pf ? '<button type="button" class="factor-btn primary small" id="factorPfRecheck">精确 PF 复核</button>' : ''}
+          <button type="button" class="factor-btn small" id="factorRecheck1m">1m 精细复核</button>
+          <button type="button" class="factor-btn small" id="factorRecheckTick">Tick 精确复核</button>
           <button type="button" class="factor-btn small" id="factorToPine">转成 Pine 策略</button>
           <button type="button" class="factor-btn small" id="factorCopyExpr">复制公式</button>
           <button type="button" class="factor-btn small" id="factorSaveLib">保存到 Pine 指标库</button>
@@ -907,6 +1010,7 @@ export function mountFactorLab(root) {
       </div>
     </div>
     ${pfResultHtml(pfResult)}
+    ${recheckHtml(recheckResult)}
     <div class="factor-detail-block" style="margin-top:12px">
       <h3>权益曲线</h3>
       <canvas id="factorCurve" class="factor-curve" aria-label="因子权益曲线"></canvas>
@@ -920,6 +1024,8 @@ export function mountFactorLab(root) {
     $('factorSaveLib')?.addEventListener('click', () => { void saveToPineLibrary(candidate); });
     $('factorFreeze')?.addEventListener('click', () => { void freezeCandidate(candidate); });
     $('factorPfRecheck')?.addEventListener('click', () => { void exactPfRecheck(candidate); });
+    $('factorRecheck1m')?.addEventListener('click', () => { void exactRecheck(candidate, '1m'); });
+    $('factorRecheckTick')?.addEventListener('click', () => { void exactRecheck(candidate, 'tick'); });
     if (analysis?.curve?.length) {
       requestAnimationFrame(() => {
         try { drawCurve($('factorCurve'), analysis.curve); } catch {}
@@ -941,7 +1047,7 @@ export function mountFactorLab(root) {
         const response = await requestLongWorker(run, {
           type: 'detail',
           tokens: candidate.tokens,
-          options: detailOptions(run.config, check.warmup, { evaluateTest: true }),
+          options: detailOptions(run.config, check.warmup, { evaluateTest: true, params: candidate.params }),
         });
         analysis = { ...response.result, warmup: check.warmup };
       } else {
@@ -950,7 +1056,7 @@ export function mountFactorLab(root) {
         const matrix = await getFeatureMatrix(run, candidate.features);
         const values = executeTokens(candidate.tokens, matrix.series, matrix.length);
         analysis = analyzeFactor(run.bars, values, {
-          ...detailOptions(run.config, check.warmup, { evaluateTest: true }),
+          ...detailOptions(run.config, check.warmup, { evaluateTest: true, params: candidate.params }),
           includeDetails: true,
         });
       }
@@ -1013,18 +1119,7 @@ export function mountFactorLab(root) {
       if (!check.ok) throw new Error(check.error);
       let pointValue = 1;
       try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
-      const src = buildPineSource(candidate, {
-        name: candidate.name,
-        capital: config.capital,
-        fee: config.fee,
-        slippage: config.slippage,
-        pointValue,
-        warmup: experimentWarmupForConfig(config),
-        lookback: config.lookback ?? 60,
-        threshold: config.threshold ?? 0.5,
-        stopType: config.stopType,
-        stopValue: config.stopValue,
-      });
+      const src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
       const contractSymbol = pfContractLabel(config.symbol, config.micro);
       const rawProfiles = await getProfiles();
       const allProfiles = rawProfiles.map(marketDataSnapshot);
@@ -1169,6 +1264,177 @@ export function mountFactorLab(root) {
     }
   }
 
+  async function exactRecheck(candidate, mode) {
+    const run = state.run;
+    if (!run || !candidate) return;
+    const config = run.config || {};
+    const statusEl = () => $('factorDetailStatus');
+    try {
+      if (!['1m', 'tick'].includes(mode)) throw new Error('不支持的精确复核方式');
+      const frozenNow = state.frozen.get(candidate.id);
+      const frozenAnalysis = frozenNow?.analysis || (frozenNow?.snapshot ? analysisFromSnapshot(frozenNow.snapshot) : null);
+      if (!frozenAnalysis?.metrics) throw new Error('请先「冻结并测试」后再执行 1m / Tick 精确复核。');
+      const modeLabel = mode === 'tick' ? 'Tick 精确' : '1m 精细';
+      if (statusEl()) statusEl().textContent = `正在执行 ${modeLabel}复核…`;
+      let bars = null;
+      let actualInputFingerprint = null;
+      const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
+      if (run.longRange) {
+        await ensureLongRangeReady(run);
+      } else {
+        bars = await ensureRunBars(run);
+        assertExperimentVersionReady(run);
+        actualInputFingerprint = fingerprintBars(bars);
+        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualInputFingerprint)) {
+          throw new Error(`精确复核使用的行情内容与原实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualInputFingerprint}），已中止；请重跑新实验。`);
+        }
+      }
+      const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
+      if (!profile) throw new Error('找不到该实验使用的行情档案');
+      const check = validateTokens(candidate.tokens);
+      if (!check.ok) throw new Error(check.error);
+      let pointValue = 1;
+      try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
+      const src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
+      const contractSymbol = pfContractLabel(config.symbol, config.micro);
+      const rawProfiles = await getProfiles();
+      const allProfiles = rawProfiles.map(marketDataSnapshot);
+      const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
+      const currentProfileSignature = profileSignature(fullProfile);
+      if (savedSnapshot?.profileSignature && currentProfileSignature && currentProfileSignature !== savedSnapshot.profileSignature) {
+        throw new Error('行情档案已被修改或重新导入（档案签名与实验快照不一致），精确复核已中止；请重新运行新实验。');
+      }
+      const profileSnapshot = marketDataSnapshot(fullProfile);
+      const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
+      let tickSnapshot = null;
+      if (mode === 'tick') {
+        const tickSymbol = pineDataSymbol(contractSymbol);
+        const currentTicks = await kvGet(`ticks:${tickSymbol}`) || [];
+        tickSnapshot = tickDataSnapshot(currentTicks);
+        if (!tickSnapshot.length) {
+          throw new Error(`该品种（${tickSymbol}）没有导入真实 Tick 行情，无法执行 Tick 精确复核。`);
+        }
+      }
+      const { compileBacktest } = await import('./pine.js');
+      const spanMs = run.longRange ? 60_000 : Math.max(60_000, Number(config.periodMin) * 60_000);
+      const magnifier = mode === '1m' && !run.longRange;
+      const result = run.longRange
+        ? await compileBacktest({
+          src,
+          longRange: { startTs: run.longRange.startTs, endTs: run.longRange.endTs },
+          symbol: contractSymbol,
+          spanMs: 60_000,
+          timeframe: '1',
+          profileId: profile.id,
+          profileSnapshot,
+          profilesSnapshot,
+          tickSnapshot,
+          capital: config.capital,
+          pf: false,
+          magnifier: false,
+          tick: mode === 'tick',
+        })
+        : await compileBacktest({
+          src,
+          bars,
+          symbol: contractSymbol,
+          spanMs,
+          timeframe: periodTimeframe(config.periodMin),
+          profileId: profile.id,
+          profileSnapshot,
+          profilesSnapshot,
+          tickSnapshot,
+          capital: config.capital,
+          pf: false,
+          magnifier,
+          tick: mode === 'tick',
+        });
+      if (!result.ok) throw new Error(result.error || '精确复核失败');
+      let actualFingerprint = actualInputFingerprint;
+      if (run.longRange) {
+        const range = result.range || null;
+        const contentFingerprint = result.dataFingerprint ?? range?.fingerprint ?? null;
+        if (!contentFingerprint) {
+          throw new Error('精确复核未返回实际行情内容指纹，无法校验数据版本，已中止；请重试或重跑新实验。');
+        }
+        actualFingerprint = contentFingerprint;
+        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualFingerprint)) {
+          throw new Error(`精确复核实际读取的行情内容与实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualFingerprint}），已中止；请重跑新实验。`);
+        }
+        const info = run.rangeInfo || run.historyRecord?.dataSnapshot;
+        const rangeMismatch = info && range && (
+          (range.total != null && info.bars != null && Number(range.total) !== Number(info.bars)) ||
+          (range.from != null && info.actualStartTs != null && Number(range.from) !== Number(info.actualStartTs)) ||
+          (range.to != null && info.actualEndTs != null && Number(range.to) !== Number(info.actualEndTs))
+        );
+        if (rangeMismatch) throw new Error('精确复核读取的行情范围与实验快照不一致，已中止；请重新运行新实验。');
+      }
+      const summary = summarizeStrategyRecheck({
+        mode,
+        bars: bars || [],
+        strategy: result.strategy || null,
+        src,
+        symbol: config.symbol,
+        contractSymbol,
+        spanMs,
+        capital: config.capital,
+        precomputedSum: run.longRange ? result.sum : null,
+        precomputedRange: run.longRange ? result.range : null,
+        fingerprint: actualFingerprint,
+      });
+      const fm = frozenAnalysis.metrics.full || {};
+      const quick = {
+        net: fm.netRealized ?? fm.net,
+        trades: fm.trades,
+        open: fm.openPositionAtEnd || frozenAnalysis.openPosition ? 1 : 0,
+        maxDD: fm.maxDD,
+        maxDDPct: fm.maxDDPct,
+      };
+      const diff = diffRecheckSummary(quick, summary);
+      const combined = {
+        ...diff,
+        mode,
+        at: Date.now(),
+        dataFingerprint: actualFingerprint ?? null,
+        versions: factorVersions(),
+        range: summary.range,
+        dataSnapshot: savedSnapshot ? {
+          fingerprint: actualFingerprint ?? savedSnapshot.fingerprint ?? null,
+          expectedFingerprint: savedSnapshot.fingerprint ?? null,
+          bars: summary.range?.total ?? savedSnapshot.bars ?? null,
+          profileSignature: currentProfileSignature ?? savedSnapshot.profileSignature ?? null,
+          longRange: !!run.longRange,
+        } : null,
+      };
+      const existing = run.rechecks?.[candidate.id] || {};
+      run.rechecks = { ...(run.rechecks || {}), [candidate.id]: { ...existing, [mode]: combined } };
+      candidate.rechecks = { ...(candidate.rechecks || {}), [mode]: combined };
+      const recordId = run.historyRecordId || run.historyRecord?.id;
+      if (recordId) {
+        try {
+          state.history = await updateFactorExperiment(recordId, old => ({
+            ...old,
+            rechecks: {
+              ...(old.rechecks || {}),
+              [candidate.id]: { ...(old.rechecks?.[candidate.id] || {}), [mode]: combined },
+            },
+          }));
+          if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
+          renderHistory();
+        } catch (error) {
+          if (statusEl()) statusEl().textContent = `复核完成，但保存实验失败：${error?.message || error}`;
+          return;
+        }
+      }
+      const analysis = state.frozen.get(candidate.id)?.analysis ||
+        state.detailCache.get(candidate.id) || frozenAnalysis;
+      renderDetailBody(candidate, analysis);
+      if (statusEl()) statusEl().textContent = `${modeLabel}复核完成。`;
+    } catch (error) {
+      if (statusEl()) statusEl().textContent = `精确复核失败：${error?.message || error}`;
+    }
+  }
+
   async function selectCandidate(id) {
     const run = state.run;
     const candidate = run?.results?.find(item => item.id === id);
@@ -1216,18 +1482,7 @@ export function mountFactorLab(root) {
       if (!check.ok) throw new Error(check.error);
       let pointValue = 1;
       try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
-      const src = buildPineSource(candidate, {
-        name: candidate.name,
-        capital: config.capital,
-        fee: config.fee,
-        slippage: config.slippage,
-        pointValue,
-        warmup: experimentWarmupForConfig(config),
-        lookback: config.lookback ?? 60,
-        threshold: config.threshold ?? 0.5,
-        stopType: config.stopType,
-        stopValue: config.stopValue,
-      });
+      const src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
       const { libSave } = await import('./pine.js');
       await libSave({
         id: `PF${Date.now().toString(36)}`,
@@ -1251,18 +1506,7 @@ export function mountFactorLab(root) {
       const check = validateTokens(candidate.tokens);
       let pointValue = 1;
       try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
-      src = buildPineSource(candidate, {
-        name: candidate.name,
-        capital: config.capital,
-        fee: config.fee,
-        slippage: config.slippage,
-        pointValue,
-        warmup: experimentWarmupForConfig(config),
-        lookback: config.lookback ?? 60,
-        threshold: config.threshold ?? 0.5,
-        stopType: config.stopType,
-        stopValue: config.stopValue,
-      });
+      src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
     } catch (error) {
       const el = $('factorDetailStatus');
       if (el) el.textContent = `生成 Pine 失败：${error?.message || error}`;
@@ -1381,6 +1625,7 @@ export function mountFactorLab(root) {
       historyRecord: record,
       historyRecordId: record.id,
       pfRechecks: record.pfRechecks || {},
+      rechecks: record.rechecks || {},
       dataMismatch: null,
       versionMismatch: record.versions && !versionsCompatible(record.versions, currentVersions)
         ? { saved: record.versions, current: currentVersions }
@@ -1457,7 +1702,22 @@ export function mountFactorLab(root) {
     $('factorWfTest').value = String(sel.wfTestBars);
     $('factorWfStep').value = String(sel.wfStepBars);
     $('factorWfWarmup').value = String(sel.wfWarmupBars);
+    const ps = config.paramSearch && typeof config.paramSearch === 'object' ? config.paramSearch : null;
+    $('factorParamMode').value = ps && ['grid', 'random'].includes(ps.mode) ? ps.mode : 'off';
+    if (ps) {
+      if (ps.maxCombos != null) $('factorParamMaxCombos').value = String(ps.maxCombos);
+      const setRange = (prefix, spec) => {
+        if (!spec || typeof spec !== 'object') return;
+        if (spec.min != null) $(`factorParam${prefix}Min`).value = String(spec.min);
+        if (spec.max != null) $(`factorParam${prefix}Max`).value = String(spec.max);
+        if (spec.step != null) $(`factorParam${prefix}Step`).value = String(spec.step);
+      };
+      setRange('Lookback', ps.lookback);
+      setRange('Threshold', ps.threshold);
+      setRange('MinTrades', ps.minTrades);
+    }
     syncRunMode();
+    syncParamFields();
     syncAccount();
     syncProfile();
     setStatus('已恢复配置，点击「开始搜索」重新运行。', 'ok');
@@ -1595,7 +1855,7 @@ export function mountFactorLab(root) {
     state.frozen.clear();
     state.run = {
       id, config, profile, bars: null, results: [], stats: null,
-      rangeInfo: null, versions: factorVersions(), pfRechecks: {}, walkForward: null,
+      rangeInfo: null, versions: factorVersions(), pfRechecks: {}, rechecks: {}, walkForward: null,
       historyRecordId: null, historyRecord: null, dataMismatch: null, versionMismatch: null,
       legacyRecord: false,
       longRange: useLongRange ? { startTs: config.startTs, endTs: config.endTs } : null,
@@ -1807,6 +2067,7 @@ export function mountFactorLab(root) {
   $('factorAccount').addEventListener('change', () => { syncAccount(); });
   $('factorContract').addEventListener('change', () => { syncContract(); });
   $('factorRunMode').addEventListener('change', () => { syncRunMode(); });
+  $('factorParamMode').addEventListener('change', () => { syncParamFields(); });
   $('factorFee').addEventListener('input', () => { $('factorFee').dataset.edited = '1'; });
   root.querySelectorAll('.factor-check input').forEach(input => {
     input.addEventListener('change', () => input.closest('.factor-check')?.classList.toggle('on', input.checked));
@@ -1818,6 +2079,7 @@ export function mountFactorLab(root) {
 
   setBusy(false);
   syncRunMode();
+  syncParamFields();
   syncAccount();
   void (async () => {
     await loadProfiles();
