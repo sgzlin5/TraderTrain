@@ -1,7 +1,7 @@
 // 因子搜索：随机生成 / 遗传进化。纯逻辑部分不依赖 Worker，便于单测。
 import { FEATURES, OPERATORS, FEATURE_TOKENS, OPERATOR_TOKENS, MAX_FORMULA_LEN, tokensToName, formatExpr, validateTokens } from './factorVocab.js';
 import { executeTokens } from './factorVm.js';
-import { analyzeFactor } from './factorScore.js';
+import { analyzeFactor, splitStartForConfig } from './factorScore.js';
 
 export function createRng(seed = 42) {
   let state = (Number(seed) >>> 0) || 1;
@@ -143,6 +143,7 @@ function candidateResult(tokens, featureMatrix, bars, options) {
     ...options,
     warmup: check.warmup,
     includeDetails: false,
+    evaluateTest: false,
   });
   if (!analysis.ok) return null;
   return {
@@ -152,18 +153,28 @@ function candidateResult(tokens, featureMatrix, bars, options) {
     expr: check.expression,
     expression: check.expression,
     features: check.features,
+    // 搜索分数只来自训练段；验证分数仅用于搜索结束后的有限筛选。
     score: analysis.score,
     passed: analysis.passed,
     reasons: analysis.reasons,
+    screenScore: analysis.validation?.score ?? analysis.score,
+    validPassed: analysis.validation?.passed ?? false,
+    validReasons: analysis.validation?.reasons ?? [],
     metrics: {
       full: analysis.metrics.full,
       train: analysis.metrics.train,
       valid: analysis.metrics.valid,
+      test: null,
       walkForward: analysis.metrics.walkForward,
+      split: analysis.metrics.split,
       splitIndex: analysis.metrics.splitIndex,
+      startIndex: analysis.metrics.startIndex,
+      endIndex: analysis.metrics.endIndex,
       bars: analysis.metrics.bars,
+      evaluatedBars: analysis.metrics.evaluatedBars,
       fees: analysis.metrics.fees,
       contract: analysis.metrics.contract,
+      params: analysis.metrics.params,
     },
   };
 }
@@ -172,7 +183,9 @@ function better(a, b) {
   if (!b) return true;
   if (!!a.passed !== !!b.passed) return !!a.passed;
   if (a.score !== b.score) return a.score > b.score;
-  return a.metrics.full.net > b.metrics.full.net;
+  const an = a.metrics?.train?.net ?? a.metrics?.full?.net ?? 0;
+  const bn = b.metrics?.train?.net ?? b.metrics?.full?.net ?? 0;
+  return an > bn;
 }
 
 /**
@@ -196,11 +209,21 @@ export async function runFactorSearch({ featureMatrix, bars, config = {}, onProg
     slippage: config.slippage,
     minTrades: config.minTrades,
     trainRatio: config.trainRatio,
+    validRatio: config.validRatio,
     lookback: config.lookback,
     threshold: config.threshold,
     maxDDPct: config.maxDDPct,
+    tickSize: config.tickSize,
     pf: !!config.pf,
     maxLen,
+    splitStartIndex: Number.isFinite(Number(config.splitStartIndex))
+      ? Number(config.splitStartIndex)
+      : (Number.isFinite(Number(featureMatrix?.warmup))
+        ? Math.max(1, Number(featureMatrix.warmup) + Math.max(5, Number(config.lookback) || 60))
+        : splitStartForConfig(config)),
+    loopStart: config.loopStart,
+    loopEnd: config.loopEnd,
+    segments: config.segments || null,
   };
   const seen = new Set();
   const results = [];

@@ -26,6 +26,39 @@ function sanitizeName(value) {
   return name || 'Factor';
 }
 
+const FEATURE_PINE_LINES = [
+  'f_ret = nz(close[1] > 0 ? math.log(close / close[1]) : 0.0, 0.0)',
+  'f_sma5 = ta.sma(close, 5)',
+  'f_sma20 = ta.sma(close, 20)',
+  'f_std20 = ta.stdev(close, 20)',
+  'f_avg_vol5 = ta.sma(nz(volume, 0.0), 5)',
+  'f_avg_vol20 = ta.sma(nz(volume, 0.0), 20)',
+  'f_ret_std20 = ta.stdev(f_ret, 20)',
+  'f_rsi14 = ta.rsi(close, 14)',
+  'f_atr14 = ta.atr(14)',
+  'f_span = high - low',
+  'f_pressure = nz(f_span > 0 ? (close - open) / f_span : 0.0, 0.0)',
+  'f_fomo = nz((close / math.max(f_sma20, 0.000000001) - 1) * (nz(volume, 0.0) / math.max(f_avg_vol20, 0.000000001)), 0.0)',
+  'f_dev = nz((close - f_sma20) / (f_std20 + 0.000000001), 0.0)',
+  'f_log_vol = nz(math.log(math.max(f_ret_std20, 0.0) + 0.000000001), 0.0)',
+  'f_vol_cluster = nz(nz(volume, 0.0) / math.max(f_avg_vol20, 0.000000001) - 1, 0.0)',
+  'f_vol_trend = nz(f_avg_vol5 / math.max(f_avg_vol20, 0.000000001) - 1, 0.0)',
+  'f_momentum_rev = nz(-(close / math.max(f_sma5, 0.000000001) - 1), 0.0)',
+  'f_rsi = nz((f_rsi14 - 50) / 50, 0.0)',
+  'f_hl_range = nz(f_span / math.max(close, 0.000000001), 0.0)',
+  'f_close_pos = f_span > 0 ? (close - low) / f_span : 0.5',
+  'f_atr = nz(f_atr14 / math.max(close, 0.000000001), 0.0)',
+  '',
+  'factor_jump(x) =>',
+  '    m = ta.sma(x, 20)',
+  '    s = ta.stdev(x, 20)',
+  '    s > 0.000000001 ? (x - m) / s : 0.0',
+];
+
+export function featurePineLines() {
+  return FEATURE_PINE_LINES.slice();
+}
+
 export function buildPineSource(candidate, config = {}) {
   const rawTokens = Array.isArray(candidate) ? candidate : candidate?.tokens;
   const check = validateTokens(rawTokens);
@@ -42,6 +75,8 @@ export function buildPineSource(candidate, config = {}) {
   const threshold = Number.isFinite(Number(config.threshold)) ? Number(config.threshold) : 0.5;
   const warmup = Number.isFinite(Number(config.warmup)) ? Math.max(0, Math.floor(Number(config.warmup))) : check.warmup;
   const startBar = Math.max(0, warmup + lookback - 1);
+  const stopType = ['atr', 'points'].includes(config.stopType) ? config.stopType : 'none';
+  const stopValue = Number.isFinite(Number(config.stopValue)) && Number(config.stopValue) > 0 ? Number(config.stopValue) : 2;
 
   const lines = [];
   lines.push('//@version=6');
@@ -51,31 +86,7 @@ export function buildPineSource(candidate, config = {}) {
   lines.push(`strategy("Factor Lab: ${pineString(name)}", overlay=true, initial_capital=${capital}, default_qty_type=strategy.fixed, default_qty_value=1, margin_long=0, margin_short=0, commission_type=strategy.commission.cash_per_contract, commission_value=${effectiveCommission}, slippage=0)`);
   lines.push('');
   lines.push('// Common inputs / features (same definitions as factorFeatures.js)');
-  lines.push('f_ret = nz(close[1] > 0 ? math.log(close / close[1]) : 0.0, 0.0)');
-  lines.push('f_sma5 = ta.sma(close, 5)');
-  lines.push('f_sma20 = ta.sma(close, 20)');
-  lines.push('f_std20 = ta.stdev(close, 20)');
-  lines.push('f_avg_vol5 = ta.sma(nz(volume, 0.0), 5)');
-  lines.push('f_avg_vol20 = ta.sma(nz(volume, 0.0), 20)');
-  lines.push('f_ret_std20 = ta.stdev(f_ret, 20)');
-  lines.push('f_rsi14 = ta.rsi(close, 14)');
-  lines.push('f_atr14 = ta.atr(14)');
-  lines.push('f_pressure = nz((close - open) / math.max(high - low, 0.000000001), 0.0)');
-  lines.push('f_fomo = nz((close / math.max(f_sma20, 0.000000001) - 1) * (nz(volume, 0.0) / math.max(f_avg_vol20, 0.000000001)), 0.0)');
-  lines.push('f_dev = nz((close - f_sma20) / (f_std20 + 0.000000001), 0.0)');
-  lines.push('f_log_vol = nz(math.log(math.max(f_ret_std20, 0.0) + 0.000000001), 0.0)');
-  lines.push('f_vol_cluster = nz(nz(volume, 0.0) / math.max(f_avg_vol20, 0.000000001) - 1, 0.0)');
-  lines.push('f_vol_trend = nz(f_avg_vol5 / math.max(f_avg_vol20, 0.000000001) - 1, 0.0)');
-  lines.push('f_momentum_rev = nz(-(close / math.max(f_sma5, 0.000000001) - 1), 0.0)');
-  lines.push('f_rsi = nz((f_rsi14 - 50) / 50, 0.0)');
-  lines.push('f_hl_range = nz((high - low) / math.max(close, 0.000000001), 0.0)');
-  lines.push('f_close_pos = nz((close - low) / math.max(high - low, 0.000000001), 0.5)');
-  lines.push('f_atr = nz(f_atr14 / math.max(close, 0.000000001), 0.0)');
-  lines.push('');
-  lines.push('factor_jump(x) =>');
-  lines.push('    m = ta.sma(x, 20)');
-  lines.push('    s = ta.stdev(x, 20)');
-  lines.push('    s > 0.000000001 ? (x - m) / s : 0.0');
+  lines.push(...FEATURE_PINE_LINES);
   lines.push('');
   lines.push(`// ${expr}`);
   const stack = [];
@@ -122,10 +133,17 @@ export function buildPineSource(candidate, config = {}) {
   lines.push('sigZ = sigStd > 0.000000001 ? (signal - sigMean) / sigStd : 0.0');
   lines.push(`longCond = bar_index >= ${startBar} and sigZ > ${threshold}`);
   lines.push(`shortCond = bar_index >= ${startBar} and sigZ < ${-threshold}`);
+  if (stopType !== 'none') {
+    lines.push(stopType === 'atr'
+      ? `stopDist = ta.atr(14) * ${stopValue}`
+      : `stopDist = ${stopValue}`);
+  }
   lines.push('if longCond');
   lines.push('    strategy.entry("L", strategy.long)');
+  if (stopType !== 'none') lines.push('    strategy.exit("XL", "L", stop=close - stopDist)');
   lines.push('else if shortCond');
   lines.push('    strategy.entry("S", strategy.short)');
+  if (stopType !== 'none') lines.push('    strategy.exit("XS", "S", stop=close + stopDist)');
   lines.push('else');
   lines.push('    strategy.close("L")');
   lines.push('    strategy.close("S")');

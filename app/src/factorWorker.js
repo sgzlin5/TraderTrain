@@ -1,7 +1,8 @@
-// 因子实验室 Worker：特征计算 + 公式搜索 + 评分。
+// 因子实验室 Worker：特征计算 + 公式搜索/滚动验证 + 评分。
 // 主线程发送 { type:'search', id, bars, config }；可发送 { type:'cancel', id } 取消。
 import { computeFeatureMatrix } from './factorFeatures.js';
 import { runFactorSearch } from './factorSearch.js';
+import { runWalkForward } from './factorWalkForward.js';
 
 const cancelled = new Set();
 
@@ -22,14 +23,26 @@ self.onmessage = async (event) => {
     const features = Array.isArray(config.features) && config.features.length ? config.features : undefined;
     self.postMessage({ type: 'progress', id, phase: 'features', evaluated: 0, total: config.candidates || 0 });
     const featureMatrix = computeFeatureMatrix(bars, features);
-    const result = await runFactorSearch({
-      featureMatrix,
-      bars,
-      config,
-      isCancelled: () => cancelled.has(id),
-      yieldControl: yieldToEventLoop,
-      onProgress: progress => self.postMessage({ type: 'progress', id, phase: 'search', ...progress }),
-    });
+    let result;
+    if (config.runMode === 'walkforward') {
+      result = await runWalkForward({
+        featureMatrix,
+        bars,
+        config,
+        isCancelled: () => cancelled.has(id),
+        yieldControl: yieldToEventLoop,
+        onProgress: progress => self.postMessage({ type: 'progress', id, ...progress }),
+      });
+    } else {
+      result = await runFactorSearch({
+        featureMatrix,
+        bars,
+        config,
+        isCancelled: () => cancelled.has(id),
+        yieldControl: yieldToEventLoop,
+        onProgress: progress => self.postMessage({ type: 'progress', id, phase: 'search', ...progress }),
+      });
+    }
     if (cancelled.has(id)) {
       self.postMessage({ type: 'cancelled', id });
       return;

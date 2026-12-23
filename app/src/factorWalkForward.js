@@ -1,0 +1,253 @@
+// 真实 Walk-forward：每个滚动窗口重新搜索、在窗口内验证筛选、冻结公式，再在后续独立测试窗评估。
+// 输出拼接后的样本外权益与交易；窗口边界默认按最后一根收盘平仓，避免跨窗口持仓归属不清。
+import { runFactorSearch } from './factorSearch.js';
+import { executeTokens } from './factorVm.js';
+import { analyzeFactor } from './factorScore.js';
+import { validateTokens } from './factorVocab.js';
+import { downsampleCurve } from './factorVersion.js';
+
+function clamp(value, lo, hi) {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+function maxDrawdown(equity) {
+  let peak = equity[0] ?? 0;
+  let maxDD = 0;
+  let maxDDPct = 0;
+  for (let i = 0; i < equity.length; i++) {
+    const v = equity[i];
+    if (v > peak) peak = v;
+    const dd = peak - v;
+    if (dd > maxDD) maxDD = dd;
+    if (peak > 0) maxDDPct = Math.max(maxDDPct, dd / peak);
+  }
+  return { maxDD, maxDDPct };
+}
+
+export function buildWalkForwardWindows({ length, warmupStart, trainBars, testBars, stepBars }) {
+  const windows = [];
+  const train = Math.max(20, Math.floor(Number(trainBars) || 300));
+  const test = Math.max(5, Math.floor(Number(testBars) || 100));
+  const step = Math.max(1, Math.floor(Number(stepBars) || test));
+  if (step < test) throw new Error('滚动步长必须不小于测试窗口，避免样本外区间重叠');
+  const first = Math.max(1, Math.floor(Number(warmupStart) || 1));
+  for (let start = first; ; start += step) {
+    const trainEnd = start + train - 1;
+    const testStart = trainEnd + 1;
+    const testEnd = testStart + test - 1;
+    if (testEnd >= length) break;
+    windows.push({ trainStart: start, trainEnd, testStart, testEnd });
+  }
+  return windows;
+}
+
+export function pickWalkForwardCandidate(candidates = []) {
+  if (!candidates.length) return null;
+  const trainPassed = candidates.filter(item => item.passed);
+  const both = trainPassed.filter(item => item.validPassed);
+  const pool = both.length ? both : (trainPassed.length ? trainPassed : candidates);
+  return pool.slice().sort((a, b) => {
+    const diff = (Number(b.screenScore) || 0) - (Number(a.screenScore) || 0);
+    if (diff) return diff;
+    const s = (Number(b.score) || 0) - (Number(a.score) || 0);
+    if (s) return s;
+    return (Number(b.metrics?.train?.net) || 0) - (Number(a.metrics?.train?.net) || 0);
+  })[0];
+}
+
+export async function runWalkForward({
+  featureMatrix, bars, config = {}, onProgress, isCancelled, yieldControl,
+} = {}) {
+  if (!featureMatrix?.series || !Array.isArray(bars) || !bars.length) throw new Error('缺少行情或特征数据');
+  const n = bars.length;
+  const lookback = Math.max(5, Number(config.lookback) || 60);
+  const minWarmup = Math.max(1, (Number(featureMatrix.warmup) || 0) + lookback + 1);
+  const warmupStart = Math.max(minWarmup, Number(config.wfWarmupBars) || minWarmup);
+  const trainBars = Math.max(20, Math.floor(Number(config.wfTrainBars) || 300));
+  const testBars = Math.max(5, Math.floor(Number(config.wfTestBars) || 100));
+  const stepBars = Math.max(1, Math.floor(Number(config.wfStepBars) || testBars));
+  const testRatio = clamp(Number.isFinite(Number(config.validRatio)) ? Number(config.validRatio) : 0.2, 0.05, 0.45);
+  const trainRatio = clamp(Number.isFinite(Number(config.trainRatio)) ? Number(config.trainRatio) : 0.6, 0.35, 0.9);
+  const windows = buildWalkForwardWindows({ length: n, warmupStart, trainBars, testBars, stepBars });
+  if (!windows.length) {
+    const need = warmupStart + trainBars + testBars;
+    throw new Error(`行情长度不足以生成滚动窗口（需要至少 ${need} 根，当前 ${n} 根）`);
+  }
+
+  const totalPerWindow = Math.max(1, Math.floor(Number(config.candidates) || 300));
+  const capital = Number.isFinite(Number(config.capital)) && Number(config.capital) > 0 ? Number(config.capital) : 100000;
+  const internalValid = clamp(testRatio / Math.max(0.01, trainRatio + testRatio), 0.1, 0.4);
+  const results = [];
+  const allTrades = [];
+  const stitchedEquity = [capital];
+  let cumulativeBase = capital;
+  let totalEvaluated = 0;
+  let cancelled = false;
+
+  for (let wi = 0; wi < windows.length; wi++) {
+    if (isCancelled?.()) { cancelled = true; break; }
+    const win = windows[wi];
+    const trainLen = Math.max(1, Math.min(trainBars - 1, Math.floor(trainBars * (1 - internalValid))));
+    const validStart = win.trainStart + trainLen;
+    const validEnd = win.trainEnd;
+    const segments = {
+      trainStart: win.trainStart,
+      trainEnd: validStart - 1,
+      validStart,
+      validEnd,
+      testStart: win.testStart,
+      testEnd: win.testEnd,
+    };
+    onProgress?.({
+      phase: 'walkforward', window: wi + 1, windowCount: windows.length,
+      evaluated: totalEvaluated, total: totalPerWindow * windows.length,
+      stage: 'search',
+    });
+    const search = await runFactorSearch({
+      featureMatrix,
+      bars,
+      config: {
+        ...config,
+        loopStart: win.trainStart,
+        loopEnd: win.trainEnd,
+        segments,
+      },
+      isCancelled,
+      yieldControl,
+      onProgress: progress => {
+        onProgress?.({
+          phase: 'walkforward', window: wi + 1, windowCount: windows.length,
+          evaluated: totalEvaluated + (progress.evaluated || 0),
+          total: totalPerWindow * windows.length,
+          stage: 'search',
+          best: progress.best,
+        });
+      },
+    });
+    totalEvaluated += search.stats?.evaluated || 0;
+    if (isCancelled?.()) { cancelled = true; break; }
+    const frozen = pickWalkForwardCandidate(search.candidates);
+    if (!frozen) {
+      results.push({
+        index: wi + 1, trainStart: win.trainStart, trainEnd: win.trainEnd,
+        validStart, validEnd, testStart: win.testStart, testEnd: win.testEnd,
+        frozen: null, metrics: null,
+        error: '该窗口没有可评估的公式',
+      });
+      continue;
+    }
+    const check = validateTokens(frozen.tokens, { features: featureMatrix.names, maxLen: config.maxLen });
+    if (!check.ok) throw new Error(`窗口 ${wi + 1} 冻结公式无效：${check.error}`);
+    const values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
+    const testResult = analyzeFactor(bars, values, {
+      symbol: config.symbol, micro: !!config.micro, capital, periodMin: config.periodMin,
+      fee: config.fee, slippage: config.slippage, minTrades: config.minTrades,
+      trainRatio, validRatio: testRatio, lookback, threshold: config.threshold ?? 0.5,
+      maxDDPct: config.maxDDPct, tickSize: config.tickSize, pf: !!config.pf,
+      warmup: check.warmup, includeDetails: true, flat: true,
+      loopStart: win.testStart, loopEnd: win.testEnd, closeAtEnd: true,
+    });
+    if (!testResult?.ok) {
+      results.push({
+        index: wi + 1, trainStart: win.trainStart, trainEnd: win.trainEnd,
+        validStart, validEnd, testStart: win.testStart, testEnd: win.testEnd,
+        frozen: {
+          id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
+          score: frozen.score, screenScore: frozen.screenScore, passed: frozen.passed,
+          validPassed: frozen.validPassed,
+        },
+        metrics: null,
+        error: testResult?.error || '测试窗口评估失败',
+      });
+      continue;
+    }
+    for (let i = win.testStart; i <= win.testEnd; i++) {
+      stitchedEquity.push(cumulativeBase + (testResult.equity[i] - capital));
+    }
+    cumulativeBase = stitchedEquity[stitchedEquity.length - 1];
+    const trades = (testResult.trades || []).map(trade => ({ ...trade, window: wi + 1 }));
+    allTrades.push(...trades);
+    results.push({
+      index: wi + 1,
+      trainStart: win.trainStart,
+      trainEnd: win.trainEnd,
+      validStart,
+      validEnd,
+      testStart: win.testStart,
+      testEnd: win.testEnd,
+      trainFromTs: bars[win.trainStart]?.timestamp ?? null,
+      trainToTs: bars[win.trainEnd]?.timestamp ?? null,
+      testFromTs: bars[win.testStart]?.timestamp ?? null,
+      testToTs: bars[win.testEnd]?.timestamp ?? null,
+      frozen: {
+        id: frozen.id, name: frozen.name, expr: frozen.expr, tokens: frozen.tokens,
+        features: frozen.features, score: frozen.score, screenScore: frozen.screenScore,
+        passed: frozen.passed, validPassed: frozen.validPassed,
+        validReasons: frozen.validReasons,
+      },
+      metrics: testResult.metrics.full,
+    });
+    onProgress?.({
+      phase: 'walkforward', window: wi + 1, windowCount: windows.length,
+      evaluated: totalEvaluated, total: totalPerWindow * windows.length,
+      stage: 'tested', best: { score: frozen.score, screenScore: frozen.screenScore, expr: frozen.expr },
+    });
+  }
+
+  const windowsWithMetrics = results.filter(item => item.metrics);
+  const net = +windowsWithMetrics.reduce((sum, item) => sum + (Number(item.metrics.net) || 0), 0).toFixed(2);
+  const wins = allTrades.filter(trade => trade.pnl > 0);
+  const losses = allTrades.filter(trade => trade.pnl < 0);
+  const grossProfit = wins.reduce((sum, trade) => sum + trade.pnl, 0);
+  const grossLoss = Math.abs(losses.reduce((sum, trade) => sum + trade.pnl, 0));
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? 99 : 0);
+  const dd = maxDrawdown(stitchedEquity);
+  const summary = {
+    windows: windows.length,
+    completedWindows: windowsWithMetrics.length,
+    positiveWindows: windowsWithMetrics.filter(item => (item.metrics.net || 0) > 0).length,
+    trades: allTrades.length,
+    net,
+    netPct: capital > 0 ? +((net / capital) * 100).toFixed(2) : 0,
+    finalEquity: +(capital + net).toFixed(2),
+    maxDD: +dd.maxDD.toFixed(2),
+    maxDDPct: +dd.maxDDPct.toFixed(4),
+    profitFactor: +profitFactor.toFixed(2),
+    winRate: allTrades.length ? +(wins.length / allTrades.length).toFixed(3) : 0,
+    fees: +allTrades.reduce((sum, trade) => sum + (Number(trade.fees) || 0), 0).toFixed(2),
+    avgWindowNetPct: windowsWithMetrics.length
+      ? +(windowsWithMetrics.reduce((sum, item) => sum + (Number(item.metrics.netPct) || 0), 0) / windowsWithMetrics.length).toFixed(2)
+      : 0,
+    minWindowNetPct: windowsWithMetrics.length
+      ? +Math.min(...windowsWithMetrics.map(item => Number(item.metrics.netPct) || 0)).toFixed(2)
+      : 0,
+    rangeStartTs: windowsWithMetrics.length ? bars[windowsWithMetrics[0].testStart]?.timestamp ?? null : null,
+    rangeEndTs: windowsWithMetrics.length ? bars[windowsWithMetrics[windowsWithMetrics.length - 1].testEnd]?.timestamp ?? null : null,
+    curve: downsampleCurve(stitchedEquity, 240),
+  };
+  return {
+    walkForward: {
+      windows: results,
+      summary,
+      trades: allTrades,
+      stats: {
+        mode: 'walkforward',
+        windows: windows.length,
+        candidatesPerWindow: totalPerWindow,
+        evaluated: totalEvaluated,
+        cancelled,
+        config: {
+          warmupStart, trainBars, testBars, stepBars,
+          trainRatio, validRatio: testRatio,
+          internalValid,
+        },
+      },
+    },
+    stats: {
+      mode: 'walkforward',
+      windows: windows.length,
+      evaluated: totalEvaluated,
+      candidates: windowsWithMetrics.length,
+    },
+  };
+}

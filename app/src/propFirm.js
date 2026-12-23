@@ -1,13 +1,14 @@
 // CR FLEX 50K rules, independent of the ordinary spot-style simulator.
 // Values are USD per point and per side, respectively.
 // GC/MGC 对应 100 oz 黄金：数据源里的 QGC#C 连续合约也是 100 oz，规格与 GC 相同（已与用户核实）。
+// tickSize is the minimum exchange price increment used by the Pine broker.
 export const PF_CONTRACTS = Object.freeze({
-  ES: Object.freeze({ pointValue: 50, fee: 1.75 }),
-  NQ: Object.freeze({ pointValue: 20, fee: 1.75 }),
-  GC: Object.freeze({ pointValue: 100, fee: 2.30 }),
-  MES: Object.freeze({ pointValue: 5, fee: 0.61 }),
-  MNQ: Object.freeze({ pointValue: 2, fee: 0.61 }),
-  MGC: Object.freeze({ pointValue: 10, fee: 0.96 })
+  ES: Object.freeze({ pointValue: 50, fee: 1.75, tickSize: 0.25 }),
+  NQ: Object.freeze({ pointValue: 20, fee: 1.75, tickSize: 0.25 }),
+  GC: Object.freeze({ pointValue: 100, fee: 2.30, tickSize: 0.1 }),
+  MES: Object.freeze({ pointValue: 5, fee: 0.61, tickSize: 0.25 }),
+  MNQ: Object.freeze({ pointValue: 2, fee: 0.61, tickSize: 0.25 }),
+  MGC: Object.freeze({ pointValue: 10, fee: 0.96, tickSize: 0.1 })
 });
 
 const PF_SPECS = Object.freeze({

@@ -94,7 +94,7 @@ export function executeTokens(tokens, features, length = null) {
       if (op.token === 'ADD') stack.push(binary(a, b, (x, y) => x + y));
       else if (op.token === 'SUB') stack.push(binary(a, b, (x, y) => x - y));
       else if (op.token === 'MUL') stack.push(binary(a, b, (x, y) => x * y));
-      else if (op.token === 'DIV') stack.push(binary(a, b, (x, y) => (Math.abs(y) > EPS ? x / y : 0)));
+      else if (op.token === 'DIV') stack.push(binary(a, b, (x, y) => (y !== 0 ? x / y : 0)));
       else throw new Error(`未实现算子：${op.token}`);
     }
   }

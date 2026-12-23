@@ -1,5 +1,6 @@
 // 因子特征计算：输入 OHLCV bars，输出与 bars 等长的特征矩阵。
 // warmup 期统一填 0（不是 NaN/Inf）；调用方按 warmup 跳过最开始若干根。
+// 这里的公式与 factorPine.js 中的 Pine 定义逐项对齐；修改任一侧都必须同步测试。
 import { FEATURE_TOKENS, DEFAULT_FEATURES, featureWarmup } from './factorVocab.js';
 
 const EPS = 1e-9;
@@ -42,67 +43,57 @@ function rollingStd(values, period) {
   return out;
 }
 
+// 与 Pine ta.rsi(close, 14) 对齐：14 个涨跌幅播种，首值出现在下标 period。
 function rsiSeries(close, period = 14) {
   const n = close.length;
   const out = new Float64Array(n);
+  if (n <= period) return out;
   let avgGain = 0;
   let avgLoss = 0;
-  let seeded = false;
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i <= period; i++) {
+    const diff = close[i] - close[i - 1];
+    if (diff > 0) avgGain += diff;
+    else if (diff < 0) avgLoss -= diff;
+  }
+  avgGain /= period;
+  avgLoss /= period;
+  const write = (i) => {
+    const rs = avgLoss > 0 ? avgGain / avgLoss : (avgGain > 0 ? 1e9 : 0);
+    const rsi = 100 - 100 / (1 + rs);
+    out[i] = (rsi - 50) / 50;
+  };
+  write(period);
+  for (let i = period + 1; i < n; i++) {
     const diff = close[i] - close[i - 1];
     const gain = diff > 0 ? diff : 0;
     const loss = diff < 0 ? -diff : 0;
-    if (i < period) {
-      avgGain += gain;
-      avgLoss += loss;
-      if (i === period - 1) {
-        avgGain /= period;
-        avgLoss /= period;
-        seeded = true;
-      }
-      continue;
-    }
-    if (!seeded) {
-      avgGain = gain;
-      avgLoss = loss;
-      seeded = true;
-    } else {
-      avgGain = (avgGain * (period - 1) + gain) / period;
-      avgLoss = (avgLoss * (period - 1) + loss) / period;
-    }
-    const rs = avgLoss > EPS ? avgGain / avgLoss : (avgGain > 0 ? 1e9 : 0);
-    const rsi = 100 - 100 / (1 + rs);
-    out[i] = (rsi - 50) / 50;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+    write(i);
   }
   return out;
 }
 
+// 与 Pine ta.atr(14) 对齐：第 0 根 TR=high-low，14 根播种，首值出现在下标 period-1。
 function atrSeries(bars, period = 14) {
   const n = bars.length;
   const out = new Float64Array(n);
+  if (n < period) return out;
+  const trueRange = (i) => {
+    const bar = bars[i] || {};
+    const high = safeFinite(Number(bar.high));
+    const low = safeFinite(Number(bar.low));
+    if (i === 0) return high - low;
+    const prevClose = safeFinite(Number(bars[i - 1]?.close));
+    return Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
+  };
   let atr = 0;
-  let seeded = false;
-  for (let i = 1; i < n; i++) {
-    const high = bars[i].high;
-    const low = bars[i].low;
-    const prevClose = bars[i - 1].close;
-    const tr = Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
-    if (i < period) {
-      atr += tr;
-      if (i === period - 1) {
-        atr /= period;
-        seeded = true;
-        out[i] = atr / Math.max(Math.abs(bars[i].close), EPS);
-      }
-      continue;
-    }
-    if (!seeded) {
-      atr = tr;
-      seeded = true;
-    } else {
-      atr = (atr * (period - 1) + tr) / period;
-    }
-    out[i] = atr / Math.max(Math.abs(bars[i].close), EPS);
+  for (let i = 0; i < period; i++) atr += trueRange(i);
+  atr /= period;
+  out[period - 1] = atr / Math.max(Math.abs(safeFinite(Number(bars[period - 1]?.close))), EPS);
+  for (let i = period; i < n; i++) {
+    atr = (atr * (period - 1) + trueRange(i)) / period;
+    out[i] = atr / Math.max(Math.abs(safeFinite(Number(bars[i]?.close))), EPS);
   }
   return out;
 }
@@ -124,7 +115,7 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
     volume[i] = Math.max(0, safeFinite(Number(bar.volume)));
     if (i > 0) {
       const prev = close[i - 1];
-      returns[i] = prev > EPS ? Math.log(Math.max(close[i], EPS) / prev) : 0;
+      returns[i] = prev > 0 ? Math.log(close[i] / prev) : 0;
     }
   }
 
@@ -153,9 +144,9 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
       const open = safeFinite(Number(bar.open));
       const c = close[i];
       const span = high - low;
-      if (pressure) pressure[i] = span > EPS ? safeFinite((c - open) / span) : 0;
-      if (range) range[i] = safeFinite(span / Math.max(Math.abs(c), EPS));
-      if (closePos) closePos[i] = span > EPS ? safeFinite((c - low) / span) : 0.5;
+      if (pressure) pressure[i] = safeFinite(span > 0 ? (c - open) / span : 0);
+      if (range) range[i] = safeFinite(span / Math.max(c, EPS));
+      if (closePos) closePos[i] = safeFinite(span > 0 ? (c - low) / span : 0.5);
     }
     if (pressure) series.PRESSURE = pressure;
     if (range) series.HL_RANGE = range;
@@ -164,12 +155,9 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
   if (need('FOMO') || need('DEV')) {
     const fomo = need('FOMO') ? new Float64Array(n) : null;
     const dev = need('DEV') ? new Float64Array(n) : null;
-    for (let i = 20; i < n; i++) {
+    for (let i = 19; i < n; i++) {
       const base = sma20[i];
-      if (fomo) {
-        const volBase = volAvg20[i] > EPS ? volAvg20[i] : 1;
-        fomo[i] = base > EPS ? safeFinite((close[i] / base - 1) * (volume[i] / volBase)) : 0;
-      }
+      if (fomo) fomo[i] = safeFinite((close[i] / Math.max(base, EPS) - 1) * (volume[i] / Math.max(volAvg20[i], EPS)));
       if (dev) dev[i] = safeFinite((close[i] - base) / (std20[i] + EPS));
     }
     if (fomo) series.FOMO = fomo;
@@ -177,31 +165,22 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
   }
   if (need('LOG_VOL')) {
     const out = new Float64Array(n);
-    for (let i = 20; i < n; i++) out[i] = safeFinite(Math.log(Math.max(retStd20[i], 0) + EPS));
+    for (let i = 19; i < n; i++) out[i] = safeFinite(Math.log(Math.max(retStd20[i], 0) + EPS));
     series.LOG_VOL = out;
   }
   if (need('VOL_CLUSTER')) {
     const out = new Float64Array(n);
-    for (let i = 20; i < n; i++) {
-      const base = volAvg20[i] > EPS ? volAvg20[i] : 0;
-      out[i] = base ? safeFinite(volume[i] / base - 1) : 0;
-    }
+    for (let i = 19; i < n; i++) out[i] = safeFinite(volume[i] / Math.max(volAvg20[i], EPS) - 1);
     series.VOL_CLUSTER = out;
   }
   if (need('VOL_TREND')) {
     const out = new Float64Array(n);
-    for (let i = 20; i < n; i++) {
-      const base = volAvg20[i] > EPS ? volAvg20[i] : 0;
-      out[i] = base ? safeFinite((volAvg5[i] || 0) / base - 1) : 0;
-    }
+    for (let i = 19; i < n; i++) out[i] = safeFinite(volAvg5[i] / Math.max(volAvg20[i], EPS) - 1);
     series.VOL_TREND = out;
   }
   if (need('MOMENTUM_REV')) {
     const out = new Float64Array(n);
-    for (let i = 5; i < n; i++) {
-      const base = sma5[i];
-      out[i] = base > EPS ? safeFinite(-(close[i] / base - 1)) : 0;
-    }
+    for (let i = 4; i < n; i++) out[i] = safeFinite(-(close[i] / Math.max(sma5[i], EPS) - 1));
     series.MOMENTUM_REV = out;
   }
   if (need('RSI')) series.RSI = rsiSeries(close, 14);

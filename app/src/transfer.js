@@ -17,7 +17,7 @@ const GC_PENDING_KEY = 'transfer:gc-pending';
 const CONFIG_BACKUP_KEY = 'transfer:config-backup';
 const SKIP_KV = new Set(['profiles', GC_PENDING_KEY, CONFIG_BACKUP_KEY]); // internal states must not travel in config
 const MAX_PACK = 1.4 * 1024 * 1024 * 1024;      // 单个包上限（Blob/内存都要兜住）
-const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace']);
+const CONFIG_EXACT_KEYS = new Set(['sessions', 'session:active', 'challenge:history', 'bt:runs', 'cfg:workspace', 'factor:history']);
 const CONFIG_PREFIXES = ['session:', 'draw:', 'draw-session:', 'ui:', 'ind:', 'pine:', 'vela:', 'live:', BT_DETAIL_PREFIX];
 const PROFILE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const SYMBOL_RE = /^[A-Za-z0-9._-]{0,32}$/;
@@ -50,6 +50,18 @@ function validateConfigValue(key, value) {
   }
   if (key === 'challenge:history') {
     if (!Array.isArray(value) || value.some(x => !x || typeof x !== 'object')) throw new Error('配置文件中的挑战历史无效');
+    return value;
+  }
+  if (key === 'factor:history') {
+    if (!Array.isArray(value) || value.length > 30) throw new Error('配置文件中的因子实验历史无效');
+    for (const item of value) {
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          typeof item.id !== 'string' || !item.id || item.id.length > 128 ||
+          (item.config != null && (typeof item.config !== 'object' || Array.isArray(item.config))) ||
+          (item.results != null && !Array.isArray(item.results))) {
+        throw new Error('配置文件中的因子实验历史结构无效');
+      }
+    }
     return value;
   }
   if (key === 'bt:runs') {
