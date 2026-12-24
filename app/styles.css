@@ -1122,11 +1122,24 @@ input[type=color].swatch:disabled{opacity:.35;cursor:not-allowed}
 #stratPanel .strat-field-checks{align-content:start}
 #stratPanel .strat-checks{display:flex;align-items:center;gap:6px;min-height:34px}
 #stratPanel .strat-check{
-  display:inline-flex;align-items:center;gap:5px;min-width:0;height:30px;padding:0 8px;border:1px solid var(--line);
+  display:inline-flex;align-items:center;gap:6px;min-width:0;height:30px;padding:0 8px;border:1px solid var(--line);
   border-radius:7px;background:var(--tint);color:var(--muted);font:var(--fs-xs)/1 var(--sans);cursor:pointer;white-space:nowrap;
+  transition:border-color .16s ease,background-color .16s ease,color .16s ease,opacity .16s ease;
 }
+#stratPanel .strat-check:hover{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 40%,var(--line));color:var(--text)}
 #stratPanel .strat-check:has(input:checked){border-color:var(--accent-line);color:var(--cyan);background:var(--accent-soft)}
-#stratPanel .strat-check input{width:13px;height:13px;margin:0;accent-color:var(--cyan);flex:none}
+#stratPanel .strat-check input{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:15px;height:15px;box-sizing:border-box;margin:0;padding:0;
+  border:1.5px solid color-mix(in srgb,var(--muted) 46%,var(--line));border-radius:50%;background:var(--panel);cursor:pointer;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.22);transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease}
+#stratPanel .strat-check input:checked{border-color:var(--vela-accent,#2962ff);background:color-mix(in srgb,var(--vela-accent,#2962ff) 8%,var(--panel));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--vela-accent,#2962ff) 30%,transparent)}
+#stratPanel .strat-check input:checked::after{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;border-radius:50%;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,#2962ff) 82%,#fff),var(--vela-accent,#2962ff));transform:translate(-50%,-50%)}
+#stratPanel .strat-check input:focus-visible{outline:0;border-color:var(--vela-accent,var(--cyan));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 22%,transparent)}
+#stratPanel .strat-check.unavailable,.db-strategy-form label.db-strategy-check.unavailable{opacity:.58;filter:saturate(.35);cursor:not-allowed}
+#stratPanel .strat-check.unavailable:hover{border-color:var(--line);background:var(--tint);color:var(--muted)}
+#stratPanel .strat-check.unavailable input{opacity:.55;cursor:not-allowed;border-color:var(--line);background:var(--panel);box-shadow:none}
 #stratPanel .strat-date-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line-soft)}
 #stratPanel .strat-run-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-soft)}
 #stratPanel .strat-run-btn{min-width:112px;height:36px;padding:0 18px;border-radius:8px;font-weight:650}

@@ -1,4 +1,5 @@
-import { getProfiles } from './db.js';
+import { getProfiles, kvGet } from './db.js';
+import { pineDataSymbol } from './pineCore.js';
 import { PF_START_EQUITY, pfContractFor, pfContractLabel, pfSymbolSupported } from './propFirm.js';
 import { fmtDay, fmtLocalInput, fmtTs } from './fmt.js';
 import { STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY, hasStrategyDeclaration, parseUtcLocal, strategyRangeFor } from './strategyLaunch.js';
@@ -105,8 +106,55 @@ export function mountStrategySetup(root) {
   const cardMeta = $('dbStrategyCardMeta');
   let profiles = [];
   let normalCapital = capitalEl.value || '100000';
+  let tickAvailable = false;
+  let tickCheckSeq = 0;
+  const TICK_HINT_ON = '已检测到本地 Tick 数据，支持 1h 及以下周期';
+  const TICK_HINT_OFF = '本地暂无 Tick 数据，请先到数据页导入';
+  const TICK_TITLE_ON = '需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期';
+  const TICK_TITLE_OFF = '本地暂无该品种 Tick 数据，无法启用 Tick 撮合';
+  tickEl.disabled = true;
 
   const current = () => profiles.find(profile => profile.id === profileEl.value) || null;
+
+  async function syncTickAvailability() {
+    const seq = ++tickCheckSeq;
+    const profile = current();
+    const label = tickEl.closest('.db-strategy-check');
+    const hint = label?.querySelector('small');
+    tickAvailable = false;
+    tickEl.disabled = true;
+    label?.classList.add('unavailable');
+    label?.setAttribute('aria-disabled', 'true');
+    if (!profile) {
+      tickEl.checked = false;
+      if (hint) hint.textContent = '请先选择可用行情';
+      if (label) label.title = '请先选择可用的本地行情';
+      return;
+    }
+    let hasTick = false;
+    try {
+      const ticks = await kvGet(`ticks:${pineDataSymbol(profile.symbol)}`);
+      hasTick = Array.isArray(ticks) && ticks.length > 0;
+    } catch {
+      hasTick = false;
+    }
+    if (seq !== tickCheckSeq) return;
+    tickAvailable = hasTick;
+    if (!hasTick) {
+      tickEl.checked = false;
+      tickEl.disabled = true;
+      label?.classList.add('unavailable');
+      label?.setAttribute('aria-disabled', 'true');
+      if (hint) hint.textContent = TICK_HINT_OFF;
+      if (label) label.title = TICK_TITLE_OFF;
+      return;
+    }
+    tickEl.disabled = false;
+    label?.classList.remove('unavailable');
+    label?.removeAttribute('aria-disabled');
+    if (hint) hint.textContent = TICK_HINT_ON;
+    if (label) label.title = TICK_TITLE_ON;
+  }
   const say = (message = '', error = false) => {
     statusEl.textContent = message;
     statusEl.hidden = !message;
@@ -205,6 +253,7 @@ export function mountStrategySetup(root) {
     if (profile) syncCustomDefaults();
     syncContract();
     syncRangeHint();
+    void syncTickAvailability();
   }
 
   function applyDraft(draft) {
@@ -301,6 +350,10 @@ export function mountStrategySetup(root) {
     const pf = accountEl.value === 'pf';
     const capital = pf ? PF_START_EQUITY : Number(capitalEl.value);
     if (!pf && (!Number.isFinite(capital) || capital <= 0)) { say('请输入有效的初始资金', true); return; }
+    if (tickEl.checked && (tickEl.disabled || !tickAvailable)) {
+      say('当前品种没有本地 Tick 数据，无法启用 Tick 撮合；请先在数据页导入或关闭该选项', true);
+      return;
+    }
     const periodMin = Math.max(1, Number(periodEl.value) || 1);
     const launch = {
       version: 1,
@@ -315,7 +368,7 @@ export function mountStrategySetup(root) {
       micro: contractEl.value === 'micro',
       capital,
       magnifier: magnifierEl.checked,
-      tick: tickEl.checked,
+      tick: tickEl.checked && tickAvailable && !tickEl.disabled,
       at: Date.now(),
     };
     try {

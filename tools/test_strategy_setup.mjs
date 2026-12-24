@@ -46,6 +46,32 @@ test('strategy setup rejects invalid or non-overlapping ranges and non-strategy 
   assert.equal(validateStrategyDraft(SAMPLE_STRATEGY), '');
 });
 
+test('tick matching options are disabled and greyed when local tick data is missing', () => {
+  const setup = read('app/src/strategySetupUi.js');
+  assert.match(setup, /kvGet\(`ticks:\$\{pineDataSymbol\(profile\.symbol\)\}`\)/);
+  assert.match(setup, /syncTickAvailability/);
+  assert.match(setup, /tickEl\.disabled = true/);
+  assert.match(setup, /tickEl\.disabled = false/);
+  assert.match(setup, /tickEl\.checked = false/);
+  assert.match(setup, /tick: tickEl\.checked && tickAvailable && !tickEl\.disabled/);
+  assert.match(setup, /当前品种没有本地 Tick 数据/);
+  assert.match(read('app/setup.css'), /label\.db-strategy-check\.unavailable/);
+  const btUi = read('app/src/btUi.js');
+  assert.match(btUi, /async function syncTickAvailability/);
+  assert.match(btUi, /pineDataSymbol\(pfContractLabel\(profile\.symbol, micro\)\)/);
+  assert.match(btUi, /if \(tick && \$\('btTick'\)\?\.disabled\)/);
+  assert.match(btUi, /await syncTickAvailability\(\)/);
+  assert.match(btUi, /syncTickAvailability,/);
+  assert.match(read('app/src/main.js'), /btUi\.syncTickAvailability/);
+  assert.match(read('app/styles.css'), /\.strat-check\.unavailable/);
+  const factorUi = read('app/src/factorLabUi.js');
+  assert.match(factorUi, /ensureFactorTickAvailability/);
+  assert.match(factorUi, /applyFactorTickButtonState/);
+  assert.match(factorUi, /factorRecheckTick" disabled/);
+  const factorTest = read('tools/test_factor_lab.mjs');
+  assert.match(factorTest, /factorRecheckTick/);
+});
+
 test('strategy panel is separate from the indicator panel and receives setup config', () => {
   const html = read('app/index.html');
   const pine = html.slice(html.indexOf('<aside id="pinePanel"'), html.indexOf('<aside id="alertPanel"'));

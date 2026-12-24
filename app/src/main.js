@@ -2535,6 +2535,7 @@ async function loadProfile(profile, { replayStart, selectedSession = null } = {}
   window.__BOOT_STAGE__ = 'periods';
   updateStatus(`已加载 ${profile.symbol}（${fmtDay(profile.first)} → ${fmtDay(profile.last)}）`);
   await renderProfiles();
+  try { void btUi.syncTickAvailability?.(); } catch {}
   window.__BOOT_STAGE__ = 'profiles';
   // 回放开关：默认关（只留一个入口，打开才出回放控件）
   let replayPref = false;
@@ -2954,6 +2955,7 @@ window.__TT_PICK_PROFILE__ = async (profileId) => {
 async function refresh() {
   state.profiles = (await getProfiles()).filter(p => pfSymbolSupported(p.symbol));
   await renderProfiles();
+  try { void btUi.syncTickAvailability?.(); } catch {}
   await renderUsage();
 }
 

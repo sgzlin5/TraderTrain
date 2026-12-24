@@ -2240,6 +2240,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
     'factorIcBtn', 'factorCrossBtn', 'factorCorrelationBtn', 'factorRobustnessBtn',
     'factorAnalysisCancel', 'runAnalysis', 'requestAnalysisWorker', 'factorFilter',
     '隐藏冗余候选', 'duplicateMap', 'evaluateAnalysisFreshness', 'describeAnalysisFreshness',
+    'ensureFactorTickAvailability', 'applyFactorTickButtonState', 'factorRecheckTick',
   ]) assert.ok(ui.includes(marker), `UI missing ${marker}`);
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorAnalysis.js')));
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorIc.js')));

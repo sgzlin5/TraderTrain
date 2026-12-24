@@ -195,6 +195,7 @@ export function mountFactorLab(root) {
     compareIds: [],
     detailCache: new Map(),
     featureCache: new Map(),
+    tickAvailability: new Map(),
     frozen: new Map(),
     workerRunId: null,
   };
@@ -919,6 +920,56 @@ export function mountFactorLab(root) {
     return `<p class="factor-status">${warnings.slice(0, 8).map(item => escapeHtml(String(item))).join('；')}</p>`;
   }
 
+  function tickSymbolForRun(run) {
+    const config = run?.config || {};
+    try {
+      return pineDataSymbol(pfContractLabel(config.symbol, config.micro));
+    } catch {
+      return '';
+    }
+  }
+
+  function applyFactorTickButtonState(run = state.run) {
+    const button = $('factorRecheckTick');
+    if (!button) return;
+    const symbol = tickSymbolForRun(run);
+    if (!symbol) {
+      button.disabled = true;
+      button.title = '无法确定该品种的 Tick 行情';
+      return;
+    }
+    const available = state.tickAvailability.get(symbol);
+    if (available === true) {
+      button.disabled = false;
+      button.title = '使用真实逐笔 Tick 行情精确复核';
+    } else if (available === false) {
+      button.disabled = true;
+      button.title = '本地暂无该品种 Tick 数据，请先在数据页导入同源逐笔 Tick';
+    } else {
+      button.disabled = true;
+      button.title = '正在检查本地 Tick 数据…';
+    }
+  }
+
+  async function ensureFactorTickAvailability(run = state.run) {
+    const symbol = tickSymbolForRun(run);
+    if (!symbol) { applyFactorTickButtonState(run); return; }
+    if (state.tickAvailability.has(symbol)) {
+      applyFactorTickButtonState(run);
+      return;
+    }
+    applyFactorTickButtonState(run);
+    let available = false;
+    try {
+      const ticks = await kvGet(`ticks:${symbol}`);
+      available = Array.isArray(ticks) && ticks.length > 0;
+    } catch {
+      available = false;
+    }
+    state.tickAvailability.set(symbol, available);
+    if (state.run === run) applyFactorTickButtonState(run);
+  }
+
   function freshnessFor(entry, candidate, frozen, snap) {
     if (!entry) return null;
     return evaluateAnalysisFreshness(entry, {
@@ -1208,7 +1259,7 @@ export function mountFactorLab(root) {
           ${frozen ? '' : '<button type="button" class="factor-btn primary small" id="factorFreeze">冻结并测试</button>'}
           ${run?.config?.pf ? '<button type="button" class="factor-btn primary small" id="factorPfRecheck">精确 PF 复核</button>' : ''}
           <button type="button" class="factor-btn small" id="factorRecheck1m">1m 精细复核</button>
-          <button type="button" class="factor-btn small" id="factorRecheckTick">Tick 精确复核</button>
+          <button type="button" class="factor-btn small" id="factorRecheckTick" disabled title="正在检查本地 Tick 数据…">Tick 精确复核</button>
           <button type="button" class="factor-btn small" id="factorIcBtn">IC / Rank IC</button>
           <button type="button" class="factor-btn small" id="factorCrossBtn">跨品种验证</button>
           <button type="button" class="factor-btn small" id="factorCorrelationBtn">相关性去重</button>
@@ -1271,6 +1322,8 @@ export function mountFactorLab(root) {
     $('factorPfRecheck')?.addEventListener('click', () => { void exactPfRecheck(candidate); });
     $('factorRecheck1m')?.addEventListener('click', () => { void exactRecheck(candidate, '1m'); });
     $('factorRecheckTick')?.addEventListener('click', () => { void exactRecheck(candidate, 'tick'); });
+    applyFactorTickButtonState(run);
+    void ensureFactorTickAvailability(run);
     $('factorIcBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'ic'); });
     $('factorCrossBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'crossSymbol'); });
     $('factorCorrelationBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'correlation'); });
@@ -2172,6 +2225,7 @@ export function mountFactorLab(root) {
     state.compareIds = [];
     state.detailCache.clear();
     state.featureCache.clear();
+    state.tickAvailability.clear();
     const currentVersions = factorVersions();
     const resolvedLongRange = record.dataSnapshot?.longRange
       ? resolveSnapshotRange(record.dataSnapshot, config)
@@ -2517,6 +2571,7 @@ export function mountFactorLab(root) {
     state.compareIds = [];
     state.detailCache.clear();
     state.featureCache.clear();
+    state.tickAvailability.clear();
     state.frozen.clear();
     state.run = {
       id, config, profile, bars: null, results: [], stats: null,

@@ -71,6 +71,50 @@ export function initBtUi(deps) {
 
 const _bt = { busy: false, cancelled: false, controller: null, result: null, compare: [], plotOn: false };
 let strategyEditor = null;
+let tickAvailable = false;
+let tickCheckSeq = 0;
+const TICK_TITLE_ON = '需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期';
+const TICK_TITLE_OFF = '本地暂无该品种 Tick 数据，请先在数据页导入';
+
+async function syncTickAvailability() {
+  const tickEl = $('btTick');
+  if (!tickEl) return;
+  const label = tickEl.closest?.('.strat-check');
+  const seq = ++tickCheckSeq;
+  tickAvailable = false;
+  tickEl.disabled = true;
+  label?.classList.add('unavailable');
+  label?.setAttribute('aria-disabled', 'true');
+  const profile = state?.profile;
+  if (!profile) {
+    tickEl.checked = false;
+    if (label) label.title = '请先选择可用的本地行情';
+    return;
+  }
+  const micro = $('btContract')?.value === 'micro';
+  const dataSymbol = pineDataSymbol(pfContractLabel(profile.symbol, micro));
+  let hasTick = false;
+  try {
+    const ticks = await kvGet(`ticks:${dataSymbol}`);
+    hasTick = Array.isArray(ticks) && ticks.length > 0;
+  } catch {
+    hasTick = false;
+  }
+  if (seq !== tickCheckSeq) return;
+  tickAvailable = hasTick;
+  if (!hasTick) {
+    tickEl.checked = false;
+    tickEl.disabled = true;
+    label?.classList.add('unavailable');
+    label?.setAttribute('aria-disabled', 'true');
+    if (label) label.title = TICK_TITLE_OFF;
+    return;
+  }
+  tickEl.disabled = false;
+  label?.classList.remove('unavailable');
+  label?.removeAttribute('aria-disabled');
+  if (label) label.title = TICK_TITLE_ON;
+}
 function strategySource() {
   const own = $('stratSrc')?.value ?? '';
   if (own.trim()) return own;
@@ -190,6 +234,10 @@ async function runPineBacktest(srcOverride = null, nameOverride = null, opts = {
   const pf = opts.pf ?? $('btAccount')?.value === 'pf';
   const magnifier = opts.magnifier ?? !!$('btMagnifier')?.checked;
   const tick = opts.tick ?? !!$('btTick')?.checked;
+  if (tick && $('btTick')?.disabled) {
+    updateStatus('当前品种没有本地 Tick 数据，无法启用 Tick 撮合', true);
+    return null;
+  }
   const capitalInput = opts.capital ?? Number($('btCapital')?.value);
   const capital = Number.isFinite(capitalInput) && capitalInput > 0 ? capitalInput : null;
   const symbol = pfContractLabel(prof.symbol, micro);
@@ -344,6 +392,9 @@ async function applyStrategyLaunch(config) {
   if ($('btCapital')) $('btCapital').value = String(Number.isFinite(capital) && capital > 0 ? capital : 100000);
   if ($('btMagnifier')) $('btMagnifier').checked = !!config.magnifier;
   if ($('btTick')) $('btTick').checked = !!config.tick;
+  await syncTickAvailability();
+  const useTick = !!config.tick && !$('btTick')?.disabled && !!$('btTick')?.checked;
+  if ($('btTick') && !useTick) $('btTick').checked = false;
   renderStrategyCard();
   $('indicatorPanel').hidden = true;
   $('btnIndicator')?.classList.remove('on');
@@ -355,7 +406,7 @@ async function applyStrategyLaunch(config) {
     micro: !!config.micro,
     capital: Number.isFinite(capital) && capital > 0 ? capital : 100000,
     magnifier: !!config.magnifier,
-    tick: !!config.tick,
+    tick: useTick,
   });
 }
 
@@ -793,6 +844,8 @@ async function btRestoreConfig() {
   if ($('btCapital') && request.capital != null) $('btCapital').value = String(request.capital);
   $('btMagnifier').checked = !!request.magnifier;
   if ($('btTick')) $('btTick').checked = !!request.tick;
+  await syncTickAvailability();
+  if ($('btTick')?.disabled) $('btTick').checked = false;
   let changed = false, missing = false;
   try {
     const profiles = (await getProfiles()).map(marketDataSnapshot);
@@ -1180,6 +1233,8 @@ function wireBacktest() {
   };
   account?.addEventListener('change', syncCapital);
   syncCapital();
+  $('btContract')?.addEventListener('change', () => { void syncTickAvailability(); });
+  void syncTickAvailability();
   strategyEditor = createStrategyEditor({
     $,
     confirmDialog,
@@ -1249,6 +1304,6 @@ function wireBacktest() {
 export {
   runPineBacktest, applyStrategyLaunch, btCancel, btSaveCurrent, btExportTrades, btTogglePlot,
   btClearRuns, renderBtRuns, btLoadRuns, btRangeSpec, btRenameRunInline, wireBacktest,
-  btDeleteRun, btExportRun, btCsvText, wireContextMenu, renderStratPanel,
+  btDeleteRun, btExportRun, btCsvText, wireContextMenu, renderStratPanel, syncTickAvailability,
 };
 export { _bt as btState };
