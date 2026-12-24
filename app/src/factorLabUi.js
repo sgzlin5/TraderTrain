@@ -27,6 +27,7 @@ import { normalizeParamSearch, paramLabel, defaultParamsFromConfig } from './fac
 import { summarizeStrategyRecheck, diffRecheckSummary } from './factorRecheck.js';
 import {
   evaluateAnalysisFreshness, describeAnalysisFreshness, computeAnalysisSplits, resolveVisibleRange,
+  mergeAnalysisEntry,
 } from './factorAnalysis.js';
 
 const PERIODS = [
@@ -1042,7 +1043,8 @@ export function mountFactorLab(root) {
       const actual = item.actualRange || {};
       const status = item.status === 'ok'
         ? (item.passed ? '通过' : '未通过门槛')
-        : (item.status === 'skipped' ? '跳过' : (item.status === 'insufficient_data' ? '数据不足' : '失败'));
+        : (item.status === 'partial' ? '部分可用'
+          : (item.status === 'skipped' ? '跳过' : (item.status === 'insufficient_data' ? '数据不足' : '失败')));
       return `<tr>
         <td>${escapeHtml(item.symbol || '—')}${item.isPrimary ? '（主）' : ''}</td>
         <td>${escapeHtml(status)}</td>
@@ -1065,6 +1067,7 @@ export function mountFactorLab(root) {
         ${metricCell('稳定性分', score == null ? '—' : `${score}（${stability.stabilityLabel || '—'}）`)}
         ${metricCell('盈利品种', `${Number(stability.positiveSymbols ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
         ${metricCell('通过品种', `${Number(stability.passed ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
+        ${metricCell('部分可用', String(Number(stability.partialSymbols ?? 0)))}
         ${metricCell('平均净收益%', stability.meanNetPct == null ? '—' : signed(stability.meanNetPct, 2, '%'), true)}
         ${metricCell('最差品种', stability.worstNetPct == null ? '—' : signed(stability.worstNetPct, 2, '%'), true)}
         ${metricCell('缺失品种', (sum.missing || []).join(' / ') || '无')}
@@ -1926,13 +1929,17 @@ export function mountFactorLab(root) {
           throw new Error('缺少冻结后的独立测试时间范围，无法对齐跨品种测试区间。');
         }
         const profilesSnapshot = state.profiles.map(profile => marketDataSnapshot(profile));
+        const split = frozenAnalysis?.metrics?.split || frozenEntry(candidate.id)?.snapshot?.metrics?.split || null;
+        const expectedBars = split && Number.isFinite(Number(split.testStart)) && Number.isFinite(Number(split.testEnd))
+          ? Math.max(0, Math.floor(Number(split.testEnd)) - Math.floor(Number(split.testStart)) + 1) : null;
         payload = {
           analysisType: 'crossSymbol', candidate, params: candidate.params || null,
           frozen: true, config, dataSnapshot: snap,
           profileId: config.profileId, primarySymbol: config.symbol,
           profilesSnapshot,
           testRange: { startTs: testStartTs, endTs: testEndTs },
-          minTrades: config.minTrades, minNet: 0,
+          expectedBars,
+          minTrades: candidate.params?.minTrades ?? config.minTrades, minNet: 0,
         };
       } else if (type === 'correlation') {
         if (!Array.isArray(run.results) || run.results.length < 2) {
@@ -1980,18 +1987,19 @@ export function mountFactorLab(root) {
         },
       });
       if (!isActive()) return;
-      const analyses = run.analyses || { ic: {}, crossSymbol: {}, correlation: null, robustness: {} };
-      analyses.ic = analyses.ic || {};
-      analyses.crossSymbol = analyses.crossSymbol || {};
-      analyses.robustness = analyses.robustness || {};
-      if (type === 'correlation') analyses.correlation = result;
-      else analyses[type][candidate.id] = result;
-      run.analyses = analyses;
+      const mergeSpec = { type, candidateId: candidate.id, result };
+      run.analyses = mergeAnalysisEntry(run.analyses, mergeSpec);
       const recordId = run.historyRecordId || run.historyRecord?.id;
       if (recordId) {
         try {
-          state.history = await updateFactorExperiment(recordId, old => ({ ...old, analyses }));
-          if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
+          const updated = await updateFactorExperiment(recordId, old => ({
+            ...old,
+            analyses: mergeAnalysisEntry(old.analyses, mergeSpec),
+          }));
+          state.history = updated;
+          const savedRecord = updated.find(item => item.id === recordId);
+          if (savedRecord?.analyses) run.analyses = savedRecord.analyses;
+          if (!run.historyRecordId) run.historyRecord = savedRecord || run.historyRecord;
           renderHistory();
         } catch (error) {
           setAnalysisStatus(`分析完成，但保存实验失败：${error?.message || error}`, 'error');

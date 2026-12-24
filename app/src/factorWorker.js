@@ -200,10 +200,12 @@ async function handleAnalysisMessage(msg) {
         targets: msg.targets,
         minTrades: msg.minTrades,
         minNet: msg.minNet,
+        expectedBars: msg.expectedBars ?? null,
         loadBars: msg.loadBars || null,
         isCancelled: () => cancelled.has(id),
         onProgress: progress => analysisProgress(msg, 'crossSymbol', progress),
       });
+      await yieldToEventLoop();
       if (cancelled.has(id)) {
         self.postMessage({ type: 'cancelled', id, requestId });
         return;
@@ -234,6 +236,11 @@ async function handleAnalysisMessage(msg) {
 
     if (analysisType === 'ic') {
       analysisProgress(msg, 'compute', { analysisType });
+      await yieldToEventLoop();
+      if (cancelled.has(id)) {
+        self.postMessage({ type: 'cancelled', id, requestId });
+        return;
+      }
       const check = validateTokens(msg.tokens || msg.candidate?.tokens, { features: featureMatrix?.names });
       if (!check.ok) throw new Error(check.error);
       const values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
@@ -264,6 +271,11 @@ async function handleAnalysisMessage(msg) {
       });
     } else if (analysisType === 'correlation') {
       analysisProgress(msg, 'compute', { analysisType, evaluated: 0, total: (msg.candidates || []).length });
+      await yieldToEventLoop();
+      if (cancelled.has(id)) {
+        self.postMessage({ type: 'cancelled', id, requestId });
+        return;
+      }
       const visibleEndIndex = msg.visibleEndIndex ?? msg.options?.visibleEndIndex;
       result = runCorrelationAnalysis({
         candidates: msg.candidates || [],
@@ -280,6 +292,11 @@ async function handleAnalysisMessage(msg) {
       });
     } else if (analysisType === 'robustness') {
       analysisProgress(msg, 'compute', { analysisType });
+      await yieldToEventLoop();
+      if (cancelled.has(id)) {
+        self.postMessage({ type: 'cancelled', id, requestId });
+        return;
+      }
       result = runRobustnessAnalysis({
         candidate: msg.candidate,
         bars,
@@ -294,6 +311,8 @@ async function handleAnalysisMessage(msg) {
     } else {
       throw new Error(`未知分析类型：${analysisType}`);
     }
+    // 同步计算期间到达的取消消息会在这次让出事件循环后被处理，结果不再回传。
+    await yieldToEventLoop();
     if (cancelled.has(id)) {
       self.postMessage({ type: 'cancelled', id, requestId });
       return;

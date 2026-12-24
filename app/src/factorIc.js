@@ -130,25 +130,29 @@ export function neweyWestCorrelationStat(x, y, { indices = null, lag = 0 } = {})
   const meanY = ys.reduce((sum, value) => sum + value, 0) / n;
   const sx = Math.sqrt(xs.reduce((sum, value) => sum + (value - meanX) ** 2, 0) / n) || 1;
   const sy = Math.sqrt(ys.reduce((sum, value) => sum + (value - meanY) ** 2, 0) / n) || 1;
-  const u = new Float64Array(n);
-  let meanU = 0;
+  // 相关系数 r = c / sqrt(vx * vy) 的完整一阶影响函数：
+  // 除分子协方差外，还包含分母两项方差估计的影响，否则会系统性低估标准误。
+  const influence = new Float64Array(n);
+  let meanInfluence = 0;
   for (let i = 0; i < n; i++) {
-    u[i] = ((xs[i] - meanX) / sx) * ((ys[i] - meanY) / sy);
-    meanU += u[i];
+    const zx = (xs[i] - meanX) / sx;
+    const zy = (ys[i] - meanY) / sy;
+    influence[i] = zx * zy - r - 0.5 * r * ((zx * zx - 1) + (zy * zy - 1));
+    meanInfluence += influence[i];
   }
-  meanU /= n;
+  meanInfluence /= n;
   const maxLag = Math.min(n - 1, Math.max(0, Math.floor(Number(lag) || 0)));
   let spectrum = 0;
-  for (let i = 0; i < n; i++) spectrum += (u[i] - meanU) ** 2;
+  for (let i = 0; i < n; i++) spectrum += (influence[i] - meanInfluence) ** 2;
   spectrum /= n;
   for (let l = 1; l <= maxLag; l++) {
     let cov = 0;
-    for (let i = l; i < n; i++) cov += (u[i] - meanU) * (u[i - l] - meanU);
+    for (let i = l; i < n; i++) cov += (influence[i] - meanInfluence) * (influence[i - l] - meanInfluence);
     cov /= n;
     spectrum += 2 * (1 - l / (maxLag + 1)) * cov;
   }
   spectrum = Math.max(0, spectrum);
-  const standardError = Math.max(0, 1 - r * r) * Math.sqrt(spectrum / n);
+  const standardError = Math.sqrt(spectrum / n);
   let tStat = null;
   if (standardError > 1e-12) tStat = r / standardError;
   else if (Math.abs(r) > 1e-12) tStat = Math.sign(r) * 99;

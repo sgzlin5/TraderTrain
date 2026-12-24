@@ -169,7 +169,8 @@ function summarizeSlice({ equity, positions, trades, startIndex, endIndex, baseE
     sharpe: +sharpe.toFixed(2),
     profitFactor: +profitFactor.toFixed(2),
     winRate: sliceTrades.length ? +(wins.length / sliceTrades.length).toFixed(3) : 0,
-    avgTrade: sliceTrades.length ? +(net / sliceTrades.length).toFixed(2) : 0,
+    // 均笔盈亏只基于已平仓交易的已实现净 PnL，不混入期末未平仓浮盈亏。
+    avgTrade: sliceTrades.length ? +(netRealized / sliceTrades.length).toFixed(2) : 0,
     fees: +fees.toFixed(2),
     exposure: bars ? +(posBars / bars).toFixed(3) : 0,
     openPositionAtEnd,

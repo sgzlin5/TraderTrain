@@ -6,7 +6,9 @@ import { executeTokens } from './factorVm.js';
 import { validateTokens } from './factorVocab.js';
 import { analyzeFactor } from './factorScore.js';
 import { defaultParamsFromConfig } from './factorParams.js';
-import { pfContractFor, pfContractLabel } from './propFirm.js';
+import {
+  pfContractFor, pfContractLabel, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern,
+} from './propFirm.js';
 import { fingerprintBars, profileSignature, buildDataSnapshot } from './factorVersion.js';
 import { buildAnalysisEnvelope, computeAnalysisSplits, resolveVisibleRange } from './factorAnalysis.js';
 
@@ -78,9 +80,77 @@ function findLastAtOrBefore(access, ts) {
   return ans;
 }
 
-/** UTC 时间映射：找到目标品种中落在主实验测试区间内的实际 K 线范围。 */
+function isSessionTimestamp(timestamp) {
+  try {
+    const et = pfEasternTime(timestamp);
+    const tradingDay = pfTradingDayFromEastern(et);
+    const dow = new Date(`${tradingDay}T00:00:00Z`).getUTCDay();
+    return dow !== 0 && dow !== 6 && pfTradingAllowedFromEastern(et);
+  } catch {
+    return false;
+  }
+}
+
+function countSessionBarsBetween(fromExclusive, toExclusive, spanMs) {
+  if (!(spanMs > 0) || !(toExclusive > fromExclusive + spanMs)) return 0;
+  let count = 0;
+  for (let t = fromExclusive + spanMs; t < toExclusive; t += spanMs) {
+    if (isSessionTimestamp(t)) count++;
+  }
+  return count;
+}
+
+function auditCrossSymbolCoverage({
+  access, testStartIndex, testEndIndex, requestedStartTs, requestedEndTs, spanMs, expectedBars = null,
+}) {
+  const actualStartTs = access.timestamp(testStartIndex);
+  const actualEndTs = access.timestamp(testEndIndex);
+  const actualBars = testEndIndex - testStartIndex + 1;
+  let missingHeadBars = 0;
+  for (let t = requestedStartTs; t < actualStartTs; t += spanMs) {
+    if (isSessionTimestamp(t)) missingHeadBars++;
+  }
+  let missingTailBars = 0;
+  for (let t = actualEndTs + spanMs; t <= requestedEndTs; t += spanMs) {
+    if (isSessionTimestamp(t)) missingTailBars++;
+  }
+  let internalGapBars = 0;
+  const gaps = [];
+  for (let i = Math.max(1, testStartIndex); i <= testEndIndex; i++) {
+    const prev = access.timestamp(i - 1);
+    const next = access.timestamp(i);
+    const gap = next - prev;
+    if (!(gap > spanMs * 1.5)) continue;
+    const missing = countSessionBarsBetween(prev, next, spanMs);
+    if (missing > 0) {
+      internalGapBars += missing;
+      gaps.push({ fromTs: prev, toTs: next, missingBars: missing });
+    }
+  }
+  const explicitExpected = expectedBars != null && Number.isFinite(Number(expectedBars)) && Number(expectedBars) > 0
+    ? Math.floor(Number(expectedBars)) : null;
+  const expected = explicitExpected ?? (actualBars + missingHeadBars + missingTailBars + internalGapBars);
+  const missingBars = Math.max(0, expected - actualBars);
+  const complete = missingBars === 0 && missingHeadBars === 0 && missingTailBars === 0 && internalGapBars === 0;
+  return {
+    expectedBars: expected,
+    actualBars,
+    missingBars,
+    missingHeadBars,
+    missingTailBars,
+    internalGapBars,
+    complete,
+    requestedStartTs,
+    requestedEndTs,
+    actualStartTs,
+    actualEndTs,
+    gaps: gaps.slice(0, 20),
+  };
+}
+
+/** UTC 时间映射：找到目标品种中落在主实验测试区间内的实际 K 线范围，并审计覆盖完整性。 */
 export function alignCrossSymbolRange({
-  bars, testStartTs, testEndTs, requiredWarmupBars = 0, periodMin = 15,
+  bars, testStartTs, testEndTs, requiredWarmupBars = 0, periodMin = 15, expectedBars = null,
 }) {
   const access = createBarAccess(bars);
   const requestedStartTs = Number(testStartTs);
@@ -106,8 +176,15 @@ export function alignCrossSymbolRange({
   const actualEndTs = access.timestamp(testEndIndex);
   const prefixBars = testStartIndex;
   const enoughWarmup = prefixBars >= Math.max(0, Math.floor(Number(requiredWarmupBars) || 0));
+  const coverage = auditCrossSymbolCoverage({
+    access, testStartIndex, testEndIndex, requestedStartTs, requestedEndTs,
+    spanMs: periodMs, expectedBars,
+  });
   const warnings = [];
   if (!enoughWarmup) warnings.push(`测试前预热 K 线不足（需要 ${requiredWarmupBars} 根，实际 ${prefixBars} 根）`);
+  if (!coverage.complete) {
+    warnings.push(`测试区间覆盖不完整：期望 ${coverage.expectedBars} 根，实际 ${coverage.actualBars} 根，缺失 ${coverage.missingBars} 根（起点 ${coverage.missingHeadBars} / 终点 ${coverage.missingTailBars} / 内部 ${coverage.internalGapBars}）`);
+  }
   if (actualStartTs > requestedStartTs + periodMs * 2) {
     warnings.push('目标品种测试起点晚于请求的 UTC 起点（交易日历/交易时段差异），已记录实际区间');
   }
@@ -136,6 +213,7 @@ export function alignCrossSymbolRange({
     alignment: 'utc',
     warnings,
     maxGapMs: maxGap,
+    coverage,
     calendar: {
       mode: 'utc',
       note: '按 UTC 时间映射，不补造缺失交易时段；使用本地连续合约原始行情，不额外剔除换月跳空',
@@ -189,6 +267,7 @@ export function summarizeCrossSymbolStability(results = []) {
   return {
     requested: list.length,
     evaluated: evaluated.length,
+    partialSymbols: list.filter(item => item.status === 'partial').length,
     passed: passed.length,
     positiveSymbols: positive.length,
     positiveRatio,
@@ -238,6 +317,7 @@ export async function runCrossSymbolValidation({
   minTrades = null,
   minNet = 0,
   params = null,
+  expectedBars = null,
   options = {},
   isCancelled = null,
   onProgress = null,
@@ -303,9 +383,27 @@ export async function runCrossSymbolValidation({
     Number.isFinite(Number(profiles.find(item => item.id === resolved.symbols[0].profile.id)?.first)) ? Number(profiles.find(item => item.id === resolved.symbols[0].profile.id).first) : -Infinity,
     range.startTs - requestedWarmupBars * spanMs,
   );
-  const minimumTrades = Number.isFinite(Number(minTrades)) ? Math.max(1, Math.floor(Number(minTrades)))
-    : Math.max(1, Math.floor(Number(config.minTrades) || 10));
-  const minimumNet = Number.isFinite(Number(minNet)) ? Number(minNet) : 0;
+  const explicitExpected = expectedBars ?? testRange?.expectedBars ?? testRange?.bars ?? options?.expectedBars;
+  let expectedTestBars = explicitExpected != null && Number.isFinite(Number(explicitExpected)) && Number(explicitExpected) > 0
+    ? Math.floor(Number(explicitExpected)) : null;
+  if (expectedTestBars == null && primaryBars) {
+    const primaryAccess = createBarAccess(primaryBars);
+    let count = 0;
+    for (let i = 0; i < primaryAccess.length; i++) {
+      const ts = primaryAccess.timestamp(i);
+      if (Number.isFinite(ts) && ts >= range.startTs && ts <= range.endTs) count++;
+    }
+    if (count > 0) expectedTestBars = count;
+  }
+  // 主实验 testRange.endTs 是最后一根测试 K 线的开盘时间戳；取数必须覆盖到该 K 线收盘边界。
+  const fetchEndTs = Number.isFinite(Number(testRange?.endCloseTs))
+    ? Number(testRange.endCloseTs)
+    : range.endTs + spanMs - MIN;
+  range.endCloseTs = fetchEndTs;
+  const minimumTrades = minTrades != null && Number.isFinite(Number(minTrades))
+    ? Math.max(1, Math.floor(Number(minTrades)))
+    : Math.max(1, Math.floor(Number(frozenParams.minTrades ?? config.minTrades) || 10));
+  const minimumNet = minNet != null && Number.isFinite(Number(minNet)) ? Number(minNet) : 0;
   const results = [];
 
   for (let targetIndex = 0; targetIndex < resolved.symbols.length; targetIndex++) {
@@ -365,7 +463,7 @@ export async function runCrossSymbolValidation({
         truncated = false;
       } else if (typeof loadBars === 'function') {
         const loaded = await loadBars({
-          profile, target, config, requestedStartTs: fetchStartTs, requestedEndTs: range.endTs,
+          profile, target, config, requestedStartTs: fetchStartTs, requestedEndTs: fetchEndTs,
           testRange: range, spanMs, periodMin, warmupBars: requestedWarmupBars,
         });
         bars = loaded?.bars || (Array.isArray(loaded) ? loaded : null);
@@ -379,7 +477,7 @@ export async function runCrossSymbolValidation({
         const sourceProfile = profile.__btSource ? profile : { ...profile, __btSource: new BarSource(profile) };
         const fetched = await fetchStrategyRange(sourceProfile, {
           startTs: fetchStartTs,
-          endTs: range.endTs,
+          endTs: fetchEndTs,
           spanMs,
           timeframe: periodTimeframe(periodMin),
           maxBars: 750_000,
@@ -405,7 +503,7 @@ export async function runCrossSymbolValidation({
     const access = createBarAccess(bars);
     const aligned = alignCrossSymbolRange({
       bars, testStartTs: range.startTs, testEndTs: range.endTs,
-      requiredWarmupBars: warmupBars, periodMin,
+      requiredWarmupBars: warmupBars, periodMin, expectedBars: expectedTestBars,
     });
     base.alignmentInfo = aligned;
     base.warnings = [...aligned.warnings || []];
@@ -452,7 +550,11 @@ export async function runCrossSymbolValidation({
       continue;
     }
     const metrics = metricsFromAnalysis(analysis);
-    const passed = metrics.trades >= minimumTrades && (Number(metrics.net) || 0) > minimumNet;
+    const coverage = aligned.coverage || null;
+    const coverageComplete = coverage?.complete !== false;
+    const passed = coverageComplete && metrics.trades >= minimumTrades && (Number(metrics.net) || 0) > minimumNet;
+    const coverageReason = coverageComplete ? null
+      : `覆盖不完整：期望 ${coverage.expectedBars} 根，实际 ${coverage.actualBars} 根，缺失 ${coverage.missingBars} 根（起点 ${coverage.missingHeadBars} / 终点 ${coverage.missingTailBars} / 内部 ${coverage.internalGapBars}）`;
     const actualRange = {
       startTs: aligned.actualStartTs,
       endTs: aligned.actualEndTs,
@@ -460,10 +562,12 @@ export async function runCrossSymbolValidation({
       warmupBars: aligned.prefixBars,
       requestedStartTs: range.startTs,
       requestedEndTs: range.endTs,
+      requestedEndCloseTs: fetchEndTs,
+      coverage,
     };
     const targetSnapshot = snapshot || (fetchMetadata ? buildDataSnapshot({
       profile,
-      config: { periodMin, startTs: fetchStartTs, endTs: range.endTs },
+      config: { periodMin, startTs: fetchStartTs, endTs: fetchEndTs },
       fetched: fetchMetadata,
       barCount: access.length,
     }) : {
@@ -471,7 +575,7 @@ export async function runCrossSymbolValidation({
       symbol: profile.symbol,
       periodMin,
       requestedStartTs: fetchStartTs,
-      requestedEndTs: range.endTs,
+      requestedEndTs: fetchEndTs,
       actualStartTs: fetchMetadata?.from ?? access.timestamp(0),
       actualEndTs: fetchMetadata?.to ?? access.timestamp(access.length - 1),
       bars: access.length,
@@ -483,10 +587,11 @@ export async function runCrossSymbolValidation({
     });
     const result = {
       ...base,
-      status: 'ok',
+      status: coverageComplete ? 'ok' : 'partial',
       passed,
-      reason: passed ? null : `未达到跨品种通过门槛（交易 ${metrics.trades}，最小 ${minimumTrades}；净收益 ${metrics.net}，最小 ${minimumNet}）`,
+      reason: coverageReason || (passed ? null : `未达到跨品种通过门槛（交易 ${metrics.trades}，最小 ${minimumTrades}；净收益 ${metrics.net}，最小 ${minimumNet}）`),
       actualRange,
+      coverage,
       metrics,
       dataSnapshot: targetSnapshot,
       fingerprint: targetSnapshot.fingerprint || fingerprintBars(bars),
@@ -496,12 +601,13 @@ export async function runCrossSymbolValidation({
 
   const stability = summarizeCrossSymbolStability(results);
   const okCount = results.filter(item => item.status === 'ok').length;
+  const partialCount = results.filter(item => item.status === 'partial').length;
   const skippedCount = results.filter(item => item.status !== 'ok').length;
   const evaluatedWarnings = results.flatMap(item => (item.warnings || []).map(text => `${item.symbol}: ${text}`));
   const allWarnings = [...warnings, ...evaluatedWarnings];
   let status = 'ok';
-  if (okCount === 0) status = 'insufficient_data';
-  else if (skippedCount > 0 || resolved.missing.length > 0 || results.some(item => item.status === 'error')) status = 'partial';
+  if (okCount === 0 && partialCount === 0) status = 'insufficient_data';
+  else if (okCount === 0 || skippedCount > 0 || partialCount > 0 || resolved.missing.length > 0 || results.some(item => item.status === 'error')) status = 'partial';
   const summary = {
     targets: resolved.symbols.map(item => item.symbol),
     missing: resolved.missing,

@@ -42,7 +42,7 @@ import { runInThread, preprocessBacktestPine, toPineBars } from '../app/src/pine
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
 import {
   resolveVisibleRange, computeAnalysisSplits, evaluateAnalysisFreshness, benjaminiHochberg,
-  buildAnalysisEnvelope, twoSidedPValue, describeAnalysisFreshness,
+  buildAnalysisEnvelope, twoSidedPValue, describeAnalysisFreshness, mergeAnalysisEntry,
 } from '../app/src/factorAnalysis.js';
 import {
   forwardReturns, pearsonCorrelation, spearmanCorrelation, rankValues, neweyWestCorrelationStat,
@@ -2253,6 +2253,241 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   }
   assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.0'/);
   assert.match(read('app/src/factorHistorySchema.js'), /sanitizeAnalyses/);
+});
+
+test('FL-10 regression: close-boundary fetch, partial coverage and frozen minTrades', async () => {
+  const stepMs = 5 * 60_000;
+  const bars = makeBars(220, stepMs);
+  const testStartIndex = 120;
+  const testEndIndex = 190;
+  const testRange = {
+    startTs: bars[testStartIndex].timestamp,
+    endTs: bars[testEndIndex].timestamp,
+  };
+  // NQ 在测试区间内部缺失 19 根 5m K 线（95 分钟）。
+  const nqBars = bars.filter((_, index) => !(index >= 140 && index < 159));
+  const profiles = [
+    { id: 'p-es', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq', symbol: 'NQ', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-gc', symbol: 'GC', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+  ];
+  const requestedEnds = [];
+  const loadBars = async ({ profile, requestedEndTs }) => {
+    requestedEnds.push(requestedEndTs);
+    const source = profile.id === 'p-nq' ? nqBars : bars;
+    // 模拟 fetchStrategyRange 的 5m 安全收盘边界：endTs 必须覆盖最后一根 K 线收盘。
+    const safeEnd = Math.floor((requestedEndTs - (stepMs - 60_000)) / stepMs) * stepMs;
+    return { bars: source.filter(bar => bar.timestamp <= safeEnd), truncated: false };
+  };
+  const candidate = {
+    id: 'c-cross-reg', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 20, threshold: 0, minTrades: 3 },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 5, capital: 100000,
+    fee: 1.75, slippage: 0, minTrades: 20, maxLen: 4, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  const result = await runCrossSymbolValidation({
+    candidate, config, profiles, primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true, testRange, loadBars, expectedBars: 71,
+  });
+  assert.ok(requestedEnds.length === 3);
+  for (const endTs of requestedEnds) {
+    assert.equal(endTs, testRange.endTs + stepMs - 60_000);
+  }
+  const es = result.summary.symbols.find(item => item.symbol === 'ES');
+  const nq = result.summary.symbols.find(item => item.symbol === 'NQ');
+  const gc = result.summary.symbols.find(item => item.symbol === 'GC');
+  assert.equal(es.status, 'ok');
+  assert.equal(es.actualRange.bars, 71);
+  assert.equal(es.coverage.expectedBars, 71);
+  assert.equal(es.coverage.missingBars, 0);
+  assert.equal(es.coverage.complete, true);
+  assert.equal(gc.status, 'ok');
+  assert.equal(gc.actualRange.bars, 71);
+  assert.equal(nq.status, 'partial');
+  assert.equal(nq.actualRange.bars, 52);
+  assert.equal(nq.coverage.expectedBars, 71);
+  assert.equal(nq.coverage.actualBars, 52);
+  assert.equal(nq.coverage.missingBars, 19);
+  assert.equal(nq.coverage.internalGapBars, 19);
+  assert.equal(nq.coverage.complete, false);
+  assert.equal(nq.passed, false);
+  assert.match(nq.reason, /覆盖不完整/);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.summary.stability.evaluated, 2);
+  assert.equal(result.summary.stability.partialSymbols, 1);
+  // 候选冻结参数 minTrades=3 优先于实验默认 minTrades=20。
+  assert.equal(result.summary.minTrades, 3);
+  assert.ok(!/最小 20/.test(es.reason || ''));
+});
+
+test('FL-12 regression: each candidate signal uses its own frozen parameters', () => {
+  const bars = makeBars(300);
+  const n = bars.length;
+  const a = Float64Array.from({ length: n }, (_, i) => Math.sin(i / 5) + 0.4 * Math.sin(i / 11));
+  const b = Float64Array.from({ length: n }, (_, i) => Math.sin(i / 5) + 0.4 * Math.sin(i / 11) + 0.35 * Math.sin(i / 2.7));
+  const rows = [
+    { id: 'A', expr: 'A', tokens: ['RET'], params: { lookback: 30, threshold: 0.2 }, passed: true, validPassed: true, screenScore: 10, metrics: { valid: { trades: 5, maxDDPct: 0.1 } } },
+    { id: 'B', expr: 'B', tokens: ['RET'], params: { lookback: 30, threshold: 10 }, passed: true, validPassed: true, screenScore: 9, metrics: { valid: { trades: 5, maxDDPct: 0.1 } } },
+  ];
+  const sameParams = signalAgreement(a, b, { visibleEndIndex: n - 1, lookback: 30, threshold: 0.2 });
+  assert.ok(sameParams.nonzeroAgreement > 0.85);
+  const ownParams = signalAgreement(a, b, {
+    visibleEndIndex: n - 1, lookbackA: 30, thresholdA: 0.2, lookbackB: 30, thresholdB: 10,
+  });
+  assert.equal(ownParams.nonzeroAgreement, null);
+  const corr = correlationMatrix(rows, { A: a, B: b }, {
+    visibleEndIndex: n - 1, bars,
+    thresholds: { factor: 0.999, signal: 0.85, returns: 0.999 },
+  });
+  const pair = corr.pairs[0];
+  assert.equal(pair.nonzeroAgreement, null);
+  assert.equal(pair.duplicate, false);
+  assert.ok(pair.valueCorrelation < 0.999);
+});
+
+test('FL-13 regression: Newey-West uses full correlation influence including variance denominators', () => {
+  const x = Array.from({ length: 48 }, (_, i) => Math.sin(i / 4) + 0.2 * Math.cos(i / 9));
+  const y = Array.from({ length: 48 }, (_, i) => 0.45 * x[i] + Math.cos(i / 6) * 0.7 + (i % 5) * 0.03);
+  const stat = neweyWestCorrelationStat(x, y, { lag: 2 });
+  const n = x.length;
+  const mx = x.reduce((s, v) => s + v, 0) / n;
+  const my = y.reduce((s, v) => s + v, 0) / n;
+  const sx = Math.sqrt(x.reduce((s, v) => s + (v - mx) ** 2, 0) / n);
+  const sy = Math.sqrt(y.reduce((s, v) => s + (v - my) ** 2, 0) / n);
+  const r = x.reduce((s, v, i) => s + ((v - mx) / sx) * ((y[i] - my) / sy), 0) / n;
+  const influence = x.map((v, i) => {
+    const zx = (v - mx) / sx;
+    const zy = (y[i] - my) / sy;
+    return zx * zy - r - 0.5 * r * ((zx * zx - 1) + (zy * zy - 1));
+  });
+  const meanInf = influence.reduce((s, v) => s + v, 0) / n;
+  let spectrum = influence.reduce((s, v) => s + (v - meanInf) ** 2, 0) / n;
+  for (let l = 1; l <= 2; l++) {
+    let cov = 0;
+    for (let i = l; i < n; i++) cov += (influence[i] - meanInf) * (influence[i - l] - meanInf);
+    cov /= n;
+    spectrum += 2 * (1 - l / 3) * cov;
+  }
+  const expectedSe = Math.sqrt(Math.max(0, spectrum) / n);
+  assert.ok(Math.abs(stat.value - r) < 1e-12);
+  assert.ok(Math.abs(stat.standardError - expectedSe) < 1e-10);
+  assert.ok(Math.abs(stat.tStat - r / expectedSe) < 1e-8);
+  assert.ok(Math.abs(stat.pValue - twoSidedPValue(stat.tStat)) < 1e-12);
+  // 旧实现只对标准化乘积估计方差，标准误明显不同。
+  const oldU = x.map((v, i) => ((v - mx) / sx) * ((y[i] - my) / sy));
+  const oldMean = oldU.reduce((s, v) => s + v, 0) / n;
+  let oldSpectrum = oldU.reduce((s, v) => s + (v - oldMean) ** 2, 0) / n;
+  for (let l = 1; l <= 2; l++) {
+    let cov = 0;
+    for (let i = l; i < n; i++) cov += (oldU[i] - oldMean) * (oldU[i - l] - oldMean);
+    cov /= n;
+    oldSpectrum += 2 * (1 - l / 3) * cov;
+  }
+  const oldSe = Math.max(0, 1 - r * r) * Math.sqrt(Math.max(0, oldSpectrum) / n);
+  assert.ok(Math.abs(stat.standardError - oldSe) > 1e-5);
+});
+
+test('P1 regression: analysis persistence merges only current type/candidate in transaction', () => {
+  const existing = {
+    ic: { c1: { type: 'ic', version: 'factor-ic-1' } },
+    robustness: { c1: { type: 'robustness', version: 'factor-robustness-1' } },
+  };
+  const merged = mergeAnalysisEntry(existing, {
+    type: 'ic', candidateId: 'c2', result: { type: 'ic', version: 'factor-ic-1', candidateId: 'c2' },
+  });
+  assert.deepEqual(Object.keys(merged.ic).sort(), ['c1', 'c2']);
+  assert.equal(merged.robustness.c1.version, 'factor-robustness-1');
+  assert.deepEqual(Object.keys(existing.ic), ['c1']);
+  const withRobust = mergeAnalysisEntry(merged, {
+    type: 'robustness', candidateId: 'c2', result: { type: 'robustness', version: 'factor-robustness-1' },
+  });
+  assert.equal(withRobust.ic.c1.version, 'factor-ic-1');
+  assert.equal(withRobust.robustness.c1.version, 'factor-robustness-1');
+  assert.equal(withRobust.robustness.c2.version, 'factor-robustness-1');
+  const withCorr = mergeAnalysisEntry(withRobust, {
+    type: 'correlation', result: { type: 'correlation', version: 'factor-correlation-1' },
+  });
+  assert.equal(withCorr.correlation.type, 'correlation');
+  assert.equal(withCorr.ic.c2.candidateId, 'c2');
+  const ui = read('app/src/factorLabUi.js');
+  assert.match(ui, /mergeAnalysisEntry\(old\.analyses, mergeSpec\)/);
+});
+
+test('P2 regression: avgTrade excludes open unrealized PnL and zero-slippage grid keeps base row', () => {
+  const bars = makeBars(220);
+  const n = bars.length;
+  const values = new Float64Array(n);
+  for (let i = 0; i < n; i++) values[i] = Math.sin(i / 3);
+  for (let i = n - 15; i < n; i++) values[i] = 10 + i;
+  const options = {
+    symbol: 'ES', capital: 100000, periodMin: 15, fee: 1.75, slippage: 0,
+    lookback: 20, threshold: 0.2, minTrades: 1, trainRatio: 0.6, validRatio: 0.2,
+    splitStartIndex: 30, warmup: 0, evaluateTest: true, includeDetails: true,
+  };
+  const analysis = analyzeFactor(bars, values, options);
+  assert.equal(analysis.ok, true);
+  assert.ok(analysis.openPosition);
+  assert.ok(analysis.metrics.full.netUnrealized !== 0);
+  assert.equal(analysis.metrics.full.avgTrade, +(analysis.metrics.full.netRealized / analysis.metrics.full.trades).toFixed(2));
+  assert.notEqual(analysis.metrics.full.avgTrade, +(analysis.metrics.full.net / analysis.metrics.full.trades).toFixed(2));
+
+  const cost = costSensitivity({
+    bars, values,
+    config: { features: ['RET'], symbol: 'ES', periodMin: 15, fee: 1.75, slippage: 0, minTrades: 1 },
+    baseOptions: { ...options, includeDetails: false },
+    frozen: true,
+    grid: { feeMultipliers: [0.5, 1, 1.5, 2], slippageMultipliers: [0.5, 1, 1.5, 2] },
+    params: { lookback: 20, threshold: 0.2, minTrades: 1 },
+  });
+  assert.equal(cost.ok, true);
+  assert.ok(cost.base);
+  assert.equal(cost.base.feeMultiplier, 1);
+  assert.equal(cost.base.slippageMultiplier, 1);
+  assert.equal(cost.rows.length, 4);
+  assert.ok(cost.rows.some(row => row.feeMultiplier === 1 && row.slippageMultiplier === 1));
+  assert.equal(cost.base.fee, 1.75);
+  assert.equal(cost.base.slippage, 0);
+});
+
+test('P2 regression: correlation sampling bounds pair work and worker yields for cancellation', () => {
+  const n = 100_000;
+  const columns = {
+    timestamp: new Float64Array(n), open: new Float64Array(n), high: new Float64Array(n),
+    low: new Float64Array(n), close: new Float64Array(n), volume: new Float64Array(n),
+  };
+  for (let i = 0; i < n; i++) {
+    const base = 100 + Math.sin(i / 50);
+    columns.timestamp[i] = Date.UTC(2024, 0, 1) + i * 60_000;
+    columns.open[i] = base;
+    columns.high[i] = base + 1;
+    columns.low[i] = base - 1;
+    columns.close[i] = base + Math.sin(i / 7) * 0.2;
+    columns.volume[i] = 100;
+  }
+  const bars = { length: n, columns };
+  const rows = Array.from({ length: 30 }, (_, k) => ({
+    id: `p${k}`, expr: 'RET', tokens: ['RET'], params: { lookback: 30 + k, threshold: 0.2 + k * 0.01 },
+    passed: true, validPassed: true, screenScore: 30 - k, metrics: { valid: { trades: 10, maxDDPct: 0.1 } },
+  }));
+  const values = {};
+  for (let k = 0; k < 30; k++) {
+    const arr = new Float64Array(n);
+    for (let i = 0; i < n; i++) arr[i] = Math.sin(i / (5 + k * 0.1)) + 0.2 * Math.sin(i / (11 + k));
+    values[`p${k}`] = arr;
+  }
+  const started = performance.now();
+  const corr = correlationMatrix(rows, values, { visibleEndIndex: n - 1, bars, maxSamples: 20_000 });
+  const elapsed = performance.now() - started;
+  assert.equal(corr.pairs.length, 435);
+  assert.equal(corr.samples, 20_000);
+  assert.equal(corr.sampled, true);
+  assert.ok(elapsed < 5000, `correlation took ${Math.round(elapsed)}ms`);
+  const worker = read('app/src/factorWorker.js');
+  assert.match(worker, /await yieldToEventLoop\(\);\s*if \(cancelled\.has\(id\)\)/);
+  assert.match(worker, /同步计算期间到达的取消消息/);
 });
 
 test('factor lab page, routes and whitelist are wired', () => {

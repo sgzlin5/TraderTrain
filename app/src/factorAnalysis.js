@@ -229,6 +229,29 @@ function compareParams(a, b) {
  * 判断历史分析结果在当前候选/数据/版本下是否可复用。
  * 版本、数据指纹、令牌或冻结参数变化都会标记过期；新冻结候选的未冻结旧分析也会提示过期。
  */
+/**
+ * 事务内合并单条分析结果：只更新本次分析类型和候选对应条目，
+ * 保留其他标签页/其他候选已保存的分析，避免整份 analyses 覆盖。
+ */
+export function mergeAnalysisEntry(existing, { type, candidateId = null, result } = {}) {
+  const base = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
+  const next = { ...base };
+  if (type === 'correlation') {
+    next.correlation = result;
+    return next;
+  }
+  if (!['ic', 'crossSymbol', 'robustness'].includes(type)) {
+    throw new Error(`未知分析类型：${type}`);
+  }
+  if (typeof candidateId !== 'string' || !candidateId) {
+    throw new Error('分析结果缺少候选 ID');
+  }
+  const current = base[type] && typeof base[type] === 'object' && !Array.isArray(base[type]) && !base[type].type
+    ? base[type] : {};
+  next[type] = { ...current, [candidateId]: result };
+  return next;
+}
+
 export function evaluateAnalysisFreshness(analysis, context = {}) {
   if (!analysis || typeof analysis !== 'object') {
     return { fresh: false, stale: true, reasons: ['missing'] };

@@ -66,28 +66,18 @@ export function factorValueCorrelation(a, b, options = {}) {
   };
 }
 
-/** 同方向比例与非零信号一致率；仅使用 visibleEndIndex 内的信号。 */
-export function signalAgreement(a, b, {
-  visibleEndIndex = null, lookback = 60, threshold = 0.5, indices = null,
-} = {}) {
-  const aList = a || [];
-  const bList = b || [];
-  const n = Math.min(aList.length, bList.length);
-  const end = Math.min(n - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
-    ? Math.floor(Number(visibleEndIndex)) : n - 1);
-  if (end < 0) return { sameDirectionRatio: null, nonzeroAgreement: null, samples: 0, bothNonzero: 0 };
-  const sa = buildSignals(aList, { lookback, threshold, length: end + 1 });
-  const sb = buildSignals(bList, { lookback, threshold, length: end + 1 });
+function agreementFromSeries(sa, sb, indices = null) {
+  const n = Math.min(sa?.length || 0, sb?.length || 0);
   const idx = Array.isArray(indices) ? indices : null;
   let compared = 0;
   let same = 0;
   let bothNonzero = 0;
   let bothSame = 0;
   let opposite = 0;
-  const limit = idx ? idx.length : end + 1;
+  const limit = idx ? idx.length : n;
   for (let k = 0; k < limit; k++) {
     const i = idx ? idx[k] : k;
-    if (i < 0 || i > end) continue;
+    if (i < 0 || i >= n) continue;
     const x = sa[i] || 0;
     const y = sb[i] || 0;
     compared++;
@@ -107,23 +97,44 @@ export function signalAgreement(a, b, {
   };
 }
 
+/** 同方向比例与非零信号一致率；每个候选必须使用自己的参数生成信号。 */
+export function signalAgreement(a, b, {
+  visibleEndIndex = null, lookback = 60, threshold = 0.5, indices = null,
+  lookbackA = null, thresholdA = null, lookbackB = null, thresholdB = null,
+  signalsA = null, signalsB = null,
+} = {}) {
+  const aList = a || [];
+  const bList = b || [];
+  const n = Math.min(aList.length, bList.length);
+  const end = Math.min(n - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
+    ? Math.floor(Number(visibleEndIndex)) : n - 1);
+  if (end < 0) return { sameDirectionRatio: null, nonzeroAgreement: null, samples: 0, bothNonzero: 0 };
+  const sa = signalsA || buildSignals(aList, {
+    lookback: lookbackA ?? lookback, threshold: thresholdA ?? threshold, length: end + 1,
+  });
+  const sb = signalsB || buildSignals(bList, {
+    lookback: lookbackB ?? lookback, threshold: thresholdB ?? threshold, length: end + 1,
+  });
+  return agreementFromSeries(sa, sb, indices);
+}
+
 /** 由信号加权 close-to-close 收益作为横截面无关的逐 bar 收益代理，记录方法供审计。 */
 export function strategySignalReturns(bars, values, {
-  visibleEndIndex = null, lookback = 60, threshold = 0.5,
+  visibleEndIndex = null, lookback = 60, threshold = 0.5, signals = null,
 } = {}) {
   const access = createBarAccess(bars);
   const n = access.length;
   if (!values || values.length !== n) return new Float64Array(0);
   const end = Math.min(n - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
     ? Math.floor(Number(visibleEndIndex)) : n - 1);
-  const signals = buildSignals(values, { lookback, threshold, length: end + 1 });
+  const sig = signals || buildSignals(values, { lookback, threshold, length: end + 1 });
   const out = new Float64Array(end + 1);
   out.fill(NaN);
   for (let i = 1; i <= end; i++) {
     const prev = access.close(i - 1);
     const cur = access.close(i);
     if (Number.isFinite(prev) && Number.isFinite(cur) && prev > 0) {
-      out[i] = (signals[i - 1] || 0) * ((cur - prev) / prev);
+      out[i] = (sig[i - 1] || 0) * ((cur - prev) / prev);
     }
   }
   return out;
@@ -168,6 +179,40 @@ export function equityReturnCorrelation(a, b, {
   };
 }
 
+function fastPearson(a, b) {
+  const n = Math.min(a?.length || 0, b?.length || 0);
+  let count = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Number(a[i]);
+    const y = Number(b[i]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    count++;
+    sx += x;
+    sy += y;
+  }
+  if (count < 2) return { value: null, samples: count, reason: 'too_few_samples' };
+  const mx = sx / count;
+  const my = sy / count;
+  let vx = 0;
+  let vy = 0;
+  let cov = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Number(a[i]);
+    const y = Number(b[i]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const dx = x - mx;
+    const dy = y - my;
+    vx += dx * dx;
+    vy += dy * dy;
+    cov += dx * dy;
+  }
+  if (!(vx > EPS) || !(vy > EPS)) return { value: null, samples: count, reason: 'zero_variance' };
+  const r = cov / Math.sqrt(vx * vy);
+  return { value: Math.max(-1, Math.min(1, r)), samples: count, reason: null };
+}
+
 function pairKey(a, b) {
   return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
 }
@@ -207,35 +252,41 @@ export function correlationMatrix(candidates = [], valuesById = {}, options = {}
   }
   const warnings = [];
   if (sampled) warnings.push(`长区间相关性按步长 ${step} 抽样（样本 ${indices.length}，最大 ${maxSamples}）`);
+  const visibleLength = Math.floor(visibleEndIndex) + 1;
+  const sampleCount = indices.length;
   const prepared = ids.map(item => {
     const params = normalizeAnalysisParams(item.row?.params) || {};
     const lookback = Math.max(5, finite(params.lookback) ?? finite(options.lookback) ?? 60);
     const thresholdValue = finite(params.threshold) ?? finite(options.threshold) ?? 0.5;
-    const signals = buildSignals(item.values, { lookback, threshold: thresholdValue, length: Math.floor(visibleEndIndex) + 1 });
+    // 每个候选只按自己的冻结参数生成一次信号，后续两两比较直接复用，避免重复计算和参数串用。
+    const signals = buildSignals(item.values, { lookback, threshold: thresholdValue, length: visibleLength });
     const returns = strategySignalReturns(options.bars || [], item.values, {
-      visibleEndIndex, lookback, threshold: thresholdValue,
+      visibleEndIndex, lookback, threshold: thresholdValue, signals,
     });
-    const visibleLength = Math.floor(visibleEndIndex) + 1;
-    const visibleSlice = item.values.length > visibleLength
-      ? Array.prototype.slice.call(item.values, 0, visibleLength)
-      : item.values;
-    const ranks = rankValues(visibleSlice);
-    return { ...item, signals, returns, ranks, lookback, threshold: thresholdValue };
+    const valueSample = new Float64Array(sampleCount);
+    const signalSample = new Int8Array(sampleCount);
+    const returnSample = new Float64Array(sampleCount);
+    for (let k = 0; k < sampleCount; k++) {
+      const index = indices[k];
+      valueSample[k] = Number(item.values[index]);
+      signalSample[k] = signals[index] || 0;
+      returnSample[k] = returns.length > index ? Number(returns[index]) : NaN;
+    }
+    const rankSample = rankValues(valueSample);
+    const returnRankSample = rankValues(returnSample);
+    return { id: item.id, row: item.row, valueSample, rankSample, signalSample, returnSample, returnRankSample };
   });
+  ids.length = 0;
   const pairs = [];
   for (let i = 0; i < prepared.length; i++) {
     for (let j = i + 1; j < prepared.length; j++) {
       const a = prepared[i];
       const b = prepared[j];
-      const value = pearsonCorrelation(a.values, b.values, { indices });
-      const rank = pearsonCorrelation(a.ranks, b.ranks, { indices });
-      const signal = signalAgreement(a.values, b.values, {
-        visibleEndIndex, lookback: Math.max(a.lookback, b.lookback),
-        threshold: Math.min(a.threshold, b.threshold), indices,
-      });
-      const returns = a.returns.length && b.returns.length
-        ? equityReturnCorrelation(a.returns, b.returns, { returns: true, visibleEndIndex, indices })
-        : { pearson: null, spearman: null, samples: 0, method: 'signal_weighted_close_returns_proxy' };
+      const value = fastPearson(a.valueSample, b.valueSample);
+      const rank = fastPearson(a.rankSample, b.rankSample);
+      const signal = agreementFromSeries(a.signalSample, b.signalSample);
+      const returns = fastPearson(a.returnSample, b.returnSample);
+      const returnRank = fastPearson(a.returnRankSample, b.returnRankSample);
       const pair = {
         a: a.id,
         b: b.id,
@@ -243,8 +294,8 @@ export function correlationMatrix(candidates = [], valuesById = {}, options = {}
         rankCorrelation: rank.value == null ? null : round6(rank.value),
         sameDirectionRatio: signal.sameDirectionRatio,
         nonzeroAgreement: signal.nonzeroAgreement,
-        returnCorrelation: returns.pearson,
-        returnRankCorrelation: returns.spearman,
+        returnCorrelation: returns.value == null ? null : round6(returns.value),
+        returnRankCorrelation: returnRank.value == null ? null : round6(returnRank.value),
         returnMethod: 'signal-weighted close-to-close returns proxy',
         samples: Math.min(value.samples, signal.samples || value.samples),
         returnSamples: returns.samples,

@@ -239,15 +239,24 @@ export function costSensitivity({
     };
   }
   const combos = [];
-  const seen = new Set();
+  const comboByKey = new Map();
   for (const feeMult of feeMultipliers) {
     for (const slipMult of slippageMultipliers) {
       const fee = round(baseFee * feeMult, 6);
       const slippage = round(baseSlippage * slipMult, 6);
       const key = `${fee}|${slippage}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      combos.push({ feeMultiplier: feeMult, slippageMultiplier: slipMult, fee, slippage });
+      const existing = comboByKey.get(key);
+      if (existing) {
+        // 滑点/手续费为 0 时多个倍数会映射到同一成本；必须保留 1×/1× 基准行。
+        if (Math.abs(feeMult - 1) < 1e-9 && Math.abs(slipMult - 1) < 1e-9) {
+          existing.feeMultiplier = 1;
+          existing.slippageMultiplier = 1;
+        }
+        continue;
+      }
+      const combo = { feeMultiplier: feeMult, slippageMultiplier: slipMult, fee, slippage };
+      comboByKey.set(key, combo);
+      combos.push(combo);
     }
   }
   const frozenParams = params || {};
