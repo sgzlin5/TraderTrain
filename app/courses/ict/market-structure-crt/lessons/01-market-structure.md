@@ -17,8 +17,6 @@
 
 市场结构既可以帮助交易趋势延续，也可以帮助识别潜在反转。它本身不保证方向，但能告诉你当下是否适合交易，以及应该站在哪一边。
 
-![市场结构总览](courses/ict/market-structure-crt/assets/01-market-structure-overview.jpg)
-
 ## 三种市场结构
 
 ### 1. 多头结构（Bullish）
