@@ -378,16 +378,17 @@
 .db-setup .db-strategy-form label.db-strategy-check:has(input:focus-visible){
   box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 22%,transparent)}
 .db-setup .db-strategy-form label.db-strategy-check input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:18px;height:18px;
-  margin:1px 0 0;padding:0;border:1.5px solid color-mix(in srgb,var(--muted) 46%,var(--line));border-radius:6px;background:var(--panel);
+  box-sizing:border-box;margin:1px 0 0;padding:0;border:1.5px solid color-mix(in srgb,var(--muted) 46%,var(--line));border-radius:50%;background:var(--panel);
   box-shadow:inset 0 1px 2px rgba(0,0,0,.22);cursor:pointer;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .12s ease}
 .db-setup .db-strategy-form label.db-strategy-check:hover input{border-color:color-mix(in srgb,var(--vela-accent,var(--cyan)) 60%,var(--line))}
 .db-setup .db-strategy-form label.db-strategy-check input:focus-visible{outline:0;border-color:var(--vela-accent,var(--cyan));
   box-shadow:0 0 0 3px color-mix(in srgb,var(--vela-accent,var(--cyan)) 22%,transparent)}
 .db-setup .db-strategy-form label.db-strategy-check input:checked{border-color:var(--vela-accent,#2962ff);
-  background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,#2962ff) 82%,#fff),var(--vela-accent,#2962ff));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--vela-accent,#2962ff) 45%,transparent),0 3px 9px color-mix(in srgb,var(--vela-accent,#2962ff) 34%,transparent)}
-.db-setup .db-strategy-form label.db-strategy-check input:checked::after{content:"";position:absolute;left:5px;top:2px;width:5px;height:9px;
-  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  background:color-mix(in srgb,var(--vela-accent,#2962ff) 8%,var(--panel));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--vela-accent,#2962ff) 32%,transparent),0 3px 9px color-mix(in srgb,var(--vela-accent,#2962ff) 26%,transparent)}
+.db-setup .db-strategy-form label.db-strategy-check input:checked::after{content:"";position:absolute;left:50%;top:50%;width:9px;height:9px;
+  border-radius:50%;background:linear-gradient(180deg,color-mix(in srgb,var(--vela-accent,#2962ff) 82%,#fff),var(--vela-accent,#2962ff));
+  box-shadow:0 1px 4px color-mix(in srgb,var(--vela-accent,#2962ff) 42%,transparent);transform:translate(-50%,-50%)}
 .db-setup .db-strategy-form label.db-strategy-check input:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
 .db-setup .db-strategy-form label.db-strategy-check span{display:grid;gap:2px;min-width:0}
 .db-setup .db-strategy-form label.db-strategy-check strong{font-size:12.5px;font-weight:600;transition:color .16s ease}
