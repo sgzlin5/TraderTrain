@@ -2223,7 +2223,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
       ic: { c1: envelope },
       correlation: { ...envelope, type: 'correlation', version: 'factor-correlation-2' },
       robustness: { c1: { ...envelope, type: 'robustness', version: 'factor-robustness-2' } },
-      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-3' } },
+      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-4' } },
     },
   };
   const sanitized = sanitizeImportedHistory([record]);
@@ -2253,7 +2253,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   for (const marker of ['handleAnalysisMessage', 'computeFactorIc', 'runCrossSymbolValidation', 'runCorrelationAnalysis', 'runRobustnessAnalysis', 'analysisProgress']) {
     assert.ok(worker.includes(marker), `worker missing ${marker}`);
   }
-  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.2'/);
+  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.3'/);
   assert.match(read('app/src/factorHistorySchema.js'), /sanitizeAnalyses/);
 });
 
@@ -2733,7 +2733,69 @@ test('P2 regression: async IC and correlation yield and cancel during computatio
   assert.match(worker, /computeFactorIcAsync\(/);
   assert.match(worker, /runCorrelationAnalysisAsync\(/);
   assert.match(worker, /isCancelled: \(\) => cancelled\.has\(id\)/);
-  assert.equal(buildAnalysisEnvelope({ type: 'crossSymbol', config: {} }).version, 'factor-cross-symbol-3');
+  assert.equal(buildAnalysisEnvelope({ type: 'crossSymbol', config: {} }).version, 'factor-cross-symbol-4');
+});
+
+test('P2 regression: cross-symbol falls back when preferred profile has internal gaps', async () => {
+  const stepMs = 5 * 60_000;
+  const bars = makeBars(220, stepMs);
+  const testStartIndex = 120;
+  const testEndIndex = 190;
+  const testRange = {
+    startTs: bars[testStartIndex].timestamp,
+    endTs: bars[testEndIndex].timestamp,
+  };
+  // 新档案起止也覆盖测试区间，但测试段内部缺失 19 根；旧档案完整。
+  const gappedNqBars = bars.filter((_, index) => !(index >= 140 && index < 159));
+  const profiles = [
+    { id: 'p-es', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq-old', symbol: 'NQ', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq-new', symbol: 'NQ', first: bars[0].timestamp, last: bars.at(-1).timestamp + 60_000, chunks: [] },
+    { id: 'p-gc', symbol: 'GC', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+  ];
+  const resolved = resolveCrossSymbols(profiles, 'ES', { primaryProfileId: 'p-es', testRange });
+  const nqResolved = resolved.symbols.find(item => item.symbol === 'NQ');
+  assert.equal(nqResolved.profile.id, 'p-nq-new');
+  assert.deepEqual(nqResolved.profiles.map(item => item.id), ['p-nq-new', 'p-nq-old']);
+  const loaded = [];
+  const loadBars = async ({ profile, requestedStartTs, requestedEndTs }) => {
+    loaded.push(profile.id);
+    const source = profile.id === 'p-nq-new' ? gappedNqBars : bars;
+    return {
+      bars: source.filter(bar => bar.timestamp >= requestedStartTs && bar.timestamp <= requestedEndTs),
+      truncated: false,
+    };
+  };
+  const candidate = {
+    id: 'c-fallback', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 20, threshold: 0, minTrades: 1 },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 5, capital: 100000,
+    fee: 1.75, slippage: 0, minTrades: 1, maxLen: 4, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  const result = await runCrossSymbolValidation({
+    candidate, config, profiles, primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true, testRange, loadBars, expectedBars: 71,
+  });
+  const nq = result.summary.symbols.find(item => item.symbol === 'NQ');
+  assert.equal(nq.profileId, 'p-nq-old');
+  assert.equal(nq.status, 'ok');
+  assert.equal(nq.coverage.complete, true);
+  assert.equal(nq.coverage.actualBars, 71);
+  assert.equal(nq.fallbackFromProfileId, 'p-nq-new');
+  assert.deepEqual(nq.attemptedProfiles.map(item => [item.profileId, item.status]), [
+    ['p-nq-new', 'partial'],
+    ['p-nq-old', 'ok'],
+  ]);
+  assert.ok(nq.warnings.some(text => /回退/.test(text)));
+  assert.ok(loaded.includes('p-nq-new'));
+  assert.ok(loaded.includes('p-nq-old'));
+  assert.equal(result.status, 'ok');
+  const targetMeta = result.targetsMeta.find(item => item.symbol === 'NQ');
+  assert.equal(targetMeta.profileId, 'p-nq-old');
+  assert.equal(targetMeta.requestedProfileId, 'p-nq-new');
 });
 
 test('factor lab page, routes and whitelist are wired', () => {

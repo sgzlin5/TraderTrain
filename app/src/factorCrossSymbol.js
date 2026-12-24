@@ -58,7 +58,7 @@ export function resolveCrossSymbols(profiles = [], primarySymbol, {
     const matches = list.filter(profile => canonicalSymbol(profile.symbol) === target);
     if (!matches.length) { missing.push(target); continue; }
     const primary = primaryProfileId ? matches.find(profile => profile.id === primaryProfileId) : null;
-    const chosen = primary || matches.slice().sort((a, b) => {
+    const sorted = matches.slice().sort((a, b) => {
       const coverDiff = Number(profileCoversRange(b, testRange)) - Number(profileCoversRange(a, testRange));
       if (coverDiff) return coverDiff;
       const boundsA = profileBounds(a);
@@ -68,8 +68,13 @@ export function resolveCrossSymbols(profiles = [], primarySymbol, {
       const spanA = (boundsA.last ?? 0) - (boundsA.first ?? 0);
       const spanB = (boundsB.last ?? 0) - (boundsB.first ?? 0);
       return (lastB - lastA) || (spanB - spanA) || String(a.id).localeCompare(String(b.id));
-    })[0];
-    resolved.push({ symbol: target, profile: chosen, isPrimary: target === primaryCanonical });
+    });
+    // 主档案固定不替换；其余品种保留所有同品种候选档案，供取数后发现内部缺口时按顺序回退。
+    const ordered = primary ? [primary] : sorted;
+    const chosen = ordered[0];
+    resolved.push({
+      symbol: target, profile: chosen, profiles: ordered, isPrimary: target === primaryCanonical,
+    });
   }
   return { symbols: resolved, missing };
 }
@@ -426,53 +431,40 @@ export async function runCrossSymbolValidation({
     : Math.max(1, Math.floor(Number(frozenParams.minTrades ?? config.minTrades) || 10));
   const minimumNet = minNet != null && Number.isFinite(Number(minNet)) ? Number(minNet) : 0;
   const results = [];
+  const statusRank = status => ({ ok: 4, partial: 3, insufficient_data: 2, error: 1, skipped: 0 }[status] ?? 0);
 
-  for (let targetIndex = 0; targetIndex < resolved.symbols.length; targetIndex++) {
-    const target = resolved.symbols[targetIndex];
-    checkCancelled();
-    try {
-      onProgress?.({ phase: 'crossSymbol', symbol: target.symbol, current: targetIndex + 1, total: resolved.symbols.length });
-    } catch {}
-    const profile = target.profile;
+  const baseFor = (target, profile) => ({
+    symbol: target.symbol,
+    canonicalSymbol: target.symbol,
+    profileId: profile.id,
+    isPrimary: !!target.isPrimary,
+    contract: null,
+    status: 'insufficient_data',
+    passed: false,
+    reason: null,
+    warnings: [],
+    requestedRange: { ...range },
+    actualRange: null,
+    alignment: 'utc',
+    metrics: emptyMetrics(),
+    dataSnapshot: null,
+  });
+
+  async function evaluateProfile(target, profile, contract, contractLabel) {
     const rangeInfo = profileTimeRange(profile);
-    const base = {
-      symbol: target.symbol,
-      canonicalSymbol: target.symbol,
-      profileId: profile.id,
-      isPrimary: !!target.isPrimary,
-      contract: null,
-      status: 'insufficient_data',
-      passed: false,
-      reason: null,
-      warnings: [],
-      requestedRange: { ...range },
-      actualRange: null,
-      alignment: 'utc',
-      metrics: emptyMetrics(),
-      dataSnapshot: null,
-    };
-    if (!['ES', 'NQ', 'GC'].includes(target.symbol)) {
-      results.push({ ...base, status: 'skipped', reason: `目标品种 ${target.symbol} 不在 ES/NQ/GC 范围内` });
-      continue;
-    }
-    if (rangeInfo.first != null && rangeInfo.last != null &&
-        (range.endTs < rangeInfo.first || range.startTs > rangeInfo.last)) {
-      results.push({ ...base, status: 'skipped', reason: '目标品种档案不覆盖主实验测试区间' });
-      continue;
-    }
-    let contract;
-    try {
-      contract = pfContractFor(target.symbol, micro);
-    } catch (error) {
-      results.push({ ...base, status: 'skipped', reason: String(error?.message || error) });
-      continue;
-    }
-    const contractLabel = pfContractLabel(target.symbol, micro);
+    const base = baseFor(target, profile);
     base.contract = {
       symbol: contractLabel, pointValue: contract.pointValue, fee: contract.fee,
       tickSize: contract.tickSize, slippage: Number(config.slippage) || 0,
       micro, feeSource: 'target-contract-default',
     };
+    if (rangeInfo.first != null && rangeInfo.last != null &&
+        (range.endTs < rangeInfo.first || range.startTs > rangeInfo.last)) {
+      return {
+        result: { ...base, status: 'skipped', reason: '目标品种档案不覆盖主实验测试区间' },
+        retryable: true,
+      };
+    }
     let bars = null;
     let snapshot = null;
     let truncated = false;
@@ -541,16 +533,22 @@ export async function runCrossSymbolValidation({
       fetchStartTs = nextStart;
     }
     if (loadError) {
-      results.push({ ...base, status: 'error', reason: `读取目标品种行情失败：${String(loadError?.message || loadError).slice(0, 300)}` });
-      continue;
+      return {
+        result: { ...base, status: 'error', reason: `读取目标品种行情失败：${String(loadError?.message || loadError).slice(0, 300)}` },
+        retryable: true,
+      };
     }
     if (!bars || !bars.length) {
-      results.push({ ...base, status: 'skipped', reason: '目标品种在预热 + 测试区间没有可用行情' });
-      continue;
+      return {
+        result: { ...base, status: 'skipped', reason: '目标品种在预热 + 测试区间没有可用行情' },
+        retryable: true,
+      };
     }
     if (truncated) {
-      results.push({ ...base, status: 'insufficient_data', reason: '目标品种行情超过单次容量被截断，已中止而不静默比较' });
-      continue;
+      return {
+        result: { ...base, status: 'insufficient_data', reason: '目标品种行情超过单次容量被截断，已中止而不静默比较' },
+        retryable: true,
+      };
     }
     if (!access) access = createBarAccess(bars);
     if (!aligned) {
@@ -562,12 +560,16 @@ export async function runCrossSymbolValidation({
     base.alignmentInfo = aligned;
     base.warnings = [...aligned.warnings || []];
     if (!aligned.ok) {
-      results.push({ ...base, status: 'insufficient_data', reason: aligned.reason });
-      continue;
+      return {
+        result: { ...base, status: 'insufficient_data', reason: aligned.reason },
+        retryable: true,
+      };
     }
     if (!aligned.enoughWarmup) {
-      results.push({ ...base, status: 'insufficient_data', reason: `测试前预热不足（需要 ${warmupBars} 根，实际 ${aligned.prefixBars} 根）` });
-      continue;
+      return {
+        result: { ...base, status: 'insufficient_data', reason: `测试前预热不足（需要 ${warmupBars} 根，实际 ${aligned.prefixBars} 根）` },
+        retryable: true,
+      };
     }
     let values;
     try {
@@ -576,8 +578,10 @@ export async function runCrossSymbolValidation({
       if (!tokenCheck.ok) throw new Error(tokenCheck.error);
       values = executeTokens(tokenCheck.tokens, featureMatrix.series, featureMatrix.length);
     } catch (error) {
-      results.push({ ...base, status: 'error', reason: `目标品种公式执行失败：${String(error?.message || error).slice(0, 300)}` });
-      continue;
+      return {
+        result: { ...base, status: 'error', reason: `目标品种公式执行失败：${String(error?.message || error).slice(0, 300)}` },
+        retryable: false,
+      };
     }
     const analysis = analyzeFactor(bars, values, {
       symbol: target.symbol,
@@ -600,8 +604,10 @@ export async function runCrossSymbolValidation({
       evaluateTest: true,
     });
     if (!analysis?.ok) {
-      results.push({ ...base, status: 'error', reason: analysis?.error || '目标品种回测失败' });
-      continue;
+      return {
+        result: { ...base, status: 'error', reason: analysis?.error || '目标品种回测失败' },
+        retryable: false,
+      };
     }
     const metrics = metricsFromAnalysis(analysis);
     const coverage = aligned.coverage || null;
@@ -650,6 +656,59 @@ export async function runCrossSymbolValidation({
       dataSnapshot: targetSnapshot,
       fingerprint: targetSnapshot.fingerprint || fingerprintBars(bars),
     };
+    return { result, retryable: !coverageComplete };
+  }
+
+  for (let targetIndex = 0; targetIndex < resolved.symbols.length; targetIndex++) {
+    const target = resolved.symbols[targetIndex];
+    checkCancelled();
+    try {
+      onProgress?.({ phase: 'crossSymbol', symbol: target.symbol, current: targetIndex + 1, total: resolved.symbols.length });
+    } catch {}
+    const targetProfiles = Array.isArray(target.profiles) && target.profiles.length ? target.profiles : [target.profile];
+    const firstProfile = targetProfiles[0];
+    const base = baseFor(target, firstProfile);
+    if (!['ES', 'NQ', 'GC'].includes(target.symbol)) {
+      results.push({ ...base, status: 'skipped', reason: `目标品种 ${target.symbol} 不在 ES/NQ/GC 范围内` });
+      continue;
+    }
+    let contract;
+    try {
+      contract = pfContractFor(target.symbol, micro);
+    } catch (error) {
+      results.push({ ...base, status: 'skipped', reason: String(error?.message || error) });
+      continue;
+    }
+    const contractLabel = pfContractLabel(target.symbol, micro);
+    let selected = null;
+    let selectedProfile = null;
+    const attempted = [];
+    for (const profile of targetProfiles) {
+      checkCancelled();
+      const evaluation = await evaluateProfile(target, profile, contract, contractLabel);
+      attempted.push({
+        profileId: profile.id,
+        status: evaluation.result.status,
+        retryable: evaluation.retryable,
+      });
+      if (!selected || statusRank(evaluation.result.status) > statusRank(selected.result.status)) {
+        selected = evaluation;
+        selectedProfile = profile;
+      }
+      if (evaluation.result.status === 'ok' || !evaluation.retryable) break;
+    }
+    let result = selected.result;
+    if (selectedProfile && selectedProfile.id !== firstProfile.id) {
+      result = {
+        ...result,
+        warnings: [
+          ...(result.warnings || []),
+          `首选档案 ${firstProfile.id} 数据不完整或不可用，已回退到档案 ${selectedProfile.id}`,
+        ],
+        fallbackFromProfileId: firstProfile.id,
+        attemptedProfiles: attempted,
+      };
+    }
     results.push(result);
   }
 
@@ -686,10 +745,15 @@ export async function runCrossSymbolValidation({
     warnings: allWarnings,
     dataSnapshot: primarySnapshot || results.find(item => item.dataSnapshot)?.dataSnapshot || null,
     extra: {
-      targetsMeta: resolved.symbols.map(item => ({
-        symbol: item.symbol, profileId: item.profile.id, isPrimary: !!item.isPrimary,
-        profileSignature: profileSignature(item.profile),
-      })),
+      targetsMeta: resolved.symbols.map(item => {
+        const actual = results.find(resultItem => resultItem.symbol === item.symbol);
+        const candidates = Array.isArray(item.profiles) && item.profiles.length ? item.profiles : [item.profile];
+        const actualProfile = candidates.find(profileItem => profileItem.id === actual?.profileId) || item.profile;
+        return {
+          symbol: item.symbol, profileId: actualProfile.id, requestedProfileId: item.profile.id,
+          isPrimary: !!item.isPrimary, profileSignature: profileSignature(actualProfile),
+        };
+      }),
     },
   });
 }
