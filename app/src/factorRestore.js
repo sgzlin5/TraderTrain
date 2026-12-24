@@ -36,3 +36,44 @@ export function restoreSelections(config = {}) {
     wfWarmupBars: intOr(config?.wfWarmupBars, 0),
   };
 }
+
+/** 恢复历史配置前必须找到原档案并确认品种、周期与时间边界完整一致。 */
+export function resolveRestoreProfile(config, profiles) {
+  if (!config || typeof config !== 'object') {
+    return { ok: false, error: '历史实验缺少可恢复的配置；历史记录已保留，请手动选择可用档案新建实验。' };
+  }
+  const profileId = typeof config.profileId === 'string' ? config.profileId.trim() : '';
+  if (!profileId) {
+    return { ok: false, error: '历史实验缺少行情档案标识，无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。' };
+  }
+  const profile = Array.isArray(profiles) ? profiles.find(item => item && item.id === profileId) : null;
+  if (!profile) {
+    return { ok: false, error: `找不到历史实验使用的行情档案（${profileId}），无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。` };
+  }
+  const symbol = typeof config.symbol === 'string' ? config.symbol.trim() : '';
+  if (!symbol) {
+    return { ok: false, error: '历史实验缺少品种信息，无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。' };
+  }
+  if (String(profile.symbol || '') !== symbol) {
+    return { ok: false, error: `历史实验品种（${symbol}）与当前行情档案（${profile.symbol || '未知'}）不一致，无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。` };
+  }
+  const periodMin = Number(config.periodMin);
+  if (!Number.isFinite(periodMin) || periodMin <= 0) {
+    return { ok: false, error: '历史实验缺少有效回测周期，无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。' };
+  }
+  const startTs = Number(config.startTs);
+  const endTs = Number(config.endTs);
+  if (!Number.isFinite(startTs) || !Number.isFinite(endTs) || endTs <= startTs) {
+    return { ok: false, error: '历史实验缺少有效时间边界，无法恢复或重跑；历史记录已保留，请手动选择可用档案新建实验。' };
+  }
+  return { ok: true, profile, profileId, symbol, periodMin, startTs, endTs };
+}
+
+export function restoredConfigMatches(saved, restored) {
+  if (!saved || !restored) return false;
+  return String(restored.profileId || '') === String(saved.profileId || '') &&
+    String(restored.symbol || '') === String(saved.symbol || '') &&
+    Number(restored.periodMin) === Number(saved.periodMin) &&
+    Number(restored.startTs) === Number(saved.startTs) &&
+    Number(restored.endTs) === Number(saved.endTs);
+}

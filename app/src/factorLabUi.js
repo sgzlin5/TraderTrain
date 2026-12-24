@@ -15,11 +15,12 @@ import { drawCurve } from './pineStrategy.js';
 import {
   buildDataSnapshot, factorVersions, profileSignature, versionsCompatible, sameDataSnapshot,
   downsampleCurve, fingerprintBars, contentFingerprintMatches, resolveSnapshotRange,
+  captureMinuteSnapshot, pfProfileIdentityError, pfMinuteVerificationError, fetchVerifiedRecheckBars,
 } from './factorVersion.js';
 import { marketDataSnapshot, tickDataSnapshot } from './btArchive.js';
 import { pineDataSymbol } from './pineCore.js';
 import { summarizePfExact } from './factorPf.js';
-import { restoreSelections } from './factorRestore.js';
+import { restoreSelections, resolveRestoreProfile, restoredConfigMatches } from './factorRestore.js';
 import { evaluateHistoryGuard } from './factorHistoryGuard.js';
 import { shouldUseLongRange, estimateRangeBars } from './factorLongRange.js';
 import { normalizeParamSearch, paramLabel, defaultParamsFromConfig } from './factorParams.js';
@@ -430,8 +431,8 @@ export function mountFactorLab(root) {
     };
   }
 
-  async function fetchBarsFor(config, { onProgress } = {}) {
-    const profile = state.profiles.find(item => item.id === config.profileId);
+  async function fetchBarsFor(config, { onProgress, profile: activeProfile = null } = {}) {
+    const profile = activeProfile || state.profiles.find(item => item.id === config.profileId);
     if (!profile) throw new Error('找不到该实验使用的行情档案，请重新导入或选择其他档案');
     const spanMs = Math.max(60_000, config.periodMin * 60_000);
     const result = await fetchStrategyRange(profile, {
@@ -1093,6 +1094,8 @@ export function mountFactorLab(root) {
   async function exactPfRecheck(candidate) {
     const run = state.run;
     if (!run || !candidate) return;
+    const runToken = run.id;
+    const isActive = () => state.run === run && state.run.id === runToken;
     const config = run.config || {};
     const statusEl = () => $('factorDetailStatus');
     try {
@@ -1102,34 +1105,44 @@ export function mountFactorLab(root) {
       if (statusEl()) statusEl().textContent = '正在按真实 PF 规则执行精确复核…';
       let bars = null;
       let actualInputFingerprint = null;
+      let actualMinuteSnapshot = null;
       const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
       if (run.longRange) {
         await ensureLongRangeReady(run);
+        if (!isActive()) return;
       } else {
-        bars = await ensureRunBars(run);
         assertExperimentVersionReady(run);
-        actualInputFingerprint = fingerprintBars(bars);
-        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualInputFingerprint)) {
-          throw new Error(`PF 复核使用的行情内容与原实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualInputFingerprint}），已中止；请重跑新实验。`);
-        }
       }
-      const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
-      if (!profile) throw new Error('找不到该实验使用的行情档案');
+      const rawProfiles = await getProfiles();
+      if (!isActive()) return;
+      const fullProfile = rawProfiles.find(item => item.id === config.profileId) || null;
+      const listedProfile = state.profiles.find(item => item.id === config.profileId) || null;
+      const profile = listedProfile || fullProfile;
+      const identityError = pfProfileIdentityError({ savedSnapshot, config, profile, fullProfile });
+      if (identityError) throw new Error(identityError);
+      const currentProfileSignature = profileSignature(fullProfile);
+      const savedProfileSignature = savedSnapshot?.profileSignature || null;
+      const profileSignatureChanged = !!(savedProfileSignature && currentProfileSignature && savedProfileSignature !== currentProfileSignature);
+      const savedMinutePrecheck = pfMinuteVerificationError({
+        savedSnapshot,
+        config,
+        actualMinuteSnapshot: savedSnapshot?.minuteSnapshot,
+        longRange: !!run.longRange,
+      });
+      if (savedMinutePrecheck) throw new Error(savedMinutePrecheck);
       const check = validateTokens(candidate.tokens);
       if (!check.ok) throw new Error(check.error);
+      if (!run.longRange) {
+        const fresh = await fetchVerifiedRecheckBars({ profile: fullProfile, savedSnapshot, config });
+        if (!isActive()) return;
+        bars = fresh.bars;
+        actualInputFingerprint = fresh.fingerprint;
+      }
       let pointValue = 1;
       try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
       const src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
       const contractSymbol = pfContractLabel(config.symbol, config.micro);
-      const rawProfiles = await getProfiles();
       const allProfiles = rawProfiles.map(marketDataSnapshot);
-      const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
-      const currentProfileSignature = profileSignature(fullProfile);
-      if (savedSnapshot?.profileSignature) {
-        if (currentProfileSignature && currentProfileSignature !== savedSnapshot.profileSignature) {
-          throw new Error('行情档案已被修改或重新导入（档案签名与实验快照不一致），PF 精确复核已中止；请重新运行新实验。');
-        }
-      }
       const profileSnapshot = marketDataSnapshot(fullProfile);
       const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
       const { compileBacktest } = await import('./pine.js');
@@ -1162,6 +1175,7 @@ export function mountFactorLab(root) {
           magnifier: false,
           tick: false,
         });
+      if (!isActive()) return;
       if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
       let actualFingerprint = actualInputFingerprint;
       if (run.longRange) {
@@ -1184,6 +1198,14 @@ export function mountFactorLab(root) {
           throw new Error('PF 复核读取的行情范围与实验快照不一致，已中止；请重新运行新实验。');
         }
       }
+      actualMinuteSnapshot = result.minuteVerification || null;
+      const minuteError = pfMinuteVerificationError({
+        savedSnapshot,
+        config,
+        actualMinuteSnapshot,
+        longRange: !!run.longRange,
+      });
+      if (minuteError) throw new Error(minuteError);
       const pfSummary = summarizePfExact({
         bars: bars || [],
         strategy: result.strategy || null,
@@ -1208,6 +1230,10 @@ export function mountFactorLab(root) {
           from: actualFrom,
           to: actualTo,
           profileSignature: currentProfileSignature ?? savedSnapshot?.profileSignature ?? null,
+          savedProfileSignature,
+          profileSignatureChanged,
+          minuteFingerprint: actualMinuteSnapshot?.fingerprint ?? savedSnapshot?.minuteSnapshot?.fingerprint ?? null,
+          savedMinuteFingerprint: savedSnapshot?.minuteSnapshot?.fingerprint ?? null,
           profileId: profile.id,
           symbol: profile.symbol,
           periodMin: Number(config.periodMin) || null,
@@ -1221,6 +1247,9 @@ export function mountFactorLab(root) {
           actualEndTs: actualTo,
           coverageEndTs: savedSnapshot.coverageEndTs ?? null,
           profileSignature: currentProfileSignature ?? savedSnapshot.profileSignature ?? null,
+          savedProfileSignature,
+          profileSignatureChanged,
+          minuteSnapshot: savedSnapshot.minuteSnapshot ?? actualMinuteSnapshot ?? null,
           longRange: !!savedSnapshot.longRange,
         } : (actualFingerprint ? {
           fingerprint: actualFingerprint,
@@ -1228,6 +1257,8 @@ export function mountFactorLab(root) {
           actualStartTs: actualFrom,
           actualEndTs: actualTo,
           profileSignature: currentProfileSignature ?? null,
+          profileSignatureChanged,
+          minuteSnapshot: actualMinuteSnapshot,
           longRange: !!run.longRange,
         } : null),
         versions: factorVersions(),
@@ -1237,18 +1268,21 @@ export function mountFactorLab(root) {
           requestedTo: run.longRange?.endTs ?? config.endTs ?? null,
         },
       };
+      if (!isActive()) return;
       run.pfRechecks = { ...(run.pfRechecks || {}), [candidate.id]: summary };
       candidate.pfRecheck = summary;
       const recordId = run.historyRecordId || run.historyRecord?.id;
       if (recordId) {
         try {
-          state.history = await updateFactorExperiment(recordId, old => ({
+          const updated = await updateFactorExperiment(recordId, old => ({
             ...old,
             pfRechecks: { ...(old.pfRechecks || {}), [candidate.id]: summary },
             frozen: old.frozen?.[candidate.id]
               ? { ...old.frozen, [candidate.id]: { ...old.frozen[candidate.id], pfRecheck: summary } }
               : old.frozen,
           }));
+          if (!isActive()) return;
+          state.history = updated;
           if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
           renderHistory();
         } catch (error) {
@@ -1256,6 +1290,7 @@ export function mountFactorLab(root) {
           return;
         }
       }
+      if (!isActive()) return;
       const analysis = state.frozen.get(candidate.id)?.analysis || state.detailCache.get(candidate.id) || analysisFromSnapshot(state.frozen.get(candidate.id)?.snapshot || { metrics: candidate.metrics, curve: [], trades: [] });
       renderDetailBody(candidate, analysis);
       if (statusEl()) statusEl().textContent = 'PF 真实规则复核完成。';
@@ -1267,6 +1302,8 @@ export function mountFactorLab(root) {
   async function exactRecheck(candidate, mode) {
     const run = state.run;
     if (!run || !candidate) return;
+    const runToken = run.id;
+    const isActive = () => state.run === run && state.run.id === runToken;
     const config = run.config || {};
     const statusEl = () => $('factorDetailStatus');
     try {
@@ -1281,29 +1318,33 @@ export function mountFactorLab(root) {
       const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
       if (run.longRange) {
         await ensureLongRangeReady(run);
+        if (!isActive()) return;
       } else {
-        bars = await ensureRunBars(run);
         assertExperimentVersionReady(run);
-        actualInputFingerprint = fingerprintBars(bars);
-        if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualInputFingerprint)) {
-          throw new Error(`精确复核使用的行情内容与原实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualInputFingerprint}），已中止；请重跑新实验。`);
-        }
       }
-      const profile = state.profiles.find(item => item.id === config.profileId) || run.profile;
-      if (!profile) throw new Error('找不到该实验使用的行情档案');
+      const rawProfiles = await getProfiles();
+      if (!isActive()) return;
+      const fullProfile = rawProfiles.find(item => item.id === config.profileId) || null;
+      const listedProfile = state.profiles.find(item => item.id === config.profileId) || null;
+      const profile = listedProfile || fullProfile;
+      const identityError = pfProfileIdentityError({ savedSnapshot, config, profile, fullProfile });
+      if (identityError) throw new Error(identityError);
+      const currentProfileSignature = profileSignature(fullProfile);
+      const savedProfileSignature = savedSnapshot?.profileSignature || null;
+      const profileSignatureChanged = !!(savedProfileSignature && currentProfileSignature && savedProfileSignature !== currentProfileSignature);
       const check = validateTokens(candidate.tokens);
       if (!check.ok) throw new Error(check.error);
+      if (!run.longRange) {
+        const fresh = await fetchVerifiedRecheckBars({ profile: fullProfile, savedSnapshot, config });
+        if (!isActive()) return;
+        bars = fresh.bars;
+        actualInputFingerprint = fresh.fingerprint;
+      }
       let pointValue = 1;
       try { pointValue = pfContractFor(config.symbol, config.micro).pointValue; } catch {}
       const src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
       const contractSymbol = pfContractLabel(config.symbol, config.micro);
-      const rawProfiles = await getProfiles();
       const allProfiles = rawProfiles.map(marketDataSnapshot);
-      const fullProfile = rawProfiles.find(item => item.id === profile.id) || profile;
-      const currentProfileSignature = profileSignature(fullProfile);
-      if (savedSnapshot?.profileSignature && currentProfileSignature && currentProfileSignature !== savedSnapshot.profileSignature) {
-        throw new Error('行情档案已被修改或重新导入（档案签名与实验快照不一致），精确复核已中止；请重新运行新实验。');
-      }
       const profileSnapshot = marketDataSnapshot(fullProfile);
       const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
       let tickSnapshot = null;
@@ -1349,6 +1390,7 @@ export function mountFactorLab(root) {
           magnifier,
           tick: mode === 'tick',
         });
+      if (!isActive()) return;
       if (!result.ok) throw new Error(result.error || '精确复核失败');
       let actualFingerprint = actualInputFingerprint;
       if (run.longRange) {
@@ -1403,22 +1445,27 @@ export function mountFactorLab(root) {
           expectedFingerprint: savedSnapshot.fingerprint ?? null,
           bars: summary.range?.total ?? savedSnapshot.bars ?? null,
           profileSignature: currentProfileSignature ?? savedSnapshot.profileSignature ?? null,
+          savedProfileSignature,
+          profileSignatureChanged,
           longRange: !!run.longRange,
         } : null,
       };
+      if (!isActive()) return;
       const existing = run.rechecks?.[candidate.id] || {};
       run.rechecks = { ...(run.rechecks || {}), [candidate.id]: { ...existing, [mode]: combined } };
       candidate.rechecks = { ...(candidate.rechecks || {}), [mode]: combined };
       const recordId = run.historyRecordId || run.historyRecord?.id;
       if (recordId) {
         try {
-          state.history = await updateFactorExperiment(recordId, old => ({
+          const updated = await updateFactorExperiment(recordId, old => ({
             ...old,
             rechecks: {
               ...(old.rechecks || {}),
               [candidate.id]: { ...(old.rechecks?.[candidate.id] || {}), [mode]: combined },
             },
           }));
+          if (!isActive()) return;
+          state.history = updated;
           if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
           renderHistory();
         } catch (error) {
@@ -1426,6 +1473,7 @@ export function mountFactorLab(root) {
           return;
         }
       }
+      if (!isActive()) return;
       const analysis = state.frozen.get(candidate.id)?.analysis ||
         state.detailCache.get(candidate.id) || frozenAnalysis;
       renderDetailBody(candidate, analysis);
@@ -1580,12 +1628,57 @@ export function mountFactorLab(root) {
       const id = row.dataset.historyId;
       const record = state.history.find(item => item.id === id);
       row.querySelector('[data-history-view]')?.addEventListener('click', () => { void viewHistory(record); });
-      row.querySelector('[data-history-restore]')?.addEventListener('click', () => restoreConfig(record?.config));
+      row.querySelector('[data-history-restore]')?.addEventListener('click', () => { restoreConfig(record?.config); });
       row.querySelector('[data-history-rerun]')?.addEventListener('click', () => {
-        if (!record?.config) return;
-        restoreConfig(record.config);
-        setStatus('已恢复配置，正在用当前版本重跑为新实验…', 'ok');
-        void startSearch();
+        void (async () => {
+          if (state.busy) return;
+          const initialRun = state.run;
+          if (!record?.config) {
+            setStatus('历史实验缺少可恢复配置，无法重跑；历史记录已保留，请手动新建实验。', 'error');
+            return;
+          }
+          let persistedProfiles;
+          try {
+            persistedProfiles = await getProfiles();
+          } catch (error) {
+            if (state.busy || state.run !== initialRun) return;
+            setStatus(`读取当前行情档案失败：${error?.message || error}`, 'error');
+            return;
+          }
+          if (state.busy || state.run !== initialRun) return;
+          const resolved = resolveRestoreProfile(record.config, persistedProfiles);
+          if (!resolved.ok) {
+            setStatus(resolved.error, 'error');
+            return;
+          }
+          const restored = restoreConfig(record.config, { forRerun: true, profiles: persistedProfiles });
+          if (!restored?.ok) return;
+          let nextConfig;
+          try {
+            nextConfig = readConfig();
+          } catch (error) {
+            setStatus(`恢复配置校验失败：${error?.message || error}`, 'error');
+            return;
+          }
+          if (!restoredConfigMatches(record.config, nextConfig) ||
+              $('factorProfile').value !== record.config.profileId ||
+              $('factorPeriod').value !== String(Number(record.config.periodMin)) ||
+              parseUtcLocal($('factorFrom').value) !== Number(record.config.startTs) ||
+              parseUtcLocal($('factorTo').value) !== Number(record.config.endTs) ||
+              nextConfig.profileId !== resolved.profile.id ||
+              String(nextConfig.symbol || '') !== String(resolved.profile.symbol || '')) {
+            setStatus('恢复后的配置与历史实验的档案、品种、周期或时间边界不一致，已中止重跑；历史记录已保留，请手动新建实验。', 'error');
+            return;
+          }
+          const freshProfile = persistedProfiles.find(item => item && item.id === record.config.profileId);
+          if (!freshProfile || freshProfile.id !== resolved.profile.id ||
+              String(freshProfile.symbol || '') !== String(record.config.symbol || '')) {
+            setStatus('历史实验使用的行情档案已删除或替换，无法重跑；历史记录已保留，请手动选择可用档案新建实验。', 'error');
+            return;
+          }
+          setStatus('已恢复配置，正在用当前版本重跑为新实验…', 'ok');
+          void startSearch();
+        })();
       });
       row.querySelector('[data-history-delete]')?.addEventListener('click', async () => {
         try {
@@ -1648,16 +1741,42 @@ export function mountFactorLab(root) {
     setStatus(`已载入历史实验：${config.symbol || ''} ${config.periodMin || ''}m${record.dataSnapshot?.fingerprint ? ` · 快照 ${String(record.dataSnapshot.fingerprint).slice(0, 12)}` : ' · 旧记录无数据快照'}`, 'ok');
   }
 
-  function restoreConfig(config) {
-    if (!config || typeof config !== 'object') return;
-    const sel = restoreSelections(config);
-    if (state.profiles.some(item => item.id === config.profileId)) $('factorProfile').value = config.profileId;
-    if ([...$('factorPeriod').options].some(o => o.value === String(config.periodMin))) $('factorPeriod').value = String(config.periodMin);
-    if (Number.isFinite(config.startTs) && Number.isFinite(config.endTs)) {
-      $('factorRange').value = 'custom';
-      $('factorFrom').value = fmtLocalInput(config.startTs);
-      $('factorTo').value = fmtLocalInput(config.endTs);
+  function restoreConfig(config, { forRerun = false, profiles = state.profiles } = {}) {
+    const resolved = resolveRestoreProfile(config, profiles);
+    if (!resolved.ok) {
+      setStatus(resolved.error, 'error');
+      return resolved;
     }
+    if (![...$('factorPeriod').options].some(o => o.value === String(resolved.periodMin))) {
+      const error = `历史实验周期（${resolved.periodMin}m）不可用，无法恢复或重跑；历史记录已保留，请手动选择可用周期新建实验。`;
+      setStatus(error, 'error');
+      return { ok: false, error };
+    }
+    const rangeFrom = fmtLocalInput(resolved.startTs);
+    const rangeTo = fmtLocalInput(resolved.endTs);
+    if (parseUtcLocal(rangeFrom) !== resolved.startTs || parseUtcLocal(rangeTo) !== resolved.endTs) {
+      const error = '历史实验时间边界无法按分钟精度完整恢复，已中止；历史记录已保留，请手动选择时间范围新建实验。';
+      setStatus(error, 'error');
+      return { ok: false, error };
+    }
+    if (!(resolved.startTs >= resolved.profile.first && resolved.endTs <= resolved.profile.last)) {
+      const error = '历史实验时间边界已超出当前行情档案范围，无法按原区间恢复或重跑；历史记录已保留，请手动选择时间范围新建实验。';
+      setStatus(error, 'error');
+      return { ok: false, error };
+    }
+    try {
+      strategyRangeFor(resolved.profile, 'custom', rangeFrom, rangeTo);
+    } catch (error) {
+      const message = `历史实验时间边界与当前行情不匹配：${error?.message || error}；历史记录已保留，请手动选择时间范围新建实验。`;
+      setStatus(message, 'error');
+      return { ok: false, error: message };
+    }
+    const sel = restoreSelections(config);
+    $('factorProfile').value = resolved.profileId;
+    $('factorPeriod').value = String(resolved.periodMin);
+    $('factorRange').value = 'custom';
+    $('factorFrom').value = rangeFrom;
+    $('factorTo').value = rangeTo;
     $('factorAccount').value = sel.account;
     $('factorContract').value = sel.contract;
     if (config.capital != null) {
@@ -1720,8 +1839,29 @@ export function mountFactorLab(root) {
     syncParamFields();
     syncAccount();
     syncProfile();
+    const appliedProfile = $('factorProfile').value;
+    const appliedPeriod = Number($('factorPeriod').value);
+    const appliedStartTs = parseUtcLocal($('factorFrom').value);
+    const appliedEndTs = parseUtcLocal($('factorTo').value);
+    if (appliedProfile !== resolved.profileId || appliedPeriod !== resolved.periodMin ||
+        appliedStartTs !== resolved.startTs || appliedEndTs !== resolved.endTs) {
+      const error = '恢复后的配置未能匹配历史实验的档案、周期或时间边界，已中止；历史记录已保留，请手动新建实验。';
+      setStatus(error, 'error');
+      return { ok: false, error };
+    }
     setStatus('已恢复配置，点击「开始搜索」重新运行。', 'ok');
-    $('factorSettings')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    if (!forRerun) $('factorSettings')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    return {
+      ok: true,
+      profile: resolved.profile,
+      config: {
+        profileId: appliedProfile,
+        symbol: resolved.symbol,
+        periodMin: appliedPeriod,
+        startTs: appliedStartTs,
+        endTs: appliedEndTs,
+      },
+    };
   }
 
   function disposeWorker() {
@@ -1837,6 +1977,7 @@ export function mountFactorLab(root) {
 
   async function startSearch() {
     if (state.busy) return;
+    const initialRun = state.run;
     let config;
     try {
       config = readConfig();
@@ -1844,7 +1985,25 @@ export function mountFactorLab(root) {
       setStatus(error.message || String(error), 'error');
       return;
     }
-    const profile = currentProfile();
+    let persistedProfiles;
+    try {
+      persistedProfiles = await getProfiles();
+    } catch (error) {
+      if (state.busy || state.run !== initialRun) return;
+      setStatus(`读取当前行情档案失败：${error?.message || error}`, 'error');
+      return;
+    }
+    if (state.busy || state.run !== initialRun || currentProfile()?.id !== config.profileId) return;
+    const persistedProfile = persistedProfiles.find(item => item && item.id === config.profileId) || null;
+    if (!persistedProfile || String(persistedProfile.symbol || '') !== String(config.symbol || '')) {
+      setStatus('当前行情档案已删除、替换或与所选品种不一致，无法开始搜索；请重新选择可用档案。', 'error');
+      return;
+    }
+    if (config.startTs < persistedProfile.first || config.endTs > persistedProfile.last) {
+      setStatus('当前行情档案的覆盖区间已变化，请重新选择时间范围后再开始搜索。', 'error');
+      return;
+    }
+    const profile = persistedProfile;
     const useLongRange = shouldUseLongRange(config, profile);
     disposeWorker();
     const id = ++state.runId;
@@ -1989,7 +2148,7 @@ export function mountFactorLab(root) {
       if (useLongRange) {
         if (!profile) throw new Error('找不到该实验使用的行情档案');
         const profileSnapshot = marketDataSnapshot(profile);
-        const allProfiles = state.profiles.map(marketDataSnapshot);
+        const allProfiles = persistedProfiles.map(marketDataSnapshot);
         const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
         setStatus(`所选区间预计约 ${estimateRangeBars(config).toLocaleString()} 根 1m K 线，正在 Worker 中读取长区间并计算特征…`);
         worker.postMessage({
@@ -2000,6 +2159,7 @@ export function mountFactorLab(root) {
         return;
       }
       const fetched = await fetchBarsFor(config, {
+        profile,
         onProgress: progress => setStatus(`正在读取行情：${Number(progress.got || 0).toLocaleString()} 根…`),
       });
       if (id !== state.runId) return;
@@ -2010,8 +2170,20 @@ export function mountFactorLab(root) {
         setStatus(`所选区间超过单次容量 ${BT_MAX_BARS.toLocaleString()} 根（已读取 ${fetched.bars.length.toLocaleString()} 根）；为避免静默截断，请缩短区间或提高周期后重试。`, 'error');
         return;
       }
+      if (!profile || profile.id !== config.profileId) throw new Error('行情档案在读取期间发生变化，请重新选择后重试');
+      const activeProfile = persistedProfiles.find(item => item && item.id === profile.id && item.symbol === profile.symbol) || null;
+      if (!activeProfile) throw new Error('行情档案在读取期间已不可用，请重新选择后重试');
+      let minuteSnapshot = null;
+      if (config.pf && Number(config.periodMin) > 1) {
+        setStatus('正在记录高周期 PF 实验的 1m 执行行情指纹…');
+        minuteSnapshot = await captureMinuteSnapshot({ profile: activeProfile, bars: fetched.bars, config });
+        if (id !== state.runId) return;
+      }
+      const latestProfile = persistedProfiles.find(item => item && item.id === config.profileId && item.symbol === profile.symbol) || null;
+      if (!latestProfile) throw new Error('行情档案在读取期间已不可用，请重新选择后重试');
+      state.run.profile = latestProfile;
       state.run.bars = fetched.bars;
-      state.run.rangeInfo = buildDataSnapshot({ profile: currentProfile(), config, fetched, barCount: fetched.bars.length });
+      state.run.rangeInfo = buildDataSnapshot({ profile: latestProfile, config, fetched, barCount: fetched.bars.length, minuteSnapshot });
       state.run.longRangeChecked = true;
       const slowNote = fetched.bars.length > 200_000 ? '；K 线较多，搜索可能较慢，建议缩短区间或提高周期' : '';
       setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线（${config.runMode === 'walkforward' ? '滚动验证' : '三段切分'}），正在计算特征并搜索…${slowNote}`);

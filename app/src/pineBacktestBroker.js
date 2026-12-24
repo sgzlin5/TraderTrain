@@ -1,5 +1,6 @@
 import { PF_CONTRACTS, PF_START_EQUITY, PF_TRAILING_DRAWDOWN, pfClosingFloor, pfEasternTime, pfExamResult, pfMaxQty, pfTradingAllowedFromEastern, pfTradingDayFromEastern } from './propFirm.js';
 import { allocateExitOrders, pathForCandle, planPfBar } from './pfRules.js';
+import { createMinuteFingerprintStream, normalizeMinuteSnapshot, pfExecutionMinuteAllowed } from './factorVersion.js';
 
 const MIN = 60_000;
 const WINDOW = 7 * 86_400_000;
@@ -22,6 +23,12 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
   let lastTickTime = null;
   let lastTargetCheck = null;
   let minuteStart = null, minuteOpen = null;
+  const trackMinutes = pf && spanMs > MIN;
+  const minuteStream = trackMinutes ? createMinuteFingerprintStream() : null;
+  let minuteCoverageStartTs = null;
+  let minuteCoverageEndTs = null;
+  let lastMinuteBarStart = null;
+  let lastMinuteBarEnd = null;
 
   const balance = context => money(context.strategy.initial_capital + context.strategy.netprofit);
   const finishExam = (status, reason, time, price) => {
@@ -161,9 +168,38 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     return points;
   }
 
+  function recordMinuteVerification(bar, minutes) {
+    if (!minuteStream) return;
+    const openTime = Number(bar.openTime ?? bar.timestamp);
+    const closeTime = Number(bar.closeTime ?? (openTime + spanMs));
+    if (openTime === lastMinuteBarStart && closeTime === lastMinuteBarEnd) return;
+    lastMinuteBarStart = openTime;
+    lastMinuteBarEnd = closeTime;
+    if (Number.isFinite(openTime) && (minuteCoverageStartTs == null || openTime < minuteCoverageStartTs)) {
+      minuteCoverageStartTs = openTime;
+    }
+    if (Number.isFinite(closeTime)) {
+      const endTs = closeTime - MIN;
+      if (minuteCoverageEndTs == null || endTs > minuteCoverageEndTs) minuteCoverageEndTs = endTs;
+    }
+    for (const minute of minutes) {
+      minuteStream.push(minute.openTime ?? minute.timestamp, minute.open, minute.high, minute.low, minute.close, minute.volume);
+    }
+  }
+
   return {
     exam,
     clipToFloor,
+    minuteVerification() {
+      if (!minuteStream) return null;
+      const summary = minuteStream.finish();
+      return normalizeMinuteSnapshot({
+        ...summary,
+        coverageStartTs: minuteCoverageStartTs,
+        coverageEndTs: minuteCoverageEndTs,
+        periodMin: Math.round(spanMs / MIN),
+      });
+    },
     closeTime(defaultClose) { return loadTicks && lastTickTime != null ? lastTickTime : defaultClose; },
     conservative: !!exam && !loadTicks,
     deferProfit(order, price, time) {
@@ -223,13 +259,10 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       const slice = minutes.slice(cursor, end);
       // A missing/mismatched set of 1m candles must never silently fall
       // back to a different order of price extremes.
-      const sessionMinutes = contract && spanMs > 60 * MIN ? slice.filter(b => {
-        const et = pfEasternTime(b.openTime);
-        const day = new Date(pfTradingDayFromEastern(et) + 'T00:00:00Z').getUTCDay();
-        return day !== 0 && day !== 6 && (et.minutes < 17 * 60 || et.minutes >= 18 * 60);
-      }) : slice;
+      const sessionMinutes = contract && spanMs > 60 * MIN ? slice.filter(b => pfExecutionMinuteAllowed(b.openTime)) : slice;
       if (!verifyOHLC(sessionMinutes, bar))
         throw new Error('分钟级撮合的原始行情与主周期 OHLC 不一致，请检查行情范围');
+      recordMinuteVerification(bar, sessionMinutes);
       return preciseTicks(sessionMinutes, bar);
     },
     allowEntry(context, order, price, direction, time) {

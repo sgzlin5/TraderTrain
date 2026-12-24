@@ -435,7 +435,9 @@ export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs,
       lastClose: pineBars.at(-1)?.closeTime, pf: options.pf, magnifier: options.magnifier, loadTicks: options.loadTicks,
       capital: options.capital });
     pt.setTraderTrainBroker(broker);
-    if (options.loadTicks) await broker.candles(pineBars[0]);
+    if (pineBars[0] && (options.loadTicks || (options.pf && span > 60_000 && options.loadMarketData))) {
+      await broker.candles(pineBars[0]);
+    }
   }
   const ctx = options.Indicator
     ? await pt.run(new options.Indicator(src, inputs || {}))
@@ -448,5 +450,6 @@ export async function runInThread(PineTS, src, pineBars, inputs, symbol, spanMs,
     : await pt.run(src);
   const output = options.strategyOnly ? {} : { ...toPineSeries(ctx), plots: pickDrawings(ctx.plots) };
   return { ...output, strategy: pickStrategy(ctx.strategy, PF_CONTRACTS[symbol]?.pointValue), exam: broker?.exam,
+    minuteVerification: broker?.minuteVerification?.() ?? null,
     pineVersion: ctx.pineVersion ?? null, alerts: pickAlerts(ctx.alerts), ctx };
 }

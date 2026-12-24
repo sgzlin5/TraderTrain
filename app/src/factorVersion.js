@@ -1,4 +1,6 @@
 // 因子实验室：版本与数据快照。实验存档用它判断当前行情/引擎是否与保存时一致。
+import { PF_CONTRACTS, pfEasternTime, pfTradingDayFromEastern } from './propFirm.js';
+
 export const FACTOR_LAB_VERSION = '2.1.0';
 export const FACTOR_ENGINE_VERSION = 'factor-score-3';
 export const FACTOR_FEATURE_VERSION = 'factor-features-2';
@@ -91,6 +93,281 @@ export function fingerprintBars(bars) {
   return `${list.length.toString(36)}-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
 }
 
+/** 高周期 PF 精确复核使用底层 1m 执行行情；按时间戳无序累加也能检测任意分钟变更。 */
+export function createMinuteFingerprintStream() {
+  let count = 0;
+  let from = null;
+  let to = null;
+  let sum1 = 0x811c9dc5;
+  let sum2 = 0x9e3779b9;
+  let xor1 = 0x85ebca6b;
+  let xor2 = 0xc2b2ae35;
+  const rotl = (value, bits) => ((value << bits) | (value >>> (32 - bits))) >>> 0;
+  return {
+    push(timestamp, open, high, low, close, volume) {
+      const ts = Number(timestamp);
+      const t = Number.isFinite(ts) ? Math.floor(ts) : 0;
+      count++;
+      if (from == null || t < from) from = t;
+      if (to == null || t > to) to = t;
+      let h1 = 0x811c9dc5;
+      let h2 = 0x9e3779b9;
+      [h1, h2] = hashBar(h1, h2, 0, t, open, high, low, close, volume);
+      sum1 = (sum1 + h1) >>> 0;
+      sum2 = (sum2 + rotl(h2, 7)) >>> 0;
+      xor1 = (xor1 ^ rotl(h1, 13)) >>> 0;
+      xor2 = (xor2 ^ rotl(h2, 19)) >>> 0;
+    },
+    get count() { return count; },
+    get from() { return from; },
+    get to() { return to; },
+    finish() {
+      const a = mix32(sum1, count);
+      const b = mix32(sum2, count);
+      const c = mix32(xor1, count);
+      const d = mix32(xor2, count);
+      return {
+        fingerprint: `${count.toString(36)}-${a.toString(16).padStart(8, '0')}-${b.toString(16).padStart(8, '0')}-${c.toString(16).padStart(8, '0')}-${d.toString(16).padStart(8, '0')}`,
+        bars: count,
+        from,
+        to,
+      };
+    },
+  };
+}
+
+function finiteNumberOrNull(value) {
+  return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+/** 规范化并校验 1m 执行行情快照，供实验存档与历史导入共用。 */
+export function normalizeMinuteSnapshot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const fingerprint = typeof value.fingerprint === 'string'
+    ? value.fingerprint.replace(/\u0000/g, '').slice(0, 160)
+    : '';
+  if (!fingerprint) return null;
+  const barsRaw = Number(value.bars);
+  if (!Number.isFinite(barsRaw) || barsRaw < 0) return null;
+  const bars = Math.floor(barsRaw);
+  const out = {
+    fingerprint,
+    bars,
+    from: finiteNumberOrNull(value.from),
+    to: finiteNumberOrNull(value.to),
+    coverageStartTs: finiteNumberOrNull(value.coverageStartTs),
+    coverageEndTs: finiteNumberOrNull(value.coverageEndTs),
+  };
+  const periodRaw = Number(value.periodMin);
+  if (Number.isFinite(periodRaw) && periodRaw > 0) out.periodMin = Math.floor(periodRaw);
+  if (typeof value.profileId === 'string' && value.profileId) out.profileId = value.profileId.slice(0, 128);
+  if (typeof value.symbol === 'string' && value.symbol) out.symbol = value.symbol.slice(0, 32);
+  return out;
+}
+
+export function sameMinuteSnapshot(saved, actual) {
+  const a = normalizeMinuteSnapshot(saved);
+  const b = normalizeMinuteSnapshot(actual);
+  if (!a || !b) return false;
+  if (!(a.bars > 0) || !(b.bars > 0)) return false;
+  if (a.from == null || a.to == null || b.from == null || b.to == null) return false;
+  if (a.coverageStartTs == null || a.coverageEndTs == null || b.coverageStartTs == null || b.coverageEndTs == null) return false;
+  if (a.fingerprint !== b.fingerprint || a.bars !== b.bars || a.from !== b.from || a.to !== b.to ||
+      a.coverageStartTs !== b.coverageStartTs || a.coverageEndTs !== b.coverageEndTs) return false;
+  if (a.periodMin != null && b.periodMin != null && a.periodMin !== b.periodMin) return false;
+  return true;
+}
+
+/** 与 PF 分钟撮合及快照采集共用的交易时段过滤（只对超过 1 小时的周期启用）。 */
+export function pfExecutionMinuteAllowed(timestamp) {
+  if (!Number.isFinite(Number(timestamp))) return false;
+  const et = pfEasternTime(Number(timestamp));
+  const day = new Date(pfTradingDayFromEastern(et) + 'T00:00:00Z').getUTCDay();
+  return day !== 0 && day !== 6 && (et.minutes < 17 * 60 || et.minutes >= 18 * 60);
+}
+
+/** 采集高周期 PF 实验底层 1m 执行行情指纹与精确覆盖区间；分页倒序流式计算，不保留全部分钟副本。 */
+export async function captureMinuteSnapshot({ profile = null, bars = null, config = {}, source = null, pageSize = 50_000 } = {}) {
+  if (!profile || typeof profile !== 'object') throw new Error('找不到行情档案，无法记录 1m 执行行情快照');
+  const periodMin = Math.max(1, Math.floor(Number(config.periodMin) || 1));
+  if (periodMin <= 1) return null;
+  const spanMs = periodMin * 60_000;
+  const MIN = 60_000;
+  const list = Array.isArray(bars) ? bars : [];
+  const intervals = [];
+  for (const bar of list) {
+    if (!bar) continue;
+    const openTime = Number(bar.openTime ?? bar.timestamp);
+    const closeTime = Number(bar.closeTime ?? (openTime + spanMs));
+    if (!Number.isFinite(openTime) || !Number.isFinite(closeTime) || closeTime <= openTime) continue;
+    intervals.push({ open: openTime, close: closeTime });
+  }
+  if (!intervals.length) throw new Error('所选区间没有可用的聚合 K 线，无法记录 1m 执行行情快照');
+  const globalStart = intervals[0].open;
+  const globalEnd = intervals[intervals.length - 1].close - MIN;
+  if (!Number.isFinite(globalStart) || !Number.isFinite(globalEnd) || globalEnd < globalStart) {
+    throw new Error('所选区间的 1m 执行行情边界无效');
+  }
+  const symbol = String(config.symbol || profile.symbol || '').toUpperCase();
+  const sessionFilter = !!PF_CONTRACTS[symbol] && spanMs > 60 * MIN;
+  const reader = source || profile.__btSource || new (await import('./source.js')).BarSource(profile);
+  const stream = createMinuteFingerprintStream();
+  const PAGE = Math.max(1, Math.floor(Number(pageSize) || 50_000));
+  let anchor = globalEnd;
+  let barIndex = intervals.length - 1;
+  let guard = 0;
+  while (anchor >= globalStart) {
+    if (++guard > 1_000_000) throw new Error('1m 执行行情读取页数超出限制');
+    const rows = await reader.frame(anchor, MIN, PAGE);
+    if (!rows || !rows.length) break;
+    const firstTs = Number(rows[0]?.timestamp);
+    const lastTs = Number(rows[rows.length - 1]?.timestamp);
+    if (!Number.isFinite(firstTs) || !Number.isFinite(lastTs) || lastTs > anchor) {
+      throw new Error('1m 执行行情顺序无效');
+    }
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      const ts = Number(row?.timestamp);
+      if (!Number.isFinite(ts) || ts < globalStart || ts > globalEnd) continue;
+      while (barIndex >= 0 && ts < intervals[barIndex].open) barIndex--;
+      if (barIndex < 0) break;
+      if (ts + MIN > intervals[barIndex].close) continue;
+      if (sessionFilter && !pfExecutionMinuteAllowed(ts)) continue;
+      stream.push(ts, row.open, row.high, row.low, row.close, row.volume);
+    }
+    if (firstTs <= globalStart || firstTs <= (Number.isFinite(Number(profile.first)) ? Number(profile.first) : -Infinity) ||
+        rows.length < PAGE) break;
+    anchor = firstTs - 1;
+  }
+  const summary = stream.finish();
+  if (!(summary.bars > 0)) throw new Error('所选区间没有可用的 1m 执行行情，无法记录高周期 PF 精确复核基线');
+  const snapshot = normalizeMinuteSnapshot({
+    ...summary,
+    coverageStartTs: globalStart,
+    coverageEndTs: globalEnd,
+    periodMin,
+    profileId: profile.id ?? config.profileId ?? null,
+    symbol: profile.symbol ?? config.symbol ?? null,
+  });
+  if (!snapshot) throw new Error('1m 执行行情快照生成失败');
+  return snapshot;
+}
+
+/** PF 精确复核必须确认原实验档案身份未缺失、未被替换，不能依赖整档案签名或静默回退。 */
+export function pfProfileIdentityError({ savedSnapshot = null, config = {}, profile = null, fullProfile = null } = {}) {
+  const configId = typeof config?.profileId === 'string' ? config.profileId : '';
+  const savedId = typeof savedSnapshot?.profileId === 'string' ? savedSnapshot.profileId : '';
+  if (!configId) return '实验配置缺少行情档案标识，PF 精确复核已中止；请重新运行新实验。';
+  if (savedSnapshot && !savedId) return '实验行情快照缺少行情档案标识，无法确认行情来源，PF 精确复核已中止；请重新运行新实验。';
+  if (savedId && savedId !== configId) {
+    return `实验配置中的行情档案（${configId}）与快照（${savedId}）不一致，PF 精确复核已中止；请重新运行新实验。`;
+  }
+  if (!profile || profile.id !== configId) {
+    return `找不到该实验使用的行情档案（${configId}），PF 精确复核已中止；历史结果仍可查看，请手动选择可用档案新建实验。`;
+  }
+  if (!fullProfile || fullProfile.id !== configId) {
+    return `本地行情档案已缺失或标识改变（${configId}），PF 精确复核已中止；历史结果仍可查看，请重新导入或选择可用档案新建实验。`;
+  }
+  const expectedSymbol = String(savedSnapshot?.symbol || config?.symbol || profile.symbol || fullProfile.symbol || '');
+  if (!expectedSymbol) return '实验缺少品种标识，无法确认行情档案身份，PF 精确复核已中止；请重新运行新实验。';
+  if (profile.symbol != null && String(profile.symbol) !== expectedSymbol) {
+    return `行情档案品种（${profile.symbol}）与实验快照（${expectedSymbol}）不一致，PF 精确复核已中止；请重新运行新实验。`;
+  }
+  if (fullProfile.symbol != null && String(fullProfile.symbol) !== expectedSymbol) {
+    return `本地行情档案品种（${fullProfile.symbol}）与实验快照（${expectedSymbol}）不一致，PF 精确复核已中止；请重新运行新实验。`;
+  }
+  if (config?.symbol != null && String(config.symbol) && String(config.symbol) !== expectedSymbol) {
+    return `实验配置品种（${config.symbol}）与实验快照（${expectedSymbol}）不一致，PF 精确复核已中止；请重新运行新实验。`;
+  }
+  return null;
+}
+
+/** 高周期 PF 精确复核要求保存过权威 1m 执行行情快照，并与本次实际读取的分钟一致；1m 与长区间保持原行为。 */
+export function pfMinuteVerificationError({ savedSnapshot = null, config = {}, actualMinuteSnapshot = null, longRange = false } = {}) {
+  if (longRange) return null;
+  const periodMin = Number(config?.periodMin) || Number(savedSnapshot?.periodMin) || 1;
+  if (!(periodMin > 1)) return null;
+  const savedMinute = normalizeMinuteSnapshot(savedSnapshot?.minuteSnapshot);
+  if (!savedMinute || !(savedMinute.bars > 0) || savedMinute.from == null || savedMinute.to == null ||
+      savedMinute.coverageStartTs == null || savedMinute.coverageEndTs == null) {
+    return '该高周期 PF 实验缺少完整的 1m 执行行情快照，无法验证底层分钟数据；旧结果仍可查看，请恢复配置后重新运行新实验。';
+  }
+  const actual = normalizeMinuteSnapshot(actualMinuteSnapshot);
+  if (!actual || !(actual.bars > 0) || actual.from == null || actual.to == null ||
+      actual.coverageStartTs == null || actual.coverageEndTs == null) {
+    return 'PF 精确复核未返回可验证的 1m 执行行情数据，已中止；请重试或重新运行新实验。';
+  }
+  if (!sameMinuteSnapshot(savedMinute, actual)) {
+    return `PF 复核实际读取的 1m 执行行情与实验快照不一致（保存 ${savedMinute.fingerprint} / 实际 ${actual.fingerprint}），已中止；请重新运行新实验。`;
+  }
+  return null;
+}
+
+export async function fetchVerifiedRecheckBars({
+  profile = null, savedSnapshot = null, config = {}, source = null, maxBars = null,
+} = {}) {
+  if (!profile || typeof profile !== 'object') {
+    throw new Error('找不到当前行情档案，无法重新读取复核行情；已中止，请检查行情档案后重试。');
+  }
+  if (!savedSnapshot || typeof savedSnapshot !== 'object') {
+    throw new Error('实验缺少行情快照，无法验证复核数据；已中止，请重新运行新实验。');
+  }
+  if (!savedSnapshot.fingerprint) {
+    throw new Error('实验行情快照缺少内容指纹，无法验证复核数据；已中止，请重新运行新实验。');
+  }
+  const expectedBars = Number(savedSnapshot.bars);
+  if (!Number.isFinite(expectedBars) || expectedBars <= 0) {
+    throw new Error('实验行情快照缺少有效 K 线数量，无法验证复核数据；已中止，请重新运行新实验。');
+  }
+  const resolved = resolveSnapshotRange(savedSnapshot, config);
+  if (!resolved) {
+    throw new Error('实验行情快照缺少可恢复的行情区间，无法验证复核数据；已中止，请重新运行新实验。');
+  }
+  const spanMs = Math.max(60_000, Number(resolved.periodMs) || 60_000);
+  const periodMin = Math.max(1, Math.round(spanMs / 60_000));
+  const { BT_MAX_BARS, fetchStrategyRange, periodTimeframe } = await import('./backtest.js');
+  const limit = Number.isFinite(Number(maxBars)) && Number(maxBars) > 0 ? Number(maxBars) : BT_MAX_BARS;
+  const reader = source || new (await import('./source.js')).BarSource(profile);
+  const fetched = await fetchStrategyRange({ ...profile, __btSource: reader }, {
+    startTs: resolved.startTs,
+    endTs: resolved.endTs,
+    spanMs,
+    timeframe: periodTimeframe(periodMin),
+    maxBars: limit,
+  });
+  const bars = Array.isArray(fetched?.bars) ? fetched.bars : [];
+  if (fetched?.truncated) {
+    throw new Error(`复核重新读取的行情超过单次容量 ${limit.toLocaleString()} 根，无法完整验证实验快照；已中止，请缩短区间或重新运行新实验。`);
+  }
+  if (!bars.length) {
+    throw new Error('复核重新读取的行情为空，无法验证实验快照；已中止，请检查行情档案后重新运行新实验。');
+  }
+  const actualFingerprint = fingerprintBars(bars);
+  if (bars.length !== expectedBars) {
+    throw new Error(`复核实际读取的行情根数与实验快照不一致（保存 ${expectedBars} / 实际 ${bars.length}），已中止；请重新运行新实验。`);
+  }
+  if (!contentFingerprintMatches(savedSnapshot, actualFingerprint)) {
+    throw new Error(`复核实际读取的行情内容与实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualFingerprint}），已中止；请重新运行新实验。`);
+  }
+  const actualFrom = Number.isFinite(Number(fetched?.from)) ? Number(fetched.from) : Number(bars[0]?.timestamp);
+  const actualTo = Number.isFinite(Number(fetched?.to)) ? Number(fetched.to) : Number(bars[bars.length - 1]?.timestamp);
+  const savedFrom = Number(savedSnapshot.actualStartTs);
+  const savedTo = Number(savedSnapshot.actualEndTs);
+  const rangeChanged = (savedSnapshot.actualStartTs != null && Number.isFinite(savedFrom) && actualFrom !== savedFrom) ||
+    (savedSnapshot.actualEndTs != null && Number.isFinite(savedTo) && actualTo !== savedTo);
+  if (rangeChanged) {
+    throw new Error(`复核实际读取的行情范围与实验快照不一致（保存 ${savedSnapshot.actualStartTs ?? '—'}–${savedSnapshot.actualEndTs ?? '—'} / 实际 ${actualFrom ?? '—'}–${actualTo ?? '—'}），已中止；请重新运行新实验。`);
+  }
+  return {
+    bars,
+    fingerprint: actualFingerprint,
+    barsCount: bars.length,
+    from: actualFrom,
+    to: actualTo,
+    range: fetched,
+  };
+}
+
 /** 档案描述符签名：用于检测另一标签页重新导入/覆盖同 ID 行情。 */
 export function profileSignature(profile) {
   if (!profile || typeof profile !== 'object') return null;
@@ -159,7 +436,7 @@ export function resolveSnapshotRange(snapshot, config = {}) {
   return { startTs, endTs, periodMs, source, legacy };
 }
 
-export function buildDataSnapshot({ profile = null, config = {}, fetched = null, barCount = null } = {}) {
+export function buildDataSnapshot({ profile = null, config = {}, fetched = null, barCount = null, minuteSnapshot = null } = {}) {
   const sourceBars = fetched?.bars;
   const bars = Array.isArray(sourceBars) || (sourceBars && typeof sourceBars.length === 'number') ? sourceBars : [];
   const count = Number.isFinite(Number(barCount)) ? Number(barCount) : (bars.length || 0);
@@ -175,7 +452,7 @@ export function buildDataSnapshot({ profile = null, config = {}, fetched = null,
     ? Number(lastBar.closeTime)
     : (Number.isFinite(Number(lastTs)) ? Number(lastTs) + periodMs : null);
   const coverageEndTs = lastCloseTs != null ? lastCloseTs - 60_000 : actualTo;
-  return {
+  const snapshot = {
     profileId: profile?.id || config.profileId || null,
     symbol: profile?.symbol || config.symbol || null,
     periodMin: Number(config.periodMin) || null,
@@ -193,6 +470,9 @@ export function buildDataSnapshot({ profile = null, config = {}, fetched = null,
     profileFirst: Number.isFinite(Number(profile?.first)) ? Number(profile.first) : null,
     profileLast: Number.isFinite(Number(profile?.last)) ? Number(profile.last) : null,
   };
+  const cleanMinutes = normalizeMinuteSnapshot(minuteSnapshot);
+  if (cleanMinutes) snapshot.minuteSnapshot = cleanMinutes;
+  return snapshot;
 }
 
 export function sameDataSnapshot(a, b) {

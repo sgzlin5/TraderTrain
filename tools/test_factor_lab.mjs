@@ -17,7 +17,8 @@ import { buildPineSource, featurePineLines } from '../app/src/factorPine.js';
 import { buildWalkForwardWindows, pickWalkForwardCandidate, runWalkForward } from '../app/src/factorWalkForward.js';
 import {
   buildDataSnapshot, factorVersions, fingerprintBars, profileSignature, sameDataSnapshot, versionsCompatible,
-  resolveSnapshotRange, contentFingerprintMatches,
+  resolveSnapshotRange, contentFingerprintMatches, captureMinuteSnapshot, sameMinuteSnapshot,
+  normalizeMinuteSnapshot, pfProfileIdentityError, pfMinuteVerificationError, fetchVerifiedRecheckBars,
 } from '../app/src/factorVersion.js';
 import { sanitizeFactorHistory } from '../app/src/factorStore.js';
 import { sanitizeFactorHistory as sanitizeImportedHistory } from '../app/src/factorHistorySchema.js';
@@ -26,7 +27,8 @@ import {
   normalizeParamSearch, generateParamCombos, maxLookbackForConfig, paramLabel, defaultParamsFromConfig,
 } from '../app/src/factorParams.js';
 import { summarizeStrategyRecheck, diffRecheckSummary } from '../app/src/factorRecheck.js';
-import { restoreSelections } from '../app/src/factorRestore.js';
+import { restoreSelections, resolveRestoreProfile, restoredConfigMatches } from '../app/src/factorRestore.js';
+import { createBacktestBroker } from '../app/src/pineBacktestBroker.js';
 import { evaluateHistoryGuard } from '../app/src/factorHistoryGuard.js';
 import {
   shouldUseLongRange, estimateRangeBars, compactToColumnBars, barsToCompact,
@@ -69,6 +71,51 @@ function bumpBars(bars, from, to, scale = 1.5) {
       low: Math.min(open, close, bump(bar.low)),
     };
   });
+}
+
+function makeMinuteBars(count = 240, start = Date.UTC(2024, 0, 1, 14, 30)) {
+  return Array.from({ length: count }, (_, i) => {
+    const base = 100 + Math.sin(i / 7) * 2;
+    const open = r2(base);
+    const close = r2(base + Math.sin(i / 3) * 0.5);
+    return {
+      timestamp: start + i * 60_000,
+      open, high: Math.max(open, close, r2(base + 0.75)),
+      low: Math.min(open, close, r2(base - 0.75)), close, volume: 10 + (i % 7),
+    };
+  });
+}
+
+function aggregateMinutes(minutes, spanMs) {
+  const out = [];
+  let cur = null;
+  for (const bar of minutes) {
+    const bucket = Math.floor(bar.timestamp / spanMs) * spanMs;
+    if (!cur || cur.timestamp !== bucket) {
+      cur = {
+        timestamp: bucket, openTime: bucket, closeTime: bucket + spanMs,
+        open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume,
+      };
+      out.push(cur);
+    } else {
+      cur.high = Math.max(cur.high, bar.high);
+      cur.low = Math.min(cur.low, bar.low);
+      cur.close = bar.close;
+      cur.volume += bar.volume;
+    }
+  }
+  return out;
+}
+
+function makeMinuteProfile(id, symbol, minutes) {
+  const sorted = minutes.slice().sort((a, b) => a.timestamp - b.timestamp);
+  return {
+    id, symbol, first: sorted[0]?.timestamp ?? null, last: sorted.at(-1)?.timestamp ?? null,
+    bars: sorted.length, chunks: [],
+    __btSource: {
+      frame: async (anchor, spanMs, page) => sorted.filter(bar => bar.timestamp <= anchor).slice(-page),
+    },
+  };
 }
 
 test('factor vocab validates postfix tokens and formats expressions', () => {
@@ -982,6 +1029,321 @@ test('compact content fingerprint detects same-timestamp bar changes despite ide
   assert.equal(contentFingerprintMatches(saved, changedFp), false);
 });
 
+test('higher-timeframe PF minute snapshots detect minute changes, ignore outside updates and roundtrip', async () => {
+  const minutes = makeMinuteBars(240);
+  const span = 15 * 60_000;
+  const bars = aggregateMinutes(minutes, span);
+  const profile = makeMinuteProfile('es-minute-fixture', 'ES', minutes);
+  const config = {
+    profileId: profile.id, symbol: 'ES', periodMin: 15, pf: true,
+    startTs: bars[0].timestamp, endTs: bars.at(-1).timestamp,
+  };
+  const snapshot = await captureMinuteSnapshot({ profile, bars, config });
+  assert.equal(snapshot.bars, minutes.length);
+  assert.equal(snapshot.from, minutes[0].timestamp);
+  assert.equal(snapshot.to, minutes.at(-1).timestamp);
+  assert.equal(snapshot.coverageStartTs, bars[0].openTime);
+  assert.equal(snapshot.coverageEndTs, bars.at(-1).closeTime - 60_000);
+  assert.equal(snapshot.periodMin, 15);
+  assert.equal(snapshot.profileId, profile.id);
+  assert.equal(snapshot.symbol, 'ES');
+
+  const changedMinutes = minutes.map((bar, index) => {
+    if (index !== 3) return bar;
+    const close = Number((bar.low + (bar.high - bar.low) * 0.25).toFixed(4));
+    return { ...bar, close: close === bar.close ? Number((bar.low + (bar.high - bar.low) * 0.5).toFixed(4)) : close };
+  });
+  const changedBars = aggregateMinutes(changedMinutes, span);
+  assert.equal(fingerprintBars(changedBars), fingerprintBars(bars), 'test mutation must preserve aggregate OHLCV');
+  const changedProfile = makeMinuteProfile(profile.id, 'ES', changedMinutes);
+  const changedSnapshot = await captureMinuteSnapshot({ profile: changedProfile, bars: changedBars, config });
+  assert.notEqual(changedSnapshot.fingerprint, snapshot.fingerprint);
+  assert.equal(sameMinuteSnapshot(snapshot, changedSnapshot), false);
+
+  const first = minutes[0];
+  const last = minutes.at(-1);
+  const outsideMinutes = [
+    { ...first, timestamp: first.timestamp - 60_000, open: 999, high: 1000, low: 998, close: 999.5 },
+    ...minutes,
+    { ...last, timestamp: last.timestamp + 60_000, open: 888, high: 889, low: 887, close: 888.5 },
+  ];
+  const outsideProfile = makeMinuteProfile(profile.id, 'ES', outsideMinutes);
+  const outsideSnapshot = await captureMinuteSnapshot({ profile: outsideProfile, bars, config });
+  assert.equal(sameMinuteSnapshot(snapshot, outsideSnapshot), true);
+
+  const edgeMutation = minutes.map((bar, index) => (index === minutes.length - 1 ? { ...bar, volume: bar.volume + 50 } : bar));
+  const edgeSnapshot = await captureMinuteSnapshot({
+    profile: makeMinuteProfile(profile.id, 'ES', edgeMutation), bars, config,
+  });
+  assert.equal(sameMinuteSnapshot(snapshot, edgeSnapshot), false);
+
+  const dataSnapshot = buildDataSnapshot({
+    profile, config, fetched: { bars, from: bars[0].timestamp, to: bars.at(-1).timestamp, truncated: false, maxBars: 750000 },
+    barCount: bars.length, minuteSnapshot: snapshot,
+  });
+  assert.deepEqual(dataSnapshot.minuteSnapshot, snapshot);
+  const record = { id: 'exp-minute-roundtrip', config, versions: factorVersions(), results: [], dataSnapshot };
+  const clean = sanitizeImportedHistory([JSON.parse(JSON.stringify(record))]);
+  assert.deepEqual(clean[0].dataSnapshot.minuteSnapshot, snapshot);
+  assert.deepEqual(normalizeMinuteSnapshot(clean[0].dataSnapshot.minuteSnapshot), snapshot);
+  const invalid = sanitizeImportedHistory([{
+    id: 'exp-minute-invalid', config, results: [],
+    dataSnapshot: { ...dataSnapshot, minuteSnapshot: { fingerprint: '', bars: 10 } },
+  }]);
+  assert.equal(invalid[0].dataSnapshot.minuteSnapshot, undefined);
+});
+
+test('PF broker records actual higher-timeframe minute data and matches saved snapshot', async () => {
+  const minutes = makeMinuteBars(180, Date.UTC(2024, 0, 1, 14, 30));
+  const span = 15 * 60_000;
+  const bars = aggregateMinutes(minutes, span);
+  const profile = makeMinuteProfile('es-broker-minutes', 'ES', minutes);
+  const config = { profileId: profile.id, symbol: 'ES', periodMin: 15, pf: true };
+  const saved = await captureMinuteSnapshot({ profile, bars, config });
+  const makeBroker = list => createBacktestBroker({
+    symbol: 'ES', spanMs: span, lastClose: bars.at(-1).closeTime, pf: true,
+    loadMarketData: async ({ startTs, endTs }) => list.filter(bar => bar.timestamp >= startTs && bar.timestamp < endTs),
+  });
+  const broker = makeBroker(minutes);
+  for (const bar of bars) await broker.candles(bar);
+  const actual = broker.minuteVerification();
+  assert.equal(sameMinuteSnapshot(saved, actual), true);
+  assert.equal(actual.bars, minutes.length);
+  assert.equal(actual.coverageStartTs, saved.coverageStartTs);
+  assert.equal(actual.coverageEndTs, saved.coverageEndTs);
+
+  const changedMinutes = minutes.map((bar, index) => {
+    if (index !== 3) return bar;
+    const close = Number((bar.low + (bar.high - bar.low) * 0.25).toFixed(4));
+    return { ...bar, close: close === bar.close ? Number((bar.low + (bar.high - bar.low) * 0.5).toFixed(4)) : close };
+  });
+  const changedBars = aggregateMinutes(changedMinutes, span);
+  assert.equal(fingerprintBars(changedBars), fingerprintBars(bars));
+  const changedBroker = makeBroker(changedMinutes);
+  for (const bar of changedBars) await changedBroker.candles(bar);
+  assert.equal(sameMinuteSnapshot(saved, changedBroker.minuteVerification()), false);
+
+  const oneMinuteBroker = createBacktestBroker({ symbol: 'ES', spanMs: 60_000, pf: true });
+  assert.equal(oneMinuteBroker.minuteVerification(), null);
+});
+
+test('PF recheck identity and minute verification keep profile signatures diagnostic only', async () => {
+  const minute = {
+    fingerprint: '120-abcdef01-abcdef02-abcdef03-abcdef04', bars: 120,
+    from: Date.UTC(2024, 0, 1, 0, 0), to: Date.UTC(2024, 0, 1, 1, 59),
+    coverageStartTs: Date.UTC(2024, 0, 1, 0, 0), coverageEndTs: Date.UTC(2024, 0, 1, 1, 59),
+    periodMin: 15, profileId: 'es-1', symbol: 'ES',
+  };
+  const savedSnapshot = {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, fingerprint: 'agg-same',
+    profileSignature: 'old-signature', minuteSnapshot: minute,
+  };
+  const config = { profileId: 'es-1', symbol: 'ES', periodMin: 15, pf: true };
+  const profile = { id: 'es-1', symbol: 'ES', first: 0, last: 1, chunks: [] };
+  const fullProfile = { ...profile, chunks: [{ key: 'es/2024-new', bars: 1, bytes: 10 }] };
+  assert.notEqual(profileSignature(fullProfile), savedSnapshot.profileSignature);
+  assert.equal(pfProfileIdentityError({ savedSnapshot, config, profile, fullProfile }), null);
+  assert.match(pfProfileIdentityError({ savedSnapshot, config: { ...config, profileId: '' }, profile, fullProfile }), /缺少行情档案标识/);
+  assert.match(pfProfileIdentityError({ savedSnapshot: { ...savedSnapshot, profileId: 'other' }, config, profile, fullProfile }), /快照|不一致/);
+  assert.match(pfProfileIdentityError({ savedSnapshot, config: { ...config, profileId: 'missing' }, profile: null, fullProfile: null }), /找不到|缺失|不一致/);
+  assert.match(pfProfileIdentityError({ savedSnapshot, config, profile, fullProfile: null }), /缺失|标识/);
+  assert.match(pfProfileIdentityError({
+    savedSnapshot: { ...savedSnapshot, symbol: 'NQ' }, config: { ...config, symbol: 'NQ' },
+    profile, fullProfile,
+  }), /品种/);
+  assert.match(pfProfileIdentityError({
+    savedSnapshot, config: { ...config, symbol: 'NQ' }, profile, fullProfile,
+  }), /品种/);
+
+  assert.equal(pfMinuteVerificationError({ savedSnapshot, config, actualMinuteSnapshot: minute }), null);
+  assert.match(pfMinuteVerificationError({
+    savedSnapshot, config, actualMinuteSnapshot: { ...minute, fingerprint: minute.fingerprint + '-changed' },
+  }), /不一致/);
+  assert.match(pfMinuteVerificationError({
+    savedSnapshot: { ...savedSnapshot, minuteSnapshot: null }, config, actualMinuteSnapshot: minute,
+  }), /缺少完整|重新运行新实验/);
+  assert.match(pfMinuteVerificationError({ savedSnapshot, config, actualMinuteSnapshot: null }), /未返回可验证/);
+  assert.equal(pfMinuteVerificationError({
+    savedSnapshot: { ...savedSnapshot, periodMin: 1, minuteSnapshot: null },
+    config: { ...config, periodMin: 1 }, actualMinuteSnapshot: null,
+  }), null);
+  assert.equal(pfMinuteVerificationError({
+    savedSnapshot: { ...savedSnapshot, longRange: true, minuteSnapshot: null },
+    config: { ...config, periodMin: 1 }, actualMinuteSnapshot: null, longRange: true,
+  }), null);
+});
+
+test('historical rerun requires the original profile, matching symbol and exact time boundaries', () => {
+  const profile = { id: 'es-1', symbol: 'ES', first: Date.UTC(2024, 0, 1), last: Date.UTC(2024, 2, 1) };
+  const config = {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15,
+    startTs: Date.UTC(2024, 0, 2), endTs: Date.UTC(2024, 0, 10),
+  };
+  const profiles = [profile];
+  const ok = resolveRestoreProfile(config, profiles);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.profile.id, 'es-1');
+  assert.equal(profiles.length, 1);
+  assert.match(resolveRestoreProfile({ ...config, profileId: '' }, profiles).error, /缺少行情档案标识/);
+  assert.match(resolveRestoreProfile({ ...config, profileId: 'gone' }, profiles).error, /找不到/);
+  assert.match(resolveRestoreProfile(config, [{ ...profile, id: 'es-2' }]).error, /找不到/);
+  assert.match(resolveRestoreProfile(config, [{ ...profile, symbol: 'NQ' }]).error, /品种/);
+  assert.match(resolveRestoreProfile({ ...config, symbol: '' }, profiles).error, /品种/);
+  assert.match(resolveRestoreProfile({ ...config, periodMin: null }, profiles).error, /周期/);
+  assert.match(resolveRestoreProfile({ ...config, startTs: config.endTs, endTs: config.startTs }, profiles).error, /时间边界/);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, startTs: config.startTs, endTs: config.endTs,
+  }), true);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-2', symbol: 'ES', periodMin: 15, startTs: config.startTs, endTs: config.endTs,
+  }), false);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 5, startTs: config.startTs, endTs: config.endTs,
+  }), false);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, startTs: config.startTs, endTs: config.endTs + 60_000,
+  }), false);
+});
+
+test('rechecks verify fresh covered bytes instead of stale cached bars and allow outside-range updates', async () => {
+  const bars = makeBars(90, 60_000);
+  const profile = {
+    id: 'es-live-1m', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp,
+    chunks: [{ key: 'es-live-1m/2024', year: 2024, bars: bars.length, bytes: 1024 }],
+  };
+  const config = {
+    profileId: profile.id, symbol: 'ES', periodMin: 1,
+    startTs: bars[0].timestamp, endTs: bars.at(-1).timestamp,
+  };
+  const saved = buildDataSnapshot({
+    profile, config,
+    fetched: { bars, from: bars[0].timestamp, to: bars.at(-1).timestamp, truncated: false, maxBars: BT_MAX_BARS },
+    barCount: bars.length,
+  });
+  const sourceFor = list => ({
+    frame: async (anchor, spanMs, page) => list.filter(bar => bar.timestamp <= anchor).slice(-page),
+  });
+  const verified = await fetchVerifiedRecheckBars({ profile, savedSnapshot: saved, config, source: sourceFor(bars) });
+  assert.equal(verified.fingerprint, saved.fingerprint);
+  assert.equal(verified.barsCount, bars.length);
+  assert.equal(verified.from, saved.actualStartTs);
+  assert.equal(verified.to, saved.actualEndTs);
+
+  const changed = bars.map((bar, index) => (index === 30
+    ? { ...bar, close: bar.close + 0.25, high: Math.max(bar.high, bar.close + 0.25) }
+    : bar));
+  assert.equal(contentFingerprintMatches(saved, fingerprintBars(bars)), true);
+  assert.notEqual(fingerprintBars(changed), saved.fingerprint);
+  await assert.rejects(
+    fetchVerifiedRecheckBars({ profile, savedSnapshot: saved, config, source: sourceFor(changed) }),
+    /内容与实验快照不一致/,
+  );
+
+  const shorter = bars.slice(1);
+  await assert.rejects(
+    fetchVerifiedRecheckBars({ profile, savedSnapshot: saved, config, source: sourceFor(shorter) }),
+    /根数与实验快照不一致/,
+  );
+  await assert.rejects(
+    fetchVerifiedRecheckBars({ profile, savedSnapshot: { ...saved, actualEndTs: saved.actualEndTs + 60_000 }, config, source: sourceFor(bars) }),
+    /范围与实验快照不一致/,
+  );
+
+  const before = { ...bars[0], timestamp: bars[0].timestamp - 60_000, open: 50, high: 51, low: 49, close: 50.5, volume: 1 };
+  const after = { ...bars.at(-1), timestamp: bars.at(-1).timestamp + 60_000, open: 60, high: 61, low: 59, close: 60.5, volume: 2 };
+  const extended = [before, ...bars, after];
+  const metadataChanged = {
+    ...profile, first: before.timestamp, last: after.timestamp,
+    chunks: [...profile.chunks, { key: 'es-live-1m/2025', year: 2025, bars: 1, bytes: 8 }],
+  };
+  assert.notEqual(profileSignature(metadataChanged), saved.profileSignature);
+  const outsideOk = await fetchVerifiedRecheckBars({
+    profile: metadataChanged, savedSnapshot: saved, config, source: sourceFor(extended),
+  });
+  assert.equal(outsideOk.fingerprint, saved.fingerprint);
+  assert.equal(outsideOk.barsCount, bars.length);
+
+  const oldSnapshot = { ...saved };
+  delete oldSnapshot.coverageEndTs;
+  delete oldSnapshot.actualCloseTs;
+  delete oldSnapshot.profileSignature;
+  const oldOk = await fetchVerifiedRecheckBars({ profile, savedSnapshot: oldSnapshot, config, source: sourceFor(bars) });
+  assert.equal(oldOk.fingerprint, saved.fingerprint);
+  await assert.rejects(
+    fetchVerifiedRecheckBars({ profile, savedSnapshot: { ...saved, fingerprint: '' }, config, source: sourceFor(bars) }),
+    /缺少内容指纹|无法验证/,
+  );
+  await assert.rejects(
+    fetchVerifiedRecheckBars({ profile, savedSnapshot: null, config, source: sourceFor(bars) }),
+    /缺少行情快照|无法验证/,
+  );
+});
+
+test('deleted or replaced persisted profiles cannot be restored from stale UI list', () => {
+  const profile = { id: 'es-1', symbol: 'ES', first: Date.UTC(2024, 0, 1), last: Date.UTC(2024, 2, 1) };
+  const config = {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15,
+    startTs: Date.UTC(2024, 0, 2), endTs: Date.UTC(2024, 0, 10),
+  };
+  const staleProfiles = [profile];
+  assert.equal(resolveRestoreProfile(config, staleProfiles).ok, true);
+  assert.match(resolveRestoreProfile(config, []).error, /找不到/);
+  assert.match(resolveRestoreProfile(config, [{ ...profile, id: 'es-2' }]).error, /找不到/);
+  assert.match(resolveRestoreProfile(config, [{ ...profile, symbol: 'NQ' }]).error, /品种/);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, startTs: config.startTs, endTs: config.endTs,
+  }), true);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 5, startTs: config.startTs, endTs: config.endTs,
+  }), false);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, startTs: config.startTs + 60_000, endTs: config.endTs,
+  }), false);
+  assert.equal(restoredConfigMatches(config, {
+    profileId: 'es-1', symbol: 'ES', periodMin: 15, startTs: config.startTs, endTs: config.endTs + 60_000,
+  }), false);
+});
+
+test('PF and ordinary recheck UI paths use fresh verified data and persisted profile checks', () => {
+  const ui = read('app/src/factorLabUi.js');
+  const pfStart = ui.indexOf('async function exactPfRecheck');
+  const exStart = ui.indexOf('async function exactRecheck');
+  const exEnd = ui.indexOf('async function selectCandidate', exStart);
+  const pfBody = ui.slice(pfStart, exStart);
+  const exBody = ui.slice(exStart, exEnd);
+  for (const body of [pfBody, exBody]) {
+    assert.ok(body.length > 0);
+    assert.match(body, /await getProfiles\(\)/);
+    assert.match(body, /pfProfileIdentityError/);
+    assert.match(body, /fetchVerifiedRecheckBars/);
+    assert.match(body, /state\.run === run/);
+    assert.ok(!/ensureRunBars\(/.test(body));
+  }
+  assert.match(pfBody, /pfMinuteVerificationError/);
+  assert.match(pfBody, /longRange: !!run\.longRange/);
+  assert.match(exBody, /tickSnapshot/);
+  assert.match(exBody, /magnifier/);
+  assert.ok(!/currentProfileSignature !== savedSnapshot\.profileSignature/.test(exBody));
+
+  const rerunStart = ui.indexOf("querySelector('[data-history-rerun]')");
+  const deleteStart = ui.indexOf("querySelector('[data-history-delete]')", rerunStart);
+  const rerunBody = ui.slice(rerunStart, deleteStart);
+  assert.match(rerunBody, /await getProfiles\(\)/);
+  assert.match(rerunBody, /resolveRestoreProfile\(record\.config, persistedProfiles\)/);
+  assert.match(rerunBody, /profiles: persistedProfiles/);
+  assert.match(rerunBody, /restoredConfigMatches/);
+  assert.match(rerunBody, /parseUtcLocal\(\$\('factorFrom'\)\.value\) !== Number\(record\.config\.startTs\)/);
+  assert.match(rerunBody, /parseUtcLocal\(\$\('factorTo'\)\.value\) !== Number\(record\.config\.endTs\)/);
+
+  const startStart = ui.indexOf('async function startSearch');
+  const profilesStart = ui.indexOf('async function loadProfiles', startStart);
+  const startBody = ui.slice(startStart, profilesStart);
+  assert.match(startBody, /await getProfiles\(\)/);
+  assert.match(startBody, /persistedProfile/);
+  assert.match(startBody, /String\(persistedProfile\.symbol/);
+  assert.match(startBody, /fetchBarsFor\(config, \{/);
+});
+
 test('operator history warmup is cumulative and shared by scoring and Pine', async () => {
   assert.equal(featureWarmup(['RET']), 0);
   assert.equal(featureWarmup(['RET', 'JUMP']), 20);
@@ -1460,6 +1822,17 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(read('app/src/longBacktest.js'), /shouldCancel/);
   assert.match(read('app/src/longBacktest.js'), /function fingerprint/);
   assert.match(read('app/src/pineWorker.js'), /dataFingerprint/);
+  assert.match(read('app/src/pineWorker.js'), /minuteVerification/);
+  assert.match(read('app/src/pine.js'), /minuteVerification/);
+  assert.match(read('app/src/pineBacktestBroker.js'), /minuteVerification/);
+  assert.match(read('app/src/factorLabUi.js'), /captureMinuteSnapshot/);
+  assert.match(read('app/src/factorLabUi.js'), /pfMinuteVerificationError/);
+  assert.match(read('app/src/factorLabUi.js'), /pfProfileIdentityError/);
+  assert.match(read('app/src/factorLabUi.js'), /resolveRestoreProfile/);
+  assert.match(read('app/src/factorLabUi.js'), /restoredConfigMatches/);
+  assert.match(read('app/src/factorLabUi.js'), /if \(!restored\?\.ok\) return;/);
+  assert.match(read('app/src/factorLabUi.js'), /profileSignatureChanged/);
+  assert.match(read('app/src/factorHistorySchema.js'), /normalizeMinuteSnapshot/);
   assert.match(read('app/src/factorLabUi.js'), /experimentExecutionMeta\(state\.run\.config\)/);
   assert.match(read('app/src/factorLabUi.js'), /data-history-rerun/);
   assert.match(read('app/src/factorLabUi.js'), /resolveSnapshotRange/);

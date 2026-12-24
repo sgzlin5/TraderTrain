@@ -508,6 +508,45 @@ if bar_index == 0
   await assert.rejects(run(script(', use_bar_magnifier=true'), primary, { spanMs: 5 * MIN }), /需要已导入/);
 });
 
+test('PF higher-timeframe runs expose actual minute verification and 1m runs keep it disabled', async () => {
+  const minutes = Array.from({ length: 30 }, (_, i) => {
+    const open = 100 + Math.sin(i / 5);
+    const close = 100 + Math.sin((i + 1) / 5);
+    return bar(i, open, Math.max(open, close) + 1, Math.min(open, close) - 1, close);
+  });
+  const span = 5 * MIN;
+  const primary = [];
+  for (const minute of minutes) {
+    const bucket = Math.floor(minute.timestamp / span) * span;
+    let cur = primary.at(-1);
+    if (!cur || cur.timestamp !== bucket) {
+      cur = {
+        timestamp: bucket, openTime: bucket, closeTime: bucket + span,
+        open: minute.open, high: minute.high, low: minute.low, close: minute.close, volume: minute.volume,
+      };
+      primary.push(cur);
+    } else {
+      cur.high = Math.max(cur.high, minute.high);
+      cur.low = Math.min(cur.low, minute.low);
+      cur.close = minute.close;
+      cur.volume += minute.volume;
+    }
+  }
+  const src = '//@version=5\nstrategy("PF minutes", process_orders_on_close=true)';
+  const loadMarketData = async ({ startTs, endTs }) =>
+    minutes.filter(minute => minute.timestamp >= startTs && minute.timestamp < endTs);
+  const out = await run(src, primary, { spanMs: span, pf: true, loadMarketData });
+  assert.ok(out.minuteVerification, 'higher-timeframe PF run must report minute verification');
+  assert.equal(out.minuteVerification.bars, minutes.length);
+  assert.equal(out.minuteVerification.periodMin, 5);
+  assert.equal(out.minuteVerification.from, minutes[0].timestamp);
+  assert.equal(out.minuteVerification.to, minutes.at(-1).timestamp);
+  assert.equal(out.minuteVerification.coverageStartTs, primary[0].openTime);
+  assert.equal(out.minuteVerification.coverageEndTs, primary.at(-1).closeTime - MIN);
+  const single = await run(src, minutes, { spanMs: MIN, pf: true });
+  assert.equal(single.minuteVerification, null);
+});
+
 test('PF mode enforces protection, contract limits, fixed fees and range expiry', async () => {
   const src = (qty, stop) => `//@version=5
 strategy("PF", initial_capital=100000, commission_value=0, process_orders_on_close=true)

@@ -297,7 +297,7 @@ export async function compileBacktest({ src, bars, longRange, inputs = null, sym
     const msg = String(payload?.error || '回测失败');
     return { ok: false, error: msg.slice(0, 400), line: payload?.line ?? null };
   }
-  return { ok: true, strategy: payload.strategy || null, exam: payload.exam || null, journal: payload.journal || null, marketData: payload.marketData || [], tickData: payload.tickData || null, sum: payload.sum || null, range: payload.range || null, dataFingerprint: payload.dataFingerprint ?? payload.range?.fingerprint ?? null, alerts: payload.alerts || [], pineVersion: payload.pineVersion ?? null, engineRevision: payload.engineRevision ?? null, ms: payload.ms ?? null, bars: bars?.length ?? payload.range?.total };
+  return { ok: true, strategy: payload.strategy || null, exam: payload.exam || null, journal: payload.journal || null, marketData: payload.marketData || [], tickData: payload.tickData || null, sum: payload.sum || null, range: payload.range || null, dataFingerprint: payload.dataFingerprint ?? payload.range?.fingerprint ?? null, minuteVerification: payload.minuteVerification || null, alerts: payload.alerts || [], pineVersion: payload.pineVersion ?? null, engineRevision: payload.engineRevision ?? null, ms: payload.ms ?? null, bars: bars?.length ?? payload.range?.total };
 }
 
 /* ---------------- 指标库（本地保存的脚本） ---------------- */

@@ -90,6 +90,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.
           fingerprint: contentFingerprint,
         },
         dataFingerprint: contentFingerprint,
+        minuteVerification: out.minuteVerification || null,
         longRange: !!longRange,
         marketData: await loadMarketData?.profilesUsed() || [],
         tickData: ticks?.archives || null,

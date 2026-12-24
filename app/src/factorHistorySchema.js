@@ -1,6 +1,8 @@
 // 因子实验室历史存档结构校验与净化。
 // 配置导入、IndexedDB 读取共用；丢弃函数/符号/循环等非 JSON 值，限制数组/对象/字符串大小，
 // 防止外部配置把异常结构或超大载荷带入页面。文本仍由页面统一 escapeHtml 渲染。
+import { normalizeMinuteSnapshot } from './factorVersion.js';
+
 export const FACTOR_HISTORY_LIMIT = 30;
 const MAX_DEPTH = 10;
 const MAX_NODES = 60_000;
@@ -193,7 +195,13 @@ function sanitizeDataSnapshot(value, state) {
   const src = plainObject(value);
   if (!src) return null;
   const out = sanitizeValue(src, state, 1);
-  return plainObject(out) ? out : null;
+  if (!plainObject(out)) return null;
+  if (out.minuteSnapshot != null) {
+    const clean = normalizeMinuteSnapshot(out.minuteSnapshot);
+    if (clean) out.minuteSnapshot = clean;
+    else delete out.minuteSnapshot;
+  }
+  return out;
 }
 
 function sanitizeStats(value, state) {
