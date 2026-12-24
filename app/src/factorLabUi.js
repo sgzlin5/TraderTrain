@@ -25,6 +25,9 @@ import { evaluateHistoryGuard } from './factorHistoryGuard.js';
 import { shouldUseLongRange, estimateRangeBars } from './factorLongRange.js';
 import { normalizeParamSearch, paramLabel, defaultParamsFromConfig } from './factorParams.js';
 import { summarizeStrategyRecheck, diffRecheckSummary } from './factorRecheck.js';
+import {
+  evaluateAnalysisFreshness, describeAnalysisFreshness, computeAnalysisSplits, resolveVisibleRange,
+} from './factorAnalysis.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'], ['240', '4h'], ['1440', '1D'],
@@ -155,7 +158,7 @@ export function mountFactorLab(root) {
               <option value="trades">交易次数</option>
               <option value="valid">验证集收益</option>
             </select></label>
-            <label>筛选 <select id="factorFilter"><option value="all">全部候选</option><option value="pass">仅训练+验证通过</option></select></label>
+            <label>筛选 <select id="factorFilter"><option value="all">全部候选</option><option value="pass">仅训练+验证通过</option><option value="unique">隐藏冗余候选</option></select></label>
           </div>
         </div>
         <div id="factorResults"><p class="factor-empty">还没有搜索结果。</p></div>
@@ -188,6 +191,7 @@ export function mountFactorLab(root) {
     selectedId: null,
     sort: 'score',
     filter: 'all',
+    analysis: null,
     compareIds: [],
     detailCache: new Map(),
     featureCache: new Map(),
@@ -463,10 +467,20 @@ export function mountFactorLab(root) {
     return !!item.passed && item.validPassed !== false;
   }
 
+  function duplicateMap() {
+    const correlation = state.run?.analyses?.correlation;
+    const map = correlation && typeof correlation === 'object' ? correlation.summary?.duplicateOf : null;
+    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  }
+
   function sortedResults() {
     const run = state.run;
     let list = (run?.results || []).slice();
     if (state.filter === 'pass') list = list.filter(item => candidatePassed(item));
+    if (state.filter === 'unique') {
+      const duplicates = duplicateMap();
+      list = list.filter(item => !duplicates[item.id]);
+    }
     const num = (item, getter) => {
       const value = Number(getter(item));
       return Number.isFinite(value) ? value : 0;
@@ -580,8 +594,10 @@ export function mountFactorLab(root) {
     }
     const passed = run.results.filter(candidatePassed).length;
     const list = sortedResults();
+    const duplicates = duplicateMap();
+    const redundantCount = Object.keys(duplicates).length;
     const rangeText = run.rangeInfo ? ` · 实际 ${Number(run.rangeInfo.bars || 0).toLocaleString()} 根` : '';
-    summary.textContent = `找到 ${run.results.length} 个候选，${passed} 个训练+验证通过${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${run.config?.periodMin ? ` · ${run.config.symbol} ${run.config.periodMin === 1440 ? '1D' : `${run.config.periodMin}m`}` : ''}${rangeText}`;
+    summary.textContent = `找到 ${run.results.length} 个候选，${passed} 个训练+验证通过${redundantCount ? ` · 相关性标记冗余 ${redundantCount}` : ''}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${run.config?.periodMin ? ` · ${run.config.symbol} ${run.config.periodMin === 1440 ? '1D' : `${run.config.periodMin}m`}` : ''}${rangeText}`;
     if (!list.length) {
       box.innerHTML = '<p class="factor-empty">当前筛选条件下没有公式。</p>';
       return;
@@ -594,7 +610,8 @@ export function mountFactorLab(root) {
       const compared = state.compareIds.includes(item.id);
       const reasons = [...(item.reasons || []), ...(item.validReasons || [])].join('；');
       const ok = candidatePassed(item);
-      const status = !item.passed ? '训练未通过' : (!item.validPassed ? '验证未通过' : (test ? '已冻结' : '待冻结'));
+      const duplicateOf = duplicates[item.id] || null;
+      const status = duplicateOf ? `冗余→${duplicateOf}` : (!item.passed ? '训练未通过' : (!item.validPassed ? '验证未通过' : (test ? '已冻结' : '待冻结')));
       return `<tr data-factor-id="${escapeHtml(item.id)}" class="${selected ? 'on' : ''}" title="${escapeHtml(reasons)}">
         <td class="num muted">#${index + 1}</td>
         <td class="compare-cell"><input type="checkbox" data-compare="${escapeHtml(item.id)}"${compared ? ' checked' : ''} aria-label="加入对比"></td>
@@ -605,7 +622,7 @@ export function mountFactorLab(root) {
         <td class="num">${Number(train.trades || 0)}</td>
         <td class="num ${metricClass(valid.netPct)}">${signed(valid.netPct, 2, '%')}</td>
         <td class="num ${metricClass(test?.netPct)}">${test ? signed(test.netPct, 2, '%') : '未冻结'}</td>
-        <td><span class="status-chip${ok ? ' pass' : ''}">${status}</span></td>
+        <td><span class="status-chip${ok ? ' pass' : ''}">${escapeHtml(status)}</span></td>
       </tr>`;
     }).join('');
     box.innerHTML = `<div class="factor-table-wrap"><table class="factor-table"><thead><tr>
@@ -892,6 +909,211 @@ export function mountFactorLab(root) {
     return '无止损';
   }
 
+  function fmtNum(value, digits = 4) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toFixed(digits) : '—';
+  }
+
+  function analysisWarningsHtml(warnings) {
+    if (!Array.isArray(warnings) || !warnings.length) return '';
+    return `<p class="factor-status">${warnings.slice(0, 8).map(item => escapeHtml(String(item))).join('；')}</p>`;
+  }
+
+  function freshnessFor(entry, candidate, frozen, snap) {
+    if (!entry) return null;
+    return evaluateAnalysisFreshness(entry, {
+      tokens: candidate?.tokens,
+      params: candidate?.params || defaultParamsFromConfig(state.run?.config || {}),
+      config: state.run?.config || null,
+      dataSnapshot: snap,
+      frozen,
+    });
+  }
+
+  function freshnessHtml(freshness) {
+    if (!freshness) return '';
+    if (freshness.fresh) return '';
+    return `<p class="factor-status error">${escapeHtml(describeAnalysisFreshness(freshness))}</p>`;
+  }
+
+  function icAnalysisHtml(entry, freshness) {
+    if (!entry) return '';
+    const sum = entry.summary || {};
+    const ranges = sum.ranges || {};
+    const rows = [];
+    for (const range of ['train', 'valid', 'test']) {
+      const horizons = ranges[range];
+      if (!horizons) continue;
+      for (const key of Object.keys(horizons).sort((a, b) => Number(a) - Number(b))) {
+        const item = horizons[key] || {};
+        const label = range === 'train' ? '训练' : (range === 'valid' ? '验证' : '独立测试');
+        rows.push(`<tr>
+          <td>${label}</td>
+          <td class="num">${Number(item.horizon || key)}</td>
+          <td class="num">${Number(item.samples || 0)}</td>
+          <td class="num ${metricClass(item.pearson?.value)}">${fmtNum(item.pearson?.value, 4)}</td>
+          <td class="num ${metricClass(item.rankIc?.value)}">${fmtNum(item.rankIc?.value, 4)}</td>
+          <td class="num">${fmtNum(item.icir, 2)}</td>
+          <td class="num">${item.positiveRatio == null ? '—' : `${(Number(item.positiveRatio) * 100).toFixed(1)}%`}</td>
+          <td class="num">${fmtNum(item.pearson?.tStat, 2)}</td>
+          <td class="num">${fmtNum(item.pearson?.qValue, 4)}</td>
+          <td>${escapeHtml(item.reason || ((item.pearson?.value == null && item.rankIc?.value == null) ? '样本不足' : 'ok'))}</td>
+        </tr>`);
+      }
+    }
+    const mt = sum.multipleTesting || {};
+    return `<div class="factor-detail-block" style="margin-top:12px">
+      <h3>FL-13 IC / Rank IC 预测能力分析</h3>
+      ${freshnessHtml(freshness)}
+      <div class="factor-metrics" style="margin-bottom:8px">
+        ${metricCell('分析状态', entry.status || '—')}
+        ${metricCell('实际使用区间', (entry.usedRanges || []).join(' / ') || '—')}
+        ${metricCell('多重检验', `${mt.method || 'BH-FDR'} α=${Number(mt.alpha ?? 0.05)}`)}
+        ${metricCell('有效检验数', String(Number(mt.tests || 0)))}
+        ${metricCell('版本', String(entry.version || '—'))}
+        ${metricCell('样本截止下标', String(Number(sum.visibleEndIndex ?? entry.visibleEndIndex ?? 0)))}
+      </div>
+      <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
+        <th>区间</th><th style="text-align:right">Horizon</th><th style="text-align:right">样本</th><th style="text-align:right">Pearson IC</th><th style="text-align:right">Rank IC</th><th style="text-align:right">ICIR</th><th style="text-align:right">正比例</th><th style="text-align:right">t (NW)</th><th style="text-align:right">q(FDR)</th><th>状态</th>
+      </tr></thead><tbody>${rows.join('') || '<tr><td colspan="10" class="muted">暂无 IC 结果</td></tr>'}</tbody></table></div>
+      <p class="factor-status">时间序列 IC：因子值对 log(close[t+h]/close[t]) 的预测相关性；未冻结仅覆盖训练/验证可见段，且 t+h 不超过区间边界；不进入搜索适应度。</p>
+      ${analysisWarningsHtml(entry.warnings)}
+    </div>`;
+  }
+
+  function crossSymbolAnalysisHtml(entry, freshness) {
+    if (!entry) return '';
+    const sum = entry.summary || {};
+    const stability = sum.stability || {};
+    const symbols = Array.isArray(sum.symbols) ? sum.symbols : [];
+    const rows = symbols.map(item => {
+      const m = item.metrics || {};
+      const actual = item.actualRange || {};
+      const status = item.status === 'ok'
+        ? (item.passed ? '通过' : '未通过门槛')
+        : (item.status === 'skipped' ? '跳过' : (item.status === 'insufficient_data' ? '数据不足' : '失败'));
+      return `<tr>
+        <td>${escapeHtml(item.symbol || '—')}${item.isPrimary ? '（主）' : ''}</td>
+        <td>${escapeHtml(status)}</td>
+        <td class="num ${metricClass(m.netPct)}">${m.netPct == null ? '—' : signed(m.netPct, 2, '%')}</td>
+        <td class="num">${Number(m.trades ?? 0)}</td>
+        <td class="num">${m.maxDDPct == null ? '—' : `${(Number(m.maxDDPct) * 100).toFixed(1)}%`}</td>
+        <td class="num">${fmtNum(m.profitFactor, 2)}</td>
+        <td class="num">${fmtNum(m.avgTrade, 2)}</td>
+        <td>${escapeHtml(actual.startTs ? `${fmtTs(actual.startTs).slice(0, 16)} – ${fmtTs(actual.endTs).slice(0, 16)} · ${Number(actual.bars || 0)} 根` : '—')}</td>
+        <td>${escapeHtml(String(item.reason || (item.warnings || []).join('；') || ''))}</td>
+      </tr>`;
+    }).join('');
+    const blocked = entry.status === 'blocked';
+    const score = stability.stabilityScore;
+    return `<div class="factor-detail-block" style="margin-top:12px">
+      <h3>FL-10 跨品种验证（ES / NQ / GC）</h3>
+      ${freshnessHtml(freshness)}
+      ${blocked ? '<p class="factor-status error">请先冻结候选，再进行跨品种独立测试区间验证；未冻结时不会读取其他品种行情。</p>' : ''}
+      <div class="factor-metrics" style="margin-bottom:8px">
+        ${metricCell('稳定性分', score == null ? '—' : `${score}（${stability.stabilityLabel || '—'}）`)}
+        ${metricCell('盈利品种', `${Number(stability.positiveSymbols ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
+        ${metricCell('通过品种', `${Number(stability.passed ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
+        ${metricCell('平均净收益%', stability.meanNetPct == null ? '—' : signed(stability.meanNetPct, 2, '%'), true)}
+        ${metricCell('最差品种', stability.worstNetPct == null ? '—' : signed(stability.worstNetPct, 2, '%'), true)}
+        ${metricCell('缺失品种', (sum.missing || []).join(' / ') || '无')}
+      </div>
+      <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
+        <th>品种</th><th>状态</th><th style="text-align:right">净收益%</th><th style="text-align:right">交易</th><th style="text-align:right">回撤</th><th style="text-align:right">盈亏比</th><th style="text-align:right">均笔</th><th>实际测试区间</th><th>原因/警告</th>
+      </tr></thead><tbody>${rows || '<tr><td colspan="9" class="muted">没有可比较的目标品种</td></tr>'}</tbody></table></div>
+      <p class="factor-status">按 UTC 映射独立测试区间，各品种使用自己的合约点值、手续费和 tickSize；测试前只作预热；连续合约跳空与节假日缺口保留原始行情，不做补值。跨品种结果不改变原品种搜索/冻结成绩。</p>
+      ${analysisWarningsHtml(entry.warnings)}
+    </div>`;
+  }
+
+  function correlationAnalysisHtml(entry, freshness) {
+    if (!entry) return '';
+    const sum = entry.summary || {};
+    const groups = Array.isArray(sum.groups) ? sum.groups : [];
+    const rows = groups.map(group => `<tr>
+      <td>${escapeHtml(group.id || '—')}</td>
+      <td class="num">${Number(group.size || group.members?.length || 0)}</td>
+      <td class="expr">${escapeHtml(group.representativeId || '—')}</td>
+      <td class="expr">${escapeHtml((group.members || []).join(', '))}</td>
+    </tr>`).join('');
+    const duplicates = Object.keys(sum.duplicateOf || {});
+    return `<div class="factor-detail-block" style="margin-top:12px">
+      <h3>FL-12 因子相关性分析与去重（实验候选池）</h3>
+      ${freshnessHtml(freshness)}
+      <div class="factor-metrics" style="margin-bottom:8px">
+        ${metricCell('候选池', `${Number(sum.candidateIds?.length ?? 0)} / ${Number(sum.candidatePoolRequested ?? sum.candidateIds?.length ?? 0)}`)}
+        ${metricCell('有效独立代表', String(Number(sum.uniqueCandidates ?? 0)))}
+        ${metricCell('标记冗余', String(Number(sum.redundantCandidates ?? duplicates.length)))}
+        ${metricCell('聚类算法', String(sum.algorithm || 'complete-link'))}
+        ${metricCell('阈值 因子/信号/收益', `${Number(sum.thresholds?.factor ?? 0)} / ${Number(sum.thresholds?.signal ?? 0)} / ${Number(sum.thresholds?.returns ?? 0)}`)}
+        ${metricCell('抽样样本', `${Number(sum.samples ?? 0)}${sum.sampled ? `（步长 ${Number(sum.sampleStep || 1)}）` : ''}`)}
+      </div>
+      <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
+        <th>冗余组</th><th style="text-align:right">成员数</th><th>代表候选</th><th>组内候选</th>
+      </tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">尚无冗余分组</td></tr>'}</tbody></table></div>
+      <p class="factor-status">默认只对训练/验证阶段候选池计算，不按测试成绩选池；complete-link 阈值聚类避免链式合并；冗余候选只标记 duplicateOf，不删除原始结果、不修改评分。可在筛选器选择「隐藏冗余候选」。</p>
+      ${analysisWarningsHtml(entry.warnings)}
+    </div>`;
+  }
+
+  function robustnessAnalysisHtml(entry, freshness) {
+    if (!entry) return '';
+    const sum = entry.summary || {};
+    const base = sum.base || {};
+    const baseMetrics = base.metrics || {};
+    const boot = sum.bootstrap || {};
+    const bootSum = boot.summary || {};
+    const netDist = bootSum.net || {};
+    const cost = sum.costSensitivity || {};
+    const costRows = Array.isArray(cost.rows) ? cost.rows.map(row => `<tr>
+      <td class="num">${Number(row.feeMultiplier)}×</td>
+      <td class="num">${Number(row.slippageMultiplier)}×</td>
+      <td class="num">$${fmtNum(row.fee, 2)}</td>
+      <td class="num">${fmtNum(row.slippage, 2)}</td>
+      <td class="num ${metricClass(row.net)}">${row.net == null ? '—' : `$${signed(row.net)}`}</td>
+      <td class="num">${Number(row.trades ?? 0)}</td>
+      <td class="num">${fmtNum(row.profitFactor, 2)}</td>
+      <td class="num">${row.maxDDPct == null ? '—' : `${(Number(row.maxDDPct) * 100).toFixed(1)}%`}</td>
+    </tr>`).join('') : '';
+    const pert = sum.parameterPerturbation || {};
+    const pertSum = pert.summary || {};
+    const pertRows = Array.isArray(pert.rows) ? pert.rows.map(row => `<tr>
+      <td>${escapeHtml((row.changed || ['基准']).join(', '))}</td>
+      <td class="num">${Number(row.lookback)}</td>
+      <td class="num">${Number(row.threshold)}</td>
+      <td class="num">${Number(row.minTrades)}</td>
+      <td class="num ${metricClass(row.net)}">${row.net == null ? '—' : `$${signed(row.net)}`}</td>
+      <td class="num">${Number(row.trades ?? 0)}</td>
+      <td class="num">${fmtNum(row.profitFactor, 2)}</td>
+      <td class="num">${row.maxDDPct == null ? '—' : `${(Number(row.maxDDPct) * 100).toFixed(1)}%`}</td>
+    </tr>`).join('') : '';
+    return `<div class="factor-detail-block" style="margin-top:12px">
+      <h3>FL-14 蒙特卡洛与稳健性测试</h3>
+      ${freshnessHtml(freshness)}
+      <div class="factor-metrics" style="margin-bottom:8px">
+        ${metricCell('基准净收益', baseMetrics.net == null ? '—' : `$${signed(baseMetrics.net)}`, true)}
+        ${metricCell('已平仓交易', String(Number(base.trades ?? baseMetrics.trades ?? 0)))}
+        ${metricCell('Bootstrap 模式', `${String(boot.mode || '—')} · ${Number(boot.completed ?? 0)}/${Number(boot.iterations ?? 0)}`)}
+        ${metricCell('净收益均值/中位', netDist.mean == null ? '—' : `$${Number(netDist.mean).toFixed(2)} / $${Number(netDist.median).toFixed(2)}`, true)}
+        ${metricCell('净收益 5%/95%', netDist.p05 == null ? '—' : `$${Number(netDist.p05).toFixed(2)} ~ $${Number(netDist.p95).toFixed(2)}`)}
+        ${metricCell('净收益 ≤ 0 概率', boot.summary?.probabilityNetNonPositive == null ? '—' : `${(Number(boot.summary.probabilityNetNonPositive) * 100).toFixed(1)}%`)}
+        ${metricCell('最大回撤 中位/95%', bootSum.maxDrawdown?.median == null ? '—' : `$${Number(bootSum.maxDrawdown.median).toFixed(2)} / $${Number(bootSum.maxDrawdown.p95).toFixed(2)}`)}
+        ${metricCell('参数平台', pertSum.plateau == null ? '—' : (pertSum.plateau ? '通过（≥60% 正收益）' : '未通过/样本不足'))}
+      </div>
+      ${boot.status === 'insufficient_data' ? `<p class="factor-status error">${escapeHtml((boot.warnings || []).join('；') || '交易样本不足，未生成蒙特卡洛结论')}</p>` : ''}
+      <h3 style="margin-top:10px">成本敏感度（手续费 × 滑点）</h3>
+      <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
+        <th>手续费倍数</th><th>滑点倍数</th><th style="text-align:right">手续费</th><th style="text-align:right">滑点</th><th style="text-align:right">净收益</th><th style="text-align:right">交易</th><th style="text-align:right">盈亏比</th><th style="text-align:right">回撤</th>
+      </tr></thead><tbody>${costRows || '<tr><td colspan="8" class="muted">暂无成本网格结果</td></tr>'}</tbody></table></div>
+      <h3 style="margin-top:10px">参数扰动（一次扰动一个冻结参数）</h3>
+      <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
+        <th>扰动项</th><th style="text-align:right">Lookback</th><th style="text-align:right">Threshold</th><th style="text-align:right">MinTrades</th><th style="text-align:right">净收益</th><th style="text-align:right">交易</th><th style="text-align:right">盈亏比</th><th style="text-align:right">回撤</th>
+      </tr></thead><tbody>${pertRows || '<tr><td colspan="8" class="muted">暂无参数扰动结果</td></tr>'}</tbody></table></div>
+      <p class="factor-status">Bootstrap 默认 stationary/block 以保留连续亏损与波动聚集；成本为固定线性近似；参数扰动不修改冻结参数；交易数不足时明确拒绝输出误导性统计。研究结论不构成真实期望为正的证明。</p>
+      ${analysisWarningsHtml(entry.warnings)}
+    </div>`;
+  }
+
   function renderDetailBody(candidate, analysis) {
     const run = state.run;
     const full = analysis?.metrics?.full || candidate.metrics?.full || {};
@@ -903,6 +1125,19 @@ export function mountFactorLab(root) {
     const frozen = !!frozenEntry(candidate.id) || !!test;
     const pfResult = run?.pfRechecks?.[candidate.id] || candidate.pfRecheck || frozenEntry(candidate.id)?.snapshot?.pfRecheck || null;
     const recheckResult = run?.rechecks?.[candidate.id] || candidate.rechecks || null;
+    const snap = run?.rangeInfo || run?.historyRecord?.dataSnapshot || null;
+    const savedAnalyses = run?.analyses || {};
+    const icEntry = savedAnalyses.ic?.[candidate.id] || null;
+    const crossEntry = savedAnalyses.crossSymbol?.[candidate.id] || null;
+    const correlationEntry = savedAnalyses.correlation && savedAnalyses.correlation.type === 'correlation'
+      ? savedAnalyses.correlation : null;
+    const robustnessEntry = savedAnalyses.robustness?.[candidate.id] || null;
+    const icFresh = freshnessFor(icEntry, candidate, frozen, snap);
+    const crossFresh = freshnessFor(crossEntry, candidate, frozen, snap);
+    const robustnessFresh = freshnessFor(robustnessEntry, candidate, frozen, snap);
+    const correlationFresh = correlationEntry
+      ? evaluateAnalysisFreshness(correlationEntry, { dataSnapshot: snap, config: run?.config || null })
+      : null;
     const body = $('factorDetailBody');
     $('factorDetail').hidden = false;
     const validOk = candidate.validPassed !== false;
@@ -937,7 +1172,6 @@ export function mountFactorLab(root) {
       const ts = value => (value != null && Number.isFinite(Number(value)) ? fmtTs(Number(value)).slice(0, 16) : '—');
       splitText = ` · 训练 ${escapeHtml(ts(splitTimes.trainStartTs))} – ${escapeHtml(ts(splitTimes.trainEndTs))} · 验证 ${escapeHtml(ts(splitTimes.validStartTs))} – ${escapeHtml(ts(splitTimes.validEndTs))}${test ? ` · 测试 ${escapeHtml(ts(splitTimes.testStartTs))} – ${escapeHtml(ts(splitTimes.testEndTs))}` : ''}`;
     }
-    const snap = run?.rangeInfo || run?.historyRecord?.dataSnapshot || null;
     const rangeText = snap
       ? `实际区间 ${escapeHtml(fmtTs(snap.actualStartTs || 0))} – ${escapeHtml(fmtTs(snap.actualEndTs || 0))} · ${Number(snap.bars || 0).toLocaleString()} 根${snap.longRange ? '（1m 长区间）' : ''} · 指纹 ${escapeHtml(String(snap.fingerprint || '—'))} · 引擎 ${escapeHtml(run?.versions?.engine || '—')}`
       : `区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))}`;
@@ -975,11 +1209,17 @@ export function mountFactorLab(root) {
           ${run?.config?.pf ? '<button type="button" class="factor-btn primary small" id="factorPfRecheck">精确 PF 复核</button>' : ''}
           <button type="button" class="factor-btn small" id="factorRecheck1m">1m 精细复核</button>
           <button type="button" class="factor-btn small" id="factorRecheckTick">Tick 精确复核</button>
+          <button type="button" class="factor-btn small" id="factorIcBtn">IC / Rank IC</button>
+          <button type="button" class="factor-btn small" id="factorCrossBtn">跨品种验证</button>
+          <button type="button" class="factor-btn small" id="factorCorrelationBtn">相关性去重</button>
+          <button type="button" class="factor-btn small" id="factorRobustnessBtn">稳健性测试</button>
+          <button type="button" class="factor-btn small" id="factorAnalysisCancel" hidden>取消分析</button>
           <button type="button" class="factor-btn small" id="factorToPine">转成 Pine 策略</button>
           <button type="button" class="factor-btn small" id="factorCopyExpr">复制公式</button>
           <button type="button" class="factor-btn small" id="factorSaveLib">保存到 Pine 指标库</button>
         </div>
         <p class="factor-status" id="factorDetailStatus"></p>
+        <p class="factor-status" id="factorAnalysisStatus" role="status"></p>
         ${savedHtml}
         ${mismatchHtml}
         ${versionHtml}
@@ -1012,6 +1252,10 @@ export function mountFactorLab(root) {
     </div>
     ${pfResultHtml(pfResult)}
     ${recheckHtml(recheckResult)}
+    ${icAnalysisHtml(icEntry, icFresh)}
+    ${crossSymbolAnalysisHtml(crossEntry, crossFresh)}
+    ${correlationAnalysisHtml(correlationEntry, correlationFresh)}
+    ${robustnessAnalysisHtml(robustnessEntry, robustnessFresh)}
     <div class="factor-detail-block" style="margin-top:12px">
       <h3>权益曲线</h3>
       <canvas id="factorCurve" class="factor-curve" aria-label="因子权益曲线"></canvas>
@@ -1027,6 +1271,15 @@ export function mountFactorLab(root) {
     $('factorPfRecheck')?.addEventListener('click', () => { void exactPfRecheck(candidate); });
     $('factorRecheck1m')?.addEventListener('click', () => { void exactRecheck(candidate, '1m'); });
     $('factorRecheckTick')?.addEventListener('click', () => { void exactRecheck(candidate, 'tick'); });
+    $('factorIcBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'ic'); });
+    $('factorCrossBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'crossSymbol'); });
+    $('factorCorrelationBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'correlation'); });
+    $('factorRobustnessBtn')?.addEventListener('click', () => { void runAnalysis(candidate, 'robustness'); });
+    $('factorAnalysisCancel')?.addEventListener('click', cancelAnalysis);
+    if (state.analysis) {
+      const cancelBtn = $('factorAnalysisCancel');
+      if (cancelBtn) cancelBtn.hidden = false;
+    }
     if (analysis?.curve?.length) {
       requestAnimationFrame(() => {
         try { drawCurve($('factorCurve'), analysis.curve); } catch {}
@@ -1509,6 +1762,216 @@ export function mountFactorLab(root) {
     }
   }
 
+  function setAnalysisStatus(text = '', kind = '') {
+    const el = $('factorAnalysisStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.className = `factor-status${kind ? ` ${kind}` : ''}`;
+  }
+
+  function splitTimesForCandidate(run, candidate, analysis) {
+    const preserved = analysis?.splitTimes || frozenEntry(candidate.id)?.snapshot?.splitTimes || null;
+    if (preserved && Number.isFinite(Number(preserved.testStartTs)) && Number.isFinite(Number(preserved.testEndTs))) {
+      return preserved;
+    }
+    const split = analysis?.metrics?.split || frozenEntry(candidate.id)?.snapshot?.metrics?.split || null;
+    if (!split) return null;
+    if (Array.isArray(run?.bars) && run.bars.length) {
+      const at = index => run.bars[index]?.timestamp ?? null;
+      return {
+        trainStartTs: at(split.trainStart), trainEndTs: at(split.trainEnd),
+        validStartTs: at(split.validStart), validEndTs: at(split.validEnd),
+        testStartTs: at(split.testStart), testEndTs: at(split.testEnd),
+      };
+    }
+    if (run?.bars?.columns?.timestamp) {
+      const at = index => run.bars.columns.timestamp[index] ?? null;
+      return {
+        trainStartTs: at(split.trainStart), trainEndTs: at(split.trainEnd),
+        validStartTs: at(split.validStart), validEndTs: at(split.validEnd),
+        testStartTs: at(split.testStart), testEndTs: at(split.testEnd),
+      };
+    }
+    return null;
+  }
+
+  function correlationVisibleEndFor(run, check) {
+    const config = run.config || {};
+    const params = state.selectedId
+      ? (run.results?.find(item => item.id === state.selectedId)?.params || defaultParamsFromConfig(config))
+      : defaultParamsFromConfig(config);
+    const barCount = Array.isArray(run.bars)
+      ? run.bars.length
+      : (run.bars?.length ?? Number(run.rangeInfo?.bars ?? run.historyRecord?.dataSnapshot?.bars ?? 0));
+    if (!(barCount > 0)) throw new Error('缺少行情根数，无法确定相关性分析可见边界');
+    const splits = computeAnalysisSplits({
+      length: barCount,
+      options: {
+        splitStartIndex: splitStartForConfig(config),
+        warmup: check.warmup ?? experimentWarmupForConfig(config),
+        lookback: params.lookback ?? config.lookback ?? 60,
+        threshold: params.threshold ?? config.threshold ?? 0.5,
+        trainRatio: config.trainRatio,
+        validRatio: config.validRatio,
+      },
+    });
+    const visible = resolveVisibleRange({ splits, frozen: false, barCount });
+    if (!visible) throw new Error('无法确定相关性分析的训练/验证可见边界');
+    return visible.visibleEndIndex;
+  }
+
+  async function runAnalysis(candidate, type) {
+    const run = state.run;
+    if (!run || !candidate) return;
+    if (state.analysis) {
+      setAnalysisStatus('已有分析任务正在运行，请等待完成或先取消。', 'error');
+      return;
+    }
+    const labels = { ic: 'IC / Rank IC', crossSymbol: '跨品种验证', correlation: '相关性分析', robustness: '稳健性分析' };
+    const label = labels[type] || '分析';
+    const runToken = run.id;
+    const isActive = () => state.run === run && state.run.id === runToken;
+    try {
+      const check = validateTokens(candidate.tokens, { features: run.config?.features?.length ? run.config.features : undefined });
+      if (!check.ok) throw new Error(check.error);
+      const frozen = !!frozenEntry(candidate.id) || !!frozenTestFor(candidate) || candidate.metrics?.test != null;
+      if (type === 'crossSymbol' && !frozen) {
+        throw new Error('请先「冻结并测试」候选，再执行跨品种独立测试区间验证。');
+      }
+      setAnalysisStatus(`正在准备 ${label}…`);
+      if (run.longRange) {
+        await ensureLongRangeReady(run);
+      } else {
+        await ensureRunBars(run);
+      }
+      if (!isActive()) return;
+      assertExperimentVersionReady(run);
+      const config = run.config || {};
+      const params = candidate.params || defaultParamsFromConfig(config);
+      const snap = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
+      const baseOptions = scoreOptions(config, check.warmup, candidate.params);
+      let payload = null;
+      if (type === 'ic') {
+        payload = {
+          analysisType: 'ic', candidate, tokens: candidate.tokens, params: candidate.params || null,
+          config, dataSnapshot: snap, frozen,
+          options: {
+            ...baseOptions,
+            frozen, evaluateTest: frozen,
+            horizons: [1, 3, 5, 10, 20], fdrAlpha: 0.05,
+          },
+          ...(run.longRange ? {} : { bars: run.bars }),
+        };
+      } else if (type === 'crossSymbol') {
+        const frozenAnalysis = state.frozen.get(candidate.id)?.analysis ||
+          state.detailCache.get(candidate.id) ||
+          (await detailFor(candidate));
+        const times = splitTimesForCandidate(run, candidate, frozenAnalysis);
+        const testStartTs = Number(times?.testStartTs);
+        const testEndTs = Number(times?.testEndTs);
+        if (!(Number.isFinite(testStartTs) && Number.isFinite(testEndTs) && testEndTs >= testStartTs)) {
+          throw new Error('缺少冻结后的独立测试时间范围，无法对齐跨品种测试区间。');
+        }
+        const profilesSnapshot = state.profiles.map(profile => marketDataSnapshot(profile));
+        payload = {
+          analysisType: 'crossSymbol', candidate, params: candidate.params || null,
+          frozen: true, config, dataSnapshot: snap,
+          profileId: config.profileId, primarySymbol: config.symbol,
+          profilesSnapshot,
+          testRange: { startTs: testStartTs, endTs: testEndTs },
+          minTrades: config.minTrades, minNet: 0,
+        };
+      } else if (type === 'correlation') {
+        if (!Array.isArray(run.results) || run.results.length < 2) {
+          throw new Error('候选不足 2 个，无法计算候选池相关性。');
+        }
+        const visibleEndIndex = correlationVisibleEndFor(run, check);
+        payload = {
+          analysisType: 'correlation',
+          candidates: run.results,
+          config, dataSnapshot: snap, visibleEndIndex,
+          options: {
+            maxCandidates: 30, maxSamples: 20_000,
+            usedRanges: ['train', 'valid'],
+            thresholds: { factor: 0.9, signal: 0.85, returns: 0.9 },
+          },
+          ...(run.longRange ? {} : { bars: run.bars }),
+        };
+      } else if (type === 'robustness') {
+        payload = {
+          analysisType: 'robustness', candidate, params: candidate.params || null,
+          config, dataSnapshot: snap, frozen,
+          options: {
+            baseOptions,
+            warmup: check.warmup,
+            splitStartIndex: splitStartForConfig(config),
+            seed: config.seed ?? 42,
+            bootstrap: { iterations: 1000, seed: config.seed ?? 42, mode: 'stationary' },
+            costGrid: { feeMultipliers: [0.5, 1, 1.5, 2], slippageMultipliers: [0.5, 1, 1.5, 2] },
+            perturbation: { percentages: [-0.2, -0.1, 0.1, 0.2], maxCombos: 30 },
+          },
+          ...(run.longRange ? {} : { bars: run.bars }),
+        };
+      } else {
+        throw new Error(`未知分析类型：${type}`);
+      }
+      state.analysis = { id: null, type, candidateId: candidate.id, label, runId: run.id };
+      const cancelBtn = $('factorAnalysisCancel');
+      if (cancelBtn) cancelBtn.hidden = false;
+      const result = await requestAnalysisWorker(run, payload, {
+        onRequestId: requestId => { if (state.analysis) state.analysis.id = requestId; },
+        onProgress: msg => {
+          if (!isActive()) return;
+          const extra = msg.phase === 'fetch' && msg.got != null ? ` 已读 ${Number(msg.got).toLocaleString()} 根` : '';
+          setAnalysisStatus(`正在执行 ${label}…（${String(msg.phase || '处理中')}${extra}）`);
+        },
+      });
+      if (!isActive()) return;
+      const analyses = run.analyses || { ic: {}, crossSymbol: {}, correlation: null, robustness: {} };
+      analyses.ic = analyses.ic || {};
+      analyses.crossSymbol = analyses.crossSymbol || {};
+      analyses.robustness = analyses.robustness || {};
+      if (type === 'correlation') analyses.correlation = result;
+      else analyses[type][candidate.id] = result;
+      run.analyses = analyses;
+      const recordId = run.historyRecordId || run.historyRecord?.id;
+      if (recordId) {
+        try {
+          state.history = await updateFactorExperiment(recordId, old => ({ ...old, analyses }));
+          if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
+          renderHistory();
+        } catch (error) {
+          setAnalysisStatus(`分析完成，但保存实验失败：${error?.message || error}`, 'error');
+          return;
+        }
+      }
+      if (!isActive()) return;
+      renderResults();
+      const currentAnalysis = state.frozen.get(candidate.id)?.analysis ||
+        state.detailCache.get(candidate.id) || await detailFor(candidate);
+      if (!isActive()) return;
+      if (state.selectedId === candidate.id) renderDetailBody(candidate, currentAnalysis);
+      const warningText = Array.isArray(result?.warnings) && result.warnings.length ? ` · ${result.warnings[0]}` : '';
+      setAnalysisStatus(`${label}完成（${result?.status || 'ok'}）${warningText}`, result?.status === 'error' || result?.status === 'blocked' ? 'error' : 'ok');
+    } catch (error) {
+      if (!isActive()) return;
+      const cancelled = error?.name === 'Cancelled' || /取消/.test(String(error?.message || error));
+      setAnalysisStatus(cancelled ? `${label}已取消。` : `${label}失败：${error?.message || error}`, cancelled ? '' : 'error');
+    } finally {
+      if (state.analysis?.runId === runToken) state.analysis = null;
+      const cancelBtn = $('factorAnalysisCancel');
+      if (cancelBtn) cancelBtn.hidden = true;
+    }
+  }
+
+  function cancelAnalysis() {
+    if (!state.analysis || !state.worker || !state.analysis.id) return;
+    try {
+      state.worker.postMessage({ type: 'cancel', id: state.analysis.id });
+      setAnalysisStatus(`正在取消 ${state.analysis.label}…`);
+    } catch {}
+  }
+
   async function copyExpression(candidate) {
     const text = candidate.expr || candidate.expression || '';
     try {
@@ -1613,9 +2076,16 @@ export function mountFactorLab(root) {
       const resultText = isWf
         ? `样本外 ${signed(record.walkForward?.summary?.netPct, 2, '%')} · 窗口 ${Number(record.walkForward?.summary?.completedWindows || 0)}/${Number(record.walkForward?.summary?.windows || 0)}`
         : `候选 ${Number(record.results?.length || 0)} · 最佳 ${best ? `${signed(best.score)}（${signed(best.metrics?.valid?.netPct, 2, '%')} 验证）` : '—'}`;
+      const analysisCount = record.analyses
+        ? Object.values(record.analyses).reduce((sum, value) => {
+          if (!value || typeof value !== 'object') return sum;
+          if (value.type) return sum + 1;
+          return sum + Object.keys(value).length;
+        }, 0)
+        : 0;
       return `<div class="factor-history-row" data-history-id="${escapeHtml(record.id)}">
         <div><strong>${escapeHtml(`${config.symbol || ''} · ${config.periodMin === 1440 ? '1D' : `${config.periodMin || '?'}m`} · ${modeText}`)}</strong>
-          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${escapeHtml(versionText)}${record.frozen && Object.keys(record.frozen).length ? ` · 已冻结 ${Object.keys(record.frozen).length}` : ''}</small></div>
+          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${escapeHtml(versionText)}${record.frozen && Object.keys(record.frozen).length ? ` · 已冻结 ${Object.keys(record.frozen).length}` : ''}${analysisCount ? ` · 研究分析 ${analysisCount}` : ''}</small></div>
         <div class="factor-actions" style="margin-top:0">
           <button type="button" class="factor-btn small" data-history-view>查看结果</button>
           <button type="button" class="factor-btn small" data-history-restore>恢复配置</button>
@@ -1695,6 +2165,7 @@ export function mountFactorLab(root) {
   async function viewHistory(record) {
     if (!record) return;
     const config = record.config || {};
+    state.analysis = null;
     disposeWorker();
     state.frozen.clear();
     state.selectedId = null;
@@ -1717,6 +2188,7 @@ export function mountFactorLab(root) {
       versions: record.versions || currentVersions,
       historyRecord: record,
       historyRecordId: record.id,
+      analyses: record.analyses || { ic: {}, crossSymbol: {}, correlation: null, robustness: {} },
       pfRechecks: record.pfRechecks || {},
       rechecks: record.rechecks || {},
       dataMismatch: null,
@@ -1880,12 +2352,29 @@ export function mountFactorLab(root) {
     const worker = new Worker(new URL('./factorWorker.js', import.meta.url), { type: 'module' });
     worker.onmessage = event => {
       const msg = event.data || {};
-      if (msg.type === 'detailResult' || msg.type === 'detailError' || msg.type === 'rangeInfo') {
+      if (msg.type === 'analysisProgress') {
+        const pending = pendingLongRequests.get(msg.requestId);
+        if (pending) pending.onProgress?.(msg);
+        return;
+      }
+      if (msg.type === 'detailResult' || msg.type === 'detailError' || msg.type === 'rangeInfo' ||
+          msg.type === 'analysisResult' || msg.type === 'analysisError') {
         const pending = pendingLongRequests.get(msg.requestId);
         if (pending) {
           pendingLongRequests.delete(msg.requestId);
-          if (msg.type === 'detailError') pending.reject(new Error(msg.error || '长区间计算失败'));
-          else pending.resolve(msg);
+          if (msg.type === 'detailError' || msg.type === 'analysisError') {
+            pending.reject(new Error(msg.error || (msg.type === 'analysisError' ? '分析计算失败' : '长区间计算失败')));
+          } else pending.resolve(msg);
+        }
+        return;
+      }
+      if (msg.type === 'cancelled' && msg.requestId) {
+        const pending = pendingLongRequests.get(msg.requestId);
+        if (pending) {
+          pendingLongRequests.delete(msg.requestId);
+          const error = new Error('分析已取消');
+          error.name = 'Cancelled';
+          pending.reject(error);
         }
         return;
       }
@@ -1918,15 +2407,15 @@ export function mountFactorLab(root) {
     const profileSnapshot = marketDataSnapshot(profile);
     const allProfiles = state.profiles.map(marketDataSnapshot);
     const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
-    const range = run.longRange || { startTs: run.config.startTs, endTs: run.config.endTs };
-    return {
+    const base = {
       runId: run.id,
-      longRange: { startTs: range.startTs, endTs: range.endTs },
       config: run.config,
       profileId: profile.id,
       profileSnapshot,
       profilesSnapshot,
     };
+    if (run.longRange) base.longRange = { startTs: run.longRange.startTs, endTs: run.longRange.endTs };
+    return base;
   }
 
   function requestLongWorker(run, payload) {
@@ -1937,6 +2426,22 @@ export function mountFactorLab(root) {
       pendingLongRequests.set(requestId, { resolve, reject });
       try {
         worker.postMessage({ ...base, ...payload, requestId });
+      } catch (error) {
+        pendingLongRequests.delete(requestId);
+        reject(error);
+      }
+    });
+  }
+
+  function requestAnalysisWorker(run, payload, { onProgress = null, onRequestId = null } = {}) {
+    const worker = ensureLongWorker(run);
+    const base = longMessageBase(run);
+    const requestId = `analysis-${++longRequestSeq}`;
+    onRequestId?.(requestId);
+    return new Promise((resolve, reject) => {
+      pendingLongRequests.set(requestId, { resolve, reject, onProgress });
+      try {
+        worker.postMessage({ ...base, ...payload, type: 'analysis', id: requestId, requestId });
       } catch (error) {
         pendingLongRequests.delete(requestId);
         reject(error);
@@ -2005,6 +2510,7 @@ export function mountFactorLab(root) {
     }
     const profile = persistedProfile;
     const useLongRange = shouldUseLongRange(config, profile);
+    state.analysis = null;
     disposeWorker();
     const id = ++state.runId;
     state.selectedId = null;
@@ -2015,6 +2521,7 @@ export function mountFactorLab(root) {
     state.run = {
       id, config, profile, bars: null, results: [], stats: null,
       rangeInfo: null, versions: factorVersions(), pfRechecks: {}, rechecks: {}, walkForward: null,
+      analyses: { ic: {}, crossSymbol: {}, correlation: null, robustness: {} },
       historyRecordId: null, historyRecord: null, dataMismatch: null, versionMismatch: null,
       legacyRecord: false,
       longRange: useLongRange ? { startTs: config.startTs, endTs: config.endTs } : null,
@@ -2050,6 +2557,7 @@ export function mountFactorLab(root) {
           dataSnapshot: state.run.rangeInfo,
           results: state.run.results.slice(0, 20),
           frozen: {},
+          analyses: state.run.analyses || { ic: {}, crossSymbol: {}, correlation: null, robustness: {} },
           walkForward: state.run.walkForward ? {
             summary: state.run.walkForward.summary,
             windows: state.run.walkForward.windows,

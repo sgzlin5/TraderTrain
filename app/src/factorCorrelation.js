@@ -1,0 +1,509 @@
+// FL-12 因子相关性分析与有效去重：值/排名/信号/收益代理多维度相关性 + complete-link 聚类。
+// 默认只使用训练+验证可见区间，不按测试成绩选候选池；冗余只标记 duplicateOf，不删除原始候选或改分。
+import { createBarAccess } from './factorBars.js';
+import { buildSignals } from './factorScore.js';
+import { computeFeatureMatrix } from './factorFeatures.js';
+import { executeTokens } from './factorVm.js';
+import { validateTokens } from './factorVocab.js';
+import { pearsonCorrelation, spearmanCorrelation, rankValues } from './factorIc.js';
+import { buildAnalysisEnvelope, normalizeAnalysisParams } from './factorAnalysis.js';
+
+const EPS = 1e-12;
+export const DEFAULT_CORRELATION_THRESHOLDS = Object.freeze({ factor: 0.9, signal: 0.85, returns: 0.9 });
+export const DEFAULT_MAX_CORRELATION_CANDIDATES = 30;
+export const DEFAULT_MAX_SAMPLES = 20_000;
+
+function finite(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function round6(value) {
+  const n = finite(value);
+  return n == null ? null : +n.toFixed(6);
+}
+
+function buildSampleIndices(visibleEndIndex, maxSamples) {
+  const end = Math.max(0, Math.floor(Number(visibleEndIndex)));
+  const limit = Math.max(100, Math.floor(Number(maxSamples) || DEFAULT_MAX_SAMPLES));
+  const total = end + 1;
+  if (total <= limit) {
+    return { indices: Array.from({ length: total }, (_, i) => i), step: 1, sampled: false };
+  }
+  const step = Math.ceil(total / limit);
+  const indices = [];
+  for (let i = 0; i <= end; i += step) indices.push(i);
+  return { indices, step, sampled: true };
+}
+
+export function factorValueCorrelation(a, b, options = {}) {
+  const indices = Array.isArray(options.indices) ? options.indices : null;
+  if (indices) {
+    const xs = [];
+    const ys = [];
+    for (const index of indices) {
+      const x = Number(a?.[index]);
+      const y = Number(b?.[index]);
+      if (Number.isFinite(x) && Number.isFinite(y)) { xs.push(x); ys.push(y); }
+    }
+    const pearson = pearsonCorrelation(xs, ys);
+    const spearman = spearmanCorrelation(xs, ys);
+    return {
+      pearson: pearson.value == null ? null : round6(pearson.value),
+      spearman: spearman.value == null ? null : round6(spearman.value),
+      samples: Math.min(pearson.samples, spearman.samples),
+      reason: pearson.reason || spearman.reason || null,
+    };
+  }
+  const pearson = pearsonCorrelation(a, b, options);
+  const spearman = spearmanCorrelation(a, b, options);
+  return {
+    pearson: pearson.value == null ? null : round6(pearson.value),
+    spearman: spearman.value == null ? null : round6(spearman.value),
+    samples: Math.min(pearson.samples, spearman.samples),
+    reason: pearson.reason || spearman.reason || null,
+  };
+}
+
+/** 同方向比例与非零信号一致率；仅使用 visibleEndIndex 内的信号。 */
+export function signalAgreement(a, b, {
+  visibleEndIndex = null, lookback = 60, threshold = 0.5, indices = null,
+} = {}) {
+  const aList = a || [];
+  const bList = b || [];
+  const n = Math.min(aList.length, bList.length);
+  const end = Math.min(n - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
+    ? Math.floor(Number(visibleEndIndex)) : n - 1);
+  if (end < 0) return { sameDirectionRatio: null, nonzeroAgreement: null, samples: 0, bothNonzero: 0 };
+  const sa = buildSignals(aList, { lookback, threshold, length: end + 1 });
+  const sb = buildSignals(bList, { lookback, threshold, length: end + 1 });
+  const idx = Array.isArray(indices) ? indices : null;
+  let compared = 0;
+  let same = 0;
+  let bothNonzero = 0;
+  let bothSame = 0;
+  let opposite = 0;
+  const limit = idx ? idx.length : end + 1;
+  for (let k = 0; k < limit; k++) {
+    const i = idx ? idx[k] : k;
+    if (i < 0 || i > end) continue;
+    const x = sa[i] || 0;
+    const y = sb[i] || 0;
+    compared++;
+    if ((x > 0 && y > 0) || (x < 0 && y < 0) || (x === 0 && y === 0)) same++;
+    if (x !== 0 && y !== 0) {
+      bothNonzero++;
+      if ((x > 0 && y > 0) || (x < 0 && y < 0)) bothSame++;
+      else opposite++;
+    }
+  }
+  return {
+    sameDirectionRatio: compared ? +(same / compared).toFixed(6) : null,
+    nonzeroAgreement: bothNonzero ? +(bothSame / bothNonzero).toFixed(6) : null,
+    oppositeRatio: bothNonzero ? +(opposite / bothNonzero).toFixed(6) : null,
+    bothNonzero,
+    samples: compared,
+  };
+}
+
+/** 由信号加权 close-to-close 收益作为横截面无关的逐 bar 收益代理，记录方法供审计。 */
+export function strategySignalReturns(bars, values, {
+  visibleEndIndex = null, lookback = 60, threshold = 0.5,
+} = {}) {
+  const access = createBarAccess(bars);
+  const n = access.length;
+  if (!values || values.length !== n) return new Float64Array(0);
+  const end = Math.min(n - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
+    ? Math.floor(Number(visibleEndIndex)) : n - 1);
+  const signals = buildSignals(values, { lookback, threshold, length: end + 1 });
+  const out = new Float64Array(end + 1);
+  out.fill(NaN);
+  for (let i = 1; i <= end; i++) {
+    const prev = access.close(i - 1);
+    const cur = access.close(i);
+    if (Number.isFinite(prev) && Number.isFinite(cur) && prev > 0) {
+      out[i] = (signals[i - 1] || 0) * ((cur - prev) / prev);
+    }
+  }
+  return out;
+}
+
+export function equityReturnCorrelation(a, b, {
+  returns = false, visibleEndIndex = null, indices = null,
+} = {}) {
+  const len = Math.min(a?.length || 0, b?.length || 0);
+  const end = Math.min(len - 1, visibleEndIndex != null && Number.isFinite(Number(visibleEndIndex))
+    ? Math.floor(Number(visibleEndIndex)) : len - 1);
+  if (end < 0) return { pearson: null, spearman: null, samples: 0, method: returns ? 'returns' : 'equity_returns' };
+  const ra = new Float64Array(end + 1);
+  const rb = new Float64Array(end + 1);
+  ra.fill(NaN); rb.fill(NaN);
+  if (returns) {
+    for (let i = 0; i <= end; i++) {
+      const x = Number(a[i]);
+      const y = Number(b[i]);
+      if (Number.isFinite(x) && Number.isFinite(y)) { ra[i] = x; rb[i] = y; }
+    }
+  } else {
+    for (let i = 1; i <= end; i++) {
+      const pa = Number(a[i - 1]);
+      const pb = Number(b[i - 1]);
+      const ca = Number(a[i]);
+      const cb = Number(b[i]);
+      if (Number.isFinite(pa) && Number.isFinite(pb) && Number.isFinite(ca) && Number.isFinite(cb) && Math.abs(pa) > EPS && Math.abs(pb) > EPS) {
+        ra[i] = (ca - pa) / Math.abs(pa);
+        rb[i] = (cb - pb) / Math.abs(pb);
+      }
+    }
+  }
+  const useIndices = Array.isArray(indices) ? indices : Array.from({ length: end + 1 }, (_, i) => i);
+  const p = pearsonCorrelation(ra, rb, { indices: useIndices });
+  const s = spearmanCorrelation(ra, rb, { indices: useIndices });
+  return {
+    pearson: p.value == null ? null : round6(p.value),
+    spearman: s.value == null ? null : round6(s.value),
+    samples: p.samples,
+    method: returns ? 'returns' : (a === b ? 'same_series' : 'equity_returns'),
+  };
+}
+
+function pairKey(a, b) {
+  return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+}
+
+function isDuplicatePair(pair, threshold) {
+  if (!pair) return false;
+  const factor = finite(pair.valueCorrelation);
+  const signal = finite(pair.nonzeroAgreement);
+  const returns = finite(pair.returnCorrelation);
+  return (factor != null && factor >= threshold.factor) ||
+    (signal != null && signal >= threshold.signal) ||
+    (returns != null && returns >= threshold.returns);
+}
+
+/** 计算前端候选池的多维相关性矩阵。visibleEndIndex 为必填因果边界。 */
+export function correlationMatrix(candidates = [], valuesById = {}, options = {}) {
+  const visibleEndIndex = finite(options.visibleEndIndex);
+  if (visibleEndIndex == null) throw new Error('相关性分析缺少可见边界 visibleEndIndex');
+  const threshold = {
+    factor: finite(options.thresholds?.factor) ?? DEFAULT_CORRELATION_THRESHOLDS.factor,
+    signal: finite(options.thresholds?.signal) ?? DEFAULT_CORRELATION_THRESHOLDS.signal,
+    returns: finite(options.thresholds?.returns) ?? DEFAULT_CORRELATION_THRESHOLDS.returns,
+  };
+  const maxSamples = Math.max(100, Math.floor(finite(options.maxSamples) ?? DEFAULT_MAX_SAMPLES));
+  const { indices, step, sampled } = buildSampleIndices(visibleEndIndex, maxSamples);
+  const rows = Array.isArray(candidates) ? candidates : [];
+  const ids = [];
+  const seen = new Set();
+  for (const row of rows) {
+    const id = typeof row === 'string' ? row : row?.id;
+    if (typeof id !== 'string' || !id || seen.has(id)) continue;
+    const valueKey = valuesById instanceof Map ? id : null;
+    const values = valueKey ? valuesById.get(id) : valuesById?.[id];
+    if (!values || !(values.length > visibleEndIndex)) continue;
+    seen.add(id);
+    ids.push({ id, row, values });
+  }
+  const warnings = [];
+  if (sampled) warnings.push(`长区间相关性按步长 ${step} 抽样（样本 ${indices.length}，最大 ${maxSamples}）`);
+  const prepared = ids.map(item => {
+    const params = normalizeAnalysisParams(item.row?.params) || {};
+    const lookback = Math.max(5, finite(params.lookback) ?? finite(options.lookback) ?? 60);
+    const thresholdValue = finite(params.threshold) ?? finite(options.threshold) ?? 0.5;
+    const signals = buildSignals(item.values, { lookback, threshold: thresholdValue, length: Math.floor(visibleEndIndex) + 1 });
+    const returns = strategySignalReturns(options.bars || [], item.values, {
+      visibleEndIndex, lookback, threshold: thresholdValue,
+    });
+    const visibleLength = Math.floor(visibleEndIndex) + 1;
+    const visibleSlice = item.values.length > visibleLength
+      ? Array.prototype.slice.call(item.values, 0, visibleLength)
+      : item.values;
+    const ranks = rankValues(visibleSlice);
+    return { ...item, signals, returns, ranks, lookback, threshold: thresholdValue };
+  });
+  const pairs = [];
+  for (let i = 0; i < prepared.length; i++) {
+    for (let j = i + 1; j < prepared.length; j++) {
+      const a = prepared[i];
+      const b = prepared[j];
+      const value = pearsonCorrelation(a.values, b.values, { indices });
+      const rank = pearsonCorrelation(a.ranks, b.ranks, { indices });
+      const signal = signalAgreement(a.values, b.values, {
+        visibleEndIndex, lookback: Math.max(a.lookback, b.lookback),
+        threshold: Math.min(a.threshold, b.threshold), indices,
+      });
+      const returns = a.returns.length && b.returns.length
+        ? equityReturnCorrelation(a.returns, b.returns, { returns: true, visibleEndIndex, indices })
+        : { pearson: null, spearman: null, samples: 0, method: 'signal_weighted_close_returns_proxy' };
+      const pair = {
+        a: a.id,
+        b: b.id,
+        valueCorrelation: value.value == null ? null : round6(value.value),
+        rankCorrelation: rank.value == null ? null : round6(rank.value),
+        sameDirectionRatio: signal.sameDirectionRatio,
+        nonzeroAgreement: signal.nonzeroAgreement,
+        returnCorrelation: returns.pearson,
+        returnRankCorrelation: returns.spearman,
+        returnMethod: 'signal-weighted close-to-close returns proxy',
+        samples: Math.min(value.samples, signal.samples || value.samples),
+        returnSamples: returns.samples,
+        duplicate: false,
+      };
+      pair.duplicate = isDuplicatePair(pair, threshold);
+      pairs.push(pair);
+    }
+  }
+  return {
+    candidateIds: prepared.map(item => item.id),
+    pairs,
+    samples: indices.length,
+    sampled,
+    sampleStep: step,
+    visibleEndIndex: Math.floor(visibleEndIndex),
+    thresholds: threshold,
+    method: {
+      factor: 'pearson + spearman(rank)',
+      signal: 'rolling z-score threshold signals',
+      returns: 'signal-weighted close-to-close returns proxy',
+    },
+    warnings,
+  };
+}
+
+function rowFromMap(rowsById, id) {
+  if (!rowsById) return null;
+  if (rowsById instanceof Map) return rowsById.get(id) || null;
+  return rowsById[id] || null;
+}
+
+function candidateRankScore(row) {
+  if (!row) return -Infinity;
+  const passed = row.passed === true ? 1 : 0;
+  const validPassed = row.validPassed !== false ? 1 : 0;
+  const screen = finite(row.screenScore) ?? finite(row.score) ?? 0;
+  const valid = row.metrics?.valid || {};
+  const train = row.metrics?.train || {};
+  const dd = finite(valid.maxDDPct) ?? 1;
+  const exprLength = String(row.expr ?? row.expression ?? '').length;
+  const validNet = finite(valid.netPct) ?? 0;
+  const trades = finite(train.trades) ?? 0;
+  return (passed + validPassed) * 1_000_000 + screen * 100 + validNet - dd * 1000 -
+    exprLength * 0.01 + Math.min(trades, 1000) * 0.0001;
+}
+
+/** 代表候选只看训练/验证可解释指标，绝不使用测试段成绩。 */
+export function pickRepresentative(ids, rowsById = {}) {
+  const list = (Array.isArray(ids) ? ids : []).filter(Boolean);
+  if (!list.length) return null;
+  const score = id => candidateRankScore(rowFromMap(rowsById, id));
+  return list.slice().sort((a, b) => score(b) - score(a) || String(a).localeCompare(String(b)))[0];
+}
+
+/**
+ * complete-link 阈值聚类：候选只有在与组内所有成员都直接重复时才并入，
+ * 避免 A-B、B-C 高相关但 A-C 低相关导致链式整组误合并。
+ */
+export function groupRedundantCandidates(rows = [], correlationOrThreshold = {}, maybeThreshold = null) {
+  let correlation = null;
+  let threshold = { ...DEFAULT_CORRELATION_THRESHOLDS };
+  if (correlationOrThreshold && Array.isArray(correlationOrThreshold.pairs)) {
+    correlation = correlationOrThreshold;
+    threshold = { ...threshold, ...(maybeThreshold || correlation.thresholds || {}) };
+  } else {
+    threshold = { ...threshold, ...(correlationOrThreshold || {}) };
+    if (maybeThreshold && Array.isArray(maybeThreshold.pairs)) correlation = maybeThreshold;
+  }
+  const rowList = (Array.isArray(rows) ? rows : []).filter(row => row && typeof row.id === 'string');
+  const rowsById = {};
+  for (const row of rowList) rowsById[row.id] = row;
+  const pairMap = new Map();
+  for (const pair of correlation?.pairs || []) {
+    if (!pair || !pair.a || !pair.b) continue;
+    const normalized = { ...pair, duplicate: isDuplicatePair(pair, threshold) };
+    pairMap.set(pairKey(pair.a, pair.b), normalized);
+  }
+  const linked = (a, b) => {
+    const pair = pairMap.get(pairKey(a, b));
+    return !!pair && pair.duplicate;
+  };
+  const similarity = (a, b) => {
+    const pair = pairMap.get(pairKey(a, b));
+    if (!pair) return -1;
+    return Math.max(
+      finite(pair.valueCorrelation) ?? -1,
+      finite(pair.nonzeroAgreement) ?? -1,
+      finite(pair.returnCorrelation) ?? -1,
+    );
+  };
+  // 代表候选优先排序，使聚类与输出顺序确定且不依赖测试段。
+  const ordered = rowList.slice().sort((a, b) =>
+    candidateRankScore(b) - candidateRankScore(a) || String(a.id).localeCompare(String(b.id)));
+  const groups = [];
+  for (const row of ordered) {
+    let bestGroup = null;
+    let bestSimilarity = -Infinity;
+    for (const group of groups) {
+      if (!group.members.every(member => linked(row.id, member))) continue;
+      const avg = group.members.reduce((sum, member) => sum + similarity(row.id, member), 0) / group.members.length;
+      if (avg > bestSimilarity || (avg === bestSimilarity && group.id < bestGroup?.id)) {
+        bestSimilarity = avg;
+        bestGroup = group;
+      }
+    }
+    if (bestGroup) bestGroup.members.push(row.id);
+    else groups.push({ id: `group-${groups.length + 1}`, members: [row.id] });
+  }
+  const groupsOut = groups.map(group => {
+    const representativeId = pickRepresentative(group.members, rowsById);
+    return {
+      id: group.id,
+      representativeId,
+      members: group.members.slice(),
+      size: group.members.length,
+    };
+  });
+  const duplicateOf = {};
+  const redundancyGroup = {};
+  for (const group of groupsOut) {
+    for (const member of group.members) {
+      redundancyGroup[member] = group.id;
+      if (member !== group.representativeId) duplicateOf[member] = group.representativeId;
+    }
+  }
+  const representatives = groupsOut.map(group => group.representativeId);
+  return {
+    algorithm: 'complete-link-threshold',
+    thresholds: threshold,
+    groups: groupsOut,
+    duplicateOf,
+    redundancyGroup,
+    representatives,
+    totalCandidates: rowList.length,
+    uniqueCandidates: representatives.length,
+    redundantCandidates: Object.keys(duplicateOf).length,
+  };
+}
+
+/**
+ * Worker/UI 共用相关性分析入口：计算候选值后跑多维矩阵与聚类，返回统一分析信封。
+ * 默认只分析训练/验证可见段（usedRanges 默认 train+valid），不读取测试段。
+ */
+export function runCorrelationAnalysis({
+  candidates = [],
+  bars = null,
+  featureMatrix = null,
+  config = {},
+  visibleEndIndex = null,
+  options = {},
+} = {}) {
+  const end = finite(visibleEndIndex);
+  if (end == null) {
+    return buildAnalysisEnvelope({
+      type: 'correlation', config, status: 'error',
+      warnings: ['相关性分析缺少可见边界 visibleEndIndex'],
+      summary: groupRedundantCandidates([], {}, DEFAULT_CORRELATION_THRESHOLDS),
+    });
+  }
+  const maxCandidates = Math.max(2, Math.min(50, Math.floor(finite(options.maxCandidates) ?? DEFAULT_MAX_CORRELATION_CANDIDATES)));
+  const rows = Array.isArray(candidates) ? candidates.filter(row => row && row.id && Array.isArray(row.tokens)) : [];
+  if (!rows.length) {
+    return buildAnalysisEnvelope({
+      type: 'correlation', config, status: 'insufficient_data', frozen: false,
+      usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
+      warnings: ['候选池为空，无法计算相关性'],
+      summary: { ...groupRedundantCandidates([], {}, options.thresholds), candidateIds: [] },
+    });
+  }
+  const ordered = rows.slice().sort((a, b) => {
+    const bothA = (a.passed === true && a.validPassed !== false) ? 1 : 0;
+    const bothB = (b.passed === true && b.validPassed !== false) ? 1 : 0;
+    if (bothA !== bothB) return bothB - bothA;
+    const sa = Number(a.screenScore ?? a.score) || 0;
+    const sb = Number(b.screenScore ?? b.score) || 0;
+    if (sb !== sa) return sb - sa;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  const pool = ordered.slice(0, maxCandidates);
+  let matrix = featureMatrix;
+  let warnings = [];
+  if (!matrix) {
+    try {
+      matrix = computeFeatureMatrix(bars, config.features?.length ? config.features : undefined);
+    } catch (error) {
+      return buildAnalysisEnvelope({
+        type: 'correlation', config, frozen: false,
+        usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
+        status: 'error', warnings: [`计算特征矩阵失败：${String(error?.message || error).slice(0, 300)}`],
+      });
+    }
+  }
+  const valuesById = {};
+  const validRows = [];
+  for (const candidate of pool) {
+    try {
+      const check = validateTokens(candidate.tokens, { features: matrix.names, maxLen: config.maxLen });
+      if (!check.ok) continue;
+      const values = executeTokens(check.tokens, matrix.series, matrix.length);
+      if (!values || values.length <= end) continue;
+      valuesById[candidate.id] = values;
+      validRows.push(candidate);
+    } catch {
+      // 单个候选计算失败不阻塞整个候选池相关性分析。
+    }
+  }
+  if (validRows.length < 2) {
+    return buildAnalysisEnvelope({
+      type: 'correlation', config, frozen: false,
+      usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
+      status: 'insufficient_data', warnings: ['成功计算因子值的候选不足 2 个，无法生成相关性矩阵'],
+      summary: { candidates: validRows.map(row => row.id), pairs: [], groups: [] },
+    });
+  }
+  const correlation = correlationMatrix(validRows, valuesById, {
+    visibleEndIndex: end,
+    thresholds: options.thresholds,
+    maxSamples: options.maxSamples,
+    bars,
+    lookback: options.lookback,
+    threshold: options.threshold,
+  });
+  const grouping = groupRedundantCandidates(validRows, correlation, options.thresholds);
+  warnings = [...correlation.warnings];
+  if (rows.length > maxCandidates) warnings.push(`候选池已限制为前 ${maxCandidates} / ${rows.length} 个（按训练+验证指标排序，不读取测试成绩）`);
+  if (validRows.length < pool.length) warnings.push(`有 ${pool.length - validRows.length} 个候选因公式/数据原因未参与相关性计算`);
+  const summary = {
+    ...grouping,
+    candidateIds: correlation.candidateIds,
+    candidates: validRows.map(row => ({ id: row.id, expr: row.expr || row.expression || '', tokens: row.tokens, params: row.params || null })),
+    pairs: correlation.pairs.map(pair => ({
+      a: pair.a, b: pair.b,
+      valueCorrelation: pair.valueCorrelation,
+      rankCorrelation: pair.rankCorrelation,
+      sameDirectionRatio: pair.sameDirectionRatio,
+      nonzeroAgreement: pair.nonzeroAgreement,
+      returnCorrelation: pair.returnCorrelation,
+      samples: pair.samples,
+      duplicate: pair.duplicate,
+    })),
+    samples: correlation.samples,
+    sampled: correlation.sampled,
+    sampleStep: correlation.sampleStep,
+    visibleEndIndex: correlation.visibleEndIndex,
+    method: correlation.method,
+    candidatePoolLimit: maxCandidates,
+    candidatePoolRequested: rows.length,
+    testNotUsedForPool: true,
+  };
+  const status = validRows.length >= 2 ? 'ok' : 'insufficient_data';
+  return buildAnalysisEnvelope({
+    type: 'correlation',
+    config,
+    frozen: options.frozen === true,
+    usedRanges: options.usedRanges || ['train', 'valid'],
+    dataSnapshot: options.dataSnapshot || null,
+    status,
+    warnings,
+    summary,
+  });
+}

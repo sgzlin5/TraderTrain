@@ -40,6 +40,25 @@ import { sliceBars, sliceFeatureMatrix } from '../app/src/factorBars.js';
 import { escapeHtml } from '../app/src/html.js';
 import { runInThread, preprocessBacktestPine, toPineBars } from '../app/src/pineCore.js';
 import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
+import {
+  resolveVisibleRange, computeAnalysisSplits, evaluateAnalysisFreshness, benjaminiHochberg,
+  buildAnalysisEnvelope, twoSidedPValue, describeAnalysisFreshness,
+} from '../app/src/factorAnalysis.js';
+import {
+  forwardReturns, pearsonCorrelation, spearmanCorrelation, rankValues, neweyWestCorrelationStat,
+  computeFactorIc, summarizeIcByRange,
+} from '../app/src/factorIc.js';
+import {
+  canonicalSymbol, resolveCrossSymbols, alignCrossSymbolRange, runCrossSymbolValidation,
+  summarizeCrossSymbolStability,
+} from '../app/src/factorCrossSymbol.js';
+import {
+  factorValueCorrelation, signalAgreement, equityReturnCorrelation, correlationMatrix,
+  pickRepresentative, groupRedundantCandidates, runCorrelationAnalysis,
+} from '../app/src/factorCorrelation.js';
+import {
+  bootstrapTradePnl, costSensitivity, parameterPerturbation, summarizeRobustness, runRobustnessAnalysis,
+} from '../app/src/factorRobustness.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -598,7 +617,7 @@ test('experiment snapshots fingerprint data and history sanitization is strict',
   const versions = factorVersions();
   assert.equal(versions.engine, 'factor-score-3');
   assert.equal(versions.vocab, 'factor-vocab-2');
-  assert.equal(versions.storeSchema, 3);
+  assert.equal(versions.storeSchema, 4);
   assert.ok(versions.lab && versions.features);
   const bars = makeBars(120);
   const fp1 = fingerprintBars(bars);
@@ -1757,6 +1776,482 @@ test('ordinary candidate 1m/Tick recheck summary and diff are explicit', async (
   );
   assert.equal(different.status, 'different');
   assert.equal(different.diff.trades, 1);
+});
+
+test('shared analysis framework enforces causal bounds, freshness and FDR', () => {
+  const splits = computeSplits({ length: 300, startIndex: 30, trainRatio: 0.6, validRatio: 0.2 });
+  const unfrozen = resolveVisibleRange({ splits, frozen: false, visibleEndIndex: 299, barCount: 300 });
+  assert.equal(unfrozen.visibleEndIndex, splits.validEnd);
+  assert.equal(unfrozen.test, null);
+  assert.ok(unfrozen.valid && unfrozen.valid.end === splits.validEnd);
+  const frozen = resolveVisibleRange({ splits, frozen: true, visibleEndIndex: 299, barCount: 300 });
+  assert.equal(frozen.visibleEndIndex, 299);
+  assert.equal(frozen.test.start, splits.testStart);
+  assert.equal(frozen.test.end, splits.testEnd);
+
+  const derived = computeAnalysisSplits({
+    length: 300,
+    options: { splitStartIndex: 30, warmup: 0, lookback: 30, trainRatio: 0.6, validRatio: 0.2 },
+  });
+  assert.equal(derived.trainStart, splits.trainStart);
+  assert.equal(derived.validEnd, splits.validEnd);
+  assert.equal(derived.testStart, splits.testStart);
+
+  const bh = benjaminiHochberg([0.01, 0.04, 0.2]);
+  assert.deepEqual(bh.map(item => item.q), [0.03, 0.06, 0.2]);
+  assert.equal(bh[0].reject, true);
+  assert.equal(bh[2].reject, false);
+  assert.ok(twoSidedPValue(1.96) < 0.06 && Math.abs(twoSidedPValue(0) - 1) < 1e-4);
+
+  const snapshot = { profileId: 'p', symbol: 'ES', periodMin: 15, bars: 300, fingerprint: 'abc' };
+  const envelope = buildAnalysisEnvelope({
+    type: 'ic', candidate: { id: 'c1', expr: 'RET', tokens: ['RET'], params: { lookback: 30, threshold: 0.5 } },
+    dataSnapshot: snapshot, usedRanges: ['train', 'valid'], summary: { ok: true }, frozen: false,
+  });
+  assert.equal(envelope.type, 'ic');
+  assert.equal(envelope.version, 'factor-ic-1');
+  assert.equal(envelope.tokens[0], 'RET');
+  const fresh = evaluateAnalysisFreshness(envelope, {
+    tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, dataSnapshot: snapshot, frozen: false,
+  });
+  assert.equal(fresh.fresh, true);
+  assert.ok(evaluateAnalysisFreshness(envelope, {
+    tokens: ['RET'], params: { lookback: 30, threshold: 0.6 }, dataSnapshot: snapshot, frozen: false,
+  }).reasons.includes('params'));
+  assert.ok(evaluateAnalysisFreshness(envelope, {
+    tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, dataSnapshot: { ...snapshot, fingerprint: 'def' }, frozen: false,
+  }).stale);
+  assert.ok(evaluateAnalysisFreshness(envelope, { frozen: true }).reasons.includes('scope_expanded_after_freeze'));
+  const oldVersion = { ...envelope, version: 'factor-ic-0' };
+  assert.ok(evaluateAnalysisFreshness(oldVersion, { dataSnapshot: snapshot }).reasons.includes('analysis_version'));
+  assert.match(describeAnalysisFreshness(evaluateAnalysisFreshness(oldVersion, { dataSnapshot: snapshot })), /版本/);
+  const config = { symbol: 'ES', periodMin: 15, fee: 1.75, features: ['RET'], operators: ['SUB', 'ADD'], micro: false, pf: false };
+  const configured = buildAnalysisEnvelope({
+    type: 'ic', config, candidate: { id: 'c1', expr: 'RET', tokens: ['RET'], params: { lookback: 30, threshold: 0.5 } },
+    dataSnapshot: snapshot,
+  });
+  assert.equal(evaluateAnalysisFreshness(configured, { config, dataSnapshot: snapshot }).fresh, true);
+  assert.ok(evaluateAnalysisFreshness(configured, { config: { ...config, fee: 2.5 }, dataSnapshot: snapshot }).reasons.includes('config'));
+});
+
+test('IC / Rank IC computes predictive stats with causal test isolation and overlap correction', () => {
+  const bars = makeBars(360);
+  const n = bars.length;
+  const ret = new Float64Array(n);
+  for (let i = 0; i < n - 1; i++) ret[i] = Math.log(bars[i + 1].close / bars[i].close);
+  const splits = computeSplits({ length: n, startIndex: 30, trainRatio: 0.6, validRatio: 0.2 });
+
+  const forward = forwardReturns(bars, 5, { visibleEndIndex: 120 });
+  assert.ok(Number.isFinite(forward[0]));
+  assert.ok(Number.isFinite(forward[115]));
+  assert.ok(Number.isNaN(forward[116]));
+  assert.ok(Number.isNaN(forward[120]));
+
+  const fixed = [1, 2, 2, 3];
+  assert.deepEqual(Array.from(rankValues(fixed)), [1, 2.5, 2.5, 4]);
+  const pear = pearsonCorrelation([1, 2, 3], [2, 4, 6]);
+  assert.ok(Math.abs(pear.value - 1) < 1e-12);
+  assert.equal(pear.samples, 3);
+  const neg = pearsonCorrelation([1, 2, 3], [6, 4, 2]);
+  assert.ok(Math.abs(neg.value + 1) < 1e-12);
+  assert.equal(spearmanCorrelation([1, 2, 3], [6, 4, 2]).value, -1);
+
+  const ic = computeFactorIc(ret, bars, { splits, frozen: false, horizons: [1, 3], icBlockBars: 20 });
+  assert.equal(ic.ok, true);
+  assert.equal(ic.status, 'ok');
+  assert.ok(Math.abs(ic.summary.ranges.train['1'].pearson.value - 1) < 1e-5);
+  assert.ok(Math.abs(ic.summary.ranges.valid['1'].pearson.value - 1) < 1e-5);
+  assert.equal(ic.summary.ranges.test, undefined);
+  assert.ok(ic.summary.ranges.valid['1'].samples > 0);
+  assert.ok(ic.summary.ranges.valid['1'].pearson.qValue != null);
+  assert.ok(ic.summary.multipleTesting.tests >= 4);
+  assert.equal(ic.summary.ranges.train['1'].pearson.value, 1);
+  assert.ok(ic.summary.ranges.train['1'].rankIc.value > 0.95);
+  assert.ok(summarizeIcByRange(ic).train.length === 2);
+
+  const negIc = computeFactorIc(Float64Array.from(ret, value => -value), bars, {
+    splits, frozen: false, horizons: [1],
+  });
+  assert.ok(Math.abs(negIc.summary.ranges.train['1'].pearson.value + 1) < 1e-5);
+
+  // 零方差、超长 horizon 不崩溃。
+  const zero = computeFactorIc(new Float64Array(n), bars, { splits, frozen: false, horizons: [1] });
+  assert.equal(zero.status, 'insufficient_data');
+  assert.equal(zero.summary.ranges.train['1'].pearson.value, null);
+  const tooLong = computeFactorIc(ret, bars, { splits, frozen: false, horizons: [1000] });
+  assert.equal(tooLong.status, 'insufficient_data');
+  assert.equal(tooLong.summary.ranges.train['1000'].samples, 0);
+
+  // 修改测试段行情/测试段因子值，不改变未冻结 IC 的训练/验证结果。
+  const changedBars = bumpBars(bars, splits.testStart, n - 1);
+  const changedValues = Float64Array.from(ret, (value, i) => (i >= splits.testStart ? value * 10 + i : value));
+  const changedUnfrozen = computeFactorIc(changedValues, changedBars, {
+    splits, frozen: false, horizons: [1, 3], icBlockBars: 20,
+  });
+  assert.deepEqual(changedUnfrozen.summary.ranges.train, ic.summary.ranges.train);
+  assert.deepEqual(changedUnfrozen.summary.ranges.valid, ic.summary.ranges.valid);
+  const frozenIc = computeFactorIc(ret, bars, { splits, frozen: true, horizons: [1] });
+  assert.ok(frozenIc.summary.ranges.test);
+  assert.equal(frozenIc.summary.usedRanges.includes('test'), true);
+  assert.ok(frozenIc.warnings.length === 0);
+  const nw = neweyWestCorrelationStat([1, 2, 3, 4, 5], [2, 3, 4, 5, 6], { lag: 2 });
+  assert.ok(Number.isFinite(nw.tStat) && Number.isFinite(nw.pValue));
+});
+
+test('FL-10 cross-symbol validates ES/NQ/GC with UTC alignment, own contracts and no unfrozen reads', async () => {
+  assert.equal(canonicalSymbol('XAUUSD'), 'GC');
+  assert.equal(canonicalSymbol('MES'), 'ES');
+  assert.equal(canonicalSymbol('NQ'), 'NQ');
+  const bars = makeBars(420, 15 * 60_000);
+  const splits = computeSplits({ length: bars.length, startIndex: 60, trainRatio: 0.6, validRatio: 0.2 });
+  const testRange = {
+    startTs: bars[splits.testStart].timestamp,
+    endTs: bars[splits.testEnd].timestamp,
+  };
+  const scaleBars = (factor) => bars.map(bar => ({
+    ...bar, open: bar.open * factor, high: bar.high * factor, low: bar.low * factor, close: bar.close * factor,
+  }));
+  const barsMap = { 'p-es': bars, 'p-nq': scaleBars(20), 'p-gc': scaleBars(40) };
+  const profiles = [
+    { id: 'p-es', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq', symbol: 'NQ', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-gc', symbol: 'XAUUSD', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+  ];
+  const candidate = {
+    id: 'c-cross', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 30, threshold: 0.2, minTrades: 1 },
+    metrics: { train: { trades: 50 }, valid: { trades: 10 } },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 15, capital: 100000,
+    fee: 1.75, slippage: 0, minTrades: 1, maxLen: 4, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  let loaded = 0;
+  const loadBars = async ({ profile }) => {
+    loaded++;
+    const raw = barsMap[profile.id].map(bar => ({ ...bar }));
+    return { bars: raw, truncated: false };
+  };
+  const blocked = await runCrossSymbolValidation({
+    candidate, config, profiles, primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: false, testRange, loadBars,
+  });
+  assert.equal(blocked.type, 'crossSymbol');
+  assert.equal(blocked.status, 'blocked');
+  assert.equal(loaded, 0);
+  assert.equal(blocked.summary.symbols.length, 0);
+
+  const result = await runCrossSymbolValidation({
+    candidate, config, profiles, primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true, testRange, loadBars,
+  });
+  assert.equal(result.type, 'crossSymbol');
+  assert.ok(['ok', 'partial'].includes(result.status));
+  assert.equal(result.usedRanges.includes('test'), true);
+  assert.equal(result.summary.symbols.length, 3);
+  assert.equal(loaded, 3);
+  assert.deepEqual(result.summary.symbols.map(item => item.symbol), ['ES', 'NQ', 'GC']);
+  assert.equal(result.summary.symbols[0].contract.fee, 1.75);
+  assert.equal(result.summary.symbols[2].contract.fee, 2.3);
+  assert.equal(result.summary.symbols[0].contract.pointValue, 50);
+  assert.equal(result.summary.symbols[1].contract.pointValue, 20);
+  assert.equal(result.summary.symbols[2].contract.pointValue, 100);
+  for (const item of result.summary.symbols) {
+    assert.equal(item.status, 'ok');
+    assert.ok(Number.isFinite(item.metrics.netPct));
+    assert.ok(item.dataSnapshot.fingerprint);
+    assert.equal(item.alignmentInfo.requestedStartTs, testRange.startTs);
+    assert.equal(item.alignmentInfo.requestedEndTs, testRange.endTs);
+    assert.ok(item.actualRange.startTs >= testRange.startTs && item.actualRange.endTs <= testRange.endTs);
+  }
+  assert.ok(Number.isFinite(result.summary.stability.stabilityScore));
+
+  // 缺少品种时 partial 并说明原因。
+  const partial = await runCrossSymbolValidation({
+    candidate, config, profiles: profiles.slice(0, 2), primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true, testRange, loadBars,
+  });
+  assert.equal(partial.status, 'partial');
+  assert.deepEqual(partial.summary.missing, ['GC']);
+  assert.ok(partial.warnings.some(text => /GC/.test(text)));
+
+  // 对齐只取请求区间内，不把之后的数据算作测试。
+  const aligned = alignCrossSymbolRange({
+    bars: bars.slice(splits.testStart - 10, splits.testEnd + 30), testStartTs: testRange.startTs,
+    testEndTs: testRange.endTs, requiredWarmupBars: 5, periodMin: 15,
+  });
+  assert.equal(aligned.ok, true);
+  assert.equal(aligned.testStartIndex, 10);
+  assert.equal(aligned.actualEndTs, testRange.endTs);
+  assert.equal(aligned.enoughWarmup, true);
+  const resolved = resolveCrossSymbols(profiles, 'ES', { primaryProfileId: 'p-es' });
+  assert.deepEqual(resolved.missing, []);
+  assert.equal(resolved.symbols.find(item => item.symbol === 'GC').profile.id, 'p-gc');
+  const stability = summarizeCrossSymbolStability(result.summary.symbols);
+  assert.equal(stability.evaluated, 3);
+});
+
+test('FL-12 correlation and complete-link dedup avoid chaining and never use test to pick pool', () => {
+  const bars = makeBars(360);
+  const matrix = computeFeatureMatrix(bars, ['RET', 'FOMO', 'DEV']);
+  const ret = matrix.series.RET;
+  const rows = ['c1', 'c2', 'c3', 'c4'].map((id, index) => ({
+    id, expr: index === 1 ? 'RET RET MUL' : (index === 2 ? 'DEV' : (index === 3 ? 'RET NEG' : 'RET')),
+    tokens: ['RET'], params: { lookback: 30, threshold: 0.5 },
+    passed: true, validPassed: true,
+    screenScore: index === 0 ? 20 : 10,
+    metrics: {
+      train: { trades: 20, netPct: 5 }, valid: { trades: 6, netPct: 2, maxDDPct: index === 0 ? 0.05 : 0.2 },
+      test: { netPct: index === 0 ? -50 : 99 },
+    },
+  }));
+  const valuesMap = {
+    c1: ret,
+    c2: Float64Array.from(ret, value => value * 13 - 4),
+    c3: matrix.series.DEV,
+    c4: Float64Array.from(ret, value => -value),
+  };
+  const direct = factorValueCorrelation(ret, valuesMap.c2);
+  assert.ok(Math.abs(direct.pearson - 1) < 1e-6);
+  assert.ok(Math.abs(direct.spearman - 1) < 1e-6);
+  const constant = factorValueCorrelation(new Float64Array(bars.length), ret);
+  assert.equal(constant.pearson, null);
+  assert.equal(constant.reason, 'zero_variance');
+  const agreement = signalAgreement(ret, valuesMap.c2, { visibleEndIndex: bars.length - 1, lookback: 30, threshold: 0.5 });
+  assert.ok(agreement.nonzeroAgreement > 0.95);
+  const returnsCorr = equityReturnCorrelation([100, 101, 103, 102], [100, 101.5, 104, 103], {});
+  assert.ok(returnsCorr.pearson > 0.9);
+
+  const corr = correlationMatrix(rows, valuesMap, {
+    visibleEndIndex: bars.length - 1,
+    bars,
+    thresholds: { factor: 0.95, signal: 0.85, returns: 0.9 },
+  });
+  assert.equal(corr.pairs.length, 6);
+  const c12 = corr.pairs.find(pair => (pair.a === 'c1' && pair.b === 'c2') || (pair.a === 'c2' && pair.b === 'c1'));
+  assert.equal(c12.duplicate, true);
+  assert.ok(c12.valueCorrelation > 0.999);
+  const c14 = corr.pairs.find(pair => (pair.a === 'c1' && pair.b === 'c4') || (pair.a === 'c4' && pair.b === 'c1'));
+  assert.ok(c14.valueCorrelation < -0.999);
+  assert.equal(c14.duplicate, false);
+
+  const grouping = groupRedundantCandidates(rows, corr, { factor: 0.95, signal: 0.85, returns: 0.9 });
+  assert.equal(grouping.algorithm, 'complete-link-threshold');
+  assert.equal(grouping.duplicateOf.c2, 'c1');
+  assert.equal(grouping.groups.find(group => group.members.includes('c1')).representativeId, 'c1');
+  // 代表候选选择只看训练/验证：c1 的测试段极差，仍因验证筛选分/回撤更优成为代表。
+  assert.equal(pickRepresentative(['c1', 'c2'], Object.fromEntries(rows.map(row => [row.id, row]))), 'c1');
+
+  // 链式 A-B、B-C 高相关但 A-C 低相关：complete-link 不合并为同一组。
+  const chainRows = ['A', 'B', 'C'].map(id => ({
+    id, expr: id, tokens: ['RET'], passed: true, validPassed: true, screenScore: 1,
+    metrics: { train: { trades: 10 }, valid: { trades: 3, maxDDPct: 0.1 } },
+  }));
+  const chainCorrelation = {
+    thresholds: { factor: 0.9, signal: 0.85, returns: 0.9 },
+    pairs: [
+      { a: 'A', b: 'B', valueCorrelation: 0.96, nonzeroAgreement: 0.2, returnCorrelation: 0.1 },
+      { a: 'B', b: 'C', valueCorrelation: 0.95, nonzeroAgreement: 0.2, returnCorrelation: 0.1 },
+      { a: 'A', b: 'C', valueCorrelation: 0.1, nonzeroAgreement: 0.2, returnCorrelation: 0.1 },
+    ],
+  };
+  const chainGroups = groupRedundantCandidates(chainRows, chainCorrelation, { factor: 0.9, signal: 0.85, returns: 0.9 });
+  assert.equal(chainGroups.groups.length, 2);
+  assert.equal(chainGroups.redundantCandidates, 1);
+  assert.ok(!Object.keys(chainGroups.duplicateOf).includes('C'));
+
+  const candidateList = [
+    { id: 'a', expr: 'RET', tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, passed: true, validPassed: true, screenScore: 10, metrics: { valid: { trades: 5, maxDDPct: 0.1 } } },
+    { id: 'b', expr: 'FOMO', tokens: ['FOMO'], params: { lookback: 30, threshold: 0.5 }, passed: true, validPassed: true, screenScore: 8, metrics: { valid: { trades: 4, maxDDPct: 0.2 } } },
+  ];
+  const run = runCorrelationAnalysis({
+    candidates: candidateList, bars, config: { features: ['RET', 'FOMO'], maxLen: 4 },
+    visibleEndIndex: 200, options: { maxCandidates: 10, usedRanges: ['train', 'valid'] },
+  });
+  assert.equal(run.type, 'correlation');
+  assert.equal(run.version, 'factor-correlation-1');
+  assert.equal(run.status, 'ok');
+  assert.deepEqual(run.usedRanges, ['train', 'valid']);
+  assert.equal(run.summary.testNotUsedForPool, true);
+  assert.equal(run.summary.candidateIds.length, 2);
+  assert.equal(candidateList[0].id, 'a');
+  assert.equal(Array.isArray(run.summary.pairs), true);
+  // 修改可见边界之后的行情不改变分析结果（未冻结训练/验证隔离）。
+  const changedBars = bumpBars(bars, 201, bars.length - 1);
+  const runChanged = runCorrelationAnalysis({
+    candidates: candidateList, bars: changedBars, config: { features: ['RET', 'FOMO'], maxLen: 4 },
+    visibleEndIndex: 200, options: { maxCandidates: 10, usedRanges: ['train', 'valid'] },
+  });
+  assert.deepEqual(runChanged.summary.pairs, run.summary.pairs);
+  assert.deepEqual(runChanged.summary.groups, run.summary.groups);
+});
+
+test('FL-14 robustness bootstrap, cost grid and parameter perturbation are deterministic and bounded', async () => {
+  const pnls = [12, -4, 8, -6, 15, -2, 5, -8, 9, -3, 7, -5, 11, -1, 6, -7, 10, -4, 13, -2];
+  const a = bootstrapTradePnl(pnls, { iterations: 200, seed: 7, mode: 'stationary', blockSize: 4 });
+  const b = bootstrapTradePnl(pnls, { iterations: 200, seed: 7, mode: 'stationary', blockSize: 4 });
+  assert.equal(a.ok, true);
+  assert.deepEqual(a.summary, b.summary);
+  assert.equal(a.completed, 200);
+  assert.ok(a.summary.probabilityNetNonPositive >= 0 && a.summary.probabilityNetNonPositive <= 1);
+  assert.ok(a.summary.maxDrawdown.p95 >= a.summary.maxDrawdown.p05);
+  const block = bootstrapTradePnl(pnls, { iterations: 50, seed: 7, mode: 'block', blockSize: 3 });
+  assert.equal(block.ok, true);
+  const iid = bootstrapTradePnl(pnls, { iterations: 50, seed: 7, mode: 'iid' });
+  assert.equal(iid.ok, true);
+  const insufficient = bootstrapTradePnl([10, -5, 3], { minTrades: 10 });
+  assert.equal(insufficient.ok, false);
+  assert.equal(insufficient.status, 'insufficient_data');
+  assert.match(insufficient.warnings[0], /少于最小样本|不足/);
+
+  const bars = makeBars(360);
+  const matrix = computeFeatureMatrix(bars, ['RET']);
+  const values = matrix.series.RET;
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 15, capital: 100000,
+    fee: 1.75, slippage: 0.2, minTrades: 1, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2, maxLen: 4, seed: 11,
+  };
+  const candidate = {
+    id: 'c-rob', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 30, threshold: 0.2, minTrades: 1 },
+  };
+  const baseOptions = {
+    symbol: 'ES', micro: false, capital: 100000, periodMin: 15, fee: 1.75, slippage: 0.2,
+    trainRatio: 0.6, validRatio: 0.2, lookback: 30, threshold: 0.2, minTrades: 1,
+    splitStartIndex: 30, warmup: 0,
+  };
+  const cost = costSensitivity({
+    bars, values, config, baseOptions, frozen: true,
+    grid: { feeMultipliers: [1, 1.5, 2], slippageMultipliers: [1] },
+    params: candidate.params,
+  });
+  assert.equal(cost.ok, true);
+  assert.equal(cost.rows.length, 3);
+  assert.equal(cost.status, 'ok');
+  assert.ok(cost.rows[2].net <= cost.rows[1].net + 1e-9);
+  assert.ok(cost.rows[1].net <= cost.rows[0].net + 1e-9);
+  assert.equal(cost.rows[1].trades, cost.rows[0].trades);
+
+  const frozenParams = { lookback: 30, threshold: 0.2, minTrades: 2 };
+  const before = JSON.stringify(frozenParams);
+  const pert = parameterPerturbation({
+    bars, values, config, params: frozenParams, baseOptions, frozen: true,
+    options: { percentages: [-0.2, -0.1, 0.1, 0.2], paramSearch: { lookback: { min: 20, max: 40 } } },
+  });
+  assert.equal(pert.ok, true);
+  assert.equal(JSON.stringify(frozenParams), before);
+  assert.ok(pert.rows.some(row => row.changed[0] === 'lookback' && row.lookback === 24));
+  assert.ok(pert.rows.some(row => row.changed[0] === 'lookback' && row.lookback === 36));
+  assert.ok(pert.rows.some(row => row.changed[0] === 'threshold'));
+  assert.ok(pert.rows.every(row => row.lookback >= 20 && row.lookback <= 40));
+  assert.ok(pert.summary.positiveRatio != null);
+
+  const run1 = runRobustnessAnalysis({
+    candidate, bars, config, frozen: false,
+    options: {
+      baseOptions, warmup: 0, splitStartIndex: 30, seed: 11,
+      bootstrap: { iterations: 100, seed: 11, mode: 'stationary' },
+      costGrid: { feeMultipliers: [1, 1.5], slippageMultipliers: [1] },
+      perturbation: { percentages: [-0.1, 0.1] },
+    },
+  });
+  const run2 = runRobustnessAnalysis({
+    candidate, bars, config, frozen: false,
+    options: {
+      baseOptions, warmup: 0, splitStartIndex: 30, seed: 11,
+      bootstrap: { iterations: 100, seed: 11, mode: 'stationary' },
+      costGrid: { feeMultipliers: [1, 1.5], slippageMultipliers: [1] },
+      perturbation: { percentages: [-0.1, 0.1] },
+    },
+  });
+  assert.equal(run1.type, 'robustness');
+  assert.equal(run1.version, 'factor-robustness-1');
+  assert.equal(run1.status, 'ok');
+  assert.deepEqual(run1.usedRanges, ['train', 'valid']);
+  assert.deepEqual(run1.summary, run2.summary);
+  assert.equal(run1.summary.bootstrap.seed, 11);
+  assert.ok(run1.summary.costSensitivity.rows.length >= 1);
+  assert.ok(run1.summary.parameterPerturbation.rows.length >= 1);
+  assert.equal(run1.summary.base.testIncluded, false);
+  assert.equal(run1.summary.components.warning.includes('研究稳健性报告'), true);
+
+  const split = computeSplits({ length: bars.length, startIndex: 30, trainRatio: 0.6, validRatio: 0.2 });
+  const changedBars = bumpBars(bars, split.testStart, bars.length - 1);
+  const runChanged = runRobustnessAnalysis({
+    candidate, bars: changedBars, config, frozen: false,
+    options: {
+      baseOptions, warmup: 0, splitStartIndex: 30, seed: 11,
+      bootstrap: { iterations: 100, seed: 11, mode: 'stationary' },
+      costGrid: { feeMultipliers: [1, 1.5], slippageMultipliers: [1] },
+      perturbation: { percentages: [-0.1, 0.1] },
+    },
+  });
+  assert.deepEqual(runChanged.summary, run1.summary);
+  const runFrozen = runRobustnessAnalysis({
+    candidate, bars, config, frozen: true,
+    options: {
+      baseOptions, warmup: 0, splitStartIndex: 30, seed: 11,
+      bootstrap: { iterations: 100, seed: 11, mode: 'stationary' },
+      costGrid: { feeMultipliers: [1, 1.5], slippageMultipliers: [1] },
+      perturbation: { percentages: [-0.1, 0.1] },
+    },
+  });
+  assert.deepEqual(runFrozen.usedRanges, ['train', 'valid', 'test']);
+  assert.equal(runFrozen.summary.base.testIncluded, true);
+  const summarized = summarizeRobustness({ base: { trades: 20 }, bootstrap: insufficient });
+  assert.equal(summarized.status, 'partial');
+});
+
+test('analysis results are sanitized in history and wired into factor lab UI', () => {
+  const envelope = buildAnalysisEnvelope({
+    type: 'ic',
+    candidate: { id: 'c1', expr: 'RET', tokens: ['RET'], params: { lookback: 30, threshold: 0.5 } },
+    dataSnapshot: { profileId: 'p', symbol: 'ES', periodMin: 15, bars: 300, fingerprint: 'fp' },
+    usedRanges: ['train', 'valid'],
+    summary: { ranges: { train: { 1: { pearson: { value: 0.1 } } } }, extra: '<script>alert(1)</script>' },
+    warnings: ['safe'],
+    frozen: false,
+  });
+  const record = {
+    id: 'exp-analysis', at: Date.now(), config: { symbol: 'ES', periodMin: 15 }, results: [],
+    versions: factorVersions(), dataSnapshot: { profileId: 'p', symbol: 'ES', periodMin: 15, bars: 300, fingerprint: 'fp' },
+    analyses: {
+      ic: { c1: envelope },
+      correlation: { ...envelope, type: 'correlation', version: 'factor-correlation-1' },
+      robustness: { c1: { ...envelope, type: 'robustness', version: 'factor-robustness-1' } },
+      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-1' } },
+    },
+  };
+  const sanitized = sanitizeImportedHistory([record]);
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].analyses.ic.c1.type, 'ic');
+  assert.equal(sanitized[0].analyses.crossSymbol.c1.type, 'crossSymbol');
+  assert.equal(sanitized[0].analyses.correlation.type, 'correlation');
+  assert.equal(sanitized[0].analyses.robustness.c1.version, 'factor-robustness-1');
+  const stale = evaluateAnalysisFreshness(sanitized[0].analyses.ic.c1, {
+    tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, dataSnapshot: record.dataSnapshot, frozen: false,
+  });
+  assert.equal(stale.fresh, true);
+
+  const ui = read('app/src/factorLabUi.js');
+  for (const marker of [
+    'factorIcBtn', 'factorCrossBtn', 'factorCorrelationBtn', 'factorRobustnessBtn',
+    'factorAnalysisCancel', 'runAnalysis', 'requestAnalysisWorker', 'factorFilter',
+    '隐藏冗余候选', 'duplicateMap', 'evaluateAnalysisFreshness', 'describeAnalysisFreshness',
+  ]) assert.ok(ui.includes(marker), `UI missing ${marker}`);
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorAnalysis.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorIc.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorCrossSymbol.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorCorrelation.js')));
+  assert.ok(fs.existsSync(path.join(root, 'app/src/factorRobustness.js')));
+  const worker = read('app/src/factorWorker.js');
+  for (const marker of ['handleAnalysisMessage', 'computeFactorIc', 'runCrossSymbolValidation', 'runCorrelationAnalysis', 'runRobustnessAnalysis', 'analysisProgress']) {
+    assert.ok(worker.includes(marker), `worker missing ${marker}`);
+  }
+  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.0'/);
+  assert.match(read('app/src/factorHistorySchema.js'), /sanitizeAnalyses/);
 });
 
 test('factor lab page, routes and whitelist are wired', () => {

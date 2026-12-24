@@ -239,6 +239,80 @@ function computeRetainedSummary(windows) {
   };
 }
 
+const ANALYSIS_STATUSES = new Set(['ok', 'partial', 'insufficient_data', 'blocked', 'error']);
+const ANALYSIS_TYPES = new Set(['ic', 'crossSymbol', 'correlation', 'robustness']);
+
+function sanitizeAnalysisEnvelope(value, expectedType = null, nodeBudget = 20_000) {
+  const src = plainObject(value);
+  if (!src) return null;
+  const clean = sanitizeValue(src, { nodes: 0, maxNodes: nodeBudget }, 0);
+  if (!plainObject(clean)) return null;
+  const type = typeof clean.type === 'string' && ANALYSIS_TYPES.has(clean.type) ? clean.type : expectedType;
+  if (!type || (expectedType && type !== expectedType)) return null;
+  clean.type = type;
+  clean.version = shortString(clean.version, 64);
+  if (!clean.version) return null;
+  clean.status = ANALYSIS_STATUSES.has(clean.status) ? clean.status : 'ok';
+  clean.createdAt = Number.isFinite(Number(clean.createdAt)) ? Number(clean.createdAt) : null;
+  if (clean.candidateId != null) clean.candidateId = shortString(clean.candidateId, 128) || null;
+  if (clean.candidateExpr != null) clean.candidateExpr = shortString(clean.candidateExpr, 512) || null;
+  clean.tokens = sanitizeStringArray(clean.tokens, 64, 64).map(token => token.toUpperCase());
+  clean.warnings = sanitizeStringArray(clean.warnings, 50, 500);
+  clean.usedRanges = sanitizeStringArray(clean.usedRanges, 8, 32)
+    .filter(item => ['train', 'valid', 'test'].includes(item));
+  if (plainObject(clean.params)) {
+    const params = {};
+    for (const key of ['lookback', 'threshold', 'minTrades']) {
+      if (clean.params[key] != null && Number.isFinite(Number(clean.params[key]))) params[key] = Number(clean.params[key]);
+    }
+    clean.params = Object.keys(params).length ? params : null;
+  } else clean.params = null;
+  if (clean.summary != null && !plainObject(clean.summary)) clean.summary = null;
+  if (clean.dataSnapshot != null && !plainObject(clean.dataSnapshot)) clean.dataSnapshot = null;
+  if (clean.config != null && !plainObject(clean.config)) clean.config = {};
+  if (clean.versions != null && !plainObject(clean.versions)) clean.versions = null;
+  if (clean.seed != null && !Number.isFinite(Number(clean.seed))) clean.seed = null;
+  return clean;
+}
+
+function sanitizeAnalysisMap(value, type) {
+  const src = plainObject(value);
+  if (!src) return {};
+  const out = {};
+  let count = 0;
+  for (const [key, raw] of Object.entries(src)) {
+    if (count >= 50) break;
+    if (typeof key !== 'string' || !key || key.length > 128 || DANGEROUS_KEYS.has(key)) continue;
+    const item = sanitizeAnalysisEnvelope(raw, type);
+    if (item) { out[key] = item; count++; }
+  }
+  return out;
+}
+
+function sanitizeAnalyses(value) {
+  const src = plainObject(value);
+  if (!src) return null;
+  const out = {};
+  for (const type of ['ic', 'crossSymbol', 'robustness']) {
+    if (src[type] != null) out[type] = sanitizeAnalysisMap(src[type], type);
+  }
+  if (src.correlation != null) {
+    const direct = plainObject(src.correlation) && src.correlation.type === 'correlation'
+      ? sanitizeAnalysisEnvelope(src.correlation, 'correlation')
+      : null;
+    if (direct) out.correlation = direct;
+    else {
+      const map = sanitizeAnalysisMap(src.correlation, 'correlation');
+      if (Object.keys(map).length) out.correlation = map;
+    }
+  }
+  if (!Object.keys(out).length) return null;
+  // 防止异常嵌套把整份历史撑爆：分析对象共享总节点预算。
+  const size = JSON.stringify(out).length;
+  if (size > 1_500_000) return null;
+  return out;
+}
+
 function sanitizeWalkForward(value) {
   const src = plainObject(value);
   if (!src) return null;
@@ -343,6 +417,8 @@ export function sanitizeFactorRecord(record) {
   }
   const snapshot = sanitizeDataSnapshot(src.dataSnapshot, state);
   if (snapshot) out.dataSnapshot = snapshot;
+  const analyses = sanitizeAnalyses(src.analyses);
+  if (analyses) out.analyses = analyses;
   const stats = sanitizeStats(src.stats, state);
   if (stats) out.stats = stats;
   const walkForward = sanitizeWalkForward(src.walkForward);

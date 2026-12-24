@@ -1,0 +1,535 @@
+// FL-10 跨品种验证：同一冻结公式/参数在 ES / NQ / GC 上按 UTC 测试区间独立评估。
+// 每个品种使用自己的合约点值、手续费和 tickSize；只统计测试区间内已平仓交易，测试前只作预热。
+import { createBarAccess } from './factorBars.js';
+import { computeFeatureMatrix } from './factorFeatures.js';
+import { executeTokens } from './factorVm.js';
+import { validateTokens } from './factorVocab.js';
+import { analyzeFactor } from './factorScore.js';
+import { defaultParamsFromConfig } from './factorParams.js';
+import { pfContractFor, pfContractLabel } from './propFirm.js';
+import { fingerprintBars, profileSignature, buildDataSnapshot } from './factorVersion.js';
+import { buildAnalysisEnvelope, computeAnalysisSplits, resolveVisibleRange } from './factorAnalysis.js';
+
+export const CROSS_SYMBOLS = Object.freeze(['ES', 'NQ', 'GC']);
+const CANONICAL = Object.freeze({
+  ES: 'ES', MES: 'ES', NQ: 'NQ', MNQ: 'NQ', GC: 'GC', MGC: 'GC', XAUUSD: 'GC',
+});
+const MIN = 60_000;
+
+export function canonicalSymbol(symbol) {
+  const raw = String(symbol || '').trim().toUpperCase();
+  return CANONICAL[raw] || raw;
+}
+
+/** 按规范品种映射目标档案：主品种优先使用当前档案，其余取覆盖最晚/最长的可用档案。 */
+export function resolveCrossSymbols(profiles = [], primarySymbol, {
+  targets = CROSS_SYMBOLS,
+  primaryProfileId = null,
+} = {}) {
+  const list = Array.isArray(profiles) ? profiles.filter(item => item && item.id && item.symbol) : [];
+  const wanted = [...new Set((Array.isArray(targets) ? targets : CROSS_SYMBOLS).map(canonicalSymbol).filter(Boolean))];
+  const primaryCanonical = canonicalSymbol(primarySymbol);
+  const resolved = [];
+  const missing = [];
+  for (const target of wanted) {
+    const matches = list.filter(profile => canonicalSymbol(profile.symbol) === target);
+    if (!matches.length) { missing.push(target); continue; }
+    const primary = primaryProfileId ? matches.find(profile => profile.id === primaryProfileId) : null;
+    const chosen = primary || matches.slice().sort((a, b) => {
+      const spanA = Number(a.last || 0) - Number(a.first || 0);
+      const spanB = Number(b.last || 0) - Number(b.first || 0);
+      return (Number(b.last || 0) - Number(a.last || 0)) || (spanB - spanA) || String(a.id).localeCompare(String(b.id));
+    })[0];
+    resolved.push({ symbol: target, profile: chosen, isPrimary: target === primaryCanonical });
+  }
+  return { symbols: resolved, missing };
+}
+
+function profileTimeRange(profile) {
+  return {
+    first: Number.isFinite(Number(profile?.first)) ? Number(profile.first) : null,
+    last: Number.isFinite(Number(profile?.last)) ? Number(profile.last) : null,
+  };
+}
+
+function findFirstAtOrAfter(access, ts) {
+  let lo = 0;
+  let hi = access.length - 1;
+  let ans = access.length;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const current = access.timestamp(mid);
+    if (Number.isFinite(current) && current >= ts) { ans = mid; hi = mid - 1; }
+    else lo = mid + 1;
+  }
+  return ans;
+}
+
+function findLastAtOrBefore(access, ts) {
+  let lo = 0;
+  let hi = access.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const current = access.timestamp(mid);
+    if (Number.isFinite(current) && current <= ts) { ans = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return ans;
+}
+
+/** UTC 时间映射：找到目标品种中落在主实验测试区间内的实际 K 线范围。 */
+export function alignCrossSymbolRange({
+  bars, testStartTs, testEndTs, requiredWarmupBars = 0, periodMin = 15,
+}) {
+  const access = createBarAccess(bars);
+  const requestedStartTs = Number(testStartTs);
+  const requestedEndTs = Number(testEndTs);
+  if (!(access.length > 0) || !Number.isFinite(requestedStartTs) || !Number.isFinite(requestedEndTs) || requestedEndTs < requestedStartTs) {
+    return {
+      ok: false, reason: '测试区间或目标行情无效', testStartIndex: -1, testEndIndex: -1,
+      requestedStartTs, requestedEndTs, actualStartTs: null, actualEndTs: null,
+      prefixBars: 0, enoughWarmup: false, alignment: 'utc',
+    };
+  }
+  const testStartIndex = findFirstAtOrAfter(access, requestedStartTs);
+  const testEndIndex = findLastAtOrBefore(access, requestedEndTs);
+  if (testStartIndex >= access.length || testEndIndex < testStartIndex) {
+    return {
+      ok: false, reason: '目标品种在该 UTC 测试区间没有可用 K 线', testStartIndex, testEndIndex,
+      requestedStartTs, requestedEndTs, actualStartTs: null, actualEndTs: null,
+      prefixBars: testStartIndex, enoughWarmup: false, alignment: 'utc',
+    };
+  }
+  const periodMs = Math.max(MIN, (Number(periodMin) || 15) * MIN);
+  const actualStartTs = access.timestamp(testStartIndex);
+  const actualEndTs = access.timestamp(testEndIndex);
+  const prefixBars = testStartIndex;
+  const enoughWarmup = prefixBars >= Math.max(0, Math.floor(Number(requiredWarmupBars) || 0));
+  const warnings = [];
+  if (!enoughWarmup) warnings.push(`测试前预热 K 线不足（需要 ${requiredWarmupBars} 根，实际 ${prefixBars} 根）`);
+  if (actualStartTs > requestedStartTs + periodMs * 2) {
+    warnings.push('目标品种测试起点晚于请求的 UTC 起点（交易日历/交易时段差异），已记录实际区间');
+  }
+  if (actualEndTs < requestedEndTs - periodMs * 2) {
+    warnings.push('目标品种测试终点早于请求的 UTC 终点（交易日历/交易时段差异），已记录实际区间');
+  }
+  let maxGap = 0;
+  let gapWarning = false;
+  for (let i = Math.max(1, testStartIndex); i <= testEndIndex; i++) {
+    const gap = access.timestamp(i) - access.timestamp(i - 1);
+    if (Number.isFinite(gap) && gap > maxGap) maxGap = gap;
+    if (gap > 3 * 24 * 60 * MIN) gapWarning = true;
+  }
+  if (gapWarning) warnings.push('测试区间内检测到超过 3 天的行情缺口（节假日或连续合约换月），未做补值');
+  return {
+    ok: true,
+    reason: null,
+    requestedStartTs,
+    requestedEndTs,
+    actualStartTs,
+    actualEndTs,
+    testStartIndex,
+    testEndIndex,
+    prefixBars,
+    enoughWarmup,
+    alignment: 'utc',
+    warnings,
+    maxGapMs: maxGap,
+    calendar: {
+      mode: 'utc',
+      note: '按 UTC 时间映射，不补造缺失交易时段；使用本地连续合约原始行情，不额外剔除换月跳空',
+    },
+  };
+}
+
+function emptyMetrics() {
+  return {
+    trades: 0, net: null, netPct: null, avgTrade: null, maxDD: null, maxDDPct: null,
+    sharpe: null, profitFactor: null, winRate: null, fees: null,
+  };
+}
+
+function metricsFromAnalysis(analysis) {
+  const full = analysis?.metrics?.full || {};
+  return {
+    trades: Number(full.trades) || 0,
+    net: Number.isFinite(Number(full.net)) ? +Number(full.net).toFixed(2) : null,
+    netPct: Number.isFinite(Number(full.netPct)) ? +Number(full.netPct).toFixed(2) : null,
+    avgTrade: Number.isFinite(Number(full.avgTrade)) ? +Number(full.avgTrade).toFixed(2) : null,
+    maxDD: Number.isFinite(Number(full.maxDD)) ? +Number(full.maxDD).toFixed(2) : null,
+    maxDDPct: Number.isFinite(Number(full.maxDDPct)) ? +Number(full.maxDDPct).toFixed(4) : null,
+    sharpe: Number.isFinite(Number(full.sharpe)) ? +Number(full.sharpe).toFixed(2) : null,
+    profitFactor: Number.isFinite(Number(full.profitFactor)) ? +Number(full.profitFactor).toFixed(2) : null,
+    winRate: Number.isFinite(Number(full.winRate)) ? +Number(full.winRate).toFixed(3) : null,
+    fees: Number.isFinite(Number(full.fees)) ? +Number(full.fees).toFixed(2) : null,
+    openPosition: full.openPositionAtEnd || null,
+  };
+}
+
+export function summarizeCrossSymbolStability(results = []) {
+  const list = Array.isArray(results) ? results : [];
+  const evaluated = list.filter(item => item.status === 'ok' && item.metrics);
+  const positive = evaluated.filter(item => (Number(item.metrics.net) || 0) > 0);
+  const passed = evaluated.filter(item => item.passed === true);
+  const netPcts = evaluated.map(item => Number(item.metrics.netPct)).filter(Number.isFinite);
+  const meanNetPct = netPcts.length ? +(netPcts.reduce((a, b) => a + b, 0) / netPcts.length).toFixed(2) : null;
+  const worstNetPct = netPcts.length ? +Math.min(...netPcts).toFixed(2) : null;
+  const bestNetPct = netPcts.length ? +Math.max(...netPcts).toFixed(2) : null;
+  const positiveRatio = evaluated.length ? +(positive.length / evaluated.length).toFixed(4) : null;
+  const passRatio = evaluated.length ? +(passed.length / evaluated.length).toFixed(4) : null;
+  let consistency = null;
+  if (netPcts.length > 1) {
+    const span = Math.max(...netPcts) - Math.min(...netPcts);
+    consistency = +Math.max(0, 1 - span / 100).toFixed(4);
+  } else if (netPcts.length === 1) consistency = 1;
+  const stabilityScore = evaluated.length
+    ? Math.round(100 * ((positiveRatio || 0) * 0.45 + (passRatio || 0) * 0.35 + (consistency || 0) * 0.20))
+    : null;
+  return {
+    requested: list.length,
+    evaluated: evaluated.length,
+    passed: passed.length,
+    positiveSymbols: positive.length,
+    positiveRatio,
+    passRatio,
+    meanNetPct,
+    worstNetPct,
+    bestNetPct,
+    consistency,
+    stabilityScore,
+    stabilityLabel: stabilityScore == null ? '不可评估'
+      : (stabilityScore >= 75 ? '稳定' : (stabilityScore >= 50 ? '中性' : '不稳定')),
+  };
+}
+
+function resolvedTestRange({ testRange, primaryBars, primaryOptions, options }) {
+  if (testRange && Number.isFinite(Number(testRange.startTs)) && Number.isFinite(Number(testRange.endTs))) {
+    return { startTs: Number(testRange.startTs), endTs: Number(testRange.endTs) };
+  }
+  if (!primaryBars) return null;
+  const access = createBarAccess(primaryBars);
+  const splits = options?.splits || computeAnalysisSplits({ length: access.length, options: primaryOptions || {} });
+  const visible = splits ? resolveVisibleRange({ splits, frozen: true, barCount: access.length }) : null;
+  const test = visible?.test;
+  if (!test) return null;
+  return { startTs: access.timestamp(test.start), endTs: access.timestamp(test.end) };
+}
+
+/**
+ * 运行跨品种验证。未冻结时直接 blocked，且不会调用 loadBars 读取任何目标品种行情。
+ * loadBars 可注入以便单测复用合成数据。
+ */
+export async function runCrossSymbolValidation({
+  candidate,
+  config = {},
+  profiles = [],
+  primaryProfileId = null,
+  primarySymbol = null,
+  frozen = false,
+  testRange = null,
+  primaryBars = null,
+  primaryOptions = null,
+  primarySnapshot = null,
+  loadBars = null,
+  barsByProfileId = null,
+  barsBySymbol = null,
+  targets = CROSS_SYMBOLS,
+  minTrades = null,
+  minNet = 0,
+  params = null,
+  options = {},
+  isCancelled = null,
+  onProgress = null,
+} = {}) {
+  const checkCancelled = () => {
+    if (typeof isCancelled === 'function' && isCancelled()) {
+      const error = new Error('跨品种验证已取消');
+      error.name = 'Cancelled';
+      throw error;
+    }
+  };
+  const frozenParams = params || candidate?.params || defaultParamsFromConfig(config);
+  const configForEnvelope = { ...config, symbol: primarySymbol || config.symbol || candidate?.symbol || null };
+  const envelopeBase = {
+    type: 'crossSymbol', config: configForEnvelope, candidate,
+    params: frozenParams, dataSnapshot: primarySnapshot, frozen: !!frozen,
+    usedRanges: frozen ? ['test'] : [],
+    summary: null, status: 'blocked', warnings: [], seed: null, extra: {},
+  };
+  if (!frozen) {
+    const blocked = buildAnalysisEnvelope({
+      ...envelopeBase,
+      status: 'blocked',
+      summary: { symbols: [], missing: [], stability: summarizeCrossSymbolStability([]), testRange: null },
+      warnings: ['跨品种验证需要先冻结公式和参数，未冻结时不会读取其他品种的独立测试区间'],
+    });
+    return blocked;
+  }
+  if (!candidate?.tokens?.length) {
+    return buildAnalysisEnvelope({ ...envelopeBase, status: 'error', warnings: ['缺少候选公式令牌'] });
+  }
+  const range = resolvedTestRange({ testRange, primaryBars, primaryOptions, options });
+  if (!range) {
+    return buildAnalysisEnvelope({
+      ...envelopeBase, status: 'insufficient_data', warnings: ['缺少主实验独立测试区间，无法对齐跨品种 UTC 区间'],
+      summary: { symbols: [], missing: [], stability: summarizeCrossSymbolStability([]), testRange: null },
+    });
+  }
+  const resolved = resolveCrossSymbols(profiles, primarySymbol || config.symbol, {
+    targets, primaryProfileId,
+  });
+  const warnings = [];
+  if (resolved.missing.length) warnings.push(`缺少目标品种行情：${resolved.missing.join(' / ')}`);
+  if (!resolved.symbols.length) {
+    return buildAnalysisEnvelope({
+      ...envelopeBase, status: 'insufficient_data',
+      warnings: [...warnings, '没有可用的 ES / NQ / GC 行情档案'],
+      summary: { symbols: [], missing: resolved.missing, stability: summarizeCrossSymbolStability([]), testRange: range },
+    });
+  }
+  const check = validateTokens(candidate.tokens, { features: config.features?.length ? config.features : candidate.features });
+  if (!check.ok) {
+    return buildAnalysisEnvelope({ ...envelopeBase, status: 'error', warnings: [check.error] });
+  }
+  const periodMin = Math.max(1, Number(config.periodMin) || 15);
+  const spanMs = periodMin * MIN;
+  const micro = !!config.micro;
+  const lookback = Math.max(5, Number(frozenParams.lookback) || Number(config.lookback) || 60);
+  const threshold = Number.isFinite(Number(frozenParams.threshold)) ? Number(frozenParams.threshold) : (Number(config.threshold) || 0.5);
+  const warmupBars = check.warmup + lookback;
+  const requestedWarmupBars = warmupBars + 4;
+  const fetchStartTs = Math.max(
+    Number.isFinite(Number(profiles.find(item => item.id === resolved.symbols[0].profile.id)?.first)) ? Number(profiles.find(item => item.id === resolved.symbols[0].profile.id).first) : -Infinity,
+    range.startTs - requestedWarmupBars * spanMs,
+  );
+  const minimumTrades = Number.isFinite(Number(minTrades)) ? Math.max(1, Math.floor(Number(minTrades)))
+    : Math.max(1, Math.floor(Number(config.minTrades) || 10));
+  const minimumNet = Number.isFinite(Number(minNet)) ? Number(minNet) : 0;
+  const results = [];
+
+  for (let targetIndex = 0; targetIndex < resolved.symbols.length; targetIndex++) {
+    const target = resolved.symbols[targetIndex];
+    checkCancelled();
+    try {
+      onProgress?.({ phase: 'crossSymbol', symbol: target.symbol, current: targetIndex + 1, total: resolved.symbols.length });
+    } catch {}
+    const profile = target.profile;
+    const rangeInfo = profileTimeRange(profile);
+    const base = {
+      symbol: target.symbol,
+      canonicalSymbol: target.symbol,
+      profileId: profile.id,
+      isPrimary: !!target.isPrimary,
+      contract: null,
+      status: 'insufficient_data',
+      passed: false,
+      reason: null,
+      warnings: [],
+      requestedRange: { ...range },
+      actualRange: null,
+      alignment: 'utc',
+      metrics: emptyMetrics(),
+      dataSnapshot: null,
+    };
+    if (!['ES', 'NQ', 'GC'].includes(target.symbol)) {
+      results.push({ ...base, status: 'skipped', reason: `目标品种 ${target.symbol} 不在 ES/NQ/GC 范围内` });
+      continue;
+    }
+    if (rangeInfo.first != null && rangeInfo.last != null &&
+        (range.endTs < rangeInfo.first || range.startTs > rangeInfo.last)) {
+      results.push({ ...base, status: 'skipped', reason: '目标品种档案不覆盖主实验测试区间' });
+      continue;
+    }
+    let contract;
+    try {
+      contract = pfContractFor(target.symbol, micro);
+    } catch (error) {
+      results.push({ ...base, status: 'skipped', reason: String(error?.message || error) });
+      continue;
+    }
+    const contractLabel = pfContractLabel(target.symbol, micro);
+    base.contract = {
+      symbol: contractLabel, pointValue: contract.pointValue, fee: contract.fee,
+      tickSize: contract.tickSize, slippage: Number(config.slippage) || 0,
+      micro, feeSource: 'target-contract-default',
+    };
+    let bars = null;
+    let snapshot = null;
+    let truncated = false;
+    let fetchMetadata = null;
+    try {
+      const seed = barsByProfileId?.[profile.id] || barsBySymbol?.[target.symbol] || null;
+      if (seed && typeof seed === 'object' && (Array.isArray(seed) || seed.columns)) {
+        bars = seed;
+        truncated = false;
+      } else if (typeof loadBars === 'function') {
+        const loaded = await loadBars({
+          profile, target, config, requestedStartTs: fetchStartTs, requestedEndTs: range.endTs,
+          testRange: range, spanMs, periodMin, warmupBars: requestedWarmupBars,
+        });
+        bars = loaded?.bars || (Array.isArray(loaded) ? loaded : null);
+        snapshot = loaded?.snapshot || null;
+        truncated = !!loaded?.truncated || !!loaded?.fetched?.truncated;
+        fetchMetadata = loaded?.fetched || null;
+      } else {
+        const [{ fetchStrategyRange, periodTimeframe }, { BarSource }] = await Promise.all([
+          import('./backtest.js'), import('./source.js'),
+        ]);
+        const sourceProfile = profile.__btSource ? profile : { ...profile, __btSource: new BarSource(profile) };
+        const fetched = await fetchStrategyRange(sourceProfile, {
+          startTs: fetchStartTs,
+          endTs: range.endTs,
+          spanMs,
+          timeframe: periodTimeframe(periodMin),
+          maxBars: 750_000,
+        });
+        bars = fetched.bars;
+        truncated = !!fetched.truncated;
+        fetchMetadata = fetched;
+      }
+    } catch (error) {
+      if (error?.name === 'Cancelled') throw error;
+      results.push({ ...base, status: 'error', reason: `读取目标品种行情失败：${String(error?.message || error).slice(0, 300)}` });
+      continue;
+    }
+    checkCancelled();
+    if (!bars || !bars.length) {
+      results.push({ ...base, status: 'skipped', reason: '目标品种在预热 + 测试区间没有可用行情' });
+      continue;
+    }
+    if (truncated) {
+      results.push({ ...base, status: 'insufficient_data', reason: '目标品种行情超过单次容量被截断，已中止而不静默比较' });
+      continue;
+    }
+    const access = createBarAccess(bars);
+    const aligned = alignCrossSymbolRange({
+      bars, testStartTs: range.startTs, testEndTs: range.endTs,
+      requiredWarmupBars: warmupBars, periodMin,
+    });
+    base.alignmentInfo = aligned;
+    base.warnings = [...aligned.warnings || []];
+    if (!aligned.ok) {
+      results.push({ ...base, status: 'insufficient_data', reason: aligned.reason });
+      continue;
+    }
+    if (!aligned.enoughWarmup) {
+      results.push({ ...base, status: 'insufficient_data', reason: `测试前预热不足（需要 ${warmupBars} 根，实际 ${aligned.prefixBars} 根）` });
+      continue;
+    }
+    let values;
+    try {
+      const featureMatrix = computeFeatureMatrix(bars, config.features?.length ? config.features : candidate.features);
+      const tokenCheck = validateTokens(candidate.tokens, { features: featureMatrix.names, maxLen: config.maxLen });
+      if (!tokenCheck.ok) throw new Error(tokenCheck.error);
+      values = executeTokens(tokenCheck.tokens, featureMatrix.series, featureMatrix.length);
+    } catch (error) {
+      results.push({ ...base, status: 'error', reason: `目标品种公式执行失败：${String(error?.message || error).slice(0, 300)}` });
+      continue;
+    }
+    const analysis = analyzeFactor(bars, values, {
+      symbol: target.symbol,
+      micro,
+      capital: Number.isFinite(Number(config.capital)) ? Number(config.capital) : 100000,
+      periodMin,
+      fee: contract.fee,
+      slippage: Number(config.slippage) || 0,
+      pointValue: contract.pointValue,
+      tickSize: contract.tickSize,
+      lookback,
+      threshold,
+      warmup: check.warmup,
+      minTrades: minimumTrades,
+      includeDetails: true,
+      flat: true,
+      loopStart: aligned.testStartIndex,
+      loopEnd: aligned.testEndIndex,
+      closeAtEnd: true,
+      evaluateTest: true,
+    });
+    if (!analysis?.ok) {
+      results.push({ ...base, status: 'error', reason: analysis?.error || '目标品种回测失败' });
+      continue;
+    }
+    const metrics = metricsFromAnalysis(analysis);
+    const passed = metrics.trades >= minimumTrades && (Number(metrics.net) || 0) > minimumNet;
+    const actualRange = {
+      startTs: aligned.actualStartTs,
+      endTs: aligned.actualEndTs,
+      bars: aligned.testEndIndex - aligned.testStartIndex + 1,
+      warmupBars: aligned.prefixBars,
+      requestedStartTs: range.startTs,
+      requestedEndTs: range.endTs,
+    };
+    const targetSnapshot = snapshot || (fetchMetadata ? buildDataSnapshot({
+      profile,
+      config: { periodMin, startTs: fetchStartTs, endTs: range.endTs },
+      fetched: fetchMetadata,
+      barCount: access.length,
+    }) : {
+      profileId: profile.id,
+      symbol: profile.symbol,
+      periodMin,
+      requestedStartTs: fetchStartTs,
+      requestedEndTs: range.endTs,
+      actualStartTs: fetchMetadata?.from ?? access.timestamp(0),
+      actualEndTs: fetchMetadata?.to ?? access.timestamp(access.length - 1),
+      bars: access.length,
+      truncated,
+      fingerprint: fingerprintBars(bars),
+      profileSignature: profileSignature(profile),
+      profileFirst: profile.first ?? null,
+      profileLast: profile.last ?? null,
+    });
+    const result = {
+      ...base,
+      status: 'ok',
+      passed,
+      reason: passed ? null : `未达到跨品种通过门槛（交易 ${metrics.trades}，最小 ${minimumTrades}；净收益 ${metrics.net}，最小 ${minimumNet}）`,
+      actualRange,
+      metrics,
+      dataSnapshot: targetSnapshot,
+      fingerprint: targetSnapshot.fingerprint || fingerprintBars(bars),
+    };
+    results.push(result);
+  }
+
+  const stability = summarizeCrossSymbolStability(results);
+  const okCount = results.filter(item => item.status === 'ok').length;
+  const skippedCount = results.filter(item => item.status !== 'ok').length;
+  const evaluatedWarnings = results.flatMap(item => (item.warnings || []).map(text => `${item.symbol}: ${text}`));
+  const allWarnings = [...warnings, ...evaluatedWarnings];
+  let status = 'ok';
+  if (okCount === 0) status = 'insufficient_data';
+  else if (skippedCount > 0 || resolved.missing.length > 0 || results.some(item => item.status === 'error')) status = 'partial';
+  const summary = {
+    targets: resolved.symbols.map(item => item.symbol),
+    missing: resolved.missing,
+    testRange: range,
+    symbols: results,
+    stability,
+    alignment: 'utc',
+    contractMode: 'target-contract-default-fee',
+    minTrades: minimumTrades,
+    minNet: minimumNet,
+    warmupBars,
+    crossSymbolDoesNotAffectSearch: true,
+    multipleTesting: {
+      method: 'descriptive-cross-symbol',
+      note: '仅 ES/NQ/GC 少量品种的稳定性报告，不做显著性保证；不参与原品种搜索、参数选择或冻结成绩',
+    },
+  };
+  return buildAnalysisEnvelope({
+    ...envelopeBase,
+    status,
+    summary,
+    warnings: allWarnings,
+    dataSnapshot: primarySnapshot || results.find(item => item.dataSnapshot)?.dataSnapshot || null,
+    extra: {
+      targetsMeta: resolved.symbols.map(item => ({
+        symbol: item.symbol, profileId: item.profile.id, isPrimary: !!item.isPrimary,
+        profileSignature: profileSignature(item.profile),
+      })),
+    },
+  });
+}

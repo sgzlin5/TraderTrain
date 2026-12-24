@@ -11,6 +11,11 @@ import { analyzeFactor } from './factorScore.js';
 import { validateTokens } from './factorVocab.js';
 import { fetchLongMinuteRange, BT_LONG_MAX_BARS } from './longBacktest.js';
 import { compactToColumnBars, longRangeSnapshot, compactAnalysisPayload } from './factorLongRange.js';
+import { computeFactorIc } from './factorIc.js';
+import { runCrossSymbolValidation } from './factorCrossSymbol.js';
+import { runCorrelationAnalysis } from './factorCorrelation.js';
+import { runRobustnessAnalysis } from './factorRobustness.js';
+import { buildAnalysisEnvelope, normalizeAnalysisConfig } from './factorAnalysis.js';
 
 const cancelled = new Set();
 const yieldToEventLoop = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -129,6 +134,180 @@ async function handleDetailMessage(msg) {
   }
 }
 
+function analysisProgress(msg, phase, extra = {}) {
+  try {
+    self.postMessage({ type: 'analysisProgress', id: msg.id, requestId: msg.requestId, phase, ...extra });
+  } catch {}
+}
+
+function analysisSnapshot(msg, rangeInfo = null) {
+  return msg.dataSnapshot || rangeInfo || msg.primarySnapshot || null;
+}
+
+function analysisEnvelopeSafe(options) {
+  try {
+    return buildAnalysisEnvelope(options);
+  } catch (error) {
+    return buildAnalysisEnvelope({
+      type: options.type || 'ic',
+      config: options.config || {},
+      candidate: options.candidate || null,
+      frozen: !!options.frozen,
+      status: 'error',
+      warnings: [String(error?.message || error).slice(0, 500)],
+    });
+  }
+}
+
+async function loadAnalysisContext(msg) {
+  const config = msg.config || {};
+  if (msg.longRange) {
+    const cache = await ensureLongData({ ...msg, config, runId: msg.runId ?? msg.id });
+    return { bars: cache.bars, featureMatrix: cache.featureMatrix, rangeInfo: cache.rangeInfo };
+  }
+  const bars = msg.bars;
+  if (!bars || !(bars.length > 0)) throw new Error('没有可用的分析行情数据');
+  const featureMatrix = computeFeatureMatrix(bars, Array.isArray(config.features) && config.features.length ? config.features : undefined);
+  return { bars, featureMatrix, rangeInfo: null };
+}
+
+async function handleAnalysisMessage(msg) {
+  const analysisType = msg.analysisType;
+  const requestId = msg.requestId;
+  const id = msg.id;
+  try {
+    if (!id || !cancelled.has(id)) analysisProgress(msg, 'start', { analysisType });
+    if (cancelled.has(id)) {
+      self.postMessage({ type: 'cancelled', id, requestId });
+      return;
+    }
+    let result = null;
+    if (analysisType === 'crossSymbol') {
+      const profiles = Array.isArray(msg.profiles) ? msg.profiles : (Array.isArray(msg.profilesSnapshot) ? msg.profilesSnapshot : []);
+      analysisProgress(msg, 'crossSymbol', { current: 0, total: profiles.length });
+      result = await runCrossSymbolValidation({
+        candidate: msg.candidate,
+        config: msg.config || {},
+        profiles,
+        primaryProfileId: msg.profileId || null,
+        primarySymbol: msg.primarySymbol || msg.config?.symbol || null,
+        frozen: msg.frozen === true,
+        testRange: msg.testRange || null,
+        primaryBars: msg.bars || null,
+        primaryOptions: msg.primaryOptions || null,
+        primarySnapshot: msg.dataSnapshot || null,
+        params: msg.params || msg.candidate?.params || null,
+        targets: msg.targets,
+        minTrades: msg.minTrades,
+        minNet: msg.minNet,
+        loadBars: msg.loadBars || null,
+        isCancelled: () => cancelled.has(id),
+        onProgress: progress => analysisProgress(msg, 'crossSymbol', progress),
+      });
+      if (cancelled.has(id)) {
+        self.postMessage({ type: 'cancelled', id, requestId });
+        return;
+      }
+      self.postMessage({ type: 'analysisResult', id, requestId, result });
+      return;
+    }
+
+    const config = msg.config || {};
+    let context = null;
+    if (analysisType !== 'crossSymbol') {
+      if (msg.longRange) {
+        context = await loadAnalysisContext(msg);
+      } else {
+        // 普通区间也允许调用方仅传 bars；分析阶段统一在 Worker 内构建特征矩阵。
+        context = await loadAnalysisContext(msg);
+      }
+    }
+    if (cancelled.has(id)) {
+      self.postMessage({ type: 'cancelled', id, requestId });
+      return;
+    }
+    const bars = context?.bars || null;
+    const featureMatrix = context?.featureMatrix || null;
+    const rangeInfo = context?.rangeInfo || null;
+    const snapshot = analysisSnapshot(msg, rangeInfo);
+    const normalizedConfig = normalizeAnalysisConfig(config);
+
+    if (analysisType === 'ic') {
+      analysisProgress(msg, 'compute', { analysisType });
+      const check = validateTokens(msg.tokens || msg.candidate?.tokens, { features: featureMatrix?.names });
+      if (!check.ok) throw new Error(check.error);
+      const values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
+      const ic = computeFactorIc(values, bars, {
+        ...(msg.options || {}),
+        warmup: check.warmup,
+        frozen: msg.frozen === true,
+        evaluateTest: msg.frozen === true,
+      });
+      if (!ic?.ok) {
+        const envelope = analysisEnvelopeSafe({
+          type: 'ic', config: normalizedConfig, candidate: msg.candidate,
+          tokens: msg.tokens || msg.candidate?.tokens, params: msg.params || msg.candidate?.params,
+          dataSnapshot: snapshot, frozen: msg.frozen === true,
+          status: ic?.status === 'insufficient_data' ? 'insufficient_data' : 'error',
+          warnings: [ic?.error || 'IC 计算失败'],
+        });
+        self.postMessage({ type: 'analysisResult', id, requestId, result: envelope });
+        return;
+      }
+      result = analysisEnvelopeSafe({
+        type: 'ic', config: normalizedConfig, candidate: msg.candidate,
+        tokens: msg.tokens || msg.candidate?.tokens, params: msg.params || msg.candidate?.params,
+        dataSnapshot: snapshot, frozen: msg.frozen === true,
+        usedRanges: ic.summary?.usedRanges || [], summary: ic.summary,
+        status: ic.status, warnings: ic.warnings || [],
+        extra: { visibleEndIndex: ic.visibleEndIndex, horizons: ic.horizons },
+      });
+    } else if (analysisType === 'correlation') {
+      analysisProgress(msg, 'compute', { analysisType, evaluated: 0, total: (msg.candidates || []).length });
+      const visibleEndIndex = msg.visibleEndIndex ?? msg.options?.visibleEndIndex;
+      result = runCorrelationAnalysis({
+        candidates: msg.candidates || [],
+        bars,
+        featureMatrix,
+        config,
+        visibleEndIndex,
+        options: {
+          ...(msg.options || {}),
+          dataSnapshot: snapshot,
+          usedRanges: msg.options?.usedRanges || ['train', 'valid'],
+          frozen: false,
+        },
+      });
+    } else if (analysisType === 'robustness') {
+      analysisProgress(msg, 'compute', { analysisType });
+      result = runRobustnessAnalysis({
+        candidate: msg.candidate,
+        bars,
+        featureMatrix,
+        config,
+        frozen: msg.frozen === true,
+        options: {
+          ...(msg.options || {}),
+          dataSnapshot: snapshot,
+        },
+      });
+    } else {
+      throw new Error(`未知分析类型：${analysisType}`);
+    }
+    if (cancelled.has(id)) {
+      self.postMessage({ type: 'cancelled', id, requestId });
+      return;
+    }
+    analysisProgress(msg, 'done', { analysisType });
+    self.postMessage({ type: 'analysisResult', id, requestId, result });
+  } catch (error) {
+    if (cancelled.has(id)) self.postMessage({ type: 'cancelled', id, requestId });
+    else self.postMessage({ type: 'analysisError', id, requestId, error: String(error?.message || error).slice(0, 500) });
+  } finally {
+    if (id != null) cancelled.delete(id);
+  }
+}
+
 self.onmessage = async (event) => {
   const msg = event.data || {};
   if (msg.type === 'cancel') {
@@ -137,6 +316,10 @@ self.onmessage = async (event) => {
   }
   if (msg.type === 'detail' || msg.type === 'rangeInfo') {
     await handleDetailMessage(msg);
+    return;
+  }
+  if (msg.type === 'analysis') {
+    await handleAnalysisMessage(msg);
     return;
   }
   if (msg.type !== 'search') return;
