@@ -5,10 +5,10 @@ import { factorVersions, sameDataSnapshot } from './factorVersion.js';
 export const ANALYSIS_TYPES = Object.freeze(['ic', 'crossSymbol', 'correlation', 'robustness']);
 export const ANALYSIS_STATUSES = Object.freeze(['ok', 'partial', 'insufficient_data', 'blocked', 'error']);
 export const ANALYSIS_VERSIONS = Object.freeze({
-  ic: 'factor-ic-1',
-  crossSymbol: 'factor-cross-symbol-1',
-  correlation: 'factor-correlation-1',
-  robustness: 'factor-robustness-1',
+  ic: 'factor-ic-2',
+  crossSymbol: 'factor-cross-symbol-2',
+  correlation: 'factor-correlation-2',
+  robustness: 'factor-robustness-2',
 });
 
 export const ANALYSIS_DEFINITIONS = Object.freeze({
@@ -276,6 +276,16 @@ export function evaluateAnalysisFreshness(analysis, context = {}) {
   if (context.frozen === false && analysis.frozen === true) reasons.push('scope_contains_test');
   const unique = [...new Set(reasons)];
   return { fresh: unique.length === 0, stale: unique.length > 0, reasons: unique };
+}
+
+/** 只返回当前版本/数据/配置下仍有效的相关性冗余映射；旧版或过期结果不得隐藏候选。 */
+export function validCorrelationDuplicateMap(analyses, context = {}) {
+  const correlation = analyses?.correlation;
+  if (!correlation || typeof correlation !== 'object' || correlation.type !== 'correlation') return {};
+  const freshness = evaluateAnalysisFreshness(correlation, context);
+  if (!freshness.fresh) return {};
+  const map = correlation.summary?.duplicateOf;
+  return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
 }
 
 /** 规则化分析过期展示：隐藏内部原因代码，保留可行动中文提示。 */

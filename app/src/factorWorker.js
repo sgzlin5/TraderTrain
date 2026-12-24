@@ -14,7 +14,7 @@ import { compactToColumnBars, longRangeSnapshot, compactAnalysisPayload } from '
 import { computeFactorIc } from './factorIc.js';
 import { runCrossSymbolValidation } from './factorCrossSymbol.js';
 import { runCorrelationAnalysis } from './factorCorrelation.js';
-import { runRobustnessAnalysis } from './factorRobustness.js';
+import { runRobustnessAnalysisAsync } from './factorRobustness.js';
 import { buildAnalysisEnvelope, normalizeAnalysisConfig } from './factorAnalysis.js';
 
 const cancelled = new Set();
@@ -297,7 +297,7 @@ async function handleAnalysisMessage(msg) {
         self.postMessage({ type: 'cancelled', id, requestId });
         return;
       }
-      result = runRobustnessAnalysis({
+      result = await runRobustnessAnalysisAsync({
         candidate: msg.candidate,
         bars,
         featureMatrix,
@@ -307,6 +307,10 @@ async function handleAnalysisMessage(msg) {
           ...(msg.options || {}),
           dataSnapshot: snapshot,
         },
+      }, {
+        isCancelled: () => cancelled.has(id),
+        yieldControl: yieldToEventLoop,
+        onProgress: progress => analysisProgress(msg, 'compute', { analysisType, ...progress }),
       });
     } else {
       throw new Error(`未知分析类型：${analysisType}`);

@@ -27,7 +27,7 @@ import { normalizeParamSearch, paramLabel, defaultParamsFromConfig } from './fac
 import { summarizeStrategyRecheck, diffRecheckSummary } from './factorRecheck.js';
 import {
   evaluateAnalysisFreshness, describeAnalysisFreshness, computeAnalysisSplits, resolveVisibleRange,
-  mergeAnalysisEntry,
+  mergeAnalysisEntry, validCorrelationDuplicateMap,
 } from './factorAnalysis.js';
 
 const PERIODS = [
@@ -470,9 +470,11 @@ export function mountFactorLab(root) {
   }
 
   function duplicateMap() {
-    const correlation = state.run?.analyses?.correlation;
-    const map = correlation && typeof correlation === 'object' ? correlation.summary?.duplicateOf : null;
-    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+    const run = state.run;
+    return validCorrelationDuplicateMap(run?.analyses, {
+      dataSnapshot: run?.rangeInfo || run?.historyRecord?.dataSnapshot || null,
+      config: run?.config || null,
+    });
   }
 
   function sortedResults() {

@@ -116,7 +116,8 @@ function auditCrossSymbolCoverage({
   }
   let internalGapBars = 0;
   const gaps = [];
-  for (let i = Math.max(1, testStartIndex); i <= testEndIndex; i++) {
+  // 只审计测试区间内部相邻 K 线之间的缺口；testStartIndex-1 属于预热段，不能算进独立测试段。
+  for (let i = testStartIndex + 1; i <= testEndIndex; i++) {
     const prev = access.timestamp(i - 1);
     const next = access.timestamp(i);
     const gap = next - prev;
@@ -193,7 +194,7 @@ export function alignCrossSymbolRange({
   }
   let maxGap = 0;
   let gapWarning = false;
-  for (let i = Math.max(1, testStartIndex); i <= testEndIndex; i++) {
+  for (let i = testStartIndex + 1; i <= testEndIndex; i++) {
     const gap = access.timestamp(i) - access.timestamp(i - 1);
     if (Number.isFinite(gap) && gap > maxGap) maxGap = gap;
     if (gap > 3 * 24 * 60 * MIN) gapWarning = true;
@@ -379,10 +380,6 @@ export async function runCrossSymbolValidation({
   const threshold = Number.isFinite(Number(frozenParams.threshold)) ? Number(frozenParams.threshold) : (Number(config.threshold) || 0.5);
   const warmupBars = check.warmup + lookback;
   const requestedWarmupBars = warmupBars + 4;
-  const fetchStartTs = Math.max(
-    Number.isFinite(Number(profiles.find(item => item.id === resolved.symbols[0].profile.id)?.first)) ? Number(profiles.find(item => item.id === resolved.symbols[0].profile.id).first) : -Infinity,
-    range.startTs - requestedWarmupBars * spanMs,
-  );
   const explicitExpected = expectedBars ?? testRange?.expectedBars ?? testRange?.bars ?? options?.expectedBars;
   let expectedTestBars = explicitExpected != null && Number.isFinite(Number(explicitExpected)) && Number(explicitExpected) > 0
     ? Math.floor(Number(explicitExpected)) : null;
@@ -456,42 +453,73 @@ export async function runCrossSymbolValidation({
     let snapshot = null;
     let truncated = false;
     let fetchMetadata = null;
-    try {
-      const seed = barsByProfileId?.[profile.id] || barsBySymbol?.[target.symbol] || null;
-      if (seed && typeof seed === 'object' && (Array.isArray(seed) || seed.columns)) {
-        bars = seed;
-        truncated = false;
-      } else if (typeof loadBars === 'function') {
-        const loaded = await loadBars({
-          profile, target, config, requestedStartTs: fetchStartTs, requestedEndTs: fetchEndTs,
-          testRange: range, spanMs, periodMin, warmupBars: requestedWarmupBars,
-        });
-        bars = loaded?.bars || (Array.isArray(loaded) ? loaded : null);
-        snapshot = loaded?.snapshot || null;
-        truncated = !!loaded?.truncated || !!loaded?.fetched?.truncated;
-        fetchMetadata = loaded?.fetched || null;
-      } else {
-        const [{ fetchStrategyRange, periodTimeframe }, { BarSource }] = await Promise.all([
-          import('./backtest.js'), import('./source.js'),
-        ]);
-        const sourceProfile = profile.__btSource ? profile : { ...profile, __btSource: new BarSource(profile) };
-        const fetched = await fetchStrategyRange(sourceProfile, {
-          startTs: fetchStartTs,
-          endTs: fetchEndTs,
-          spanMs,
-          timeframe: periodTimeframe(periodMin),
-          maxBars: 750_000,
-        });
-        bars = fetched.bars;
-        truncated = !!fetched.truncated;
-        fetchMetadata = fetched;
+    let aligned = null;
+    let access = null;
+    let loadError = null;
+    const profileFirst = Number.isFinite(Number(profile.first)) ? Number(profile.first) : -Infinity;
+    let fetchStartTs = Math.max(profileFirst, range.startTs - requestedWarmupBars * spanMs);
+    const seed = barsByProfileId?.[profile.id] || barsBySymbol?.[target.symbol] || null;
+    // 预热取数按“需要的 K 线根数”迭代向前扩展，避免固定时长跨过休市/周末后只取到少量 K 线。
+    for (let attempt = 0; attempt < 5; attempt++) {
+      bars = null;
+      snapshot = null;
+      truncated = false;
+      fetchMetadata = null;
+      aligned = null;
+      access = null;
+      try {
+        if (seed && typeof seed === 'object' && (Array.isArray(seed) || seed.columns)) {
+          bars = seed;
+          truncated = false;
+        } else if (typeof loadBars === 'function') {
+          const loaded = await loadBars({
+            profile, target, config, requestedStartTs: fetchStartTs, requestedEndTs: fetchEndTs,
+            testRange: range, spanMs, periodMin, warmupBars: requestedWarmupBars,
+          });
+          bars = loaded?.bars || (Array.isArray(loaded) ? loaded : null);
+          snapshot = loaded?.snapshot || null;
+          truncated = !!loaded?.truncated || !!loaded?.fetched?.truncated;
+          fetchMetadata = loaded?.fetched || null;
+        } else {
+          const [{ fetchStrategyRange, periodTimeframe }, { BarSource }] = await Promise.all([
+            import('./backtest.js'), import('./source.js'),
+          ]);
+          const sourceProfile = profile.__btSource ? profile : { ...profile, __btSource: new BarSource(profile) };
+          const fetched = await fetchStrategyRange(sourceProfile, {
+            startTs: fetchStartTs,
+            endTs: fetchEndTs,
+            spanMs,
+            timeframe: periodTimeframe(periodMin),
+            maxBars: 750_000,
+          });
+          bars = fetched.bars;
+          truncated = !!fetched.truncated;
+          fetchMetadata = fetched;
+        }
+      } catch (error) {
+        if (error?.name === 'Cancelled') throw error;
+        loadError = error;
+        break;
       }
-    } catch (error) {
-      if (error?.name === 'Cancelled') throw error;
-      results.push({ ...base, status: 'error', reason: `读取目标品种行情失败：${String(error?.message || error).slice(0, 300)}` });
+      checkCancelled();
+      if (!bars || !bars.length || truncated) break;
+      access = createBarAccess(bars);
+      aligned = alignCrossSymbolRange({
+        bars, testStartTs: range.startTs, testEndTs: range.endTs,
+        requiredWarmupBars: warmupBars, periodMin, expectedBars: expectedTestBars,
+      });
+      if (!aligned.ok || aligned.prefixBars >= warmupBars) break;
+      if (seed) break;
+      if (!(fetchStartTs > profileFirst)) break;
+      const expandStep = Math.max(requestedWarmupBars * spanMs * 4, 2 * 24 * 60 * MIN);
+      const nextStart = Math.max(profileFirst, fetchStartTs - expandStep);
+      if (!(nextStart < fetchStartTs)) break;
+      fetchStartTs = nextStart;
+    }
+    if (loadError) {
+      results.push({ ...base, status: 'error', reason: `读取目标品种行情失败：${String(loadError?.message || loadError).slice(0, 300)}` });
       continue;
     }
-    checkCancelled();
     if (!bars || !bars.length) {
       results.push({ ...base, status: 'skipped', reason: '目标品种在预热 + 测试区间没有可用行情' });
       continue;
@@ -500,11 +528,13 @@ export async function runCrossSymbolValidation({
       results.push({ ...base, status: 'insufficient_data', reason: '目标品种行情超过单次容量被截断，已中止而不静默比较' });
       continue;
     }
-    const access = createBarAccess(bars);
-    const aligned = alignCrossSymbolRange({
-      bars, testStartTs: range.startTs, testEndTs: range.endTs,
-      requiredWarmupBars: warmupBars, periodMin, expectedBars: expectedTestBars,
-    });
+    if (!access) access = createBarAccess(bars);
+    if (!aligned) {
+      aligned = alignCrossSymbolRange({
+        bars, testStartTs: range.startTs, testEndTs: range.endTs,
+        requiredWarmupBars: warmupBars, periodMin, expectedBars: expectedTestBars,
+      });
+    }
     base.alignmentInfo = aligned;
     base.warnings = [...aligned.warnings || []];
     if (!aligned.ok) {

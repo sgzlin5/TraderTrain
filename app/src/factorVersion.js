@@ -1,7 +1,7 @@
 // 因子实验室：版本与数据快照。实验存档用它判断当前行情/引擎是否与保存时一致。
 import { PF_CONTRACTS, pfEasternTime, pfTradingDayFromEastern } from './propFirm.js';
 
-export const FACTOR_LAB_VERSION = '2.2.0';
+export const FACTOR_LAB_VERSION = '2.2.1';
 export const FACTOR_ENGINE_VERSION = 'factor-score-3';
 export const FACTOR_FEATURE_VERSION = 'factor-features-2';
 export const FACTOR_VOCAB_VERSION = 'factor-vocab-2';

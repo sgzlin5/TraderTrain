@@ -43,6 +43,7 @@ import { PineTS, Indicator } from '../app/vendor/pinets.backtest.bundle.js';
 import {
   resolveVisibleRange, computeAnalysisSplits, evaluateAnalysisFreshness, benjaminiHochberg,
   buildAnalysisEnvelope, twoSidedPValue, describeAnalysisFreshness, mergeAnalysisEntry,
+  validCorrelationDuplicateMap,
 } from '../app/src/factorAnalysis.js';
 import {
   forwardReturns, pearsonCorrelation, spearmanCorrelation, rankValues, neweyWestCorrelationStat,
@@ -58,6 +59,7 @@ import {
 } from '../app/src/factorCorrelation.js';
 import {
   bootstrapTradePnl, costSensitivity, parameterPerturbation, summarizeRobustness, runRobustnessAnalysis,
+  runRobustnessAnalysisAsync,
 } from '../app/src/factorRobustness.js';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -1809,7 +1811,7 @@ test('shared analysis framework enforces causal bounds, freshness and FDR', () =
     dataSnapshot: snapshot, usedRanges: ['train', 'valid'], summary: { ok: true }, frozen: false,
   });
   assert.equal(envelope.type, 'ic');
-  assert.equal(envelope.version, 'factor-ic-1');
+  assert.equal(envelope.version, 'factor-ic-2');
   assert.equal(envelope.tokens[0], 'RET');
   const fresh = evaluateAnalysisFreshness(envelope, {
     tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, dataSnapshot: snapshot, frozen: false,
@@ -2070,7 +2072,7 @@ test('FL-12 correlation and complete-link dedup avoid chaining and never use tes
     visibleEndIndex: 200, options: { maxCandidates: 10, usedRanges: ['train', 'valid'] },
   });
   assert.equal(run.type, 'correlation');
-  assert.equal(run.version, 'factor-correlation-1');
+  assert.equal(run.version, 'factor-correlation-2');
   assert.equal(run.status, 'ok');
   assert.deepEqual(run.usedRanges, ['train', 'valid']);
   assert.equal(run.summary.testNotUsedForPool, true);
@@ -2167,7 +2169,7 @@ test('FL-14 robustness bootstrap, cost grid and parameter perturbation are deter
     },
   });
   assert.equal(run1.type, 'robustness');
-  assert.equal(run1.version, 'factor-robustness-1');
+  assert.equal(run1.version, 'factor-robustness-2');
   assert.equal(run1.status, 'ok');
   assert.deepEqual(run1.usedRanges, ['train', 'valid']);
   assert.deepEqual(run1.summary, run2.summary);
@@ -2219,9 +2221,9 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
     versions: factorVersions(), dataSnapshot: { profileId: 'p', symbol: 'ES', periodMin: 15, bars: 300, fingerprint: 'fp' },
     analyses: {
       ic: { c1: envelope },
-      correlation: { ...envelope, type: 'correlation', version: 'factor-correlation-1' },
-      robustness: { c1: { ...envelope, type: 'robustness', version: 'factor-robustness-1' } },
-      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-1' } },
+      correlation: { ...envelope, type: 'correlation', version: 'factor-correlation-2' },
+      robustness: { c1: { ...envelope, type: 'robustness', version: 'factor-robustness-2' } },
+      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-2' } },
     },
   };
   const sanitized = sanitizeImportedHistory([record]);
@@ -2229,7 +2231,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   assert.equal(sanitized[0].analyses.ic.c1.type, 'ic');
   assert.equal(sanitized[0].analyses.crossSymbol.c1.type, 'crossSymbol');
   assert.equal(sanitized[0].analyses.correlation.type, 'correlation');
-  assert.equal(sanitized[0].analyses.robustness.c1.version, 'factor-robustness-1');
+  assert.equal(sanitized[0].analyses.robustness.c1.version, 'factor-robustness-2');
   const stale = evaluateAnalysisFreshness(sanitized[0].analyses.ic.c1, {
     tokens: ['RET'], params: { lookback: 30, threshold: 0.5 }, dataSnapshot: record.dataSnapshot, frozen: false,
   });
@@ -2251,7 +2253,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   for (const marker of ['handleAnalysisMessage', 'computeFactorIc', 'runCrossSymbolValidation', 'runCorrelationAnalysis', 'runRobustnessAnalysis', 'analysisProgress']) {
     assert.ok(worker.includes(marker), `worker missing ${marker}`);
   }
-  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.0'/);
+  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.1'/);
   assert.match(read('app/src/factorHistorySchema.js'), /sanitizeAnalyses/);
 });
 
@@ -2392,23 +2394,23 @@ test('FL-13 regression: Newey-West uses full correlation influence including var
 
 test('P1 regression: analysis persistence merges only current type/candidate in transaction', () => {
   const existing = {
-    ic: { c1: { type: 'ic', version: 'factor-ic-1' } },
-    robustness: { c1: { type: 'robustness', version: 'factor-robustness-1' } },
+    ic: { c1: { type: 'ic', version: 'factor-ic-2' } },
+    robustness: { c1: { type: 'robustness', version: 'factor-robustness-2' } },
   };
   const merged = mergeAnalysisEntry(existing, {
-    type: 'ic', candidateId: 'c2', result: { type: 'ic', version: 'factor-ic-1', candidateId: 'c2' },
+    type: 'ic', candidateId: 'c2', result: { type: 'ic', version: 'factor-ic-2', candidateId: 'c2' },
   });
   assert.deepEqual(Object.keys(merged.ic).sort(), ['c1', 'c2']);
-  assert.equal(merged.robustness.c1.version, 'factor-robustness-1');
+  assert.equal(merged.robustness.c1.version, 'factor-robustness-2');
   assert.deepEqual(Object.keys(existing.ic), ['c1']);
   const withRobust = mergeAnalysisEntry(merged, {
-    type: 'robustness', candidateId: 'c2', result: { type: 'robustness', version: 'factor-robustness-1' },
+    type: 'robustness', candidateId: 'c2', result: { type: 'robustness', version: 'factor-robustness-2' },
   });
-  assert.equal(withRobust.ic.c1.version, 'factor-ic-1');
-  assert.equal(withRobust.robustness.c1.version, 'factor-robustness-1');
-  assert.equal(withRobust.robustness.c2.version, 'factor-robustness-1');
+  assert.equal(withRobust.ic.c1.version, 'factor-ic-2');
+  assert.equal(withRobust.robustness.c1.version, 'factor-robustness-2');
+  assert.equal(withRobust.robustness.c2.version, 'factor-robustness-2');
   const withCorr = mergeAnalysisEntry(withRobust, {
-    type: 'correlation', result: { type: 'correlation', version: 'factor-correlation-1' },
+    type: 'correlation', result: { type: 'correlation', version: 'factor-correlation-2' },
   });
   assert.equal(withCorr.correlation.type, 'correlation');
   assert.equal(withCorr.ic.c2.candidateId, 'c2');
@@ -2488,6 +2490,151 @@ test('P2 regression: correlation sampling bounds pair work and worker yields for
   const worker = read('app/src/factorWorker.js');
   assert.match(worker, /await yieldToEventLoop\(\);\s*if \(cancelled\.has\(id\)\)/);
   assert.match(worker, /同步计算期间到达的取消消息/);
+});
+
+test('P1 regression: old analysis versions are stale and cannot hide candidates', () => {
+  const snapshot = { profileId: 'p', symbol: 'ES', periodMin: 15, bars: 300, fingerprint: 'fp' };
+  const config = { symbol: 'ES', periodMin: 15, features: ['RET'], operators: ['SUB', 'ADD'] };
+  const oldCorrelation = {
+    ...buildAnalysisEnvelope({
+      type: 'correlation', config, dataSnapshot: snapshot,
+      summary: { duplicateOf: { c2: 'c1' } },
+    }),
+    version: 'factor-correlation-1',
+  };
+  assert.equal(evaluateAnalysisFreshness(oldCorrelation, { dataSnapshot: snapshot, config }).fresh, false);
+  assert.deepEqual(validCorrelationDuplicateMap({ correlation: oldCorrelation }, { dataSnapshot: snapshot, config }), {});
+  const currentCorrelation = buildAnalysisEnvelope({
+    type: 'correlation', config, dataSnapshot: snapshot,
+    summary: { duplicateOf: { c2: 'c1' } },
+  });
+  assert.equal(currentCorrelation.version, 'factor-correlation-2');
+  assert.deepEqual(validCorrelationDuplicateMap({ correlation: currentCorrelation }, { dataSnapshot: snapshot, config }), { c2: 'c1' });
+  const oldIc = { ...buildAnalysisEnvelope({ type: 'ic', config, dataSnapshot: snapshot }), version: 'factor-ic-1' };
+  assert.ok(evaluateAnalysisFreshness(oldIc, { dataSnapshot: snapshot, config }).reasons.includes('analysis_version'));
+  const ui = read('app/src/factorLabUi.js');
+  assert.match(ui, /validCorrelationDuplicateMap\(run\?\.analyses/);
+});
+
+test('P1 regression: warmup gap before test start is not counted as test coverage gap', () => {
+  const stepMs = 5 * 60_000;
+  const bars = makeBars(40, stepMs);
+  const testStartIndex = 20;
+  const testEndIndex = 26;
+  // 测试开始前缺 3 根预热 K 线，但测试区间 7 根完整。
+  const subset = bars.filter((_, index) => !(index >= 17 && index < 20));
+  const aligned = alignCrossSymbolRange({
+    bars: subset,
+    testStartTs: bars[testStartIndex].timestamp,
+    testEndTs: bars[testEndIndex].timestamp,
+    requiredWarmupBars: 10,
+    periodMin: 5,
+    expectedBars: 7,
+  });
+  assert.equal(aligned.ok, true);
+  assert.equal(aligned.enoughWarmup, true);
+  assert.equal(aligned.prefixBars, 17);
+  assert.equal(aligned.coverage.actualBars, 7);
+  assert.equal(aligned.coverage.expectedBars, 7);
+  assert.equal(aligned.coverage.missingBars, 0);
+  assert.equal(aligned.coverage.missingHeadBars, 0);
+  assert.equal(aligned.coverage.internalGapBars, 0);
+  assert.equal(aligned.coverage.complete, true);
+});
+
+test('P2 regression: warmup fetch expands across market closure to collect required bars', async () => {
+  const stepMs = 5 * 60_000;
+  const mkBar = (timestamp, index) => {
+    const base = 100 + Math.sin(index / 5);
+    const open = base;
+    const close = base + Math.sin(index / 2) * 0.3;
+    return {
+      timestamp, open, high: Math.max(open, close) + 0.5, low: Math.min(open, close) - 0.5,
+      close, volume: 100,
+    };
+  };
+  const testStartTs = Date.UTC(2024, 0, 8, 0, 0); // Monday 00:00 UTC
+  const testBars = Array.from({ length: 7 }, (_, i) => mkBar(testStartTs + i * stepMs, 300 + i));
+  const fridayEnd = Date.UTC(2024, 0, 5, 21, 0);
+  const warmupBars = Array.from({ length: 265 }, (_, i) => mkBar(fridayEnd - (264 - i) * stepMs, i));
+  const allBars = [...warmupBars, ...testBars];
+  const profile = {
+    id: 'p-es', symbol: 'ES', first: allBars[0].timestamp, last: allBars.at(-1).timestamp, chunks: [],
+  };
+  let calls = 0;
+  const loadBars = async ({ requestedStartTs, requestedEndTs }) => {
+    calls++;
+    return {
+      bars: allBars.filter(bar => bar.timestamp >= requestedStartTs && bar.timestamp <= requestedEndTs),
+      truncated: false,
+    };
+  };
+  const candidate = {
+    id: 'c-warmup', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 10, threshold: 0, minTrades: 1 },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 5, capital: 100000,
+    fee: 1.75, slippage: 0, minTrades: 1, maxLen: 4, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  const result = await runCrossSymbolValidation({
+    candidate, config, profiles: [profile], primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true,
+    testRange: { startTs: testStartTs, endTs: testBars.at(-1).timestamp },
+    expectedBars: 7,
+    loadBars,
+  });
+  assert.ok(calls >= 2);
+  const target = result.summary.symbols[0];
+  assert.equal(target.status, 'ok');
+  assert.equal(target.alignmentInfo.enoughWarmup, true);
+  assert.ok(target.alignmentInfo.prefixBars >= 10);
+  assert.equal(target.coverage.complete, true);
+  assert.equal(target.actualRange.bars, 7);
+});
+
+test('P2 regression: async robustness yields and cancels during computation', async () => {
+  const bars = makeBars(360);
+  const matrix = computeFeatureMatrix(bars, ['RET']);
+  const candidate = {
+    id: 'c-async', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 30, threshold: 0.2, minTrades: 1 },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 15, capital: 100000,
+    fee: 1.75, slippage: 0.2, minTrades: 1, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2, maxLen: 4, seed: 11,
+  };
+  const options = {
+    baseOptions: {
+      symbol: 'ES', micro: false, capital: 100000, periodMin: 15, fee: 1.75, slippage: 0.2,
+      trainRatio: 0.6, validRatio: 0.2, lookback: 30, threshold: 0.2, minTrades: 1,
+      splitStartIndex: 30, warmup: 0,
+    },
+    warmup: 0, splitStartIndex: 30, seed: 11,
+    bootstrap: { iterations: 20, seed: 11, mode: 'stationary' },
+    costGrid: { feeMultipliers: [1, 1.5], slippageMultipliers: [1] },
+    perturbation: { percentages: [-0.1, 0.1] },
+  };
+  const sync = runRobustnessAnalysis({ candidate, bars, featureMatrix: matrix, config, frozen: false, options });
+  const asyncResult = await runRobustnessAnalysisAsync({ candidate, bars, featureMatrix: matrix, config, frozen: false, options });
+  assert.deepEqual(asyncResult.summary, sync.summary);
+  let cancelled = false;
+  let yields = 0;
+  await assert.rejects(
+    () => runRobustnessAnalysisAsync({ candidate, bars, featureMatrix: matrix, config, frozen: false, options: {
+      ...options, bootstrap: { iterations: 1, seed: 11, mode: 'stationary' },
+    } }, {
+      isCancelled: () => cancelled,
+      yieldControl: async () => { yields++; if (yields >= 4) cancelled = true; },
+    }),
+    error => error?.name === 'Cancelled',
+  );
+  assert.ok(yields >= 4);
+  const worker = read('app/src/factorWorker.js');
+  assert.match(worker, /runRobustnessAnalysisAsync/);
+  assert.match(worker, /yieldControl: yieldToEventLoop/);
 });
 
 test('factor lab page, routes and whitelist are wired', () => {
