@@ -15,9 +15,9 @@
 .factor-group{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .factor-group:first-child{margin-top:0;padding-top:0;border-top:0}
 .factor-group>h3{margin:0 0 9px;color:var(--muted);font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase}
-.factor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.factor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
 .factor-grid.factor-grid-1{grid-template-columns:1fr}
-.factor-field{display:grid;gap:5px;min-width:0;color:var(--muted);font-size:11.5px}
+.factor-field{display:grid;gap:5px;align-content:start;min-width:0;color:var(--muted);font-size:11.5px}
 .factor-field>span{display:flex;justify-content:space-between;gap:8px}
 .factor-field small{color:var(--faint);font:10px/1.4 var(--mono)}
 .factor-field input,.factor-field select{width:100%;height:30px;min-width:0;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:12px/1 var(--sans)}
