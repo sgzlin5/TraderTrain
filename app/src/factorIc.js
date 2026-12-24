@@ -9,6 +9,23 @@ import {
 const EPS = 1e-12;
 const DEFAULT_HORIZONS = [1, 3, 5, 10, 20];
 
+function cancelledError() {
+  const error = new Error('IC 分析已取消');
+  error.name = 'Cancelled';
+  return error;
+}
+
+function throwIfCancelled(isCancelled) {
+  if (typeof isCancelled === 'function' && isCancelled()) throw cancelledError();
+}
+
+async function cooperativeYield(yieldControl, isCancelled) {
+  throwIfCancelled(isCancelled);
+  if (typeof yieldControl === 'function') await yieldControl();
+  else await Promise.resolve();
+  throwIfCancelled(isCancelled);
+}
+
 function normalizeHorizons(horizons) {
   const source = Array.isArray(horizons) && horizons.length ? horizons : DEFAULT_HORIZONS;
   const out = [];
@@ -167,19 +184,58 @@ export function neweyWestCorrelationStat(x, y, { indices = null, lag = 0 } = {})
   };
 }
 
+function blockSlice(x, returns, indices, startIndex, endIndex) {
+  const xs = [];
+  const ys = [];
+  for (let k = startIndex; k < endIndex; k++) {
+    const i = indices[k];
+    const a = Number(x[i]);
+    const b = Number(returns[i]);
+    if (Number.isFinite(a) && Number.isFinite(b)) { xs.push(a); ys.push(b); }
+  }
+  const result = pearsonFromPairs(xs, ys);
+  return result.value;
+}
+
 function blockSeries(x, returns, indices, blockBars) {
   if (!indices.length) return [];
   const first = indices[0];
   const last = indices[indices.length - 1];
   const size = Math.max(5, Math.floor(Number(blockBars) || 20));
   const out = [];
+  let cursor = 0;
   for (let start = first; start <= last; start += size) {
     const end = Math.min(last, start + size - 1);
-    const blockIndices = indices.filter(index => index >= start && index <= end);
-    if (blockIndices.length < 5) continue;
-    const result = pearsonCorrelation(x, returns, { indices: blockIndices });
-    if (result.value != null) out.push(result.value);
+    while (cursor < indices.length && indices[cursor] < start) cursor++;
+    const blockStart = cursor;
+    while (cursor < indices.length && indices[cursor] <= end) cursor++;
+    if (cursor - blockStart < 5) continue;
+    const value = blockSlice(x, returns, indices, blockStart, cursor);
+    if (value != null) out.push(value);
   }
+  return out;
+}
+
+async function blockSeriesAsync(x, returns, indices, blockBars, hooks = {}) {
+  const { isCancelled = null, yieldControl = null } = hooks;
+  if (!indices.length) return [];
+  const first = indices[0];
+  const last = indices[indices.length - 1];
+  const size = Math.max(5, Math.floor(Number(blockBars) || 20));
+  const out = [];
+  let cursor = 0;
+  let blocks = 0;
+  for (let start = first; start <= last; start += size) {
+    if ((blocks++ & 255) === 0) await cooperativeYield(yieldControl, isCancelled);
+    const end = Math.min(last, start + size - 1);
+    while (cursor < indices.length && indices[cursor] < start) cursor++;
+    const blockStart = cursor;
+    while (cursor < indices.length && indices[cursor] <= end) cursor++;
+    if (cursor - blockStart < 5) continue;
+    const value = blockSlice(x, returns, indices, blockStart, cursor);
+    if (value != null) out.push(value);
+  }
+  throwIfCancelled(isCancelled);
   return out;
 }
 
@@ -231,15 +287,11 @@ function emptyHorizonEntry(horizon, range, reason) {
   };
 }
 
-/**
- * 计算因子值对多个 horizon 前向收益的 IC / Rank IC。
- * 返回结构：{ ok, horizons, ranges, summary: { ranges }, warnings, status }
- */
-export function computeFactorIc(values, bars, options = {}) {
+function prepareIcComputation(values, bars, options = {}) {
   const access = createBarAccess(bars);
   const n = access.length;
   if (!values || values.length !== n) {
-    return { ok: false, status: 'error', error: '因子值长度与 K 线不一致', warnings: [] };
+    return { error: { ok: false, status: 'error', error: '因子值长度与 K 线不一致', warnings: [] } };
   }
   const horizons = normalizeHorizons(options.horizons);
   const splits = resolveIcSplits({ values, options });
@@ -248,7 +300,7 @@ export function computeFactorIc(values, bars, options = {}) {
     splits, frozen, visibleEndIndex: options.visibleEndIndex, barCount: n,
   }) : null;
   if (!splits || !visible) {
-    return { ok: false, status: 'insufficient_data', error: '无法确定 IC 分析的训练/验证/测试范围', warnings: ['数据长度不足以切分区间'] };
+    return { error: { ok: false, status: 'insufficient_data', error: '无法确定 IC 分析的训练/验证/测试范围', warnings: ['数据长度不足以切分区间'] } };
   }
   let rangeList;
   if (options.ranges && typeof options.ranges === 'object' && !Array.isArray(options.ranges)) {
@@ -267,103 +319,98 @@ export function computeFactorIc(values, bars, options = {}) {
       .map(([name, range]) => ({ name, ...range }));
   }
   if (!rangeList.length) {
-    return { ok: false, status: 'insufficient_data', error: '没有可用的可见分析区间', warnings: [] };
+    return { error: { ok: false, status: 'insufficient_data', error: '没有可用的可见分析区间', warnings: [] } };
   }
   const blockDefault = Math.max(20, Math.max(...horizons) * 4);
   const blockBars = Math.max(5, Math.floor(Number(options.icBlockBars) || blockDefault));
-  const warnings = [];
-  const rangesOut = {};
-  const tests = [];
-  let validEntries = 0;
-  let totalEntries = 0;
+  return {
+    access,
+    n,
+    horizons,
+    splits,
+    frozen,
+    visible,
+    rangeList,
+    blockBars,
+    warnings: [],
+    rangesOut: {},
+    tests: [],
+    validEntries: 0,
+    totalEntries: 0,
+  };
+}
 
-  for (const range of rangeList) {
-    const rangeResult = {};
-    for (const horizon of horizons) {
-      totalEntries++;
-      const returns = forwardReturns(bars, horizon, { visibleEndIndex: visible.visibleEndIndex, startIndex: range.start });
-      const indices = [];
-      const rangeEnd = Math.min(range.end, visible.visibleEndIndex);
-      const warmupSkip = Math.max(0, Math.floor(Number(options.warmup) || 0));
-      const firstIndex = Math.max(range.start, warmupSkip);
-      for (let t = firstIndex; t <= rangeEnd; t++) {
-        if (t + horizon > rangeEnd) break;
-        if (Number.isFinite(Number(values[t])) && Number.isFinite(returns[t])) indices.push(t);
-      }
-      const skipped = Math.max(0, rangeEnd - firstIndex + 1 - indices.length);
-      // 注意：Rank IC 的排名在下方仅对 indices 子集计算，不读取区间外排名信息。
-      if (indices.length < 5) {
-        const empty = emptyHorizonEntry(horizon, range.name, indices.length ? 'too_few_samples' : 'no_valid_samples');
-        empty.skipped = skipped;
-        rangeResult[String(horizon)] = empty;
-        continue;
-      }
-      const subsetValues = indices.map(index => Number(values[index]));
-      const subsetReturns = indices.map(index => Number(returns[index]));
-      // 排名只在可见区间样本内计算，不能让区间外/测试段的排名影响本区间 Rank IC。
-      const pear = neweyWestCorrelationStat(subsetValues, subsetReturns, { lag: Math.max(0, horizon - 1) });
-      const rank = neweyWestCorrelationStat(rankValues(subsetValues), rankValues(subsetReturns), { lag: Math.max(0, horizon - 1) });
-      if (pear.value == null && rank.value == null) {
-        const empty = emptyHorizonEntry(horizon, range.name, pear.reason || rank.reason || 'zero_variance');
-        empty.skipped = skipped;
-        rangeResult[String(horizon)] = empty;
-        continue;
-      }
-      validEntries++;
-      const blockValues = blockSeries(values, returns, indices, blockBars);
-      const blockSummary = summarizeSeries(blockValues);
-      const entry = {
-        horizon,
-        range: range.name,
-        start: range.start,
-        end: rangeEnd,
-        samples: indices.length,
-        skipped,
-        pearson: {
-          value: pear.value == null ? null : +pear.value.toFixed(6),
-          tStat: pear.tStat == null ? null : +pear.tStat.toFixed(3),
-          pValue: pear.pValue == null ? null : +pear.pValue.toFixed(6),
-          qValue: null,
-          standardError: pear.standardError == null ? null : +pear.standardError.toFixed(6),
-          lag: pear.lag,
-          reason: pear.value == null ? (pear.reason || null) : null,
-        },
-        rankIc: {
-          value: rank.value == null ? null : +rank.value.toFixed(6),
-          tStat: rank.tStat == null ? null : +rank.tStat.toFixed(3),
-          pValue: rank.pValue == null ? null : +rank.pValue.toFixed(6),
-          qValue: null,
-          standardError: rank.standardError == null ? null : +rank.standardError.toFixed(6),
-          lag: rank.lag,
-          reason: rank.value == null ? (rank.reason || null) : null,
-        },
-        meanIc: blockSummary.mean == null ? (pear.value == null ? null : +pear.value.toFixed(6)) : blockSummary.mean,
-        icStd: blockSummary.std,
-        icir: blockSummary.icir,
-        positiveRatio: blockSummary.positiveRatio,
-        blockCount: blockValues.length,
-        blockBars,
-        reason: null,
-      };
-      rangeResult[String(horizon)] = entry;
-      if (entry.pearson.pValue != null) {
-        tests.push({ range: range.name, horizon, metric: 'pearson', pValue: entry.pearson.pValue, ref: entry.pearson });
-      }
-      if (entry.rankIc.pValue != null) {
-        tests.push({ range: range.name, horizon, metric: 'rankIc', pValue: entry.rankIc.pValue, ref: entry.rankIc });
-      }
-    }
-    rangesOut[range.name] = rangeResult;
+function icEntryFromStatistics({ horizon, range, rangeEnd, indices, skipped, blockBars, blockValues, pear, rank }) {
+  const blockSummary = summarizeSeries(blockValues);
+  return {
+    horizon,
+    range: range.name,
+    start: range.start,
+    end: rangeEnd,
+    samples: indices.length,
+    skipped,
+    pearson: {
+      value: pear.value == null ? null : +pear.value.toFixed(6),
+      tStat: pear.tStat == null ? null : +pear.tStat.toFixed(3),
+      pValue: pear.pValue == null ? null : +pear.pValue.toFixed(6),
+      qValue: null,
+      standardError: pear.standardError == null ? null : +pear.standardError.toFixed(6),
+      lag: pear.lag,
+      reason: pear.value == null ? (pear.reason || null) : null,
+    },
+    rankIc: {
+      value: rank.value == null ? null : +rank.value.toFixed(6),
+      tStat: rank.tStat == null ? null : +rank.tStat.toFixed(3),
+      pValue: rank.pValue == null ? null : +rank.pValue.toFixed(6),
+      qValue: null,
+      standardError: rank.standardError == null ? null : +rank.standardError.toFixed(6),
+      lag: rank.lag,
+      reason: rank.value == null ? (rank.reason || null) : null,
+    },
+    meanIc: blockSummary.mean == null ? (pear.value == null ? null : +pear.value.toFixed(6)) : blockSummary.mean,
+    icStd: blockSummary.std,
+    icir: blockSummary.icir,
+    positiveRatio: blockSummary.positiveRatio,
+    blockCount: blockValues.length,
+    blockBars,
+    reason: null,
+  };
+}
+
+function collectIcSamples({ bars, values, horizon, range, visibleEndIndex, warmup }) {
+  const returns = forwardReturns(bars, horizon, { visibleEndIndex, startIndex: range.start });
+  const indices = [];
+  const rangeEnd = Math.min(range.end, visibleEndIndex);
+  const warmupSkip = Math.max(0, Math.floor(Number(warmup) || 0));
+  const firstIndex = Math.max(range.start, warmupSkip);
+  for (let t = firstIndex; t <= rangeEnd; t++) {
+    if (t + horizon > rangeEnd) break;
+    if (Number.isFinite(Number(values[t])) && Number.isFinite(returns[t])) indices.push(t);
   }
+  const skipped = Math.max(0, rangeEnd - firstIndex + 1 - indices.length);
+  return { returns, indices, rangeEnd, skipped };
+}
 
+function recordIcEntry(ctx, range, horizon, entry) {
+  ctx.rangesOut[range.name][String(horizon)] = entry;
+  if (entry.pearson.pValue != null) {
+    ctx.tests.push({ range: range.name, horizon, metric: 'pearson', pValue: entry.pearson.pValue, ref: entry.pearson });
+  }
+  if (entry.rankIc.pValue != null) {
+    ctx.tests.push({ range: range.name, horizon, metric: 'rankIc', pValue: entry.rankIc.pValue, ref: entry.rankIc });
+  }
+}
+
+function finalizeIcResult(ctx, options = {}) {
+  const { horizons, blockBars, frozen, visible, rangeList, rangesOut, tests, warnings } = ctx;
   // 多重检验：同一候选所有 range × horizon × IC/RankIC 一起做 BH-FDR。
   const adjusted = benjaminiHochberg(tests.map(item => item.pValue), Number(options.fdrAlpha) || 0.05);
   for (let i = 0; i < tests.length; i++) {
     if (adjusted[i]) tests[i].ref.qValue = adjusted[i].q;
   }
-  if (validEntries === 0) warnings.push('所有 horizon 均因样本不足或零方差无法计算 IC');
+  if (ctx.validEntries === 0) warnings.push('所有 horizon 均因样本不足或零方差无法计算 IC');
   if (!frozen) warnings.push('候选未冻结：未读取独立测试段，IC 仅覆盖训练/验证可见区间');
-  const status = validEntries === 0 ? 'insufficient_data' : (validEntries < totalEntries ? 'partial' : 'ok');
+  const status = ctx.validEntries === 0 ? 'insufficient_data' : (ctx.validEntries < ctx.totalEntries ? 'partial' : 'ok');
   const summary = {
     horizons,
     blockBars,
@@ -393,6 +440,110 @@ export function computeFactorIc(values, bars, options = {}) {
     summary,
     warnings,
   };
+}
+
+/**
+ * 计算因子值对多个 horizon 前向收益的 IC / Rank IC。
+ * 返回结构：{ ok, horizons, ranges, summary: { ranges }, warnings, status }
+ */
+export function computeFactorIc(values, bars, options = {}) {
+  const ctx = prepareIcComputation(values, bars, options);
+  if (ctx.error) return ctx.error;
+  const { horizons, visible, rangeList, blockBars } = ctx;
+  for (const range of rangeList) {
+    const rangeResult = {};
+    ctx.rangesOut[range.name] = rangeResult;
+    for (const horizon of horizons) {
+      ctx.totalEntries++;
+      const { returns, indices, rangeEnd, skipped } = collectIcSamples({
+        bars, values, horizon, range, visibleEndIndex: visible.visibleEndIndex, warmup: options.warmup,
+      });
+      // 注意：Rank IC 的排名在下方仅对 indices 子集计算，不读取区间外排名信息。
+      if (indices.length < 5) {
+        const empty = emptyHorizonEntry(horizon, range.name, indices.length ? 'too_few_samples' : 'no_valid_samples');
+        empty.skipped = skipped;
+        rangeResult[String(horizon)] = empty;
+        continue;
+      }
+      const subsetValues = indices.map(index => Number(values[index]));
+      const subsetReturns = indices.map(index => Number(returns[index]));
+      // 排名只在可见区间样本内计算，不能让区间外/测试段的排名影响本区间 Rank IC。
+      const pear = neweyWestCorrelationStat(subsetValues, subsetReturns, { lag: Math.max(0, horizon - 1) });
+      const rank = neweyWestCorrelationStat(rankValues(subsetValues), rankValues(subsetReturns), { lag: Math.max(0, horizon - 1) });
+      if (pear.value == null && rank.value == null) {
+        const empty = emptyHorizonEntry(horizon, range.name, pear.reason || rank.reason || 'zero_variance');
+        empty.skipped = skipped;
+        rangeResult[String(horizon)] = empty;
+        continue;
+      }
+      ctx.validEntries++;
+      const blockValues = blockSeries(values, returns, indices, blockBars);
+      const entry = icEntryFromStatistics({
+        horizon, range, rangeEnd, indices, skipped, blockBars, blockValues, pear, rank,
+      });
+      recordIcEntry(ctx, range, horizon, entry);
+    }
+  }
+  return finalizeIcResult(ctx, options);
+}
+
+/** 可协作取消的异步版本：按区间/horizon/分块让出事件循环，结果与同步版本一致。 */
+export async function computeFactorIcAsync(values, bars, options = {}, hooks = {}) {
+  const { isCancelled = null, yieldControl = null, onProgress = null } = hooks;
+  await cooperativeYield(yieldControl, isCancelled);
+  const ctx = prepareIcComputation(values, bars, options);
+  if (ctx.error) return ctx.error;
+  const { horizons, visible, rangeList, blockBars } = ctx;
+  const total = rangeList.length * horizons.length;
+  let completed = 0;
+  for (const range of rangeList) {
+    const rangeResult = {};
+    ctx.rangesOut[range.name] = rangeResult;
+    for (const horizon of horizons) {
+      await cooperativeYield(yieldControl, isCancelled);
+      try { onProgress?.({ phase: 'ic', range: range.name, horizon, current: completed + 1, total }); } catch {}
+      ctx.totalEntries++;
+      const { returns, indices, rangeEnd, skipped } = collectIcSamples({
+        bars, values, horizon, range, visibleEndIndex: visible.visibleEndIndex, warmup: options.warmup,
+      });
+      // 注意：Rank IC 的排名在下方仅对 indices 子集计算，不读取区间外排名信息。
+      if (indices.length < 5) {
+        const empty = emptyHorizonEntry(horizon, range.name, indices.length ? 'too_few_samples' : 'no_valid_samples');
+        empty.skipped = skipped;
+        rangeResult[String(horizon)] = empty;
+        completed++;
+        continue;
+      }
+      const subsetValues = indices.map(index => Number(values[index]));
+      const subsetReturns = indices.map(index => Number(returns[index]));
+      await cooperativeYield(yieldControl, isCancelled);
+      // 排名只在可见区间样本内计算，不能让区间外/测试段的排名影响本区间 Rank IC。
+      const pear = neweyWestCorrelationStat(subsetValues, subsetReturns, { lag: Math.max(0, horizon - 1) });
+      await cooperativeYield(yieldControl, isCancelled);
+      const rankValuesX = rankValues(subsetValues);
+      await cooperativeYield(yieldControl, isCancelled);
+      const rankValuesY = rankValues(subsetReturns);
+      await cooperativeYield(yieldControl, isCancelled);
+      const rank = neweyWestCorrelationStat(rankValuesX, rankValuesY, { lag: Math.max(0, horizon - 1) });
+      if (pear.value == null && rank.value == null) {
+        const empty = emptyHorizonEntry(horizon, range.name, pear.reason || rank.reason || 'zero_variance');
+        empty.skipped = skipped;
+        rangeResult[String(horizon)] = empty;
+        completed++;
+        continue;
+      }
+      ctx.validEntries++;
+      await cooperativeYield(yieldControl, isCancelled);
+      const blockValues = await blockSeriesAsync(values, returns, indices, blockBars, { isCancelled, yieldControl });
+      const entry = icEntryFromStatistics({
+        horizon, range, rangeEnd, indices, skipped, blockBars, blockValues, pear, rank,
+      });
+      recordIcEntry(ctx, range, horizon, entry);
+      completed++;
+    }
+  }
+  await cooperativeYield(yieldControl, isCancelled);
+  return finalizeIcResult(ctx, options);
 }
 
 /** 从完整结果中提取便于 UI/历史保存的分段摘要，保持 train/valid/test 清晰分开。 */

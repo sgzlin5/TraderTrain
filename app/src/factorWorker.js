@@ -11,9 +11,9 @@ import { analyzeFactor } from './factorScore.js';
 import { validateTokens } from './factorVocab.js';
 import { fetchLongMinuteRange, BT_LONG_MAX_BARS } from './longBacktest.js';
 import { compactToColumnBars, longRangeSnapshot, compactAnalysisPayload } from './factorLongRange.js';
-import { computeFactorIc } from './factorIc.js';
+import { computeFactorIcAsync } from './factorIc.js';
 import { runCrossSymbolValidation } from './factorCrossSymbol.js';
-import { runCorrelationAnalysis } from './factorCorrelation.js';
+import { runCorrelationAnalysisAsync } from './factorCorrelation.js';
 import { runRobustnessAnalysisAsync } from './factorRobustness.js';
 import { buildAnalysisEnvelope, normalizeAnalysisConfig } from './factorAnalysis.js';
 
@@ -244,11 +244,15 @@ async function handleAnalysisMessage(msg) {
       const check = validateTokens(msg.tokens || msg.candidate?.tokens, { features: featureMatrix?.names });
       if (!check.ok) throw new Error(check.error);
       const values = executeTokens(check.tokens, featureMatrix.series, featureMatrix.length);
-      const ic = computeFactorIc(values, bars, {
+      const ic = await computeFactorIcAsync(values, bars, {
         ...(msg.options || {}),
         warmup: check.warmup,
         frozen: msg.frozen === true,
         evaluateTest: msg.frozen === true,
+      }, {
+        isCancelled: () => cancelled.has(id),
+        yieldControl: yieldToEventLoop,
+        onProgress: progress => analysisProgress(msg, 'compute', { analysisType, ...progress }),
       });
       if (!ic?.ok) {
         const envelope = analysisEnvelopeSafe({
@@ -277,7 +281,7 @@ async function handleAnalysisMessage(msg) {
         return;
       }
       const visibleEndIndex = msg.visibleEndIndex ?? msg.options?.visibleEndIndex;
-      result = runCorrelationAnalysis({
+      result = await runCorrelationAnalysisAsync({
         candidates: msg.candidates || [],
         bars,
         featureMatrix,
@@ -289,6 +293,10 @@ async function handleAnalysisMessage(msg) {
           usedRanges: msg.options?.usedRanges || ['train', 'valid'],
           frozen: false,
         },
+      }, {
+        isCancelled: () => cancelled.has(id),
+        yieldControl: yieldToEventLoop,
+        onProgress: progress => analysisProgress(msg, 'compute', { analysisType, ...progress }),
       });
     } else if (analysisType === 'robustness') {
       analysisProgress(msg, 'compute', { analysisType });

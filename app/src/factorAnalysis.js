@@ -6,7 +6,7 @@ export const ANALYSIS_TYPES = Object.freeze(['ic', 'crossSymbol', 'correlation',
 export const ANALYSIS_STATUSES = Object.freeze(['ok', 'partial', 'insufficient_data', 'blocked', 'error']);
 export const ANALYSIS_VERSIONS = Object.freeze({
   ic: 'factor-ic-2',
-  crossSymbol: 'factor-cross-symbol-2',
+  crossSymbol: 'factor-cross-symbol-3',
   correlation: 'factor-correlation-2',
   robustness: 'factor-robustness-2',
 });

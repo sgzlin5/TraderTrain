@@ -23,10 +23,31 @@ export function canonicalSymbol(symbol) {
   return CANONICAL[raw] || raw;
 }
 
-/** 按规范品种映射目标档案：主品种优先使用当前档案，其余取覆盖最晚/最长的可用档案。 */
+function profileBounds(profile) {
+  const first = Number(profile?.first);
+  const last = Number(profile?.last);
+  return {
+    first: Number.isFinite(first) ? first : null,
+    last: Number.isFinite(last) ? last : null,
+  };
+}
+
+/** 档案是否完整覆盖请求的 UTC 测试区间；元数据缺失视为未知，不优于明确覆盖的档案。 */
+function profileCoversRange(profile, testRange) {
+  if (!testRange) return false;
+  const startTs = Number(testRange.startTs);
+  const endTs = Number(testRange.endTs);
+  if (!Number.isFinite(startTs) || !Number.isFinite(endTs) || endTs < startTs) return false;
+  const { first, last } = profileBounds(profile);
+  if (first == null || last == null) return false;
+  return first <= startTs && last >= endTs;
+}
+
+/** 按规范品种映射目标档案：主品种优先使用当前档案，其余优先选覆盖测试区间的档案，再取最晚/最长。 */
 export function resolveCrossSymbols(profiles = [], primarySymbol, {
   targets = CROSS_SYMBOLS,
   primaryProfileId = null,
+  testRange = null,
 } = {}) {
   const list = Array.isArray(profiles) ? profiles.filter(item => item && item.id && item.symbol) : [];
   const wanted = [...new Set((Array.isArray(targets) ? targets : CROSS_SYMBOLS).map(canonicalSymbol).filter(Boolean))];
@@ -38,9 +59,15 @@ export function resolveCrossSymbols(profiles = [], primarySymbol, {
     if (!matches.length) { missing.push(target); continue; }
     const primary = primaryProfileId ? matches.find(profile => profile.id === primaryProfileId) : null;
     const chosen = primary || matches.slice().sort((a, b) => {
-      const spanA = Number(a.last || 0) - Number(a.first || 0);
-      const spanB = Number(b.last || 0) - Number(b.first || 0);
-      return (Number(b.last || 0) - Number(a.last || 0)) || (spanB - spanA) || String(a.id).localeCompare(String(b.id));
+      const coverDiff = Number(profileCoversRange(b, testRange)) - Number(profileCoversRange(a, testRange));
+      if (coverDiff) return coverDiff;
+      const boundsA = profileBounds(a);
+      const boundsB = profileBounds(b);
+      const lastA = boundsA.last ?? -Infinity;
+      const lastB = boundsB.last ?? -Infinity;
+      const spanA = (boundsA.last ?? 0) - (boundsA.first ?? 0);
+      const spanB = (boundsB.last ?? 0) - (boundsB.first ?? 0);
+      return (lastB - lastA) || (spanB - spanA) || String(a.id).localeCompare(String(b.id));
     })[0];
     resolved.push({ symbol: target, profile: chosen, isPrimary: target === primaryCanonical });
   }
@@ -48,10 +75,7 @@ export function resolveCrossSymbols(profiles = [], primarySymbol, {
 }
 
 function profileTimeRange(profile) {
-  return {
-    first: Number.isFinite(Number(profile?.first)) ? Number(profile.first) : null,
-    last: Number.isFinite(Number(profile?.last)) ? Number(profile.last) : null,
-  };
+  return profileBounds(profile);
 }
 
 function findFirstAtOrAfter(access, ts) {
@@ -358,7 +382,7 @@ export async function runCrossSymbolValidation({
     });
   }
   const resolved = resolveCrossSymbols(profiles, primarySymbol || config.symbol, {
-    targets, primaryProfileId,
+    targets, primaryProfileId, testRange: range,
   });
   const warnings = [];
   if (resolved.missing.length) warnings.push(`缺少目标品种行情：${resolved.missing.join(' / ')}`);

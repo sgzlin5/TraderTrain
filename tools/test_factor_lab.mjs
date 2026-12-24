@@ -47,7 +47,7 @@ import {
 } from '../app/src/factorAnalysis.js';
 import {
   forwardReturns, pearsonCorrelation, spearmanCorrelation, rankValues, neweyWestCorrelationStat,
-  computeFactorIc, summarizeIcByRange,
+  computeFactorIc, computeFactorIcAsync, summarizeIcByRange,
 } from '../app/src/factorIc.js';
 import {
   canonicalSymbol, resolveCrossSymbols, alignCrossSymbolRange, runCrossSymbolValidation,
@@ -55,7 +55,7 @@ import {
 } from '../app/src/factorCrossSymbol.js';
 import {
   factorValueCorrelation, signalAgreement, equityReturnCorrelation, correlationMatrix,
-  pickRepresentative, groupRedundantCandidates, runCorrelationAnalysis,
+  pickRepresentative, groupRedundantCandidates, runCorrelationAnalysis, runCorrelationAnalysisAsync,
 } from '../app/src/factorCorrelation.js';
 import {
   bootstrapTradePnl, costSensitivity, parameterPerturbation, summarizeRobustness, runRobustnessAnalysis,
@@ -2223,7 +2223,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
       ic: { c1: envelope },
       correlation: { ...envelope, type: 'correlation', version: 'factor-correlation-2' },
       robustness: { c1: { ...envelope, type: 'robustness', version: 'factor-robustness-2' } },
-      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-2' } },
+      crossSymbol: { c1: { ...envelope, type: 'crossSymbol', version: 'factor-cross-symbol-3' } },
     },
   };
   const sanitized = sanitizeImportedHistory([record]);
@@ -2253,7 +2253,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   for (const marker of ['handleAnalysisMessage', 'computeFactorIc', 'runCrossSymbolValidation', 'runCorrelationAnalysis', 'runRobustnessAnalysis', 'analysisProgress']) {
     assert.ok(worker.includes(marker), `worker missing ${marker}`);
   }
-  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.1'/);
+  assert.match(read('app/src/factorVersion.js'), /FACTOR_LAB_VERSION = '2\.2\.2'/);
   assert.match(read('app/src/factorHistorySchema.js'), /sanitizeAnalyses/);
 });
 
@@ -2635,6 +2635,105 @@ test('P2 regression: async robustness yields and cancels during computation', as
   const worker = read('app/src/factorWorker.js');
   assert.match(worker, /runRobustnessAnalysisAsync/);
   assert.match(worker, /yieldControl: yieldToEventLoop/);
+});
+
+test('P2 regression: cross-symbol validation chooses profile covering test range', async () => {
+  const stepMs = 5 * 60_000;
+  const bars = makeBars(220, stepMs);
+  const testStartIndex = 120;
+  const testEndIndex = 190;
+  const testRange = {
+    startTs: bars[testStartIndex].timestamp,
+    endTs: bars[testEndIndex].timestamp,
+  };
+  const futureStart = bars.at(-1).timestamp + 365 * 24 * 60 * 60_000;
+  const profiles = [
+    { id: 'p-es', symbol: 'ES', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq-cover', symbol: 'NQ', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+    { id: 'p-nq-late', symbol: 'NQ', first: futureStart, last: futureStart + 180 * 24 * 60 * 60_000, chunks: [] },
+    { id: 'p-gc', symbol: 'GC', first: bars[0].timestamp, last: bars.at(-1).timestamp, chunks: [] },
+  ];
+  const resolved = resolveCrossSymbols(profiles, 'ES', { primaryProfileId: 'p-es', testRange });
+  assert.equal(resolved.symbols.find(item => item.symbol === 'NQ').profile.id, 'p-nq-cover');
+  const loaded = [];
+  const loadBars = async ({ profile, requestedStartTs, requestedEndTs }) => {
+    loaded.push(profile.id);
+    return {
+      bars: bars.filter(bar => bar.timestamp >= requestedStartTs && bar.timestamp <= requestedEndTs),
+      truncated: false,
+    };
+  };
+  const candidate = {
+    id: 'c-profile', expr: 'RET', tokens: ['RET'], name: 'RET',
+    params: { lookback: 20, threshold: 0, minTrades: 1 },
+  };
+  const config = {
+    features: ['RET'], operators: ['SUB', 'ADD'], symbol: 'ES', periodMin: 5, capital: 100000,
+    fee: 1.75, slippage: 0, minTrades: 1, maxLen: 4, lookback: 60, threshold: 0.5,
+    trainRatio: 0.6, validRatio: 0.2,
+  };
+  const result = await runCrossSymbolValidation({
+    candidate, config, profiles, primaryProfileId: 'p-es', primarySymbol: 'ES',
+    frozen: true, testRange, loadBars, expectedBars: 71,
+  });
+  const nq = result.summary.symbols.find(item => item.symbol === 'NQ');
+  assert.equal(nq.profileId, 'p-nq-cover');
+  assert.equal(nq.status, 'ok');
+  assert.equal(result.status, 'ok');
+  assert.ok(!loaded.includes('p-nq-late'));
+});
+
+test('P2 regression: async IC and correlation yield and cancel during computation', async () => {
+  const bars = makeBars(240);
+  const matrix = computeFeatureMatrix(bars, ['RET', 'FOMO', 'DEV']);
+  const values = matrix.series.RET;
+  const icOptions = { frozen: false, horizons: [1, 3, 5], icBlockBars: 20 };
+  const icSync = computeFactorIc(values, bars, icOptions);
+  const icAsync = await computeFactorIcAsync(values, bars, icOptions);
+  assert.deepEqual(icAsync, icSync);
+  let icCancelled = false;
+  let icYields = 0;
+  await assert.rejects(
+    () => computeFactorIcAsync(values, bars, icOptions, {
+      isCancelled: () => icCancelled,
+      yieldControl: async () => { icYields++; if (icYields >= 3) icCancelled = true; },
+    }),
+    error => error?.name === 'Cancelled',
+  );
+  assert.ok(icYields >= 3);
+
+  const candidates = ['a', 'b', 'c'].map((id, index) => ({
+    id, expr: 'RET', tokens: ['RET'], params: { lookback: 20 + index * 5, threshold: 0.2 },
+    passed: true, validPassed: true, screenScore: 10 - index,
+    metrics: { valid: { trades: 5, maxDDPct: 0.1 } },
+  }));
+  const correlationOptions = {
+    candidates, bars,
+    config: { features: ['RET', 'FOMO', 'DEV'], maxLen: 4 },
+    visibleEndIndex: 200,
+    options: { maxCandidates: 10, usedRanges: ['train', 'valid'] },
+  };
+  const corrSync = runCorrelationAnalysis(correlationOptions);
+  const corrAsync = await runCorrelationAnalysisAsync(correlationOptions);
+  assert.equal(corrAsync.version, corrSync.version);
+  assert.equal(corrAsync.status, corrSync.status);
+  assert.deepEqual(corrAsync.summary, corrSync.summary);
+  let corrCancelled = false;
+  let corrYields = 0;
+  await assert.rejects(
+    () => runCorrelationAnalysisAsync(correlationOptions, {
+      isCancelled: () => corrCancelled,
+      yieldControl: async () => { corrYields++; if (corrYields >= 8) corrCancelled = true; },
+    }),
+    error => error?.name === 'Cancelled',
+  );
+  assert.ok(corrYields >= 8);
+
+  const worker = read('app/src/factorWorker.js');
+  assert.match(worker, /computeFactorIcAsync\(/);
+  assert.match(worker, /runCorrelationAnalysisAsync\(/);
+  assert.match(worker, /isCancelled: \(\) => cancelled\.has\(id\)/);
+  assert.equal(buildAnalysisEnvelope({ type: 'crossSymbol', config: {} }).version, 'factor-cross-symbol-3');
 });
 
 test('factor lab page, routes and whitelist are wired', () => {
