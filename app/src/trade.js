@@ -1,12 +1,14 @@
 // 模拟撮合：市价 / 限价挂单 / TP-SL；每根 1m bar 先撮合挂单，再判 SL→TP（同根都触及时保守取 SL）
 // 仓位规模支持「%权益 / 盎司 / 美元」三种口径（对齐 TradingView 模拟账户的下单口径）。
-export const ARCHIVED_TRADE_REASON = '场次已归档，请新建场次后交易';
+import { t as tr } from './i18n.js';
+
+export const ARCHIVED_TRADE_REASON = () => tr('trade.reason.archived');
 
 export function entryStopError(side, entry, stop) {
-  if (stop == null) return '下单必须填写止损价';
-  if (!Number.isFinite(stop) || stop <= 0) return '请输入有效的止损价';
-  if (side === 'long' && stop >= entry) return '买入止损价必须低于入场价';
-  if (side === 'short' && stop <= entry) return '卖出止损价必须高于入场价';
+  if (stop == null) return tr('trade.reason.stopRequired');
+  if (!Number.isFinite(stop) || stop <= 0) return tr('trade.reason.stopInvalid');
+  if (side === 'long' && stop >= entry) return tr('trade.reason.buyStopBelow');
+  if (side === 'short' && stop <= entry) return tr('trade.reason.sellStopAbove');
   return null;
 }
 
@@ -63,12 +65,12 @@ export class TradeSim {
 
   // 抽屉里手填数量 = 明确指定盎司数，口径随之切到 oz（面板的 %权益 走 setQtyMode）
   setQty(q) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     this.qty = Math.max(0.01, Number(q) || 1); this.qtyMode = 'oz'; this.emit();
   }
   setEquity(v) { if (!this.readOnly) { this.equity = Math.max(1, Number(v) || 1); this.emit(); } }
   setQtyMode(mode, value) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     if (!['pct', 'oz', 'usd'].includes(mode)) return;
     this.qtyMode = mode;
     if (value != null) {
@@ -182,18 +184,18 @@ export class TradeSim {
   }
 
   openMarket(side, price, bar, { sl, tp, qty } = {}) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
-    if (this.pos) return { ok: false, reason: '已有持仓' };
-    if (!['long', 'short'].includes(side) || !Number.isFinite(price) || price <= 0) return { ok: false, reason: '方向或价格无效' };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
+    if (this.pos) return { ok: false, reason: tr('trade.reason.hasPosition') };
+    if (!['long', 'short'].includes(side) || !Number.isFinite(price) || price <= 0) return { ok: false, reason: tr('trade.reason.sidePriceInvalid') };
     const stop = sl == null || sl === '' ? null : Number(sl);
     const stopError = entryStopError(side, price, stop);
     if (stopError) return { ok: false, reason: stopError };
     const take = tp == null || tp === '' ? null : Number(tp);
     if (take != null && (!Number.isFinite(take) || take <= 0 || (side === 'long' ? take <= price : take >= price))) {
-      return { ok: false, reason: '止盈价方向不对' };
+      return { ok: false, reason: tr('trade.reason.tpWrongSide') };
     }
     const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(price);
-    if (!(q > 0)) return { ok: false, reason: '数量无效' };
+    if (!(q > 0)) return { ok: false, reason: tr('trade.reason.qtyInvalid') };
     const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price, qty: q, sl: stop });
     if (reason) return { ok: false, reason };
     if (Number.isFinite(bar?.timestamp)) this._lastTs = bar.timestamp;
@@ -213,21 +215,21 @@ export class TradeSim {
    * 括号单 = 入场单同时带 sl/tp（openMarket / placeOrder 都支持）。
    */
   placeOrder(side, type = 'limit', bar, { price, limit = null, sl = null, tp = null, qty } = {}) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     const kind = ['limit', 'stop', 'stopLimit'].includes(type) ? type : 'limit';
     const px = Number(price);
-    if (!['long', 'short'].includes(side) || !Number.isFinite(px) || px <= 0) return { ok: false, reason: '方向或价格无效' };
+    if (!['long', 'short'].includes(side) || !Number.isFinite(px) || px <= 0) return { ok: false, reason: tr('trade.reason.sidePriceInvalid') };
     const lim = kind === 'stopLimit' ? Number(limit) : null;
-    if (kind === 'stopLimit' && (!Number.isFinite(lim) || lim <= 0)) return { ok: false, reason: '止损限价单缺少限价' };
+    if (kind === 'stopLimit' && (!Number.isFinite(lim) || lim <= 0)) return { ok: false, reason: tr('trade.reason.stopLimitMissing') };
     const q = qty != null ? Math.max(0.01, Number(qty) || 0) : this.sizeFor(px);
-    if (!(q > 0)) return { ok: false, reason: '数量无效' };
+    if (!(q > 0)) return { ok: false, reason: tr('trade.reason.qtyInvalid') };
     const slN = sl == null || sl === '' ? null : Number(sl);
     const tpN = tp == null || tp === '' ? null : Number(tp);
     const ref = kind === 'stopLimit' ? lim : px;      // 方向以「真正成交的那条价」为准
     const stopError = entryStopError(side, ref, slN);
     if (stopError) return { ok: false, reason: stopError };
-    if (tpN != null && !(tpN > 0)) return { ok: false, reason: '止盈价无效' };
-    if (tpN != null && (side === 'long' ? !(tpN > ref) : !(tpN < ref))) return { ok: false, reason: '止盈价方向不对' };
+    if (tpN != null && !(tpN > 0)) return { ok: false, reason: tr('trade.reason.tpInvalid') };
+    if (tpN != null && (side === 'long' ? !(tpN > ref) : !(tpN < ref))) return { ok: false, reason: tr('trade.reason.tpWrongSide') };
     const reason = this.tradeGuard?.({ action: 'entry', sim: this, side, price: ref, qty: q, sl: slN });
     if (reason) return { ok: false, reason };
     const o = {
@@ -256,20 +258,20 @@ export class TradeSim {
 
   /** 设置或清除当前持仓的止损，无持仓时作用于最近的未成交挂单。 */
   setStop(price) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     const target = this._stopTarget();
-    if (!target) return { ok: false, reason: '没有持仓或挂单' };
+    if (!target) return { ok: false, reason: tr('trade.reason.noPositionOrOrder') };
     const stop = price == null ? null : Number(price);
     const isPosition = target === this.pos;
-    if (!isPosition && stop == null) return { ok: false, reason: '未成交挂单必须保留止损' };
+    if (!isPosition && stop == null) return { ok: false, reason: tr('trade.reason.pendingNeedsStop') };
     if (stop != null) {
-      if (!Number.isFinite(stop) || stop <= 0) return { ok: false, reason: '止损价格无效' };
+      if (!Number.isFinite(stop) || stop <= 0) return { ok: false, reason: tr('trade.reason.stopPriceInvalid') };
       const entry = target.kind === 'stopLimit' ? target.limit : target.price;
       const reference = isPosition ? this._lastPrice : entry;
-      if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: '无法确定止损参考价' };
+      if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: tr('trade.reason.stopRefMissing') };
       const isLong = target.side === 'long';
       if (isLong ? stop >= reference : stop <= reference) {
-        return { ok: false, reason: `止损价必须${isLong ? '低于' : '高于'}${isPosition ? '当前价格' : '挂单入场价'}` };
+        return { ok: false, reason: tr(isLong ? 'trade.reason.stopBelow' : 'trade.reason.stopAbove', { target: isPosition ? tr('trade.reason.currentPrice') : tr('trade.reason.orderEntry') }) };
       }
     }
     const reason = this.tradeGuard?.({ action: 'stop', sim: this, target, price: stop });
@@ -288,18 +290,18 @@ export class TradeSim {
   }
 
   setTarget(price) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     const o = this._stopTarget();
-    if (!o) return { ok: false, reason: '没有持仓或挂单' };
+    if (!o) return { ok: false, reason: tr('trade.reason.noPositionOrOrder') };
     const take = price == null ? null : Number(price);
     if (take != null) {
-      if (!Number.isFinite(take) || take <= 0) return { ok: false, reason: '止盈价无效' };
+      if (!Number.isFinite(take) || take <= 0) return { ok: false, reason: tr('trade.reason.tpInvalid') };
       const isPosition = o === this.pos;
       const reference = isPosition ? this._lastPrice : (o.kind === 'stopLimit' ? o.limit : o.price);
-      if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: '无法确定止盈参考价' };
+      if (!Number.isFinite(reference) || reference <= 0) return { ok: false, reason: tr('trade.reason.tpRefMissing') };
       const isLong = o.side === 'long';
       if (isLong ? take <= reference : take >= reference) {
-        return { ok: false, reason: `止盈价必须${isLong ? '高于' : '低于'}${isPosition ? '当前价格' : '挂单入场价'}` };
+        return { ok: false, reason: tr(isLong ? 'trade.reason.tpAbove' : 'trade.reason.tpBelow', { target: isPosition ? tr('trade.reason.currentPrice') : tr('trade.reason.orderEntry') }) };
       }
     }
     o.tp = take;
@@ -442,13 +444,13 @@ export class TradeSim {
     if (entryStopError(order.side, fill, order.sl ?? null)) {
       this._completeOrder(order);
       order.cancelled = true;
-      order.cancelReason = '成交价与止损价方向不符';
+      order.cancelReason = tr('trade.reason.fillStopMismatch');
       return false;
     }
     if (order.tp != null && !(order.side === 'long' ? order.tp > fill : order.tp < fill)) {
       this._completeOrder(order);
       order.cancelled = true;
-      order.cancelReason = '成交价与止盈价方向不符';
+      order.cancelReason = tr('trade.reason.fillTpMismatch');
       return false;
     }
     return true;

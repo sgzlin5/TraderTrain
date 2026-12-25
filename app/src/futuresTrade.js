@@ -16,7 +16,7 @@ export class FuturesTrade extends TradeSim {
   setEquity() { return { ok: false, reason: 'CR FLEX 50K 账户本金固定为 $50,000' }; }
   setQty(q) { return this.setQtyMode('contracts', q); }
   setQtyMode(mode, q) {
-    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON };
+    if (this.readOnly) return { ok: false, reason: ARCHIVED_TRADE_REASON() };
     if (mode !== 'contracts' || !Number.isSafeInteger(Number(q)) || Number(q) < 1) return { ok: false, reason: '期货手数必须是正整数' };
     if (Number(q) > pfMaxQty(this.micro)) return { ok: false, reason: `手数超出 CR FLEX 50K 上限（最多 ${pfMaxQty(this.micro)} 手）` };
     this.qty = Number(q); this.emit(); return { ok: true };
