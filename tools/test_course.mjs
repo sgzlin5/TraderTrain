@@ -65,6 +65,24 @@ test('course index and lesson assets are present', () => {
       }
     }
   }
+  const enIndex = JSON.parse(read('app/courses/index.en.json'));
+  assert.ok(Array.isArray(enIndex.courses) && enIndex.courses.length === index.courses.length);
+  for (const item of enIndex.courses) {
+    const zhItem = index.courses.find(course => course.id === item.id);
+    assert.ok(zhItem);
+    assert.equal(item.lessons.length, zhItem.lessons.length);
+    for (const lesson of item.lessons) {
+      const file = path.join(root, 'app/courses', lesson.file);
+      assert.ok(fs.existsSync(file), `missing English lesson ${lesson.file}`);
+      const text = fs.readFileSync(file, 'utf8');
+      assert.ok(text.trim().length > 100, `English lesson too short: ${lesson.file}`);
+      for (const match of text.matchAll(/!\[[^\]]*\]\((courses\/[^)]+)\)/g)) {
+        assert.ok(fs.existsSync(path.join(root, 'app', match[1])), `missing image ${match[1]}`);
+      }
+    }
+  }
+  assert.match(read('app/src/courseUi.js'), /getLocale\(\) === 'en-US' \? 'courses\/index\.en\.json' : 'courses\/index\.json'/);
+
   const html = read('app/course.html');
   assert.match(html, /href="course\.css"/);
   assert.match(html, /src="src\/courseUi\.js"/);
@@ -73,8 +91,8 @@ test('course index and lesson assets are present', () => {
   assert.match(read('app/src/courseUi.js'), /document\.body\.dataset\.ui = uiEnabled \? 'vela' : 'legacy'/);
   assert.match(read('app/course.css'), /body\[data-ui-kit="on"\] \.course-reader/);
   assert.ok(!read('app/src/courseUi.js').includes('打开交易台'));
-  assert.match(read('app/dashboard.html'), /href="course\.html">课程<\/a>/);
-  assert.match(read('app/src/setupPage.js'), /href="course\.html">课程<\/a>/);
+  assert.match(read('app/dashboard.html'), /href="course\.html"[^>]*data-i18n="nav\.course"/);
+  assert.match(read('app/src/setupPage.js'), /href="course\.html"[^>]*data-i18n="nav\.course"/);
   assert.match(read('tools/serve.py'), /\["app", "course\.html"\]/);
   assert.match(read('tools/serve.py'), /rel\[1\] == "courses"/);
 });

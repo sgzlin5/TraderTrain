@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "courses": [
+    {
+      "id": "smc-trading-hub-3",
+      "title": "Trading Hub 3.0: SMC Liquidity Trading Handbook",
+      "subtitle": "Identify Liquidity or Become Liquidity",
+      "category": "SMC",
+      "tags": ["SMC", "ICT", "Liquidity", "Order Block", "FVG", "BOS", "CHoCH"],
+      "level": "Intermediate",
+      "description": "An English study edition of the Trading Hub 3.0 handbook: from structure, imbalance and order blocks to liquidity, POI, multi-timeframe entries and risk management.",
+      "source": "Trading Hub 3.0 — Identify Liquidity or Become Liquidity (Member Handbook 2023, Mr. Khan)",
+      "licenseNote": "Shared with user confirmation; this English edition is reorganized from the original handbook with images from the original PDF.",
+      "lessons": [
+        {
+          "id": "smc-th3-01",
+          "order": 1,
+          "title": "Impulse and Correction: What Counts as a Valid Pullback",
+          "file": "en/smc/trading-hub-3/lessons/01-impulse-correction.md",
+          "pages": "p6–p7",
+          "minutes": 6,
+          "tags": ["Structure", "Pullback"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Distinguish impulse from correction and learn the core test of a valid pullback: whether the prior key candle high or low is taken."
+        },
+        {
+          "id": "smc-th3-02",
+          "order": 2,
+          "title": "Structure Mapping: BOS, CHoCH and Pullback",
+          "file": "en/smc/trading-hub-3/lessons/02-structure-mapping.md",
+          "pages": "p8–p10",
+          "minutes": 10,
+          "tags": ["BOS", "CHoCH", "Structure"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "The two SMC pillars, structure and liquidity, plus BOS, CHoCH, IDM and full-candle-close confirmation."
+        },
+        {
+          "id": "smc-th3-03",
+          "order": 3,
+          "title": "Imbalance / FVG: Inefficiency and Fair Value Gaps",
+          "file": "en/smc/trading-hub-3/lessons/03-imbalance-fvg.md",
+          "pages": "p11–p12",
+          "minutes": 7,
+          "tags": ["FVG", "Imbalance"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "FVG"],
+          "summary": "Identify unmitigated imbalance ranges and understand mitigated, unmitigated and extreme imbalance."
+        },
+        {
+          "id": "smc-th3-04",
+          "order": 4,
+          "title": "Order Flow and Order Blocks",
+          "file": "en/smc/trading-hub-3/lessons/04-order-flow-order-block.md",
+          "pages": "p13–p15",
+          "minutes": 10,
+          "tags": ["Order Block", "Order Flow"],
+          "relatedIndicators": ["SMC", "ICT Unicorn Model"],
+          "summary": "Order-flow direction and valid order-block conditions: imbalance plus a sweep of prior high/low liquidity."
+        },
+        {
+          "id": "smc-th3-05",
+          "order": 5,
+          "title": "IFC Candle: Institutional Funding Candle",
+          "file": "en/smc/trading-hub-3/lessons/05-ifc-candle.md",
+          "pages": "p16",
+          "minutes": 6,
+          "tags": ["IFC", "Liquidity"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Use IFC candles to spot reversal locations after major stops are swept, then wait for LTF confirmation."
+        },
+        {
+          "id": "smc-th3-06",
+          "order": 6,
+          "title": "Liquidity: Retail Patterns, Trendlines and Smart Money Traps",
+          "file": "en/smc/trading-hub-3/lessons/06-liquidity-retail-traps.md",
+          "pages": "p17–p19",
+          "minutes": 9,
+          "tags": ["Liquidity", "SMT", "Trendlines"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Recognize retail trendline, support/resistance and breakout traps, and avoid entering order blocks blindly."
+        },
+        {
+          "id": "smc-th3-07",
+          "order": 7,
+          "title": "Session and Daily Liquidity",
+          "file": "en/smc/trading-hub-3/lessons/07-session-daily-liquidity.md",
+          "pages": "p20–p22",
+          "minutes": 8,
+          "tags": ["Session", "PDH", "PDL"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "How Asian, London and New York session highs/lows and previous-day highs/lows act as liquidity, and how to wait for confirmation."
+        },
+        {
+          "id": "smc-th3-08",
+          "order": 8,
+          "title": "POI Identification and Multi-Timeframe Analysis",
+          "file": "en/smc/trading-hub-3/lessons/08-poi-mtf.md",
+          "pages": "p23–p26",
+          "minutes": 9,
+          "tags": ["POI", "MTF"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "ICT Unicorn Model"],
+          "summary": "Which areas qualify as POIs and the HTF structure plus LTF confirmation framework."
+        },
+        {
+          "id": "smc-th3-09",
+          "order": 9,
+          "title": "Entry Types: Flip, CHoCH, Single Candle Mitigation and Ping Pong",
+          "file": "en/smc/trading-hub-3/lessons/09-entry-types.md",
+          "pages": "p27–p34",
+          "minutes": 12,
+          "tags": ["Flip", "CHoCH", "Entry"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Core entry modules: Flip, CHoCH with or without IDM, single-candle mitigation and Ping Pong two-way trading."
+        },
+        {
+          "id": "smc-th3-10",
+          "order": 10,
+          "title": "Risk Management and Trading Principles",
+          "file": "en/smc/trading-hub-3/lessons/10-risk-management.md",
+          "pages": "p35–p36",
+          "minutes": 6,
+          "tags": ["Risk", "Trading Principles"],
+          "relatedIndicators": ["PF Rules", "Strategy Backtest"],
+          "summary": "Per-trade risk, stop protection, realistic reward-to-risk, patience and high-probability POIs."
+        }
+      ]
+    },
+    {
+      "id": "ict-market-structure-crt",
+      "title": "ICT: Market Structure and Candle Range Theory",
+      "subtitle": "Market Structure · Two Candle CRT · Candle Range Theory",
+      "category": "ICT",
+      "tags": ["ICT", "SMC", "Market Structure", "BOS", "CHoCH", "CRT"],
+      "level": "Intermediate",
+      "description": "An English study edition based on Inner Circle Trader's market structure and Candle Range Theory tutorials: swing points, BOS/CHoCH, inducement, Two Candle CRT and the classic CRT model.",
+      "source": "Inner Circle Trader (innercircletrader.net): Market Structure Playlist, Two Candle CRT, Candle Range Theory",
+      "licenseNote": "Reorganized as English study notes from public innercircletrader.net tutorials; images are from the original tutorial pages.",
+      "lessons": [
+        {
+          "id": "ict-ms-01",
+          "order": 1,
+          "title": "Market Structure Overview: Trend, Swing Points and Structure",
+          "file": "en/ict/market-structure-crt/lessons/01-market-structure.md",
+          "pages": "Market Structure Playlist",
+          "minutes": 10,
+          "tags": ["Market Structure", "BOS", "CHoCH", "Structure"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Market structure is the backbone of ICT: bullish, bearish and sideways structure, STH/ITH/LTH levels, BOS, CHoCH and MSS, plus inducement and valid pullbacks."
+        },
+        {
+          "id": "ict-tcrt-02",
+          "order": 2,
+          "title": "Two Candle CRT: Sweep and Expansion in Two Candles",
+          "file": "en/ict/market-structure-crt/lessons/02-two-candle-crt.md",
+          "pages": "Two Candle CRT",
+          "minutes": 9,
+          "tags": ["CRT", "Two Candle CRT", "Liquidity", "Draw on Liquidity"],
+          "relatedIndicators": ["SMC", "ICT Concepts"],
+          "summary": "Two Candle CRT compresses classic three-candle CRT into two: the first candle defines the range, and the second both sweeps liquidity and expands toward the opposing draw on liquidity."
+        },
+        {
+          "id": "ict-crt-03",
+          "order": 3,
+          "title": "Candle Range Theory (CRT): Range, Sweep and Delivery",
+          "file": "en/ict/market-structure-crt/lessons/03-candle-range-theory.md",
+          "pages": "Candle Range Theory",
+          "minutes": 12,
+          "tags": ["CRT", "Power of 3", "MSS", "Range"],
+          "relatedIndicators": ["SMC", "ICT Concepts", "ICT Unicorn Model"],
+          "summary": "CRT defines a range from a higher-timeframe candle's high and low, waits for one side to be swept, then targets delivery to the other side, with MSS, stop-loss and target rules."
+        }
+      ]
+    }
+  ]
+}

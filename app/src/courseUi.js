@@ -3,7 +3,7 @@ import { kvGet, kvSet } from './db.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { renderMarkdown } from './courseMarkdown.js';
 import { uiEnabled, initUiKit, createButton } from './uiKit.js';
-import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
+import { initI18n, applyDomI18n, t, getLocale, wireLanguageSelect } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const PROGRESS_KEY = 'course:progress';
@@ -48,7 +48,8 @@ async function saveLast() {
 }
 
 async function loadCourses() {
-  const res = await fetch(new URL('courses/index.json', location.href));
+  const indexPath = getLocale() === 'en-US' ? 'courses/index.en.json' : 'courses/index.json';
+  const res = await fetch(new URL(indexPath, location.href));
   if (!res.ok) throw new Error(t('course.indexFailed', { status: res.status }));
   const data = await res.json();
   state.courses = Array.isArray(data.courses) ? data.courses : [];
