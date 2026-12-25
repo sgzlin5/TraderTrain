@@ -3,6 +3,7 @@
 // 宿主依赖由 initPrefsUi() 注入；脏标记（_dirty）随本模块迁走，main.js 只留同名薄壳。
 
 import { saveConfigSnapshot } from './config.js';
+import { t as tr } from './i18n.js';
 import { THEMES, applyThemeMode, themeMeta, migrateLayoutColors, normalize, saveLayout, saveTheme } from './theme.js';
 import { isMagnetOn, setMagnetOn } from './magnet.js';
 import { normalizeDrawStyles, normalizeTemplateStore } from './drawStyles.js';
@@ -32,7 +33,7 @@ function updateSaveDot() {
   const btn = $('btnSave');
   if (!btn) return;
   btn.classList.toggle('dirty', _dirty);
-  btn.title = _dirty ? '有未保存的配置改动 · 点这里保存（Ctrl+S）' : '配置已保存到本地（Ctrl+S 覆盖）';
+  btn.title = _dirty ? tr('prefs.dirty') : tr('prefs.saved');
 }
 
 function markDirty() {
@@ -60,13 +61,13 @@ function collectWorkspace() {
 
 async function saveWorkspace(quiet = false) {
   const snap = await saveConfigSnapshot(collectWorkspace());
-  if (!snap) { updateStatus('保存失败：本地存储不可用'); return null; }
+  if (!snap) { updateStatus(tr('prefs.saveUnavailable')); return null; }
   setDirty(false);
   const btn = $('btnSave');
   btn.classList.add('saved');
   clearTimeout(_savedFlash);
   _savedFlash = setTimeout(() => btn.classList.remove('saved'), 1200);
-  if (!quiet) updateStatus(`配置已保存 · ${new Date(snap.savedAt).toLocaleTimeString('zh-CN', { hour12: false })}`);
+  if (!quiet) updateStatus(tr('prefs.savedAt', { time: new Date(snap.savedAt).toLocaleTimeString(tr('ind.dateLocale'), { hour12: false }) }));
   return snap;
 }
 
@@ -122,7 +123,7 @@ function wireSaveButton() {
 function updateThemeButton() {
   const meta = themeMeta(state.theme);
   $('themeIcon').textContent = meta.mode === 'light' ? '☾' : '☀';
-  $('btnTheme').title = `主题：${meta.label}（点击切换）`;
+  $('btnTheme').title = tr('prefs.themeTitle', { label: meta.label });
 }
 
 async function setTheme(key) {
@@ -170,7 +171,7 @@ function renderThemeMenu() {
     b.onclick = async () => {
       await setTheme(b.dataset.theme);
       closeThemeMenu();
-      updateStatus(`主题：${themeMeta(state.theme).label}`);
+      updateStatus(tr('prefs.themeStatus', { label: themeMeta(state.theme).label }));
     };
   });
 }
