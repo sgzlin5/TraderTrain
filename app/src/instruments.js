@@ -1,58 +1,64 @@
 // 可下载标的清单（前端内置，搜索不依赖后端）
 // source：dukascopy（外汇/金属/指数 CFD，UTC，交易日制） / binance（加密，真实成交量，7×24）
 // point：价格 = 原始整数 / point（Binance 的 CSV 已是小数，不用 point）
-export const INSTRUMENTS = [
-  // ---- 金属 / 外汇 / 指数：Dukascopy ----
-  { code: 'XAUUSD', alias: 'gold 黄金 伦敦金', name: '黄金/美元', category: '金属', point: 1000, source: 'dukascopy' },
-  { code: 'XAGUSD', alias: 'silver 白银', name: '白银/美元', category: '金属', point: 1000, source: 'dukascopy' },
-  { code: 'XAUEUR', name: '黄金/欧元', category: '金属', point: 1000, source: 'dukascopy' },
-  { code: 'XAGEUR', name: '白银/欧元', category: '金属', point: 1000, source: 'dukascopy' },
-  { code: 'EURUSD', alias: '欧美 欧元', name: '欧元/美元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'GBPUSD', alias: '镑美 英镑', name: '英镑/美元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'USDJPY', alias: '美日 日元', name: '美元/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'USDCHF', name: '美元/瑞郎', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'USDCAD', name: '美元/加元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'AUDUSD', name: '澳元/美元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'NZDUSD', name: '纽元/美元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'EURJPY', name: '欧元/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'GBPJPY', name: '英镑/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'AUDJPY', name: '澳元/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'CADJPY', name: '加元/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'CHFJPY', name: '瑞郎/日元', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'EURGBP', name: '欧元/英镑', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'EURAUD', name: '欧元/澳元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'EURCHF', name: '欧元/瑞郎', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'GBPCHF', name: '英镑/瑞郎', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'GBPAUD', name: '英镑/澳元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'AUDNZD', name: '澳元/纽元', category: '外汇', point: 100000, source: 'dukascopy' },
-  { code: 'USDRUB', name: '美元/卢布', category: '外汇', point: 1000, source: 'dukascopy' },
-  { code: 'DEUIDXEUR', alias: '德指 dax ger40', name: '德国 DAX', category: '指数', point: 1000, source: 'dukascopy' },
-  { code: 'USA500IDXUSD', alias: '标普 标普500 spx sp500 us500', name: '标普 500', category: '指数', point: 1000, source: 'dukascopy' },
-  { code: 'USA30IDXUSD', alias: '道指 道琼斯 dow us30', name: '道琼斯 30', category: '指数', point: 1000, source: 'dukascopy' },
-  { code: 'USATECHIDXUSD', alias: '纳指 纳斯达克100 ndx nasdaq nas100 ustec', name: '纳斯达克 100', category: '指数', point: 1000, source: 'dukascopy' },
-  { code: 'JPNIDXJPY', alias: '日经 日经225 jp225', name: '日经 225', category: '指数', point: 1000, source: 'dukascopy' },
-  { code: 'GBRIDXGBP', alias: '富时 英国 uk100 ftse', name: '英国 FTSE 100', category: '指数', point: 1000, source: 'dukascopy' },
+import { t as tr } from './i18n.js';
 
-  // ---- 加密：Binance 官方归档 ----
-  { code: 'BTCUSDT', alias: '大饼 比特币 btc', name: '比特币/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'ETHUSDT', alias: '以太 eth', name: '以太坊/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'SOLUSDT', alias: 'solana', name: 'SOL/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'BNBUSDT', alias: '币安币', name: 'BNB/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'XRPUSDT', alias: '瑞波', name: 'XRP/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'DOGEUSDT', alias: '狗狗币', name: 'DOGE/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'ADAUSDT', name: 'ADA/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'AVAXUSDT', name: 'AVAX/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'LINKUSDT', name: 'LINK/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'LTCUSDT', name: 'LTC/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'DOTUSDT', name: 'DOT/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'TRXUSDT', name: 'TRX/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'TONUSDT', name: 'TON/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'SUIUSDT', name: 'SUI/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'APTUSDT', name: 'APT/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'ARBUSDT', name: 'ARB/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'OPUSDT', name: 'OP/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'NEARUSDT', name: 'NEAR/USDT', category: '加密', point: 1, source: 'binance' },
-  { code: 'INJUSDT', name: 'INJ/USDT', category: '加密', point: 1, source: 'binance' }
+const inst = (code, cat, point, source, hasAlias = false) => ({
+  code, point, source, _cat: cat,
+  get name() { return tr(`instruments.${code}.name`); },
+  get category() { return tr(`instruments.category.${cat}`); },
+  get alias() { return hasAlias ? tr(`instruments.${code}.alias`) : ''; },
+});
+
+export const INSTRUMENTS = [
+  inst('XAUUSD', 'metal', 1000, 'dukascopy', true),
+  inst('XAGUSD', 'metal', 1000, 'dukascopy', true),
+  inst('XAUEUR', 'metal', 1000, 'dukascopy'),
+  inst('XAGEUR', 'metal', 1000, 'dukascopy'),
+  inst('EURUSD', 'forex', 100000, 'dukascopy', true),
+  inst('GBPUSD', 'forex', 100000, 'dukascopy', true),
+  inst('USDJPY', 'forex', 1000, 'dukascopy', true),
+  inst('USDCHF', 'forex', 100000, 'dukascopy'),
+  inst('USDCAD', 'forex', 100000, 'dukascopy'),
+  inst('AUDUSD', 'forex', 100000, 'dukascopy'),
+  inst('NZDUSD', 'forex', 100000, 'dukascopy'),
+  inst('EURJPY', 'forex', 1000, 'dukascopy'),
+  inst('GBPJPY', 'forex', 1000, 'dukascopy'),
+  inst('AUDJPY', 'forex', 1000, 'dukascopy'),
+  inst('CADJPY', 'forex', 1000, 'dukascopy'),
+  inst('CHFJPY', 'forex', 1000, 'dukascopy'),
+  inst('EURGBP', 'forex', 100000, 'dukascopy'),
+  inst('EURAUD', 'forex', 100000, 'dukascopy'),
+  inst('EURCHF', 'forex', 100000, 'dukascopy'),
+  inst('GBPCHF', 'forex', 100000, 'dukascopy'),
+  inst('GBPAUD', 'forex', 100000, 'dukascopy'),
+  inst('AUDNZD', 'forex', 100000, 'dukascopy'),
+  inst('USDRUB', 'forex', 1000, 'dukascopy'),
+  inst('DEUIDXEUR', 'index', 1000, 'dukascopy', true),
+  inst('USA500IDXUSD', 'index', 1000, 'dukascopy', true),
+  inst('USA30IDXUSD', 'index', 1000, 'dukascopy', true),
+  inst('USATECHIDXUSD', 'index', 1000, 'dukascopy', true),
+  inst('JPNIDXJPY', 'index', 1000, 'dukascopy', true),
+  inst('GBRIDXGBP', 'index', 1000, 'dukascopy', true),
+  inst('BTCUSDT', 'crypto', 1, 'binance', true),
+  inst('ETHUSDT', 'crypto', 1, 'binance', true),
+  inst('SOLUSDT', 'crypto', 1, 'binance', true),
+  inst('BNBUSDT', 'crypto', 1, 'binance', true),
+  inst('XRPUSDT', 'crypto', 1, 'binance', true),
+  inst('DOGEUSDT', 'crypto', 1, 'binance', true),
+  inst('ADAUSDT', 'crypto', 1, 'binance'),
+  inst('AVAXUSDT', 'crypto', 1, 'binance'),
+  inst('LINKUSDT', 'crypto', 1, 'binance'),
+  inst('LTCUSDT', 'crypto', 1, 'binance'),
+  inst('DOTUSDT', 'crypto', 1, 'binance'),
+  inst('TRXUSDT', 'crypto', 1, 'binance'),
+  inst('TONUSDT', 'crypto', 1, 'binance'),
+  inst('SUIUSDT', 'crypto', 1, 'binance'),
+  inst('APTUSDT', 'crypto', 1, 'binance'),
+  inst('ARBUSDT', 'crypto', 1, 'binance'),
+  inst('OPUSDT', 'crypto', 1, 'binance'),
+  inst('NEARUSDT', 'crypto', 1, 'binance'),
+  inst('INJUSDT', 'crypto', 1, 'binance'),
 ];
 
 export const SOURCE_LABEL = { dukascopy: 'Dukascopy', binance: 'Binance' };
@@ -100,7 +106,7 @@ export function decimalsFor(code, price) {
   const c = String(code || '').toUpperCase();
   if (/JPY/.test(c)) return 3;
   if (/^(XAU|XAG|XPT|XPD)/.test(c)) return 2;
-  if (inst.category === '指数' || inst.category === '股票') return 1;
+  if (inst._cat === 'index' || inst._cat === 'stock') return 1;
   return 3;
 }
 
