@@ -233,7 +233,7 @@
     <div id="chartEmpty" hidden>
       <div class="ce-card">
         <b data-i18n="ws.empty.title">还没有行情数据</b>
-        <p>这个窗口的数据空间是空的。去「04 数据」导入本地 CSV / ZIP，或把 datain 放到程序旁边（会自动出现在「可导入」列表）。</p>
+        <p data-i18n="ws.empty.desc">???????????????04 ??????? CSV / ZIP??? data\\bin ??????????????????????</p>
         <button id="ceGoData" class="btn-primary" data-i18n="ws.empty.openData">打开数据面板</button>
       </div>
     </div>
@@ -242,7 +242,7 @@
   <aside id="tradePanel" class="panel" hidden>
     <div class="panel-head">
       <div><span class="no">03 / ORDER</span><strong data-i18n="ws.trade.title">模拟交易</strong></div>
-      <button aria-label="关闭" id="closeTrade" class="icon" title="关闭">✕</button>
+      <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeTrade" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
     </div>
     <section class="trade-account">
       <div class="ta-badge"><span class="ta-tag" data-i18n="ws.trade.sim">模拟</span><span data-i18n="ws.trade.simAccount">模拟账户，非真实资金</span></div>
@@ -344,7 +344,7 @@
 <aside id="challengePanel" class="panel drawer challenge" hidden>
   <header class="panel-head">
     <div><span class="no">CHALLENGE / DAILY</span><strong data-i18n="ws.challenge.title">每日挑战</strong></div>
-    <button id="closeChallenge" class="icon" aria-label="关闭">✕</button>
+    <button id="closeChallenge" class="icon" aria-label="关闭" data-i18n-aria-label="common.close">✕</button>
   </header>
   <section>
     <p class="muted" data-i18n="ws.challenge.note">CR FLEX 50K 账户：本金 $50,000，ES / NQ / GC 合约手数（最多 4 手）；美东 09:30 开局、16:00 自动平仓结算；每笔必须带止损，单笔风险不超过权益；R = 净盈亏 ÷ 各笔风险之和。</p>
@@ -365,7 +365,7 @@
 <aside id="reportPanel" class="panel drawer wide report" hidden>
   <header class="panel-head">
     <div><span class="no">REPORT / SESSION</span><strong data-i18n="ws.report.title">会话报告</strong></div>
-    <button id="closeReport" class="icon" aria-label="关闭">✕</button>
+    <button id="closeReport" class="icon" aria-label="关闭" data-i18n-aria-label="common.close">✕</button>
   </header>
   <section>
     <div id="reportStats" class="rep-stats"></div>
@@ -401,7 +401,7 @@
 <aside id="sessionPanel" class="panel drawer" hidden>
   <header class="panel-head">
     <div><span class="no">01 / SESSION</span><strong data-i18n="ws.session.title">场次与统计</strong></div>
-    <button aria-label="关闭" id="closeSession" class="icon" title="关闭">✕</button>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeSession" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <section>
     <div class="row">
@@ -425,31 +425,31 @@
 
 <aside id="pinePanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">02 / PINE</span><strong>自编指标</strong></div>
-    <button aria-label="关闭" id="closePine" class="icon" title="关闭">✕</button>
+    <div><span class="no">02 / PINE</span><strong data-i18n="ws.pine.title">自编指标</strong></div>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closePine" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <section>
     <div class="row">
-      <input id="pineName" class="grow" placeholder="指标名称">
-      <button id="pineSample" class="btn ghost">示例</button>
+      <input id="pineName" class="grow" placeholder="指标名称" data-i18n-placeholder="ws.pine.name">
+      <button id="pineSample" class="btn ghost" data-i18n="ws.pine.sample">示例</button>
     </div>
-    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，仅支持 indicator）"></textarea>
+    <textarea id="pineSrc" spellcheck="false" placeholder="粘贴 Pine 源码（v5/v6，仅支持 indicator）" data-i18n-placeholder="ws.pine.srcPlaceholder"></textarea>
     <div class="row">
-      <button id="pineCheck" class="btn">检查代码</button>
-      <button id="pineApply" class="btn primary">保存并加图</button>
-      <button id="pineAlerts" class="btn" aria-label="脚本触发的提醒" title="脚本里 alert() 触发的提醒">提醒<span id="alertBadge" class="badge" hidden>0</span></button>
+      <button id="pineCheck" class="btn" data-i18n="ws.pine.check">检查代码</button>
+      <button id="pineApply" class="btn primary" data-i18n="ws.pine.apply">保存并加图</button>
+      <button id="pineAlerts" class="btn" aria-label="脚本触发的提醒" data-i18n-aria-label="ws.pine.alertsAria" title="脚本里 alert() 触发的提醒" data-i18n-title="ws.pine.alertsTitle"><span data-i18n="ws.pine.alerts">提醒</span><span id="alertBadge" class="badge" hidden>0</span></button>
     </div>
     <p id="pineMsg" class="msg"></p>
   </section>
-  <section id="pineInputsWrap" hidden><h3>参数</h3><div id="pineInputs" class="params"></div></section>
-  <section><h3>已上图</h3><div id="pineApplied" class="trades"></div></section>
-  <section><h3>指标库</h3><ul id="libList" class="list"></ul></section>
+  <section id="pineInputsWrap" hidden><h3 data-i18n="ws.pine.params">参数</h3><div id="pineInputs" class="params"></div></section>
+  <section><h3 data-i18n="ws.pine.applied">已上图</h3><div id="pineApplied" class="trades"></div></section>
+  <section><h3 data-i18n="ws.pine.library">指标库</h3><ul id="libList" class="list"></ul></section>
 </aside>
 
 <aside id="alertPanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">06 / ALERTS</span><strong>脚本提醒</strong></div>
-    <button id="closeAlerts" class="icon" title="关闭">✕</button>
+    <div><span class="no">06 / ALERTS</span><strong data-i18n="ws.alerts.title">脚本提醒</strong></div>
+    <button id="closeAlerts" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <section>
     <p id="alertMeta" class="meta-line">—</p>
@@ -459,15 +459,15 @@
 
 <aside id="drawMgrPanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">07 / DRAWINGS</span><strong>绘图管理</strong></div>
-    <button id="closeDrawMgr" class="icon" title="关闭">✕</button>
+    <div><span class="no">07 / DRAWINGS</span><strong data-i18n="ws.drawMgr.title">绘图管理</strong></div>
+    <button id="closeDrawMgr" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <section>
     <p id="drawMgrMeta" class="meta-line">—</p>
     <div class="row">
-      <button id="drawMgrAll" class="btn ghost">全选</button>
-      <button id="drawMgrDel" class="btn">删除选中</button>
-      <button id="drawMgrClear" class="btn ghost">清空当前周期</button>
+      <button id="drawMgrAll" class="btn ghost" data-i18n="ws.drawMgr.selectAll">全选</button>
+      <button id="drawMgrDel" class="btn" data-i18n="ws.drawMgr.deleteSelected">删除选中</button>
+      <button id="drawMgrClear" class="btn ghost" data-i18n="ws.drawMgr.clearPeriod">清空当前周期</button>
     </div>
     <div id="drawMgrList" class="draw-mgr"></div>
   </section>
@@ -478,49 +478,49 @@
     <div class="strat-head-main">
       <div class="strat-title-row">
         <span class="no">05 / BACKTEST</span>
-        <strong>策略回测</strong>
-        <span id="stratStatusBadge" class="strat-status-badge" data-state="idle">待运行</span>
+        <strong data-i18n="ws.bt.title">策略回测</strong>
+        <span id="stratStatusBadge" class="strat-status-badge" data-state="idle" data-i18n="bt.status.idle">待运行</span>
       </div>
-      <p id="stratHeadSub" class="strat-head-sub">选择策略源码与回测设置，运行后查看统计、曲线与成交明细</p>
+      <p id="stratHeadSub" class="strat-head-sub" data-i18n="ws.bt.sub">选择策略源码与回测设置，运行后查看统计、曲线与成交明细</p>
     </div>
-    <button aria-label="关闭" id="closeStrat" class="icon" title="关闭">✕</button>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeStrat" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <div class="strat-workspace">
-    <section class="strat-col strat-col-config" aria-label="策略与回测设置">
+    <section class="strat-col strat-col-config" aria-label="策略与回测设置" data-i18n-aria-label="ws.bt.configAria">
       <div class="strat-card strat-strategy-card">
         <div class="strat-card-head">
-          <div><span class="strat-card-kicker">STRATEGY</span><h3>策略</h3></div>
-          <span id="stratSourceBadge" class="strat-source-badge" data-state="empty">未设置</span>
+          <div><span class="strat-card-kicker">STRATEGY</span><h3 data-i18n="ws.bt.strategy">策略</h3></div>
+          <span id="stratSourceBadge" class="strat-source-badge" data-state="empty" data-i18n="bt.card.unset">未设置</span>
         </div>
         <div class="strat-strategy-info">
-          <strong id="stratCardName">尚未选择策略</strong>
-          <p id="stratCardMeta">粘贴 Pine 源码后即可运行回测</p>
+          <strong id="stratCardName" data-i18n="bt.card.noStrategy">尚未选择策略</strong>
+          <p id="stratCardMeta" data-i18n="bt.card.pasteHint">粘贴 Pine 源码后即可运行回测</p>
         </div>
         <div class="strat-strategy-actions">
-          <button id="stratEdit" class="btn primary" type="button">编辑代码</button>
-          <button id="stratSample" class="btn ghost" type="button">填入示例</button>
+          <button id="stratEdit" class="btn primary" type="button" data-i18n="ws.bt.editCode">编辑代码</button>
+          <button id="stratSample" class="btn ghost" type="button" data-i18n="ws.bt.fillSample">填入示例</button>
         </div>
         <input id="stratName" type="hidden">
         <textarea id="stratSrc" hidden></textarea>
       </div>
       <div class="strat-card strat-config-card">
         <div class="strat-card-head">
-          <div><span class="strat-card-kicker">CONFIG</span><h3>回测设置</h3></div>
+          <div><span class="strat-card-kicker">CONFIG</span><h3 data-i18n="ws.bt.settings">回测设置</h3></div>
         </div>
         <div class="strat-config-grid">
-          <label class="strat-field"><span>区间</span>
-            <select id="btRange" class="sel" title="回测区间">
-              <option value="7">近 1 周</option>
-              <option value="30">近 1 月</option>
-              <option value="90" selected>近 3 月</option>
-              <option value="180">近 6 月</option>
-              <option value="365">近 1 年</option>
-              <option value="all">全部历史</option>
-              <option value="custom">自定义…</option>
+          <label class="strat-field"><span data-i18n="ws.bt.range">区间</span>
+            <select id="btRange" class="sel" title="回测区间" data-i18n-title="ws.bt.rangeTitle">
+              <option value="7" data-i18n="factor.settings.range.7">近 1 周</option>
+              <option value="30" data-i18n="factor.settings.range.30">近 1 月</option>
+              <option value="90" selected data-i18n="factor.settings.range.90">近 3 月</option>
+              <option value="180" data-i18n="factor.settings.range.180">近 6 月</option>
+              <option value="365" data-i18n="factor.settings.range.365">近 1 年</option>
+              <option value="all" data-i18n="factor.settings.range.all">全部历史</option>
+              <option value="custom" data-i18n="ws.bt.rangeCustom">自定义…</option>
             </select>
           </label>
-          <label class="strat-field"><span>周期</span>
-            <select id="btPeriod" class="sel" title="回测周期">
+          <label class="strat-field"><span data-i18n="ws.bt.period">周期</span>
+            <select id="btPeriod" class="sel" title="回测周期" data-i18n-title="ws.bt.periodTitle">
               <option value="1" selected>1m</option>
               <option value="5">5m</option>
               <option value="15">15m</option>
@@ -532,37 +532,37 @@
               <option value="43200">1M</option>
             </select>
           </label>
-          <label class="strat-field"><span>合约</span>
-            <select id="btContract" class="sel" title="期货合约规格">
-              <option value="standard">标准合约</option>
-              <option value="micro">Micro 微型</option>
+          <label class="strat-field"><span data-i18n="ws.pf.filterContract">合约</span>
+            <select id="btContract" class="sel" title="期货合约规格" data-i18n-title="ws.bt.contractTitle">
+              <option value="standard" data-i18n="factor.settings.contract.standard">标准合约</option>
+              <option value="micro" data-i18n="factor.settings.contract.micro">Micro 微型</option>
             </select>
           </label>
-          <label class="strat-field"><span>账户</span>
-            <select id="btAccount" class="sel" title="策略账户规则">
-              <option value="normal">普通策略</option>
-              <option value="pf">PF 50K 模拟</option>
+          <label class="strat-field"><span data-i18n="ws.bt.account">账户</span>
+            <select id="btAccount" class="sel" title="策略账户规则" data-i18n-title="ws.bt.accountTitle">
+              <option value="normal" data-i18n="ws.bt.accountNormal">普通策略</option>
+              <option value="pf" data-i18n="ws.bt.accountPf">PF 50K 模拟</option>
             </select>
           </label>
-          <label class="strat-field"><span>本金（USD）</span>
-            <input id="btCapital" type="number" min="1" step="1000" value="100000" title="普通策略账户的初始资金">
+          <label class="strat-field"><span data-i18n="ws.bt.capital">本金（USD）</span>
+            <input id="btCapital" type="number" min="1" step="1000" value="100000" title="普通策略账户的初始资金" data-i18n-title="ws.bt.capitalTitle">
           </label>
           <div class="strat-field strat-field-checks">
-            <span>撮合</span>
+            <span data-i18n="ws.bt.execution">撮合</span>
             <div class="strat-checks">
-              <label class="strat-check" title="大于 1m 的主周期使用原始 1m K 线撮合"><input id="btMagnifier" type="checkbox"><span>1m 精细</span></label>
-              <label class="strat-check" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期"><input id="btTick" type="checkbox"><span>Tick</span></label>
+              <label class="strat-check" title="大于 1m 的主周期使用原始 1m K 线撮合" data-i18n-title="ws.bt.magnifierTitle"><input id="btMagnifier" type="checkbox"><span data-i18n="ws.bt.magnifier">1m 精细</span></label>
+              <label class="strat-check" title="需在数据页导入同源的逐笔 Tick 行情，支持 1h 及以下周期" data-i18n-title="ws.bt.tickTitle"><input id="btTick" type="checkbox"><span>Tick</span></label>
             </div>
           </div>
         </div>
         <div class="strat-date-grid" id="stratCustomDates" hidden>
-          <label class="strat-field"><span>开始时间（UTC）</span><input type="datetime-local" id="btFrom" step="60" title="起始（UTC）"></label>
-          <label class="strat-field"><span>结束时间（UTC）</span><input type="datetime-local" id="btTo" step="60" title="结束（UTC）"></label>
+          <label class="strat-field"><span data-i18n="ws.bt.from">开始时间（UTC）</span><input type="datetime-local" id="btFrom" step="60" title="起始（UTC）" data-i18n-title="ws.bt.fromTitle"></label>
+          <label class="strat-field"><span data-i18n="ws.bt.to">结束时间（UTC）</span><input type="datetime-local" id="btTo" step="60" title="结束（UTC）" data-i18n-title="ws.bt.toTitle"></label>
         </div>
         <div class="strat-run-actions">
-          <button id="btRun" class="btn primary strat-run-btn" title="运行回测">运行回测</button>
-          <button id="btCancel" class="btn ghost" hidden>取消</button>
-          <span class="strat-run-hint">配置会随本次结果保存</span>
+          <button id="btRun" class="btn primary strat-run-btn" title="运行回测" data-i18n-title="ws.bt.runTitle" data-i18n="ws.bt.run">运行回测</button>
+          <button id="btCancel" class="btn ghost" hidden data-i18n="common.cancel">取消</button>
+          <span class="strat-run-hint" data-i18n="ws.bt.saveHint">配置会随本次结果保存</span>
         </div>
         <div id="btProg" class="bt-prog" hidden>
           <div class="bt-track"><i id="btBar"></i></div>
@@ -570,43 +570,43 @@
         </div>
       </div>
     </section>
-    <section class="strat-col strat-col-result" aria-label="回测结果">
+    <section class="strat-col strat-col-result" aria-label="回测结果" data-i18n-aria-label="ws.bt.resultAria">
       <div class="strat-card strat-result-card">
         <div class="strat-result-head">
-          <div><span class="strat-card-kicker">RESULT</span><h3>结果概览</h3></div>
+          <div><span class="strat-card-kicker">RESULT</span><h3 data-i18n="ws.bt.resultOverview">结果概览</h3></div>
           <div class="strat-result-tools">
-            <button id="btSave" class="btn" title="把本次结果存进历史">保存本次</button>
-            <button id="btRestore" class="btn ghost" hidden title="恢复此存档的策略源码和参数">恢复配置</button>
-            <button id="btExportTrades" class="btn ghost" title="导出当前这次回测的逐笔成交">导出成交 CSV</button>
-            <button id="btPlot" class="btn ghost" aria-pressed="false" title="把当前这次回测的成交画到 K 线图上（切周期/换品种后需重画）">画到图上</button>
+            <button id="btSave" class="btn" title="把本次结果存进历史" data-i18n-title="ws.bt.saveTitle" data-i18n="ws.bt.save">保存本次</button>
+            <button id="btRestore" class="btn ghost" hidden title="恢复此存档的策略源码和参数" data-i18n-title="ws.bt.restoreTitle" data-i18n="ws.bt.restore">恢复配置</button>
+            <button id="btExportTrades" class="btn ghost" title="导出当前这次回测的逐笔成交" data-i18n-title="ws.bt.exportTradesTitle" data-i18n="ws.bt.exportTrades">导出成交 CSV</button>
+            <button id="btPlot" class="btn ghost" aria-pressed="false" title="把当前这次回测的成交画到 K 线图上（切周期/换品种后需重画）" data-i18n-title="ws.bt.plotTitle" data-i18n="ws.bt.plot">画到图上</button>
           </div>
         </div>
         <div id="stratMeta" class="strat-meta">—</div>
         <div id="stratStats" class="strat-stats"></div>
         <div class="strat-curve-card">
-          <div class="strat-sub"><span>权益曲线（逐 bar）</span><span id="stratCmpHint" class="muted"></span></div>
+          <div class="strat-sub"><span data-i18n="ws.bt.equityCurve">权益曲线（逐 bar）</span><span id="stratCmpHint" class="muted"></span></div>
           <canvas id="stratCurve" class="strat-curve"></canvas>
           <div id="stratMonthly" class="strat-monthly"></div>
         </div>
         <div class="strat-result-foot"><span id="btSavedHint" class="muted"></span></div>
       </div>
       <div class="strat-card strat-records-card">
-        <div id="stratTabs" class="strat-tabs" role="tablist" aria-label="回测记录">
-          <button type="button" class="strat-tab on" data-strat-tab="trades" role="tab" aria-selected="true">成交明细 <span id="stratTradeHint" class="muted"></span></button>
-          <button type="button" class="strat-tab" data-strat-tab="history" role="tab" aria-selected="false">历史回测 <span id="stratHistoryCount" class="muted"></span></button>
+        <div id="stratTabs" class="strat-tabs" role="tablist" aria-label="回测记录" data-i18n-aria-label="ws.bt.recordsAria">
+          <button type="button" class="strat-tab on" data-strat-tab="trades" role="tab" aria-selected="true"><span data-i18n="ws.bt.tradesTab">成交明细</span> <span id="stratTradeHint" class="muted"></span></button>
+          <button type="button" class="strat-tab" data-strat-tab="history" role="tab" aria-selected="false"><span data-i18n="ws.bt.historyTab">历史回测</span> <span id="stratHistoryCount" class="muted"></span></button>
         </div>
         <div class="strat-tab-panel" data-strat-panel="trades">
           <div id="stratTrades" class="strat-trades"></div>
         </div>
         <div class="strat-tab-panel" data-strat-panel="history" hidden>
           <div class="strat-history-bar">
-            <span>勾选两个存档可对比</span>
+            <span data-i18n="ws.bt.compareHint">勾选两个存档可对比</span>
             <span class="grp">
-              <select id="btRunSym" class="sel" title="历史记录按品种筛选">
-                <option value="cur">当前品种</option>
-                <option value="all">全部品种</option>
+              <select id="btRunSym" class="sel" title="历史记录按品种筛选" data-i18n-title="ws.bt.historyFilterTitle">
+                <option value="cur" data-i18n="ws.bt.curSymbol">当前品种</option>
+                <option value="all" data-i18n="archive.allSymbols">全部品种</option>
               </select>
-              <button id="btClearRuns" class="btn ghost">清空</button>
+              <button id="btClearRuns" class="btn ghost" data-i18n="ws.bt.clear">清空</button>
             </span>
           </div>
           <div id="btRuns" class="bt-runs"></div>
@@ -619,34 +619,34 @@
 
 <aside id="drawer" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">04 / DATA</span><strong>数据管理</strong></div>
-    <button aria-label="关闭" id="closeDrawer" class="icon" title="关闭">✕</button>
+    <div><span class="no">04 / DATA</span><strong data-i18n="ws.data.title">数据管理</strong></div>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeDrawer" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
 
   <section id="dlSection" hidden>
-    <h3>历史数据下载 <small>已停用</small></h3>
-    <p class="muted">在线下载已停用：目前没有稳定可用的数据源。行情请用上面的「导入本地 CSV / ZIP」，或把 <code>data\bin</code> 放到 exe 同级（会自动出现在「可导入」列表）。</p>
+    <h3><span data-i18n="ws.data.downloadTitle">历史数据下载</span> <small data-i18n="ws.data.disabled">已停用</small></h3>
+    <p class="muted" data-i18n="ws.data.disabledNote">在线下载已停用：目前没有稳定可用的数据源。行情请用上面的「导入本地 CSV / ZIP」，或把 data\bin 放到 exe 同级（会自动出现在「可导入」列表）。</p>
     <div class="dl-search">
-      <input id="dlSearch" placeholder="搜索标的：ES / NQ / GC / 期货" autocomplete="off">
+      <input id="dlSearch" placeholder="搜索标的：ES / NQ / GC / 期货" data-i18n-placeholder="ws.data.searchPlaceholder" autocomplete="off">
       <div id="dlResults" class="dl-results" hidden></div>
     </div>
-    <div class="dl-picked">已选 <b id="dlSymbol">—</b><span id="dlName" class="muted"></span></div>
+    <div class="dl-picked"><span data-i18n="ws.data.selected">已选</span> <b id="dlSymbol">—</b><span id="dlName" class="muted"></span></div>
     <div class="dl-row">
-      <label>周期 <select id="dlTf"><option value="M1">1 分钟</option></select></label>
-      <label>价格 <select id="dlPrice"><option>BID</option><option>ASK</option></select></label>
+      <label><span data-i18n="ws.bt.period">周期</span> <select id="dlTf"><option value="M1" data-i18n="ws.data.oneMinute">1 分钟</option></select></label>
+      <label><span data-i18n="ws.data.price">价格</span> <select id="dlPrice"><option>BID</option><option>ASK</option></select></label>
     </div>
     <div class="dl-row">
-      <label>从 <input id="dlFrom" type="date"></label>
-      <label>到 <input id="dlTo" type="date"></label>
+      <label><span data-i18n="ws.data.from">从</span> <input id="dlFrom" type="date"></label>
+      <label><span data-i18n="ws.data.to">到</span> <input id="dlTo" type="date"></label>
     </div>
     <div class="dl-row">
-      <button id="dlStart" class="btn">下载并导入</button>
-      <button aria-label="把已有档案续到今天之前（UTC 昨天），只补缺失部分" id="dlAppend" class="btn ghost" title="把已有档案续到今天之前（UTC 昨天），只补缺失部分">补到昨天</button>
-      <label class="chk-inline" title="启动时若“历史尾部 → UTC 昨天”之间有缺口，自动跑一次 Dukascopy 补齐（默认关；biquote 只留 5 小时，停机造成的空洞只能这么补）">
-        <input type="checkbox" id="dlAutoGap" checked> 启动自动补缺口
+      <button id="dlStart" class="btn" data-i18n="ws.data.downloadImport">下载并导入</button>
+      <button aria-label="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-aria-label="ws.data.appendAria" id="dlAppend" class="btn ghost" title="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-title="ws.data.appendTitle">补到昨天</button>
+      <label class="chk-inline" title="启动时若“历史尾部 → UTC 昨天”之间有缺口，自动跑一次 Dukascopy 补齐（默认关；biquote 只留 5 小时，停机造成的空洞只能这么补）" data-i18n-title="ws.data.autoGapTitle">
+        <input type="checkbox" id="dlAutoGap" checked> <span data-i18n="ws.data.autoGap">启动自动补缺口</span>
       </label>
-      <button id="dlCancel" class="btn ghost" hidden>取消</button>
-      <button id="gapScanBtn" class="btn ghost" title="全档扫描 1m 时间戳的异常空洞（排除每日 06:00 维护与周末），列出后可按段补齐">扫描中间缺口</button>
+      <button id="dlCancel" class="btn ghost" hidden data-i18n="common.cancel">取消</button>
+      <button id="gapScanBtn" class="btn ghost" title="全档扫描 1m 时间戳的异常空洞（排除每日 06:00 维护与周末），列出后可按段补齐" data-i18n-title="ws.data.gapScanTitle" data-i18n="ws.data.gapScan">扫描中间缺口</button>
     </div>
     <div id="gapScanInfo" class="muted" hidden></div>
     <div id="gapList" hidden></div>
@@ -655,60 +655,59 @@
       <div class="prog-line"><span id="dlText"></span></div>
     </div>
     <p id="dlMsg" class="msg"></p>
-    <p class="hint">一个列表包含两个源：外汇/金属/指数走 <b>Dukascopy</b>，加密走 <b>Binance 归档</b>（真实成交量、7×24）。
-      只下 1 分钟（其他周期应用内聚合）；已下过的按天/按月缓存，重下不走网络。</p>
+    <p class="hint" data-i18n="ws.data.sourcesHint">一个列表包含两个源：外汇/金属/指数走 Dukascopy，加密走 Binance 归档（真实成交量、7×24）。只下 1 分钟（其他周期应用内聚合）；已下过的按天/按月缓存，重下不走网络。</p>
   </section>
 
 </aside>
 
-<nav id="layoutMenu" class="ctx-menu layout-menu" hidden role="menu" aria-label="布局">
-  <div class="mi-head mi-head-btn"><span>分屏（多图 · 各格可独立周期）</span>
-    <button aria-label="关闭（Esc）" id="closeLayout" class="mi-x" title="关闭（Esc）">✕</button></div>
+<nav id="layoutMenu" class="ctx-menu layout-menu" hidden role="menu" aria-label="布局" data-i18n-aria-label="ws.layout.menuAria">
+  <div class="mi-head mi-head-btn"><span data-i18n="ws.layout.split">分屏（多图 · 各格可独立周期）</span>
+    <button aria-label="关闭（Esc）" id="closeLayout" class="mi-x" title="关闭（Esc）" data-i18n-title="ws.layout.closeEsc">✕</button></div>
   <div id="splitRows"></div>
-  <div class="mi-head" style="margin-top:6px">副图（当前图）</div>
+  <div class="mi-head" style="margin-top:6px" data-i18n="ws.layout.panes">副图（当前图）</div>
   <div id="paneRows" class="pane-rows"></div>
   <div id="cxSyncRow" class="cx-row">
-    <label><input type="checkbox" id="cxSync" checked><span>各图十字光标同步</span></label>
+    <label><input type="checkbox" id="cxSync" checked><span data-i18n="ws.layout.cxSync">各图十字光标同步</span></label>
   </div>
 </nav>
 
 <aside id="indSettingsPanel" class="panel drawer ind-set-panel" hidden>
   <header class="panel-head">
-    <div><span class="no">02 / INDICATOR</span><strong id="indSetHead">指标设置</strong></div>
-    <button aria-label="关闭" id="indSetClose" class="icon" title="关闭">✕</button>
+    <div><span class="no">02 / INDICATOR</span><strong id="indSetHead" data-i18n="ws.indSet.title">指标设置</strong></div>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="indSetClose" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <section class="ind-set-body">
     <div class="row">
-      <label class="switch-row"><input type="checkbox" id="indSetVisible" checked> <span>在图上显示</span></label>
+      <label class="switch-row"><input type="checkbox" id="indSetVisible" checked> <span data-i18n="ws.indSet.visible">在图上显示</span></label>
       <span class="spacer"></span>
-      <button id="indSetReset" class="btn ghost">恢复默认</button>
+      <button id="indSetReset" class="btn ghost" data-i18n="ws.indSet.reset">恢复默认</button>
     </div>
     <label class="ind-set-row" id="indSetParamsRow">
-      <span>参数</span>
-      <input id="indSetParams" class="grow" placeholder="如 20 或 6,12,20">
+      <span data-i18n="ws.pine.params">参数</span>
+      <input id="indSetParams" class="grow" placeholder="如 20 或 6,12,20" data-i18n-placeholder="ws.indSet.paramsPlaceholder">
     </label>
-    <p class="ind-set-hint" id="indSetParamsHint">多个参数用逗号分隔；均线填一个数就只画一条线。</p>
+    <p class="ind-set-hint" id="indSetParamsHint" data-i18n="ws.indSet.paramsHint">多个参数用逗号分隔；均线填一个数就只画一条线。</p>
   </section>
   <section class="ind-set-body" id="indSetPineBox" hidden>
-    <h3><span id="indSetInputsTitle">脚本参数</span> <small id="indSetPineSrc"></small></h3>
+    <h3><span id="indSetInputsTitle" data-i18n="ws.indSet.inputsTitle">脚本参数</span> <small id="indSetPineSrc"></small></h3>
     <div id="indSetInputs" class="ind-set-inputs"></div>
-    <p class="ind-set-hint" id="indSetInputsHint">来自脚本里的 <code>input.*</code> 声明；改完点「应用」重算。留空表示用脚本默认值。</p>
+    <p class="ind-set-hint" id="indSetInputsHint" data-i18n="ws.indSet.inputsHint">来自脚本里的 input.* 声明；改完点「应用」重算。留空表示用脚本默认值。</p>
   </section>
   <section class="ind-set-body">
-    <h3>线条</h3>
+    <h3 data-i18n="ws.indSet.lines">线条</h3>
     <div id="indSetLines" class="ind-set-lines"></div>
   </section>
   <footer class="ind-set-foot">
-    <button id="indSetCancel" class="btn ghost">取消</button>
+    <button id="indSetCancel" class="btn ghost" data-i18n="common.cancel">取消</button>
     <span class="spacer"></span>
-    <button id="indSetApply" class="btn primary">应用</button>
+    <button id="indSetApply" class="btn primary" data-i18n="ws.indSet.apply">应用</button>
   </footer>
 </aside>
 
 </div>
 
-<nav id="themeMenu"class="ctx-menu theme-menu" hidden role="menu" aria-label="主题">
-  <div class="mi-head">主题</div>
+<nav id="themeMenu"class="ctx-menu theme-menu" hidden role="menu" aria-label="主题" data-i18n-aria-label="ws.theme.aria">
+  <div class="mi-head" data-i18n="ws.theme.title">主题</div>
   <div id="themeRows"></div>
 </nav>
 
@@ -716,41 +715,41 @@
   <header class="ind-head">
     <div>
       <span class="ind-kicker">INDICATOR LIBRARY</span>
-      <strong class="ind-title">指标库</strong>
+      <strong class="ind-title" data-i18n="ws.indLib.title">指标库</strong>
     </div>
-    <button id="closeIndicator" class="ind-x" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 2.6 L9.4 9.4 M9.4 2.6 L2.6 9.4"></path></svg></button>
+    <button id="closeIndicator" class="ind-x" title="关闭" data-i18n-title="common.close" aria-label="关闭" data-i18n-aria-label="common.close"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 2.6 L9.4 9.4 M9.4 2.6 L2.6 9.4"></path></svg></button>
   </header>
   <div class="ind-shell">
     <aside class="ind-side">
       <div class="ind-side-cap">INDICATORS</div>
-      <nav class="ind-cats" id="indCats" aria-label="指标分类"></nav>
+      <nav class="ind-cats" id="indCats" aria-label="指标分类" data-i18n-aria-label="ws.indLib.catsAria"></nav>
     </aside>
     <div class="ind-main">
       <div class="ind-body">
         <div class="ind-search-row">
           <label class="ind-find">
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="M10.4 10.4 L14 14"></path></svg>
-            <input id="indSearch" placeholder="搜索 Vela / 本地指标，如 RSI、均线、VWAP">
+            <input id="indSearch" placeholder="搜索 Vela / 本地指标，如 RSI、均线、VWAP" data-i18n-placeholder="ws.indLib.searchPlaceholder">
           </label>
-          <button aria-label="刷新指标列表" id="indRefresh" class="ind-btn" title="刷新指标列表">刷新</button>
+          <button aria-label="刷新指标列表" data-i18n-aria-label="ws.indLib.refresh" id="indRefresh" class="ind-btn" title="刷新指标列表" data-i18n-title="ws.indLib.refresh">刷新</button>
         </div>
         <div class="ind-meta">
-          <span class="ind-meta-txt">当前分类 · <b id="indTotal">0</b> 个指标</span>
-          <button id="indSaveCombo" class="ind-btn">保存当前组合</button>
+          <span class="ind-meta-txt"><span data-i18n="ws.indLib.currentCategory">当前分类</span> · <b id="indTotal">0</b> <span data-i18n="ws.indLib.indicatorCount">个指标</span></span>
+          <button id="indSaveCombo" class="ind-btn" data-i18n="ws.indLib.saveCombo">保存当前组合</button>
         </div>
         <div id="indComboForm" class="ind-combo-form" hidden>
-          <input id="indComboName" placeholder="组合名称，如 日内关键位" maxlength="20">
-          <button id="indComboOk" class="ind-btn">保存</button>
-          <button id="indComboCancel" class="ind-btn ghost">取消</button>
+          <input id="indComboName" placeholder="组合名称，如 日内关键位" data-i18n-placeholder="ws.indLib.comboPlaceholder" maxlength="20">
+          <button id="indComboOk" class="ind-btn" data-i18n="common.save">保存</button>
+          <button id="indComboCancel" class="ind-btn ghost" data-i18n="common.cancel">取消</button>
         </div>
-        <p class="ind-caption">当前目标：主盘 · <b id="indPeriod">1m</b> · 收藏保存在本机浏览器中。</p>
-        <button id="indNewPine" class="ind-wide" hidden>新建 Pine 指标</button>
+        <p class="ind-caption"><span data-i18n="ws.indLib.target">当前目标：主盘</span> · <b id="indPeriod">1m</b> · <span data-i18n="ws.indLib.savedLocally">收藏保存在本机浏览器中。</span></p>
+        <button id="indNewPine" class="ind-wide" hidden data-i18n="ws.indLib.newPine">新建 Pine 指标</button>
         <div id="indList" class="ind-list"></div>
         <div id="indPineFoot" class="ind-foot" hidden>
-          <p class="ind-foot-note">从图表移除后仍保留在库中。Pine 脚本只存在本机浏览器里。</p>
+          <p class="ind-foot-note" data-i18n="ws.indLib.footNote">从图表移除后仍保留在库中。Pine 脚本只存在本机浏览器里。</p>
           <div class="ind-info">
             <span class="ind-info-ico">i</span>
-            <span id="indInfoText">当前数据源没有成交量/逐笔：依赖它们的脚本只能部分显示。</span>
+            <span id="indInfoText" data-i18n="ws.indLib.infoNoVolume">当前数据源没有成交量/逐笔：依赖它们的脚本只能部分显示。</span>
           </div>
         </div>
       </div>
@@ -762,133 +761,133 @@
 
 </aside>
 
-<nav id="ctxMenu" class="ctx-menu" hidden role="menu" aria-label="图表菜单">
-  <button class="mi" data-act="limit-buy" role="menuitem"><span class="ico">↑</span><span class="tx">限价买入<i class="px" data-px></i></span></button>
-  <button class="mi" data-act="limit-sell" role="menuitem"><span class="ico">↓</span><span class="tx">限价卖出<i class="px" data-px></i></span></button>
+<nav id="ctxMenu" class="ctx-menu" hidden role="menu" aria-label="图表菜单" data-i18n-aria-label="ws.ctx.aria">
+  <button class="mi" data-act="limit-buy" role="menuitem"><span class="ico">↑</span><span class="tx"><span data-i18n="ws.ctx.limitBuy">限价买入</span><i class="px" data-px></i></span></button>
+  <button class="mi" data-act="limit-sell" role="menuitem"><span class="ico">↓</span><span class="tx"><span data-i18n="ws.ctx.limitSell">限价卖出</span><i class="px" data-px></i></span></button>
   <div class="mi-sep"></div>
-  <button class="mi" data-act="set-sl" role="menuitem"><span class="ico">⇲</span><span class="tx">设为止损<i class="px" data-px></i></span></button>
-  <button class="mi" data-act="set-tp" role="menuitem"><span class="ico">⇱</span><span class="tx">设为止盈<i class="px" data-px></i></span></button>
-  <button class="mi" data-act="flat" role="menuitem"><span class="ico">✕</span><span class="tx">平仓</span></button>
-  <button class="mi" data-act="cancel-orders" role="menuitem"><span class="ico">⊘</span><span class="tx">撤销全部挂单</span></button>
+  <button class="mi" data-act="set-sl" role="menuitem"><span class="ico">⇲</span><span class="tx"><span data-i18n="ws.ctx.setSl">设为止损</span><i class="px" data-px></i></span></button>
+  <button class="mi" data-act="set-tp" role="menuitem"><span class="ico">⇱</span><span class="tx"><span data-i18n="ws.ctx.setTp">设为止盈</span><i class="px" data-px></i></span></button>
+  <button class="mi" data-act="flat" role="menuitem"><span class="ico">✕</span><span class="tx" data-i18n="ws.trade.flat">平仓</span></button>
+  <button class="mi" data-act="cancel-orders" role="menuitem"><span class="ico">⊘</span><span class="tx" data-i18n="ws.ctx.cancelAll">撤销全部挂单</span></button>
   <div class="mi-sep"></div>
-  <button class="mi" data-act="reset" role="menuitem"><span class="ico">↺</span><span class="tx">复位图表</span></button>
-  <button class="mi has-sub" data-sub="layout" role="menuitem" aria-haspopup="true"><span class="ico">⚙</span><span class="tx">图表设置…</span><span class="chev">›</span></button>
+  <button class="mi" data-act="reset" role="menuitem"><span class="ico">↺</span><span class="tx" data-i18n="ws.ctx.reset">复位图表</span></button>
+  <button class="mi has-sub" data-sub="layout" role="menuitem" aria-haspopup="true"><span class="ico">⚙</span><span class="tx" data-i18n="ws.ctx.chartSettings">图表设置…</span><span class="chev">›</span></button>
   <div class="mi-sep"></div>
-  <button class="mi" data-act="copy" role="menuitem"><span class="ico">⧉</span><span class="tx">复制此图表</span></button>
-  <button class="mi has-sub" data-sub="draw" role="menuitem" aria-haspopup="true"><span class="ico">⇄</span><span class="tx">从其他图复制绘制</span><span class="chev">›</span></button>
+  <button class="mi" data-act="copy" role="menuitem"><span class="ico">⧉</span><span class="tx" data-i18n="ws.ctx.copyChart">复制此图表</span></button>
+  <button class="mi has-sub" data-sub="draw" role="menuitem" aria-haspopup="true"><span class="ico">⇄</span><span class="tx" data-i18n="ws.ctx.copyDrawings">从其他图复制绘制</span><span class="chev">›</span></button>
 </nav>
 
 <aside id="layoutPanel" class="ctx-sub ctx-layout" hidden>
   <header class="sub-head">
     <span class="no">05 / LAYOUT</span>
-    <strong>图表设置</strong>
-    <button aria-label="关闭" id="closeLayoutPanel" class="icon" title="关闭">✕</button>
+    <strong data-i18n="ws.chartSet.title">图表设置</strong>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeLayoutPanel" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <div class="pop-body">
     <div class="pl-row">
-      <span class="pl-label">背景</span>
+      <span class="pl-label" data-i18n="ws.chartSet.background">背景</span>
       <div class="seg-mini" id="bgMode">
-        <button type="button" data-mode="theme">跟随皮肤</button>
-        <button type="button" data-mode="custom">自定义</button>
+        <button type="button" data-mode="theme" data-i18n="ws.chartSet.followTheme">跟随皮肤</button>
+        <button type="button" data-mode="custom" data-i18n="ws.chartSet.custom">自定义</button>
       </div>
-      <input type="color" id="lyBg" class="swatch" value="#0b1220" title="自定义背景色">
+      <input type="color" id="lyBg" class="swatch" value="#0b1220" title="自定义背景色" data-i18n-title="ws.chartSet.bgColorTitle">
     </div>
     <div class="pl-row">
-      <span class="pl-label">网格</span>
-      <label class="switch"><input type="checkbox" id="lyGrid" checked><i></i><span>显示</span></label>
-      <input type="color" id="lyGridColor" class="swatch" value="#0b0e14" title="网格线颜色">
+      <span class="pl-label" data-i18n="ws.chartSet.grid">网格</span>
+      <label class="switch"><input type="checkbox" id="lyGrid" checked><i></i><span data-i18n="ws.chartSet.show">显示</span></label>
+      <input type="color" id="lyGridColor" class="swatch" value="#0b0e14" title="网格线颜色" data-i18n-title="ws.chartSet.gridColorTitle">
     </div>
     <div class="pl-row">
-      <span class="pl-label">上涨</span>
-      <input type="color" id="lyUp" class="swatch" value="#5fe3c0" title="上涨实体与影线">
-      <span class="pl-hint" style="margin:0">实体 / 影线</span>
+      <span class="pl-label" data-i18n="ws.chartSet.up">上涨</span>
+      <input type="color" id="lyUp" class="swatch" value="#5fe3c0" title="上涨实体与影线" data-i18n-title="ws.chartSet.upTitle">
+      <span class="pl-hint" style="margin:0" data-i18n="ws.chartSet.bodyWick">实体 / 影线</span>
     </div>
     <div class="pl-row">
-      <span class="pl-label">下跌</span>
-      <input type="color" id="lyDown" class="swatch" value="#ff6f85" title="下跌实体与影线">
-      <span class="pl-hint" style="margin:0">实体 / 影线</span>
+      <span class="pl-label" data-i18n="ws.chartSet.down">下跌</span>
+      <input type="color" id="lyDown" class="swatch" value="#ff6f85" title="下跌实体与影线" data-i18n-title="ws.chartSet.downTitle">
+      <span class="pl-hint" style="margin:0" data-i18n="ws.chartSet.bodyWick">实体 / 影线</span>
     </div>
     <div class="pl-row">
-      <span class="pl-label">边框</span>
-      <label class="switch"><input type="checkbox" id="lyBorderAuto" checked><i></i><span>跟随涨跌</span></label>
-      <input type="color" id="lyUpBorder" class="swatch" value="#5fe3c0" title="上涨边框">
-      <input type="color" id="lyDownBorder" class="swatch" value="#ff6f85" title="下跌边框">
+      <span class="pl-label" data-i18n="ws.chartSet.border">边框</span>
+      <label class="switch"><input type="checkbox" id="lyBorderAuto" checked><i></i><span data-i18n="ws.chartSet.followUpDown">跟随涨跌</span></label>
+      <input type="color" id="lyUpBorder" class="swatch" value="#5fe3c0" title="上涨边框" data-i18n-title="ws.chartSet.upBorderTitle">
+      <input type="color" id="lyDownBorder" class="swatch" value="#ff6f85" title="下跌边框" data-i18n-title="ws.chartSet.downBorderTitle">
     </div>
-    <p class="pl-hint">改动即时生效并自动保存。</p>
+    <p class="pl-hint" data-i18n="ws.chartSet.autoSave">改动即时生效并自动保存。</p>
   </div>
   <footer class="pop-foot">
-    <button id="lyReset" class="btn ghost">恢复默认</button>
-    <button id="lyDone" class="btn">完成</button>
+    <button id="lyReset" class="btn ghost" data-i18n="ws.indSet.reset">恢复默认</button>
+    <button id="lyDone" class="btn" data-i18n="ws.chartSet.done">完成</button>
   </footer>
 </aside>
 
 <div id="ovBar" class="ov-bar" hidden>
-  <span id="ovName" class="ov-name">趋势线</span>
-  <input type="color" id="ovColor" class="swatch" title="线条颜色">
-  <select id="ovWidth" title="线宽">
+  <span id="ovName" class="ov-name" data-i18n="main.ov.segment">趋势线</span>
+  <input type="color" id="ovColor" class="swatch" title="线条颜色" data-i18n-title="ws.ov.colorTitle">
+  <select id="ovWidth" title="线宽" data-i18n-title="ws.ov.widthTitle">
     <option value="0.8">0.8px</option>
     <option value="1">1px</option>
     <option value="1.4">1.4px</option>
     <option value="2">2px</option>
     <option value="3">3px</option>
   </select>
-  <button aria-label="更多设置" id="ovMore" class="icon" title="更多设置">⋯</button>
-  <button aria-label="该工具的默认样式" id="ovTune" class="icon" title="该工具的默认样式">⚙</button>
-  <button aria-label="删除此绘图" id="ovDel" class="icon" title="删除此绘图">🗑</button>
+  <button aria-label="更多设置" data-i18n-aria-label="ws.ov.more" id="ovMore" class="icon" title="更多设置" data-i18n-title="ws.ov.more">⋯</button>
+  <button aria-label="该工具的默认样式" data-i18n-aria-label="ws.ov.defaultStyle" id="ovTune" class="icon" title="该工具的默认样式" data-i18n-title="ws.ov.defaultStyle">⚙</button>
+  <button aria-label="删除此绘图" data-i18n-aria-label="ws.ov.delete" id="ovDel" class="icon" title="删除此绘图" data-i18n-title="ws.ov.delete">🗑</button>
 </div>
 
 <nav id="ovMenu" class="ctx-menu ov-menu" hidden>
-  <div class="mi-head">线型</div>
+  <div class="mi-head" data-i18n="ws.ov.lineType">线型</div>
   <div class="ov-chips" id="ovLs">
-    <button class="ov-chip" data-ls="solid">实线</button>
-    <button class="ov-chip" data-ls="dashed">虚线</button>
-    <button class="ov-chip" data-ls="dotted">点线</button>
+    <button class="ov-chip" data-ls="solid" data-i18n="ws.ov.solid">实线</button>
+    <button class="ov-chip" data-ls="dashed" data-i18n="ws.ov.dashed">虚线</button>
+    <button class="ov-chip" data-ls="dotted" data-i18n="ws.ov.dotted">点线</button>
   </div>
   <div class="mi-sep"></div>
-  <div class="mi-head">模板 <small>点击 = 应用并设为该工具默认</small></div>
+  <div class="mi-head"><span data-i18n="ws.ov.templates">模板</span> <small data-i18n="ws.ov.templateHint">点击 = 应用并设为该工具默认</small></div>
   <div id="ovTplList" class="ov-tpl"></div>
   <div class="ov-saverow" id="ovTplSaveRow" hidden>
-    <input id="ovTplName" placeholder="模板名称，如 粗虚线">
-    <button id="ovTplSaveOk" class="btn primary">保存</button>
+    <input id="ovTplName" placeholder="模板名称，如 粗虚线" data-i18n-placeholder="ws.ov.templateNamePlaceholder">
+    <button id="ovTplSaveOk" class="btn primary" data-i18n="common.save">保存</button>
   </div>
   <div class="mi-sep"></div>
-  <button class="mi" data-ov="save"><span class="tx">＋ 保存为模板…</span></button>
-  <button class="mi" data-ov="apply-default"><span class="tx">↺ 应用默认模板</span></button>
+  <button class="mi" data-ov="save"><span class="tx" data-i18n="ws.ov.saveTemplate">＋ 保存为模板…</span></button>
+  <button class="mi" data-ov="apply-default"><span class="tx" data-i18n="ws.ov.applyDefault">↺ 应用默认模板</span></button>
   <div class="mi-sep"></div>
-  <button class="mi" data-ov="fib"><span class="tx">斐波那契层级…</span></button>
-  <button class="mi" data-ov="reset"><span class="tx">恢复内置默认</span></button>
+  <button class="mi" data-ov="fib"><span class="tx" data-i18n="ws.ov.fibLevels">斐波那契层级…</span></button>
+  <button class="mi" data-ov="reset"><span class="tx" data-i18n="ws.ov.resetBuiltin">恢复内置默认</span></button>
 </nav>
 
 <aside id="drawStylePanel" class="ctx-sub ds-panel" hidden>
   <header class="sub-head">
     <span class="no">07 / STYLE</span>
-    <strong>绘图样式</strong>
-    <button aria-label="关闭" id="closeDrawStyle" class="icon" title="关闭">✕</button>
+    <strong data-i18n="ws.style.title">绘图样式</strong>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeDrawStyle" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <div id="drawStyleRows" class="ds-rows"></div>
   <section class="ds-fib">
-    <h3>斐波那契层级</h3>
+    <h3 data-i18n="ws.style.fibLevels">斐波那契层级</h3>
     <div id="fibLevels" class="ds-levels"></div>
     <div class="row" style="margin-top:8px">
-      <input id="fibLevelInput" class="grow" placeholder="新增层级，如 0.705 / 1.618">
-      <button id="fibLevelAdd" class="btn">添加</button>
+      <input id="fibLevelInput" class="grow" placeholder="新增层级，如 0.705 / 1.618" data-i18n-placeholder="ws.style.fibPlaceholder">
+      <button id="fibLevelAdd" class="btn" data-i18n="ws.style.add">添加</button>
     </div>
     <div class="row" id="fibPresets"></div>
   </section>
   <footer class="pop-foot">
-    <span class="pl-hint">改动立即生效并保存</span>
-    <button id="drawStyleDone" class="btn primary">完成</button>
+    <span class="pl-hint" data-i18n="ws.style.autoSave">改动立即生效并保存</span>
+    <button id="drawStyleDone" class="btn primary" data-i18n="ws.chartSet.done">完成</button>
   </footer>
 </aside>
 
 <aside id="copyDrawPanel" class="ctx-sub ctx-list" hidden>
   <header class="sub-head">
     <span class="no">06 / DRAW</span>
-    <strong>复制绘制</strong>
-    <button aria-label="关闭" id="closeCopyDraw" class="icon" title="关闭">✕</button>
+    <strong data-i18n="ws.copyDraw.title">复制绘制</strong>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" id="closeCopyDraw" class="icon" title="关闭" data-i18n-title="common.close">✕</button>
   </header>
   <div id="copyDrawList" class="sub-list"></div>
-  <p class="pl-hint" style="margin:8px 0 0">仅复制落在当前窗口内的绘图</p>
+  <p class="pl-hint" style="margin:8px 0 0" data-i18n="ws.copyDraw.hint">仅复制落在当前窗口内的绘图</p>
 </aside>
 
 <script src="vendor/vela/vela.bundle.js"></script>
@@ -900,28 +899,28 @@
       <div class="strat-editor-title">
         <span class="no">STRATEGY EDITOR</span>
         <div class="strat-editor-title-row">
-          <h2 id="stratEditorTitle">编辑策略源码</h2>
-          <span id="stratEditorDirty" class="strat-editor-dirty" hidden>● 未保存</span>
+          <h2 id="stratEditorTitle" data-i18n="ws.editor.title">编辑策略源码</h2>
+          <span id="stratEditorDirty" class="strat-editor-dirty" hidden data-i18n="ws.editor.dirty">● 未保存</span>
         </div>
-        <p id="stratEditorHint" class="strat-editor-hint">Pine v5/v6 · 需要包含 strategy() 声明</p>
+        <p id="stratEditorHint" class="strat-editor-hint" data-i18n="ws.editor.hint">Pine v5/v6 · 需要包含 strategy() 声明</p>
       </div>
-      <button type="button" id="stratEditorClose" class="icon" aria-label="关闭编辑器" title="关闭">✕</button>
+      <button type="button" id="stratEditorClose" class="icon" aria-label="关闭编辑器" data-i18n-aria-label="ws.editor.closeAria" title="关闭" data-i18n-title="common.close">✕</button>
     </header>
     <div class="strat-editor-toolbar">
-      <label class="strat-editor-name-field"><span>策略名称</span><input id="stratEditorName" maxlength="80" placeholder="例如：SMA Cross" autocomplete="off"></label>
-      <button type="button" id="stratEditorSample" class="btn ghost">填入示例</button>
+      <label class="strat-editor-name-field"><span data-i18n="ws.editor.name">策略名称</span><input id="stratEditorName" maxlength="80" placeholder="例如：SMA Cross" data-i18n-placeholder="ws.editor.namePlaceholder" autocomplete="off"></label>
+      <button type="button" id="stratEditorSample" class="btn ghost" data-i18n="ws.bt.fillSample">填入示例</button>
     </div>
     <div class="strat-editor-code">
       <pre id="stratEditorGutter" class="strat-editor-gutter" aria-hidden="true"></pre>
-      <textarea id="stratEditorSrc" spellcheck="false" wrap="off" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
+      <textarea id="stratEditorSrc" spellcheck="false" wrap="off" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）" data-i18n-placeholder="ws.editor.srcPlaceholder"></textarea>
     </div>
     <p id="stratEditorMsg" class="strat-editor-msg" role="status"></p>
     <footer class="strat-editor-foot">
-      <span class="strat-editor-shortcut">Ctrl / Cmd + Enter 保存并运行</span>
+      <span class="strat-editor-shortcut" data-i18n="ws.editor.shortcut">Ctrl / Cmd + Enter 保存并运行</span>
       <div class="strat-editor-actions">
-        <button type="button" id="stratEditorCancel" class="btn ghost">取消</button>
-        <button type="button" id="stratEditorSave" class="btn">保存</button>
-        <button type="button" id="stratEditorSaveRun" class="btn primary">保存并运行</button>
+        <button type="button" id="stratEditorCancel" class="btn ghost" data-i18n="common.cancel">取消</button>
+        <button type="button" id="stratEditorSave" class="btn" data-i18n="common.save">保存</button>
+        <button type="button" id="stratEditorSaveRun" class="btn primary" data-i18n="ws.editor.saveRun">保存并运行</button>
       </div>
     </footer>
   </div>
@@ -930,11 +929,11 @@
 <!-- 通用二次确认（回放进出等破坏性/状态切换动作用它；不要用原生 confirm，会阻塞渲染进程） -->
 <div id="ttModal" class="tt-modal" hidden>
   <div class="tt-modal-card" role="dialog" aria-modal="true" aria-labelledby="ttModalTitle">
-    <h3 id="ttModalTitle">确认</h3>
+    <h3 id="ttModalTitle" data-i18n="main.confirmTitle">确认</h3>
     <p id="ttModalDesc"></p>
     <div class="tt-modal-foot">
-      <button type="button" class="btn" id="ttModalCancel">取消</button>
-      <button type="button" class="btn primary" id="ttModalOk">确定</button>
+      <button type="button" class="btn" id="ttModalCancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn primary" id="ttModalOk" data-i18n="common.confirm">确定</button>
     </div>
   </div>
 </div>
