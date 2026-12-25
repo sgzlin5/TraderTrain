@@ -2718,6 +2718,15 @@ const messages = {
   'down.fill': '补',
   'down.fillTiny': '按天合并补齐',
   'down.tinyNote': '零星缺失多为上游数据源本身没有的根；合并补齐按天下载，已有根自动去重。若受影响日期超过 60 天会拒绝执行。',
+  'factorAnalysis.error.unknownType': '未知分析类型：{type}',
+  'factorAnalysis.error.missingCandidateId': '分析结果缺少候选 ID',
+  'factorAnalysis.fresh.missing': '尚未生成该分析',
+  'factorAnalysis.fresh.version': '分析结果基于旧版本，请重新运行生成新记录',
+  'factorAnalysis.fresh.snapshot': '行情快照已变化或缺失，旧分析不可比，请重新运行',
+  'factorAnalysis.fresh.config': '候选公式、冻结参数或实验配置已变化，旧分析已过期',
+  'factorAnalysis.fresh.scopeExpanded': '候选已冻结，旧分析未包含独立测试段，可重新运行获取完整范围',
+  'factorAnalysis.fresh.containsTest': '该分析包含独立测试段，仅适合已冻结候选参考',
+  'factorAnalysis.fresh.stale': '分析结果已过期，请重新运行',
 };
 
 export default messages;

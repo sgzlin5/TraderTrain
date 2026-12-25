@@ -2718,6 +2718,15 @@ const messages = {
   'down.fill': 'Fill',
   'down.fillTiny': 'Merge & Fill by Day',
   'down.tinyNote': 'Tiny gaps are usually bars absent upstream; merged fill downloads by day and deduplicates existing bars. Refuses if affected dates exceed 60 days.',
+  'factorAnalysis.error.unknownType': 'Unknown analysis type: {type}',
+  'factorAnalysis.error.missingCandidateId': 'Analysis result is missing candidate ID',
+  'factorAnalysis.fresh.missing': 'This analysis has not been generated yet',
+  'factorAnalysis.fresh.version': 'Analysis result is from an old version; re-run to generate a new record',
+  'factorAnalysis.fresh.snapshot': 'Market snapshot changed or is missing; old analysis is not comparable, please re-run',
+  'factorAnalysis.fresh.config': 'Candidate formula, frozen parameters or experiment config changed; old analysis is stale',
+  'factorAnalysis.fresh.scopeExpanded': 'Candidate is frozen but the old analysis does not include the independent test range; re-run for full scope',
+  'factorAnalysis.fresh.containsTest': 'This analysis includes the independent test range and is only suitable for frozen candidates',
+  'factorAnalysis.fresh.stale': 'Analysis result is stale; please re-run',
 };
 
 export default messages;

@@ -1,6 +1,7 @@
 // 因子研究分析公共框架：统一结果契约、因果可见边界、版本/过期判断与多重检验工具。
 // 所有分析（IC / 跨品种 / 相关性 / 稳健性）只报告研究结果，不改变搜索适应度或冻结成绩。
 import { factorVersions, sameDataSnapshot } from './factorVersion.js';
+import { t as tr } from './i18n.js';
 
 export const ANALYSIS_TYPES = Object.freeze(['ic', 'crossSymbol', 'correlation', 'robustness']);
 export const ANALYSIS_STATUSES = Object.freeze(['ok', 'partial', 'insufficient_data', 'blocked', 'error']);
@@ -146,7 +147,7 @@ export function buildAnalysisEnvelope({
   frozen = false,
   extra = {},
 } = {}) {
-  if (!ANALYSIS_TYPES.includes(type)) throw new Error(`未知分析类型：${type}`);
+  if (!ANALYSIS_TYPES.includes(type)) throw new Error(tr('factorAnalysis.error.unknownType', { type }));
   const normalizedTokens = (Array.isArray(tokens) ? tokens : (candidate?.tokens || []))
     .map(token => String(token || '').toUpperCase()).filter(Boolean);
   const normalizedParams = normalizeAnalysisParams(params || candidate?.params);
@@ -241,10 +242,10 @@ export function mergeAnalysisEntry(existing, { type, candidateId = null, result 
     return next;
   }
   if (!['ic', 'crossSymbol', 'robustness'].includes(type)) {
-    throw new Error(`未知分析类型：${type}`);
+    throw new Error(tr('factorAnalysis.error.unknownType', { type }));
   }
   if (typeof candidateId !== 'string' || !candidateId) {
-    throw new Error('分析结果缺少候选 ID');
+    throw new Error(tr('factorAnalysis.error.missingCandidateId'));
   }
   const current = base[type] && typeof base[type] === 'object' && !Array.isArray(base[type]) && !base[type].type
     ? base[type] : {};
@@ -292,13 +293,13 @@ export function validCorrelationDuplicateMap(analyses, context = {}) {
 export function describeAnalysisFreshness(result) {
   if (!result || result.fresh) return '';
   const reasons = result.reasons || [];
-  if (reasons.includes('missing')) return '尚未生成该分析';
-  if (reasons.includes('analysis_version') || reasons.some(item => item.endsWith('_version'))) return '分析结果基于旧版本，请重新运行生成新记录';
-  if (reasons.includes('data_snapshot') || reasons.includes('data_snapshot_missing')) return '行情快照已变化或缺失，旧分析不可比，请重新运行';
-  if (reasons.includes('tokens') || reasons.includes('params') || reasons.includes('config')) return '候选公式、冻结参数或实验配置已变化，旧分析已过期';
-  if (reasons.includes('scope_expanded_after_freeze')) return '候选已冻结，旧分析未包含独立测试段，可重新运行获取完整范围';
-  if (reasons.includes('scope_contains_test')) return '该分析包含独立测试段，仅适合已冻结候选参考';
-  return '分析结果已过期，请重新运行';
+  if (reasons.includes('missing')) return tr('factorAnalysis.fresh.missing');
+  if (reasons.includes('analysis_version') || reasons.some(item => item.endsWith('_version'))) return tr('factorAnalysis.fresh.version');
+  if (reasons.includes('data_snapshot') || reasons.includes('data_snapshot_missing')) return tr('factorAnalysis.fresh.snapshot');
+  if (reasons.includes('tokens') || reasons.includes('params') || reasons.includes('config')) return tr('factorAnalysis.fresh.config');
+  if (reasons.includes('scope_expanded_after_freeze')) return tr('factorAnalysis.fresh.scopeExpanded');
+  if (reasons.includes('scope_contains_test')) return tr('factorAnalysis.fresh.containsTest');
+  return tr('factorAnalysis.fresh.stale');
 }
 
 /** Benjamini-Hochberg FDR 校正；输入非有限值会被忽略并保持对齐。 */
