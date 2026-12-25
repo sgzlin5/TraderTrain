@@ -10,6 +10,7 @@ import {
   pfContractFor, pfContractLabel, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern,
 } from './propFirm.js';
 import { fingerprintBars, profileSignature, buildDataSnapshot } from './factorVersion.js';
+import { t as tr } from './i18n.js';
 import { buildAnalysisEnvelope, computeAnalysisSplits, resolveVisibleRange } from './factorAnalysis.js';
 
 export const CROSS_SYMBOLS = Object.freeze(['ES', 'NQ', 'GC']);
@@ -187,7 +188,7 @@ export function alignCrossSymbolRange({
   const requestedEndTs = Number(testEndTs);
   if (!(access.length > 0) || !Number.isFinite(requestedStartTs) || !Number.isFinite(requestedEndTs) || requestedEndTs < requestedStartTs) {
     return {
-      ok: false, reason: '测试区间或目标行情无效', testStartIndex: -1, testEndIndex: -1,
+      ok: false, reason: tr('factorCross.err.invalidRange'), testStartIndex: -1, testEndIndex: -1,
       requestedStartTs, requestedEndTs, actualStartTs: null, actualEndTs: null,
       prefixBars: 0, enoughWarmup: false, alignment: 'utc',
     };
@@ -196,7 +197,7 @@ export function alignCrossSymbolRange({
   const testEndIndex = findLastAtOrBefore(access, requestedEndTs);
   if (testStartIndex >= access.length || testEndIndex < testStartIndex) {
     return {
-      ok: false, reason: '目标品种在该 UTC 测试区间没有可用 K 线', testStartIndex, testEndIndex,
+      ok: false, reason: tr('factorCross.err.noBarsInRange'), testStartIndex, testEndIndex,
       requestedStartTs, requestedEndTs, actualStartTs: null, actualEndTs: null,
       prefixBars: testStartIndex, enoughWarmup: false, alignment: 'utc',
     };
@@ -211,15 +212,15 @@ export function alignCrossSymbolRange({
     spanMs: periodMs, expectedBars,
   });
   const warnings = [];
-  if (!enoughWarmup) warnings.push(`测试前预热 K 线不足（需要 ${requiredWarmupBars} 根，实际 ${prefixBars} 根）`);
+  if (!enoughWarmup) warnings.push(tr('factorCross.warn.warmupShort', { required: requiredWarmupBars, actual: prefixBars }));
   if (!coverage.complete) {
-    warnings.push(`测试区间覆盖不完整：期望 ${coverage.expectedBars} 根，实际 ${coverage.actualBars} 根，缺失 ${coverage.missingBars} 根（起点 ${coverage.missingHeadBars} / 终点 ${coverage.missingTailBars} / 内部 ${coverage.internalGapBars}）`);
+    warnings.push(tr('factorCross.warn.coverageIncomplete', { expected: coverage.expectedBars, actual: coverage.actualBars, missing: coverage.missingBars, head: coverage.missingHeadBars, tail: coverage.missingTailBars, internal: coverage.internalGapBars }));
   }
   if (actualStartTs > requestedStartTs + periodMs * 2) {
-    warnings.push('目标品种测试起点晚于请求的 UTC 起点（交易日历/交易时段差异），已记录实际区间');
+    warnings.push(tr('factorCross.warn.lateStart'));
   }
   if (actualEndTs < requestedEndTs - periodMs * 2) {
-    warnings.push('目标品种测试终点早于请求的 UTC 终点（交易日历/交易时段差异），已记录实际区间');
+    warnings.push(tr('factorCross.warn.earlyEnd'));
   }
   let maxGap = 0;
   let gapWarning = false;
@@ -228,7 +229,7 @@ export function alignCrossSymbolRange({
     if (Number.isFinite(gap) && gap > maxGap) maxGap = gap;
     if (gap > 3 * 24 * 60 * MIN) gapWarning = true;
   }
-  if (gapWarning) warnings.push('测试区间内检测到超过 3 天的行情缺口（节假日或连续合约换月），未做补值');
+  if (gapWarning) warnings.push(tr('factorCross.warn.gap'));
   return {
     ok: true,
     reason: null,
@@ -246,7 +247,7 @@ export function alignCrossSymbolRange({
     coverage,
     calendar: {
       mode: 'utc',
-      note: '按 UTC 时间映射，不补造缺失交易时段；使用本地连续合约原始行情，不额外剔除换月跳空',
+      note: tr('factorCross.note'),
     },
   };
 }
@@ -307,8 +308,8 @@ export function summarizeCrossSymbolStability(results = []) {
     bestNetPct,
     consistency,
     stabilityScore,
-    stabilityLabel: stabilityScore == null ? '不可评估'
-      : (stabilityScore >= 75 ? '稳定' : (stabilityScore >= 50 ? '中性' : '不稳定')),
+    stabilityLabel: stabilityScore == null ? tr('factorCross.stability.na')
+      : (stabilityScore >= 75 ? tr('factorCross.stability.stable') : (stabilityScore >= 50 ? tr('factorCross.stability.neutral') : tr('factorCross.stability.unstable'))),
   };
 }
 
@@ -354,7 +355,7 @@ export async function runCrossSymbolValidation({
 } = {}) {
   const checkCancelled = () => {
     if (typeof isCancelled === 'function' && isCancelled()) {
-      const error = new Error('跨品种验证已取消');
+      const error = new Error(tr('factorCross.cancelled'));
       error.name = 'Cancelled';
       throw error;
     }
@@ -372,17 +373,17 @@ export async function runCrossSymbolValidation({
       ...envelopeBase,
       status: 'blocked',
       summary: { symbols: [], missing: [], stability: summarizeCrossSymbolStability([]), testRange: null },
-      warnings: ['跨品种验证需要先冻结公式和参数，未冻结时不会读取其他品种的独立测试区间'],
+      warnings: [tr('factorCross.warn.freezeFirst')],
     });
     return blocked;
   }
   if (!candidate?.tokens?.length) {
-    return buildAnalysisEnvelope({ ...envelopeBase, status: 'error', warnings: ['缺少候选公式令牌'] });
+    return buildAnalysisEnvelope({ ...envelopeBase, status: 'error', warnings: [tr('factorCross.warn.missingTokens')] });
   }
   const range = resolvedTestRange({ testRange, primaryBars, primaryOptions, options });
   if (!range) {
     return buildAnalysisEnvelope({
-      ...envelopeBase, status: 'insufficient_data', warnings: ['缺少主实验独立测试区间，无法对齐跨品种 UTC 区间'],
+      ...envelopeBase, status: 'insufficient_data', warnings: [tr('factorCross.warn.missingTestRange')],
       summary: { symbols: [], missing: [], stability: summarizeCrossSymbolStability([]), testRange: null },
     });
   }
@@ -390,11 +391,11 @@ export async function runCrossSymbolValidation({
     targets, primaryProfileId, testRange: range,
   });
   const warnings = [];
-  if (resolved.missing.length) warnings.push(`缺少目标品种行情：${resolved.missing.join(' / ')}`);
+  if (resolved.missing.length) warnings.push(tr('factorCross.warn.missingSymbols', { list: resolved.missing.join(' / ') }));
   if (!resolved.symbols.length) {
     return buildAnalysisEnvelope({
       ...envelopeBase, status: 'insufficient_data',
-      warnings: [...warnings, '没有可用的 ES / NQ / GC 行情档案'],
+      warnings: [...warnings, tr('factorCross.warn.noProfiles')],
       summary: { symbols: [], missing: resolved.missing, stability: summarizeCrossSymbolStability([]), testRange: range },
     });
   }
@@ -461,7 +462,7 @@ export async function runCrossSymbolValidation({
     if (rangeInfo.first != null && rangeInfo.last != null &&
         (range.endTs < rangeInfo.first || range.startTs > rangeInfo.last)) {
       return {
-        result: { ...base, status: 'skipped', reason: '目标品种档案不覆盖主实验测试区间' },
+        result: { ...base, status: 'skipped', reason: tr('factorCross.err.profileNoCoverage') },
         retryable: true,
       };
     }
@@ -534,19 +535,19 @@ export async function runCrossSymbolValidation({
     }
     if (loadError) {
       return {
-        result: { ...base, status: 'error', reason: `读取目标品种行情失败：${String(loadError?.message || loadError).slice(0, 300)}` },
+        result: { ...base, status: 'error', reason: tr('factorCross.err.loadFailed', { error: String(loadError?.message || loadError).slice(0, 300) }) },
         retryable: true,
       };
     }
     if (!bars || !bars.length) {
       return {
-        result: { ...base, status: 'skipped', reason: '目标品种在预热 + 测试区间没有可用行情' },
+        result: { ...base, status: 'skipped', reason: tr('factorCross.err.noWarmupTestData') },
         retryable: true,
       };
     }
     if (truncated) {
       return {
-        result: { ...base, status: 'insufficient_data', reason: '目标品种行情超过单次容量被截断，已中止而不静默比较' },
+        result: { ...base, status: 'insufficient_data', reason: tr('factorCross.err.truncated') },
         retryable: true,
       };
     }
@@ -567,7 +568,7 @@ export async function runCrossSymbolValidation({
     }
     if (!aligned.enoughWarmup) {
       return {
-        result: { ...base, status: 'insufficient_data', reason: `测试前预热不足（需要 ${warmupBars} 根，实际 ${aligned.prefixBars} 根）` },
+        result: { ...base, status: 'insufficient_data', reason: tr('factorCross.err.warmupShort', { required: warmupBars, actual: aligned.prefixBars }) },
         retryable: true,
       };
     }
@@ -579,7 +580,7 @@ export async function runCrossSymbolValidation({
       values = executeTokens(tokenCheck.tokens, featureMatrix.series, featureMatrix.length);
     } catch (error) {
       return {
-        result: { ...base, status: 'error', reason: `目标品种公式执行失败：${String(error?.message || error).slice(0, 300)}` },
+        result: { ...base, status: 'error', reason: tr('factorCross.err.executeFailed', { error: String(error?.message || error).slice(0, 300) }) },
         retryable: false,
       };
     }
@@ -605,7 +606,7 @@ export async function runCrossSymbolValidation({
     });
     if (!analysis?.ok) {
       return {
-        result: { ...base, status: 'error', reason: analysis?.error || '目标品种回测失败' },
+        result: { ...base, status: 'error', reason: analysis?.error || tr('factorCross.err.backtestFailed') },
         retryable: false,
       };
     }
@@ -614,7 +615,7 @@ export async function runCrossSymbolValidation({
     const coverageComplete = coverage?.complete !== false;
     const passed = coverageComplete && metrics.trades >= minimumTrades && (Number(metrics.net) || 0) > minimumNet;
     const coverageReason = coverageComplete ? null
-      : `覆盖不完整：期望 ${coverage.expectedBars} 根，实际 ${coverage.actualBars} 根，缺失 ${coverage.missingBars} 根（起点 ${coverage.missingHeadBars} / 终点 ${coverage.missingTailBars} / 内部 ${coverage.internalGapBars}）`;
+      : tr('factorCross.coverageIncomplete', { expected: coverage.expectedBars, actual: coverage.actualBars, missing: coverage.missingBars, head: coverage.missingHeadBars, tail: coverage.missingTailBars, internal: coverage.internalGapBars });
     const actualRange = {
       startTs: aligned.actualStartTs,
       endTs: aligned.actualEndTs,
@@ -649,7 +650,7 @@ export async function runCrossSymbolValidation({
       ...base,
       status: coverageComplete ? 'ok' : 'partial',
       passed,
-      reason: coverageReason || (passed ? null : `未达到跨品种通过门槛（交易 ${metrics.trades}，最小 ${minimumTrades}；净收益 ${metrics.net}，最小 ${minimumNet}）`),
+      reason: coverageReason || (passed ? null : tr('factorCross.err.threshold', { trades: metrics.trades, minTrades: minimumTrades, net: metrics.net, minNet: minimumNet })),
       actualRange,
       coverage,
       metrics,
@@ -669,7 +670,7 @@ export async function runCrossSymbolValidation({
     const firstProfile = targetProfiles[0];
     const base = baseFor(target, firstProfile);
     if (!['ES', 'NQ', 'GC'].includes(target.symbol)) {
-      results.push({ ...base, status: 'skipped', reason: `目标品种 ${target.symbol} 不在 ES/NQ/GC 范围内` });
+      results.push({ ...base, status: 'skipped', reason: tr('factorCross.err.symbolOutOfScope', { symbol: target.symbol }) });
       continue;
     }
     let contract;
@@ -703,7 +704,7 @@ export async function runCrossSymbolValidation({
         ...result,
         warnings: [
           ...(result.warnings || []),
-          `首选档案 ${firstProfile.id} 数据不完整或不可用，已回退到档案 ${selectedProfile.id}`,
+          tr('factorCross.warn.fallbackProfile', { first: firstProfile.id, selected: selectedProfile.id }),
         ],
         fallbackFromProfileId: firstProfile.id,
         attemptedProfiles: attempted,
@@ -735,7 +736,7 @@ export async function runCrossSymbolValidation({
     crossSymbolDoesNotAffectSearch: true,
     multipleTesting: {
       method: 'descriptive-cross-symbol',
-      note: '仅 ES/NQ/GC 少量品种的稳定性报告，不做显著性保证；不参与原品种搜索、参数选择或冻结成绩',
+      note: tr('factorCross.noteSummary'),
     },
   };
   return buildAnalysisEnvelope({
