@@ -32,24 +32,24 @@ async function renderProfiles() {
   for (const p of profiles) {
     const li = document.createElement('li');
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
-      <div class="meta">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(MB(p.importedBytes || p.bytes))} MB · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}</div></span>`;
+      <div class="meta">${escapeHtml(t('dataUi.profileMeta', { bars: p.bars?.toLocaleString?.() ?? p.bars, mb: MB(p.importedBytes || p.bytes), first: fmtDay(p.first), last: fmtDay(p.last) }))}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const box = document.createElement('span');
     if (loadProfile && pfSymbolSupported(p.symbol)) {
       const use = document.createElement('button');
-      use.textContent = state.profile?.id === p.id ? '加载中' : '加载';
+      use.textContent = state.profile?.id === p.id ? t('dataUi.loading') : t('dataUi.load');
       use.className = 'btn db-btn db-btn-outline db-btn-sm';
       use.onclick = () => loadProfile(p);
       box.append(use);
     }
     const del = document.createElement('button');
-    del.textContent = '删除';
+    del.textContent = t('common.delete');
     del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger';
     let armed = false, timer = null;
     del.onclick = async () => {
       if (!armed) {
-        armed = true; del.textContent = '再点一次';
-        timer = setTimeout(() => { armed = false; del.textContent = '删除'; }, 3000);
+        armed = true; del.textContent = t('archive.confirmDelete');
+        timer = setTimeout(() => { armed = false; del.textContent = t('common.delete'); }, 3000);
         return;
       }
       clearTimeout(timer);
@@ -72,8 +72,7 @@ async function renderAvail() {
     const li = document.createElement('li');
     const tooBig = p.bytes > MAX_IMPORT_BYTES;
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
-      <div class="meta">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(MB(p.bytes))} MB · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}
-      ${p.zeroVolume ? ' · volume 全 0' : ''}</div></span>`;
+      <div class="meta">${escapeHtml(t('dataUi.profileMeta', { bars: p.bars?.toLocaleString?.() ?? p.bars, mb: MB(p.bytes), first: fmtDay(p.first), last: fmtDay(p.last) }))}${p.zeroVolume ? ` · ${escapeHtml(t('dataUi.zeroVolume'))}` : ''}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const btn = document.createElement('button');
     btn.textContent = tooBig ? t('data.over1gb') : t('data.import');
@@ -92,8 +91,8 @@ async function renderUsage() {
   const tickBytes = (await Promise.all(['ES', 'NQ', 'GC'].map(s => tickArchives(s).catch(() => []))))
     .flat().reduce((n, archive) => n + archive.count * 16, 0);
   $('usage').textContent = est
-    ? `行情 ${MB(local)} MB · Tick ${MB(tickBytes)} MB · 截图 ${MB(shots)} MB · 浏览器已用 ${est.usageMB} MB / 配额 ${est.quotaMB} MB`
-    : `行情 ${MB(local)} MB · Tick ${MB(tickBytes)} MB · 截图 ${MB(shots)} MB`;
+    ? t('dataUi.usageWithQuota', { local: MB(local), tick: MB(tickBytes), shots: MB(shots), usage: est.usageMB, quota: est.quotaMB })
+    : t('dataUi.usage', { local: MB(local), tick: MB(tickBytes), shots: MB(shots) });
 }
 
 async function doImport(profile) {
@@ -109,7 +108,7 @@ async function doImport(profile) {
       signal: ac.signal,
       onProgress: ({ phase, file, fileIndex, fileCount, doneBytes, totalBytes }) => {
         $('prog').value = totalBytes ? (doneBytes / totalBytes * 100) : 0;
-        $('progText').textContent = `${phase === 'fetch' ? '读取' : '写入'} ${file} (${fileIndex + 1}/${fileCount}) · ${MB(doneBytes)}/${MB(totalBytes)} MB`;
+        $('progText').textContent = t('dataUi.importProgress', { phase: phase === 'fetch' ? t('dataUi.phaseRead') : t('dataUi.phaseWrite'), file, index: fileIndex + 1, count: fileCount, done: MB(doneBytes), total: MB(totalBytes) });
       }
     });
     msg(t('data.importDone', { bars: saved.bars.toLocaleString(), mb: MB(saved.importedBytes), seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
@@ -142,7 +141,7 @@ async function collectCsvSources(files) {
   for (const f of files) {
     if (/\.zip$/i.test(f.name)) {
       const entries = csvEntries(await listZipEntries(f));
-      if (!entries.length) throw new Error(`${f.name} 里没有 csv/txt`);
+      if (!entries.length) throw new Error(t('dataUi.zipNoCsv', { name: f.name }));
       for (const e of entries) {
         sources.push({
           name: `${f.name}/${e.name}`,
@@ -164,35 +163,35 @@ async function doCsvImport(fileList) {
   state.csvImporting = ac;
   $('csvProgWrap').hidden = false;
   $('csvProg').value = 0;
-  $('csvText').textContent = '准备中…';
+  $('csvText').textContent = t('xfer.preparing');
   $('csvCancel').onclick = () => ac.abort();
   csvMsg('');
   const t0 = performance.now();
 
   try {
     const sources = await collectCsvSources(files);
-    csvMsg(`解析 ${sources.length} 个文件…`);
+    csvMsg(t('dataUi.parsingFiles', { n: sources.length }));
     const { importCsvSources, inferSymbol } = await import('./ingest.js');
     const symbol = ($('csvSymbol').value.trim() || inferSymbol(sources.map(source => source.name))).toUpperCase();
-    if (!pfSymbolSupported(symbol)) throw new Error('请选择或填写 ES、NQ、GC 中的一个品种');
+    if (!pfSymbolSupported(symbol)) throw new Error(t('dataUi.symbolRequired'));
     const saved = await importCsvSources(sources, {
       symbol,
       signal: ac.signal,
       onProgress: ({ phase, file, fileIndex, fileCount, rows }) => {
         if (phase === 'parse') {
           $('csvProg').value = fileCount ? (fileIndex / fileCount) * 45 : 0;
-          $('csvText').textContent = `解析 ${file || ''} (${fileIndex + 1}/${fileCount}) · ${(rows || 0).toLocaleString()} 行`;
+          $('csvText').textContent = t('dataUi.csvParseProgress', { file: file || '', index: fileIndex + 1, count: fileCount, rows: (rows || 0).toLocaleString() });
         } else if (phase === 'sort') {
           $('csvProg').value = 50;
-          $('csvText').textContent = `排序 ${(rows || 0).toLocaleString()} 行…`;
+          $('csvText').textContent = t('dataUi.csvSorting', { rows: (rows || 0).toLocaleString() });
         } else if (phase === 'write') {
           $('csvProg').value = 55 + (fileCount ? ((fileIndex + 1) / fileCount) * 45 : 0);
-          $('csvText').textContent = `写入分片 ${file} (${fileIndex + 1}/${fileCount})`;
+          $('csvText').textContent = t('dataUi.csvWriting', { file, index: fileIndex + 1, count: fileCount });
         }
       }
     });
     $('csvProg').value = 100;
-    $('csvText').textContent = '完成';
+    $('csvText').textContent = t('dataUi.done');
     csvMsg(t('data.csvImporting', { symbol: saved.symbol, bars: saved.bars.toLocaleString(), mb: MB(saved.bytes), first: fmtDay(saved.first), last: fmtDay(saved.last), seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
     await refresh();
     await loadProfile?.(saved);
@@ -215,8 +214,8 @@ function wireCsvImport() {
   const setPending = (files) => {
     pending = [...files];
     drop.querySelector('.dz-main').textContent = pending.length
-      ? `${pending.map(f => f.name).join('、').slice(0, 60)}（${pending.length} 个文件）`
-      : '把 .zip（内含多个 csv）或 .csv 拖到这里';
+      ? t('dataUi.pendingFiles', { names: pending.map(f => f.name).join(t('ind.listSep')).slice(0, 60), n: pending.length })
+      : t('dataUi.dropHint');
   };
 
   $('csvPick').onclick = () => input.click();
@@ -247,7 +246,7 @@ function wireTickImport() {
   const syncFile = () => {
     if (!fileName) return;
     const file = input.files?.[0];
-    fileName.textContent = file ? file.name : '未选择文件';
+    fileName.textContent = file ? file.name : t('dataUi.noFile');
   };
   if (pick) pick.onclick = () => input.click?.();
   input.addEventListener?.('change', syncFile);
@@ -265,39 +264,39 @@ function wireTickImport() {
       if (seq !== renderSeq || symbol.value !== requestedSymbol) return;
       list.replaceChildren();
       if (!archives.length) {
-        const item = document.createElement('li'); item.className = 'muted'; item.textContent = '尚未导入 Tick 行情';
+        const item = document.createElement('li'); item.className = 'muted'; item.textContent = t('dataUi.tickNone');
         list.append(item);
       }
       for (const archive of archives) {
         const li = document.createElement('li'), desc = document.createElement('span');
-        desc.textContent = `${archive.name || 'Tick'} · ${archive.count.toLocaleString()} 笔 · ${fmtDay(archive.first)} → ${fmtDay(archive.last)}`;
-        const del = document.createElement('button'); del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger'; del.textContent = '删除';
+        desc.textContent = t('dataUi.tickMeta', { name: archive.name || 'Tick', count: archive.count.toLocaleString(), first: fmtDay(archive.first), last: fmtDay(archive.last) });
+        const del = document.createElement('button'); del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger'; del.textContent = t('common.delete');
         del.onclick = async () => {
-          if (del.textContent !== '确认删除') { del.textContent = '确认删除'; return; }
+          if (del.textContent !== t('dataUi.confirmDelete')) { del.textContent = t('dataUi.confirmDelete'); return; }
           try {
             const removed = await removeTickArchive(requestedSymbol, archive.id);
-            if (!removed) status('删除失败：Tick 档案不存在', true);
-            else status(`已删除 Tick 档案：${archive.name || archive.id}`);
+            if (!removed) status(t('dataUi.tickDeleteMissing'), true);
+            else status(t('dataUi.tickDeleted', { name: archive.name || archive.id }));
             await render(); await renderUsage();
-          } catch (e) { status(`删除失败：${e.message}`, true); }
+          } catch (e) { status(t('dataUi.deleteFailed', { error: e.message }), true); }
         };
         li.append(desc, del); list.append(li);
       }
     } catch (e) {
-      if (seq === renderSeq && symbol.value === requestedSymbol) status(`读取 Tick 档案失败：${e.message}`, true);
+      if (seq === renderSeq && symbol.value === requestedSymbol) status(t('dataUi.tickReadFailed', { error: e.message }), true);
     }
   };
   symbol.onchange = render;
   button.onclick = async () => {
-    if (!input.files?.[0]) { status('请选择 Tick CSV 文件', true); return; }
+    if (!input.files?.[0]) { status(t('dataUi.tickPickFile'), true); return; }
     button.disabled = symbol.disabled = input.disabled = true;
     try {
-      const r = await importTickFile(symbol.value, input.files[0], n => status(`已解析 ${n.toLocaleString()} 笔 Tick`));
+      const r = await importTickFile(symbol.value, input.files[0], n => status(t('dataUi.tickParsing', { n: n.toLocaleString() })));
       input.value = '';
       syncFile();
-      status(`已导入 ${r.count.toLocaleString()} 笔真实 Tick`);
+      status(t('dataUi.tickImported', { n: r.count.toLocaleString() }));
       await render(); await renderUsage();
-    } catch (e) { status(`导入失败：${e.message}`, true); }
+    } catch (e) { status(t('dataUi.importFailed', { error: e.message }), true); }
     finally { button.disabled = symbol.disabled = input.disabled = false; }
   };
   render();
@@ -312,7 +311,7 @@ async function dataSourcesRequest(method, body) {
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.message || `请求失败（HTTP ${res.status}）`);
+  if (!res.ok || !data.ok) throw new Error(data.message || t('common.requestFailed', { status: res.status }));
   return data;
 }
 
