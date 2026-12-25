@@ -1,4 +1,5 @@
 import { kvGet, kvTransaction } from './db.js';
+import { t as tr } from './i18n.js';
 
 export const BT_KV = 'bt:runs';
 export const BT_DETAIL_PREFIX = 'bt:detail:';
@@ -17,15 +18,16 @@ const isNonNegativeSafeInteger = value => Number.isSafeInteger(value) && value >
 const isOptionalNumber = value => value == null || isFiniteNumber(value);
 
 function validatePrimitiveMap(value, label) {
-  if (!isObject(value)) throw new Error(`${label}无效`);
+  const invalid = () => new Error(tr('bt.archive.err.invalidField', { label }));
+  if (!isObject(value)) throw invalid();
   for (const [key, item] of Object.entries(value)) {
-    if (key.length > 128) throw new Error(`${label}无效`);
+    if (key.length > 128) throw invalid();
     if (item == null || typeof item === 'string' || typeof item === 'boolean') {
-      if (typeof item === 'string' && item.length > 4096) throw new Error(`${label}无效`);
+      if (typeof item === 'string' && item.length > 4096) throw invalid();
     } else if (typeof item === 'number') {
-      if (!Number.isFinite(item)) throw new Error(`${label}无效`);
+      if (!Number.isFinite(item)) throw invalid();
     } else {
-      throw new Error(`${label}无效`);
+      throw invalid();
     }
   }
   return value;
@@ -33,36 +35,36 @@ function validatePrimitiveMap(value, label) {
 
 export function validateExecutionRange(value) {
   if (value == null) return null;
-  if (!isObject(value)) throw new Error('回测实际执行区间格式无效');
+  if (!isObject(value)) throw new Error(tr('bt.archive.err.executionFormat'));
   if (!Number.isFinite(value.from) || !Number.isFinite(value.to) || value.from > value.to ||
-      !Number.isSafeInteger(value.bars) || value.bars < 0) throw new Error('回测实际执行区间范围无效');
-  if (value.endedAt != null && !Number.isFinite(value.endedAt)) throw new Error('回测实际结束时间无效');
-  if (value.finalPrice != null && (!Number.isFinite(value.finalPrice) || value.finalPrice <= 0)) throw new Error('回测最终价格无效');
+      !Number.isSafeInteger(value.bars) || value.bars < 0) throw new Error(tr('bt.archive.err.executionRange'));
+  if (value.endedAt != null && !Number.isFinite(value.endedAt)) throw new Error(tr('bt.archive.err.executionEndedAt'));
+  if (value.finalPrice != null && (!Number.isFinite(value.finalPrice) || value.finalPrice <= 0)) throw new Error(tr('bt.archive.err.finalPrice'));
   if (value.endReason != null && (typeof value.endReason !== 'string' || value.endReason.length > 64))
-    throw new Error('回测结束原因无效');
+    throw new Error(tr('bt.archive.err.endReason'));
   return value;
 }
 
 export function validateMarketDataDescriptor(value) {
   if (!isObject(value) || typeof value.id !== 'string' || !value.id || value.id.length > 128 ||
       typeof value.symbol !== 'string' || !value.symbol || value.symbol.length > 64 ||
-      !Array.isArray(value.chunks)) throw new Error('回测行情快照描述无效');
+      !Array.isArray(value.chunks)) throw new Error(tr('bt.archive.err.marketSnapshotDesc'));
   if ((value.first != null && !Number.isFinite(value.first)) || (value.last != null && !Number.isFinite(value.last)))
-    throw new Error('回测行情快照时间范围无效');
+    throw new Error(tr('bt.archive.err.marketTimeRange'));
   if (value.priceScale != null && (!Number.isSafeInteger(value.priceScale) || value.priceScale <= 0))
-    throw new Error('回测行情快照价格精度无效');
-  if (value.zeroVolume != null && typeof value.zeroVolume !== 'boolean') throw new Error('回测行情快照成交量标记无效');
-  if (value.live != null && !isObject(value.live)) throw new Error('回测行情实时段描述无效');
+    throw new Error(tr('bt.archive.err.marketPriceScale'));
+  if (value.zeroVolume != null && typeof value.zeroVolume !== 'boolean') throw new Error(tr('bt.archive.err.marketZeroVolume'));
+  if (value.live != null && !isObject(value.live)) throw new Error(tr('bt.archive.err.marketLive'));
   for (const chunk of value.chunks) {
     if (!isObject(chunk) || (chunk.key != null && (typeof chunk.key !== 'string' || !chunk.key || chunk.key.length > 256)))
-      throw new Error('回测行情分片描述无效');
+      throw new Error(tr('bt.archive.err.chunkDesc'));
     if (chunk.year != null && !isNonNegativeSafeInteger(chunk.year) &&
         !(typeof chunk.year === 'string' && /^(?:0|[1-9]\d*)$/.test(chunk.year) && Number.isSafeInteger(Number(chunk.year))))
-      throw new Error('回测行情分片年份无效');
-    if (chunk.bars != null && !isNonNegativeSafeInteger(chunk.bars)) throw new Error('回测行情分片根数无效');
-    if (chunk.bytes != null && !isNonNegativeSafeInteger(chunk.bytes)) throw new Error('回测行情分片字节数无效');
+      throw new Error(tr('bt.archive.err.chunkYear'));
+    if (chunk.bars != null && !isNonNegativeSafeInteger(chunk.bars)) throw new Error(tr('bt.archive.err.chunkBars'));
+    if (chunk.bytes != null && !isNonNegativeSafeInteger(chunk.bytes)) throw new Error(tr('bt.archive.err.chunkBytes'));
     if ((chunk.first != null && !Number.isFinite(chunk.first)) || (chunk.last != null && !Number.isFinite(chunk.last)))
-      throw new Error('回测行情分片时间范围无效');
+      throw new Error(tr('bt.archive.err.chunkTimeRange'));
   }
   return value;
 }
@@ -71,17 +73,17 @@ export function validateTickDataDescriptor(value) {
   if (!isObject(value) || typeof value.id !== 'string' || !value.id || value.id.length > 128 ||
       !isOptionalText(value.name) || !Array.isArray(value.pages) ||
       !Number.isFinite(value.first) || !Number.isFinite(value.last) || value.first > value.last ||
-      !Number.isSafeInteger(value.count) || value.count < 0) throw new Error('回测 Tick 快照描述无效');
+      !Number.isSafeInteger(value.count) || value.count < 0) throw new Error(tr('bt.archive.err.tickSnapshotDesc'));
   for (const page of value.pages) {
     if (!isObject(page) || typeof page.key !== 'string' || !page.key || page.key.length > 256 ||
         !Number.isFinite(page.first) || !Number.isFinite(page.last) || page.first > page.last ||
-        !Number.isSafeInteger(page.count) || page.count < 0) throw new Error('回测 Tick 分页描述无效');
+        !Number.isSafeInteger(page.count) || page.count < 0) throw new Error(tr('bt.archive.err.tickPageDesc'));
   }
   return value;
 }
 
 export function marketDataSnapshot(profile) {
-  if (!isObject(profile)) throw new Error('回测行情快照描述无效');
+  if (!isObject(profile)) throw new Error(tr('bt.archive.err.marketSnapshotDesc'));
   const snapshot = {
     id: profile.id,
     symbol: profile.symbol,
@@ -107,7 +109,7 @@ export function marketDataSnapshot(profile) {
 }
 
 export function tickDataSnapshot(archives) {
-  if (!Array.isArray(archives)) throw new Error('回测 Tick 快照列表无效');
+  if (!Array.isArray(archives)) throw new Error(tr('bt.archive.err.tickSnapshotList'));
   const snapshot = archives.map(record => ({
     id: record?.id, name: record?.name ?? '', first: record?.first, last: record?.last, count: record?.count,
     pages: Array.isArray(record?.pages) ? record.pages.map(page => ({
@@ -119,118 +121,118 @@ export function tickDataSnapshot(archives) {
 }
 
 function validateMetrics(metrics) {
-  if (!isObject(metrics)) throw new Error('回测存档统计指标无效');
+  if (!isObject(metrics)) throw new Error(tr('bt.archive.err.metrics'));
   for (const key of ['trades', 'bars', 'periodMin']) {
-    if (metrics[key] != null && !isNonNegativeSafeInteger(metrics[key])) throw new Error('回测存档统计指标无效');
+    if (metrics[key] != null && !isNonNegativeSafeInteger(metrics[key])) throw new Error(tr('bt.archive.err.metrics'));
   }
   for (const key of ['net', 'winRate', 'pf', 'maxDDpct', 'sharpe', 'buyHold', 'fees', 'expectancy', 'computeMs']) {
-    if (!isOptionalNumber(metrics[key])) throw new Error('回测存档统计指标无效');
+    if (!isOptionalNumber(metrics[key])) throw new Error(tr('bt.archive.err.metrics'));
   }
   return metrics;
 }
 
 function validateCurve(curve) {
-  if (!Array.isArray(curve) || curve.some(value => !isFiniteNumber(value))) throw new Error('回测存档权益曲线无效');
+  if (!Array.isArray(curve) || curve.some(value => !isFiniteNumber(value))) throw new Error(tr('bt.archive.err.curve'));
   return curve;
 }
 
 function validateTradeRow(row, { open = false } = {}) {
-  if (!isObject(row)) throw new Error('回测成交明细记录无效');
-  if (!isNonNegativeSafeInteger(row.i) && !(open && row.i == null)) throw new Error('回测成交明细序号无效');
-  if (row.side !== '多' && row.side !== '空') throw new Error('回测成交明细方向无效');
+  if (!isObject(row)) throw new Error(tr('bt.archive.err.tradeRecord'));
+  if (!isNonNegativeSafeInteger(row.i) && !(open && row.i == null)) throw new Error(tr('bt.archive.err.tradeIndex'));
+  if (row.side !== '多' && row.side !== '空') throw new Error(tr('bt.archive.err.tradeSide'));
   if (open) {
-    if (!isFiniteNumber(row.entryTime) || !isFiniteNumber(row.entryPrice)) throw new Error('回测持仓明细字段无效');
-    if (!isOptionalNumber(row.pnl)) throw new Error('回测持仓明细盈亏无效');
+    if (!isFiniteNumber(row.entryTime) || !isFiniteNumber(row.entryPrice)) throw new Error(tr('bt.archive.err.openFields'));
+    if (!isOptionalNumber(row.pnl)) throw new Error(tr('bt.archive.err.openPnl'));
     return row;
   }
   if (!isFiniteNumber(row.qty) || row.qty < 0 || !isFiniteNumber(row.entryTime) || !isFiniteNumber(row.exitTime) ||
       !isFiniteNumber(row.entryPrice) || !isFiniteNumber(row.exitPrice) || !isFiniteNumber(row.pnl))
-    throw new Error('回测成交明细字段无效');
-  if (!isOptionalNumber(row.commission) || (row.commission != null && row.commission < 0)) throw new Error('回测成交明细手续费无效');
+    throw new Error(tr('bt.archive.err.tradeFields'));
+  if (!isOptionalNumber(row.commission) || (row.commission != null && row.commission < 0)) throw new Error(tr('bt.archive.err.commission'));
   if (!isOptionalNumber(row.entryCommission) || (row.entryCommission != null && row.entryCommission < 0))
-    throw new Error('回测成交明细开仓手续费无效');
-  if (row.bars != null && !isNonNegativeSafeInteger(row.bars)) throw new Error('回测成交明细持仓根数无效');
-  if (!isOptionalText(row.id) || !isOptionalText(row.exitId)) throw new Error('回测成交明细订单 ID 无效');
+    throw new Error(tr('bt.archive.err.entryCommission'));
+  if (row.bars != null && !isNonNegativeSafeInteger(row.bars)) throw new Error(tr('bt.archive.err.tradeBars'));
+  if (!isOptionalText(row.id) || !isOptionalText(row.exitId)) throw new Error(tr('bt.archive.err.orderId'));
   return row;
 }
 
 function validateSummary(summary) {
-  if (!isObject(summary)) throw new Error('回测存档明细无效');
+  if (!isObject(summary)) throw new Error(tr('bt.archive.err.detail'));
   if (summary.rows != null) {
-    if (!Array.isArray(summary.rows)) throw new Error('回测存档成交明细无效');
+    if (!Array.isArray(summary.rows)) throw new Error(tr('bt.archive.err.summaryRows'));
     for (const row of summary.rows) validateTradeRow(row);
   }
   if (summary.monthly != null) {
-    if (!Array.isArray(summary.monthly)) throw new Error('回测存档月度统计无效');
+    if (!Array.isArray(summary.monthly)) throw new Error(tr('bt.archive.err.summaryMonthly'));
     for (const item of summary.monthly) {
-      if (!isObject(item) || !isText(item.ym, 32) || !isFiniteNumber(item.pnl)) throw new Error('回测存档月度统计无效');
+      if (!isObject(item) || !isText(item.ym, 32) || !isFiniteNumber(item.pnl)) throw new Error(tr('bt.archive.err.summaryMonthly'));
     }
   }
   if (summary.curve != null) validateCurve(summary.curve);
   for (const key of ['trades', 'openTrades', 'winStreak', 'lossStreak']) {
-    if (!isOptionalNumber(summary[key])) throw new Error('回测存档统计结果无效');
+    if (!isOptionalNumber(summary[key])) throw new Error(tr('bt.archive.err.summaryResult'));
   }
   for (const key of ['net', 'grossWin', 'grossLoss', 'pf', 'winRate', 'expectancy', 'avgWin', 'avgLoss',
     'maxDD', 'maxDDPct', 'equity', 'initialCapital', 'cagr', 'sharpe', 'buyHold', 'exposure', 'fees', 'bars', 'spanMs', 'spanDays']) {
-    if (!isOptionalNumber(summary[key])) throw new Error('回测存档统计结果无效');
+    if (!isOptionalNumber(summary[key])) throw new Error(tr('bt.archive.err.summaryResult'));
   }
   return summary;
 }
 
 function validateRequest(request) {
-  if (!isObject(request)) throw new Error('回测存档请求配置无效');
-  if (!isOptionalText(request.profileId, 128)) throw new Error('回测存档请求配置无效');
+  if (!isObject(request)) throw new Error(tr('bt.archive.err.request'));
+  if (!isOptionalText(request.profileId, 128)) throw new Error(tr('bt.archive.err.request'));
   for (const key of ['micro', 'pf', 'magnifier', 'tick']) {
-    if (request[key] != null && typeof request[key] !== 'boolean') throw new Error('回测存档请求配置无效');
+    if (request[key] != null && typeof request[key] !== 'boolean') throw new Error(tr('bt.archive.err.request'));
   }
   for (const key of ['startTs', 'endTs']) {
-    if (request[key] != null && !isFiniteNumber(request[key])) throw new Error('回测存档请求配置无效');
+    if (request[key] != null && !isFiniteNumber(request[key])) throw new Error(tr('bt.archive.err.request'));
   }
   if (request.periodMin != null && (!Number.isSafeInteger(request.periodMin) || request.periodMin <= 0))
-    throw new Error('回测存档请求配置无效');
+    throw new Error(tr('bt.archive.err.request'));
   return request;
 }
 
 function validateRange(range) {
-  if (!isObject(range)) throw new Error('回测存档区间信息无效');
+  if (!isObject(range)) throw new Error(tr('bt.archive.err.range'));
   if ((range.from != null && !isFiniteNumber(range.from)) || (range.to != null && !isFiniteNumber(range.to)))
-    throw new Error('回测存档区间信息无效');
-  if (range.bars != null && !isNonNegativeSafeInteger(range.bars)) throw new Error('回测存档区间信息无效');
-  if (range.spanMs != null && (!isFiniteNumber(range.spanMs) || range.spanMs <= 0)) throw new Error('回测存档区间信息无效');
+    throw new Error(tr('bt.archive.err.range'));
+  if (range.bars != null && !isNonNegativeSafeInteger(range.bars)) throw new Error(tr('bt.archive.err.range'));
+  if (range.spanMs != null && (!isFiniteNumber(range.spanMs) || range.spanMs <= 0)) throw new Error(tr('bt.archive.err.range'));
   if (range.periodMin != null && (!Number.isSafeInteger(range.periodMin) || range.periodMin <= 0))
-    throw new Error('回测存档区间信息无效');
+    throw new Error(tr('bt.archive.err.range'));
   for (const key of ['truncated', 'longRange']) {
-    if (range[key] != null && typeof range[key] !== 'boolean') throw new Error('回测存档区间信息无效');
+    if (range[key] != null && typeof range[key] !== 'boolean') throw new Error(tr('bt.archive.err.range'));
   }
   for (const key of ['fetchMs', 'computeMs', 'totalMs']) {
-    if (!isOptionalNumber(range[key])) throw new Error('回测存档区间信息无效');
+    if (!isOptionalNumber(range[key])) throw new Error(tr('bt.archive.err.range'));
   }
   return range;
 }
 
 export function validateArchiveRecord(record) {
   if (!isObject(record) || typeof record.id !== 'string' || !record.id || record.id.length > 200)
-    throw new Error('回测存档索引记录无效');
+    throw new Error(tr('bt.archive.err.indexRecord'));
   if (record.schemaVersion != null && ![1, BT_ARCHIVE_SCHEMA_VERSION].includes(record.schemaVersion))
-    throw new Error('回测存档索引版本无效');
+    throw new Error(tr('bt.archive.err.indexVersion'));
   if (!isOptionalText(record.name) || !isOptionalText(record.symbol, 64) || !isOptionalText(record.contractSymbol, 64))
-    throw new Error('回测存档索引字段无效');
+    throw new Error(tr('bt.archive.err.indexFields'));
   if ((record.from != null && !Number.isFinite(record.from)) || (record.to != null && !Number.isFinite(record.to)))
-    throw new Error('回测存档时间范围无效');
-  if (record.bars != null && (!Number.isSafeInteger(record.bars) || record.bars < 0)) throw new Error('回测存档根数无效');
-  if (record.hasDetail != null && typeof record.hasDetail !== 'boolean') throw new Error('回测存档明细标记无效');
+    throw new Error(tr('bt.archive.err.indexTimeRange'));
+  if (record.bars != null && (!Number.isSafeInteger(record.bars) || record.bars < 0)) throw new Error(tr('bt.archive.err.indexBars'));
+  if (record.hasDetail != null && typeof record.hasDetail !== 'boolean') throw new Error(tr('bt.archive.err.indexDetailFlag'));
   if (record.periodMin != null && (!Number.isSafeInteger(record.periodMin) || record.periodMin <= 0))
-    throw new Error('回测存档周期无效');
-  if (record.at != null && !isFiniteNumber(record.at)) throw new Error('回测存档时间无效');
-  if (record.initialCapital != null && !isFiniteNumber(record.initialCapital)) throw new Error('回测存档本金无效');
+    throw new Error(tr('bt.archive.err.indexPeriod'));
+  if (record.at != null && !isFiniteNumber(record.at)) throw new Error(tr('bt.archive.err.indexAt'));
+  if (record.initialCapital != null && !isFiniteNumber(record.initialCapital)) throw new Error(tr('bt.archive.err.indexCapital'));
   for (const key of ['truncated', 'repaint']) {
-    if (record[key] != null && typeof record[key] !== 'boolean') throw new Error('回测存档标记无效');
+    if (record[key] != null && typeof record[key] !== 'boolean') throw new Error(tr('bt.archive.err.indexFlags'));
   }
-  if (record.params != null) validatePrimitiveMap(record.params, '回测存档参数');
-  if (record.inputs != null) validatePrimitiveMap(record.inputs, '回测存档输入参数');
-  if (record.parity != null && !isObject(record.parity)) throw new Error('回测存档口径无效');
-  if (record.exam != null && !isObject(record.exam)) throw new Error('回测存档 PF 结果无效');
-  if (record.journal != null && !isObject(record.journal)) throw new Error('回测存档对账结果无效');
+  if (record.params != null) validatePrimitiveMap(record.params, tr('bt.archive.field.params'));
+  if (record.inputs != null) validatePrimitiveMap(record.inputs, tr('bt.archive.field.inputs'));
+  if (record.parity != null && !isObject(record.parity)) throw new Error(tr('bt.archive.err.indexParity'));
+  if (record.exam != null && !isObject(record.exam)) throw new Error(tr('bt.archive.err.indexPf'));
+  if (record.journal != null && !isObject(record.journal)) throw new Error(tr('bt.archive.err.indexJournal'));
   if (record.metrics != null) validateMetrics(record.metrics);
   if (record.curve != null) validateCurve(record.curve);
   validateExecutionRange(record.executionRange);
@@ -238,11 +240,11 @@ export function validateArchiveRecord(record) {
 }
 
 export function validateArchiveIndex(value) {
-  if (!Array.isArray(value)) throw new Error('回测存档索引损坏');
+  if (!Array.isArray(value)) throw new Error(tr('bt.archive.err.indexCorrupt'));
   const seen = new Set();
   for (const record of value) {
     validateArchiveRecord(record);
-    if (seen.has(record.id)) throw new Error('回测存档索引包含重复 ID');
+    if (seen.has(record.id)) throw new Error(tr('bt.archive.err.indexDuplicateId'));
     seen.add(record.id);
   }
   return value;
@@ -250,29 +252,29 @@ export function validateArchiveIndex(value) {
 
 export function validateArchiveDetail(detail) {
   if (!isObject(detail) || typeof detail.src !== 'string' || detail.src.length > MAX_SCRIPT ||
-      !isObject(detail.summary)) throw new Error('回测存档明细无效');
+      !isObject(detail.summary)) throw new Error(tr('bt.archive.err.detail'));
   validateSummary(detail.summary);
   if (detail.schemaVersion != null && ![1, BT_ARCHIVE_SCHEMA_VERSION].includes(detail.schemaVersion))
-    throw new Error('回测存档明细版本无效');
-  if (!isOptionalText(detail.engineRevision, 128)) throw new Error('回测存档版本信息无效');
+    throw new Error(tr('bt.archive.err.detailVersion'));
+  if (!isOptionalText(detail.engineRevision, 128)) throw new Error(tr('bt.archive.err.versionInfo'));
   if (detail.pineVersion != null && !(typeof detail.pineVersion === 'string' && detail.pineVersion.length <= 64) &&
-      !isFiniteNumber(detail.pineVersion)) throw new Error('回测存档版本信息无效');
+      !isFiniteNumber(detail.pineVersion)) throw new Error(tr('bt.archive.err.versionInfo'));
   validateExecutionRange(detail.executionRange);
   if (detail.request != null) validateRequest(detail.request);
   if (detail.range != null) validateRange(detail.range);
   if (detail.openRows != null) {
-    if (!Array.isArray(detail.openRows)) throw new Error('回测存档持仓明细无效');
+    if (!Array.isArray(detail.openRows)) throw new Error(tr('bt.archive.err.openRows'));
     for (const row of detail.openRows) validateTradeRow(row, { open: true });
   }
   if (detail.marketData != null) {
-    if (!Array.isArray(detail.marketData)) throw new Error('回测行情快照列表无效');
+    if (!Array.isArray(detail.marketData)) throw new Error(tr('bt.archive.err.marketSnapshotList'));
     for (const item of detail.marketData) validateMarketDataDescriptor(item);
   }
   if (detail.tickData != null) {
-    if (!Array.isArray(detail.tickData)) throw new Error('回测 Tick 快照列表无效');
+    if (!Array.isArray(detail.tickData)) throw new Error(tr('bt.archive.err.tickSnapshotList'));
     for (const item of detail.tickData) validateTickDataDescriptor(item);
   }
-  if (detail.strategy != null && !isObject(detail.strategy)) throw new Error('回测存档策略结果无效');
+  if (detail.strategy != null && !isObject(detail.strategy)) throw new Error(tr('bt.archive.err.strategyResult'));
   return detail;
 }
 
@@ -282,7 +284,7 @@ export function archiveExecutionRange(record, detail = null) {
 
 function list(value) {
   if (value == null) return [];
-  if (!Array.isArray(value)) throw new Error('回测存档索引损坏');
+  if (!Array.isArray(value)) throw new Error(tr('bt.archive.err.indexCorrupt'));
   return value;
 }
 
@@ -295,7 +297,7 @@ export async function readBtArchives() {
 export async function saveBtArchive(record, detail, transact = kvTransaction) {
   validateArchiveRecord(record);
   validateArchiveDetail(detail);
-  if (record.hasDetail === false) throw new Error('回测存档索引与明细不一致');
+  if (record.hasDetail === false) throw new Error(tr('bt.archive.err.indexDetailMismatch'));
   const entry = record.hasDetail === true ? record : { ...record, hasDetail: true };
   return transact(async db => {
     const current = validateArchiveIndex(list(await db.get(BT_KV)));
@@ -316,14 +318,14 @@ export async function readBtArchive(id, transact = kvTransaction) {
     const detail = await db.get(detailKey(id)) || null;
     if (detail != null) {
       validateArchiveDetail(detail);
-      if (record.hasDetail === false) throw new Error('回测存档索引与明细不一致');
+      if (record.hasDetail === false) throw new Error(tr('bt.archive.err.indexDetailMismatch'));
     }
     return { record, detail };
   });
 }
 
 export async function renameBtArchive(id, name, transact = kvTransaction) {
-  if (!isText(name) || !name.trim()) throw new Error('回测存档名称无效');
+  if (!isText(name) || !name.trim()) throw new Error(tr('bt.archive.err.name'));
   return transact(async db => {
     const runs = validateArchiveIndex(list(await db.get(BT_KV)));
     const record = runs.find(r => r.id === id);

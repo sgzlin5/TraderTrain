@@ -112,30 +112,30 @@
 
 <aside id="archivePanel" class="panel drawer wide" hidden>
   <header class="panel-head">
-    <div><span class="no">02 / ARCHIVE</span><strong>复盘档案</strong></div>
-    <button aria-label="关闭" id="closeArchive" class="icon" title="关闭">✕</button>
+    <div><span class="no">02 / ARCHIVE</span><strong data-i18n="archive.title">复盘档案</strong></div>
+    <button aria-label="关闭" data-i18n-aria-label="common.close" data-i18n-title="common.close" id="closeArchive" class="icon" title="关闭">✕</button>
   </header>
   <section>
     <div class="row ar-filters">
-      <select id="arSymbol" class="sel" title="品种"></select>
-      <select id="arState" class="sel" title="状态">
-        <option value="all">全部</option>
-        <option value="open">进行中</option>
-        <option value="closed">已结束</option>
+      <select id="arSymbol" class="sel" title="品种" data-i18n-title="archive.filters.symbol"></select>
+      <select id="arState" class="sel" title="状态" data-i18n-title="archive.filters.state">
+        <option value="all" data-i18n="archive.state.all">全部</option>
+        <option value="open" data-i18n="archive.state.open">进行中</option>
+        <option value="closed" data-i18n="archive.state.closed">已结束</option>
       </select>
-      <select id="arSort" class="sel" title="排序">
-        <option value="time-desc">时间（新→旧）</option>
-        <option value="time-asc">时间（旧→新）</option>
-        <option value="pnl-desc">净盈亏（高→低）</option>
-        <option value="pnl-asc">净盈亏（低→高）</option>
-        <option value="count-desc">笔数（多→少）</option>
-        <option value="rating-desc">评分（高→低）</option>
+      <select id="arSort" class="sel" title="排序" data-i18n-title="archive.filters.sort">
+        <option value="time-desc" data-i18n="archive.sort.timeDesc">时间（新→旧）</option>
+        <option value="time-asc" data-i18n="archive.sort.timeAsc">时间（旧→新）</option>
+        <option value="pnl-desc" data-i18n="archive.sort.pnlDesc">净盈亏（高→低）</option>
+        <option value="pnl-asc" data-i18n="archive.sort.pnlAsc">净盈亏（低→高）</option>
+        <option value="count-desc" data-i18n="archive.sort.countDesc">笔数（多→少）</option>
+        <option value="rating-desc" data-i18n="archive.sort.ratingDesc">评分（高→低）</option>
       </select>
-      <input id="arSearch" class="grow" placeholder="搜索名称 / 标签 / 结论">
+      <input id="arSearch" class="grow" placeholder="搜索名称 / 标签 / 结论" data-i18n-placeholder="archive.searchPlaceholder">
     </div>
     <div class="row ar-summary"><span id="arSummary" class="meta-line">-</span>
       <span class="spacer"></span>
-      <button aria-label="导出全部档案为 JSON" id="arExportAll" class="btn ghost" title="导出全部档案为 JSON">导出全部</button>
+      <button aria-label="导出全部档案为 JSON" data-i18n-aria-label="archive.exportAllAria" id="arExportAll" class="btn ghost" title="导出全部档案为 JSON" data-i18n-title="archive.exportAllTitle" data-i18n="archive.exportAll">导出全部</button>
     </div>
   </section>
   <section class="ar-body"><div id="arList" class="ar-list"></div></section>

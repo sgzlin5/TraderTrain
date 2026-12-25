@@ -11,6 +11,7 @@ import { computeStats, download, sessionInitialCapital, sessionToJson } from './
 import { activateAccount } from './sessionUi.js';
 import { sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
 import { sessionReplayDay } from './replayModes.js';
+import { t as tr } from './i18n.js';
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[c]);
@@ -69,7 +70,7 @@ async function renderArchive() {
   const sig = syms.join('|');
   if (sel.dataset.sig !== sig) {
     sel.dataset.sig = sig;
-    sel.innerHTML = `<option value="all">全部品种</option>` + syms.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    sel.innerHTML = `<option value="all">${escapeHtml(tr('archive.allSymbols'))}</option>` + syms.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
     sel.value = q.symbol;
   }
 
@@ -86,11 +87,13 @@ async function renderArchive() {
 
   const netAll = rows.reduce((s, a) => s + (a.netProfit || 0), 0);
   const nTrades = rows.reduce((s, a) => s + (a.count || 0), 0);
-  $('arSummary').textContent = `${rows.length} 份档案 · ${nTrades} 笔 · 净盈亏合计 ${netAll >= 0 ? '+' : ''}${netAll.toFixed(2)}`;
+  $('arSummary').textContent = tr('archive.summary', {
+    count: rows.length, trades: nTrades, net: `${netAll >= 0 ? '+' : ''}${netAll.toFixed(2)}`,
+  });
 
   const box = $('arList');
   if (!rows.length) {
-    box.innerHTML = '<div class="ar-empty">还没有档案。在场次面板里「新建场次」做一轮，结束后就会出现在这里。</div>';
+    box.innerHTML = `<div class="ar-empty">${escapeHtml(tr('archive.empty'))}</div>`;
     return;
   }
 
@@ -98,15 +101,15 @@ async function renderArchive() {
     <div class="ar-row" data-id="${escapeHtml(a.id)}">
       <div class="ar-line">
         <span class="ar-name">${escapeHtml(a.name)}${(a.tags || []).length ? `<em>${a.tags.map(t => `#${escapeHtml(t)}`).join(' ')}</em>` : ''}</span>
-        <span class="ar-meta">${escapeHtml(a.symbol || '-')} · ${escapeHtml(a.period || '-')} · ${fmtDay(a.createdAt)}${a.endedAt ? '' : ' · 进行中'}</span>
-        <span class="ar-count">${escapeHtml(a.count || 0)} 笔</span>
+        <span class="ar-meta">${escapeHtml(a.symbol || '-')} · ${escapeHtml(a.period || '-')} · ${fmtDay(a.createdAt)}${a.endedAt ? '' : ` · ${escapeHtml(tr('archive.inProgress'))}`}</span>
+        <span class="ar-count">${escapeHtml(tr('archive.tradesCount', { n: a.count || 0 }))}</span>
         <span class="ar-pnl ${pnlCls(a.netProfit)}">${a.netProfit > 0 ? '+' : ''}${(a.netProfit || 0).toFixed(2)}</span>
-        <span class="ar-rate" title="评分">${stars(a.rating)}</span>
+        <span class="ar-rate" title="${escapeHtml(tr('archive.rating'))}">${stars(a.rating)}</span>
         <span class="ar-act">
-          <button class="btn ghost" data-open>打开</button>
-          <button class="btn ghost" data-exp>导出</button>
-          <button class="btn ghost" data-pdf>报告</button>
-          <button class="btn ghost" data-del>删除</button>
+          <button class="btn ghost" data-open>${escapeHtml(tr('archive.open'))}</button>
+          <button class="btn ghost" data-exp>${escapeHtml(tr('archive.export'))}</button>
+          <button class="btn ghost" data-pdf>${escapeHtml(tr('archive.report'))}</button>
+          <button class="btn ghost" data-del>${escapeHtml(tr('archive.delete'))}</button>
         </span>
       </div>
       <div class="ar-detail" hidden></div>
@@ -142,8 +145,8 @@ async function renderArchive() {
     let armed = false, timer = null;
     del.onclick = async () => {
       if (!armed) {
-        armed = true; del.textContent = '再点一次';
-        timer = setTimeout(() => { armed = false; del.textContent = '删除'; }, 3000);
+        armed = true; del.textContent = tr('archive.confirmDelete');
+        timer = setTimeout(() => { armed = false; del.textContent = tr('archive.delete'); }, 3000);
         return;
       }
       clearTimeout(timer);
@@ -156,7 +159,7 @@ async function renderArchive() {
         if (!state.session && state.trade) state.trade.readOnly = true;
       }
       await renderArchive();
-      updateStatus('档案已删除');
+      updateStatus(tr('archive.deleted'));
     };
   });
 }
@@ -167,27 +170,27 @@ async function detailHtml(full) {
   const rows = (full.trades || []).slice(-6).reverse().map((t, i) => {
     const pnl = Number(t.pnl) || 0;
     return `
-    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, sym)} → ${fmtPrice(t.exit, sym)}
+    <div class="t"><span>${t.side === 'long' ? tr('trade.side.long') : tr('trade.side.short')} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, sym)} → ${fmtPrice(t.exit, sym)}
       <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
       <span class="${pnl >= 0 ? 'pos' : 'neg'}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</span></div>`;
   }).join('');
   return `
     <div class="ar-stats">
-      <span><b class="${pnlCls(st.netProfit)}">${st.netProfit >= 0 ? '+' : ''}${st.netProfit}</b><i>净盈亏</i></span>
-      <span><b>${st.winRate}%</b><i>胜率</i></span>
-      <span><b>${Number.isFinite(st.profitFactor) ? st.profitFactor : '∞'}</b><i>盈亏比</i></span>
-      <span><b>${st.expectancy}</b><i>期望</i></span>
-      <span><b>${st.maxDrawdown}</b><i>最大回撤</i></span>
-      <span><b>${st.finalEquity}</b><i>收官权益</i></span>
+      <span><b class="${pnlCls(st.netProfit)}">${st.netProfit >= 0 ? '+' : ''}${st.netProfit}</b><i>${escapeHtml(tr('archive.stat.net'))}</i></span>
+      <span><b>${st.winRate}%</b><i>${escapeHtml(tr('archive.stat.winRate'))}</i></span>
+      <span><b>${Number.isFinite(st.profitFactor) ? st.profitFactor : '∞'}</b><i>${escapeHtml(tr('archive.stat.profitFactor'))}</i></span>
+      <span><b>${st.expectancy}</b><i>${escapeHtml(tr('archive.stat.expectancy'))}</i></span>
+      <span><b>${st.maxDrawdown}</b><i>${escapeHtml(tr('archive.stat.maxDrawdown'))}</i></span>
+      <span><b>${st.finalEquity}</b><i>${escapeHtml(tr('archive.stat.finalEquity'))}</i></span>
     </div>
-    ${rows ? `<div class="ar-trades">${rows}</div>` : '<div class="muted">没有已平仓交易</div>'}
+    ${rows ? `<div class="ar-trades">${rows}</div>` : `<div class="muted">${escapeHtml(tr('archive.noClosedTrades'))}</div>`}
     <div class="ar-edit">
       <div class="row">
-        <input id="arTags" class="grow" value="${escapeHtml((full.tags || []).join(', '))}" placeholder="标签，逗号分隔（如：假突破, 追单）">
+        <input id="arTags" class="grow" value="${escapeHtml((full.tags || []).join(', '))}" placeholder="${escapeHtml(tr('archive.tagsPlaceholder'))}">
         <span class="ar-stars" id="arStars">${[1, 2, 3, 4, 5].map(n => `<button data-star="${n}" class="${(full.rating || 0) >= n ? 'on' : ''}">★</button>`).join('')}</span>
       </div>
-      <textarea id="arConclusion" rows="2" placeholder="结论：这轮做对了什么 / 下次改什么">${escapeHtml(full.conclusion || '')}</textarea>
-      <div class="row"><span class="spacer"></span><button class="btn" id="arSaveMeta">保存到档案</button></div>
+      <textarea id="arConclusion" rows="2" placeholder="${escapeHtml(tr('archive.conclusionPlaceholder'))}">${escapeHtml(full.conclusion || '')}</textarea>
+      <div class="row"><span class="spacer"></span><button class="btn" id="arSaveMeta">${escapeHtml(tr('archive.saveMeta'))}</button></div>
     </div>`;
 }
 
@@ -206,7 +209,7 @@ function wireDetail(detail, full) {
     if (state.session?.id === full.id) Object.assign(state.session, patch);
     await store.updateMeta(full.id, patch);
     await renderArchive();
-    updateStatus('档案已更新');
+    updateStatus(tr('archive.updated'));
   };
 }
 
@@ -216,14 +219,14 @@ async function openArchive(brief) {
   await state.replay?._currentStep;
   await state._tradeSave;
   const full = await store.get(brief.id);
-  if (!full) { updateStatus('档案读不出来'); return false; }
+  if (!full) { updateStatus(tr('archive.readFailed')); return false; }
   if (goHome && (state._dayWindow || sessionReplayDay(full))) {
     await goHome(full.endedAt == null ? sessionChartUrl(full.id) : sessionReportUrl(full.id));
     return true;
   }
   if ((full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol) ||
       (full.profileId && state.profile?.id && full.profileId !== state.profile.id)) {
-    updateStatus(`档案品种/行情（${full.symbol || full.profileId}）与当前图表不一致，请先切换到对应品种再打开`, true);
+    updateStatus(tr('archive.wrongSymbol', { symbol: full.symbol || full.profileId }), true);
     return false;
   }
   if (full.period && state.app && full.period !== state.app.periodKey) {
@@ -247,7 +250,7 @@ async function openArchive(brief) {
   }
   await renderSession();
   closeArchive();
-  updateStatus(`已打开档案 ${full.name}`);
+  updateStatus(tr('archive.opened', { name: full.name }));
   return true;
 }
 
@@ -274,7 +277,7 @@ function wireArchive() {
     const full = [];
     for (const b of all) { const s = await store.get(b.id); if (s) full.push(s); }
     download(`archives-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exportedAt: Date.now(), sessions: full }, null, 2));
-    updateStatus(`已导出 ${full.length} 份档案`);
+    updateStatus(tr('archive.exportedAll', { n: full.length }));
   };
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('archivePanel').hidden) closeArchive();

@@ -4,6 +4,7 @@
 import { BarSource } from './source.js';
 import { summarize } from './pineStrategy.js';
 import { pfEasternTime, pfEasternTimestamp, pfTradingDay, pfTradingDayFromEastern, pfSymbolSupported } from './propFirm.js';
+import { t as tr } from './i18n.js';
 
 /** 单次回测的内存安全上限；超限的主区间在 UI 明确提示。 */
 export const BT_MAX_BARS = 750_000;
@@ -263,18 +264,18 @@ export function btParity(src = '', { magnifier = false, pf = false, tick = false
 /** 口径 → 一行短标签（面板 meta 用） */
 export function parityLabel(par = {}) {
   const bits = [];
-  bits.push(par.fill === 'close' ? '信号bar收盘成交' : '下一bar开盘成交');
-  bits.push(par.tick ? '真实Tick逐笔撮合' : par.magnifier ? '原始1m精细撮合' : '止损/止盈按bar内高低触发');
+  bits.push(par.fill === 'close' ? tr('bt.parity.fillClose') : tr('bt.parity.fillNext'));
+  bits.push(par.tick ? tr('bt.parity.tick') : par.magnifier ? tr('bt.parity.magnifier') : tr('bt.parity.intrabar'));
   if (par.contractSymbol) bits.push(par.contractSymbol);
-  if (par.pf) bits.push('PF 50K 模拟');
-  if (par.calcOnFill) bits.push('成交后立即重算');
-  if (par.pyramiding > 1) bits.push(`同向最多 ${par.pyramiding} 笔`);
-  if (par.slippageTicks > 0) bits.push(`滑点 ${par.slippageTicks} tick`);
+  if (par.pf) bits.push(tr('bt.parity.pf'));
+  if (par.calcOnFill) bits.push(tr('bt.parity.calcOnFill'));
+  if (par.pyramiding > 1) bits.push(tr('bt.parity.pyramiding', { n: par.pyramiding }));
+  if (par.slippageTicks > 0) bits.push(tr('bt.parity.slippage', { n: par.slippageTicks }));
   if (par.commissionType && par.commissionType !== 'none') {
     const v = par.commissionValue;
-    bits.push(par.commissionType.includes('percent') ? `手续费 ${v}%` : `手续费 ${v}/张`);
+    bits.push(par.commissionType.includes('percent') ? tr('bt.parity.commissionPercent', { v }) : tr('bt.parity.commissionPerContract', { v }));
   }
-  if (par.unsupported && par.unsupported.length) bits.push(`⚠ 引擎未实现 ${par.unsupported.join('/')}`);
+  if (par.unsupported && par.unsupported.length) bits.push(tr('bt.parity.unsupported', { list: par.unsupported.join('/') }));
   return bits.join(' · ');
 }
 
