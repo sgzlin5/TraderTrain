@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
-在本地用历史 K 线做手动回测、模拟期货交易和 PF 考试。交易台使用 Vela 图表，支持分屏、原生绘图和 Pine 指标；指标库内置 107 个 Vela 原生指标，并接入 LuxAlgo SMC / ICT Concepts / ICT Unicorn Model。账户、绘图、成交和考试成绩保存在本机浏览器的 IndexedDB 中。
+在本地用历史 K 线做手动回测、模拟期货交易和 PF 考试。交易台使用 Vela 图表，支持分屏、原生绘图和 Pine 指标；指标库内置 107 个 Vela 原生指标，并接入 LuxAlgo SMC / ICT Concepts / ICT Unicorn Model。界面支持**简体中文 / English**，可在页面右上角的语言下拉框切换；Vela 图表语言同步切换，语言偏好保存在本机并随换机配置迁移。账户、绘图、成交和考试成绩保存在本机浏览器的 IndexedDB 中。
 
 ![控制台首页](docs/screenshots/dashboard.jpg)
 
@@ -80,7 +80,7 @@ cd TraderTrain
 
 Pine 编辑器还有独立的**策略回测**入口，可以按历史区间运行 `strategy()` 并保存比较结果。支持 ES、NQ、GC 标准及 Micro 合约规格、跨品种及多周期（含周线、月线和嵌套请求）行情、分钟及真实 Tick 精细撮合，以及与手动考试共享规则的 PF 50K 模拟。新存档保留源码、运行配置、引擎版本、行情档案和逐笔成交。
 
-控制台的**课程 / 知识库**页面提供本地结构化课程阅读器，支持 Markdown 课程、PDF 提取图表、搜索、学习进度、书签和相关指标。内置课程包括根据 *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* 重新整理的中文 SMC 课程（结构、流动性、订单块、FVG、POI、多周期入场与风险管理），以及根据 Inner Circle Trader 网站教程整理的 ICT 课程（市场结构、Two Candle CRT 与 Candle Range Theory）。
+控制台的**课程 / 知识库**页面提供本地结构化课程阅读器，支持 Markdown 课程、PDF 提取图表、搜索、学习进度、书签和相关指标。内置课程提供中英文版本，包括根据 *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* 重新整理的 SMC 课程（结构、流动性、订单块、FVG、POI、多周期入场与风险管理），以及根据 Inner Circle Trader 网站教程整理的 ICT 课程（市场结构、Two Candle CRT 与 Candle Range Theory）。
 
 **因子实验室**页面使用本地行情自动搜索因子公式：支持 12 个技术特征与 12 个 StackVM 算子、随机/遗传搜索、训练集/验证集切分、手续费与滑点、最大回撤和交易次数过滤、排行榜、权益曲线与历史实验，并可将候选公式一键转成 Pine `strategy()` 进入现有策略回测。全程本地运行，不依赖外网或 PyTorch。
 
@@ -100,6 +100,7 @@ Pine 编辑器还有独立的**策略回测**入口，可以按历史区间运�
 npm ci
 npm run test:unit
 node tools/check_refs.mjs
+node --test tools/test_i18n.mjs tools/test_course.mjs
 node --test tools/test_futures_backtest.mjs tools/test_report_journal.mjs tools/test_prop_firm_controller.mjs
 python -m unittest tools/test_serve_download_phase.py
 ```

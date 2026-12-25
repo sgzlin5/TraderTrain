@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-TraderTrain is a Vela-powered futures trading simulator for manual backtesting, historical market replay, and prop firm (PF) evaluations. The trading workspace supports multi-chart layouts, native drawing tools, and Pine indicators. Its library includes 107 native Vela indicators alongside LuxAlgo SMC, ICT Concepts, and ICT Unicorn Model. Accounts, drawings, trades, and evaluation results are stored locally in the browser's IndexedDB database.
+TraderTrain is a Vela-powered futures trading simulator for manual backtesting, historical market replay, and prop firm (PF) evaluations. The trading workspace supports multi-chart layouts, native drawing tools, and Pine indicators. Its library includes 107 native Vela indicators alongside LuxAlgo SMC, ICT Concepts, and ICT Unicorn Model. The interface supports **简体中文 / English** via the language selector in the top-right corner; the Vela chart language switches with it, and the preference is stored locally and included in configuration transfers. Accounts, drawings, trades, and evaluation results are stored locally in the browser's IndexedDB database.
 
 ![Dashboard](docs/screenshots/dashboard.jpg)
 
@@ -80,7 +80,7 @@ The evaluation begins with a simulated $50,000 account and applies local rules c
 
 The Pine editor also provides a dedicated **Strategy Backtest** feature for running `strategy()` scripts over a historical date range and saving the results for comparison. It supports standard and Micro contract specifications for ES, NQ and GC, cross-symbol and multi-timeframe requests (including weekly, monthly and nested requests), minute and actual Tick execution, and PF 50K simulation with shared manual exam rules. New archives retain source, configuration, engine version, data descriptors and individual trades.
 
-The **Courses / Knowledge Base** page provides a local structured course reader with Markdown lessons, extracted charts, search, lesson progress, bookmarks and related indicators. Built-in courses include a Chinese study edition of *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* covering SMC structure, liquidity, order blocks, FVG, POI, multi-timeframe entries and risk management, and an ICT course based on Inner Circle Trader tutorials covering market structure, Two Candle CRT and Candle Range Theory.
+The **Courses / Knowledge Base** page provides a local structured course reader with Markdown lessons, extracted charts, search, lesson progress, bookmarks and related indicators. Built-in courses are available in Chinese and English, including a study edition of *Trading Hub 3.0 — Identify Liquidity or Become Liquidity* covering SMC structure, liquidity, order blocks, FVG, POI, multi-timeframe entries and risk management, and an ICT course based on Inner Circle Trader tutorials covering market structure, Two Candle CRT and Candle Range Theory.
 
 The **Factor Lab** page searches factor formulas on local market data: 12 technical features and 12 StackVM operators, random/genetic search, train/validation splits, fees and slippage, drawdown and minimum-trade filters, a leaderboard, equity curves and saved experiments. Any candidate can be converted into a Pine `strategy()` and launched in the existing strategy backtest. It runs entirely offline without external APIs or PyTorch.
 
@@ -100,6 +100,7 @@ The source distribution includes prebuilt bundles. Install Node.js dependencies 
 npm ci
 npm run test:unit
 node tools/check_refs.mjs
+node --test tools/test_i18n.mjs tools/test_course.mjs
 node --test tools/test_futures_backtest.mjs tools/test_report_journal.mjs tools/test_prop_firm_controller.mjs
 python -m unittest tools/test_serve_download_phase.py
 ```
