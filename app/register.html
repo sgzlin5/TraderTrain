@@ -28,6 +28,30 @@
 
   <p id="regBanner" class="reg-banner" role="status" hidden></p>
 
+  <section id="serverCard" class="reg-card reg-server" hidden>
+    <div class="reg-row-head">
+      <h2 data-i18n="server.title">认证服务器</h2>
+      <span id="serverStatus" class="reg-hint"></span>
+    </div>
+    <form id="serverForm" class="reg-form" autocomplete="off">
+      <div class="reg-server-grid">
+        <div class="reg-field">
+          <label for="serverHost" data-i18n="server.hostLabel">服务器地址 / IP</label>
+          <input id="serverHost" class="reg-input" maxlength="253" autocomplete="off" spellcheck="false" placeholder="例如 203.0.113.10 或 cloud.example.com" data-i18n-placeholder="server.hostPlaceholder" required>
+        </div>
+        <div class="reg-field">
+          <label for="serverPort" data-i18n="server.portLabel">端口</label>
+          <input id="serverPort" class="reg-input" type="number" inputmode="numeric" min="1" max="65535" step="1" required>
+        </div>
+      </div>
+      <div class="reg-actions">
+        <button id="serverSave" type="submit" class="reg-btn primary" data-i18n="server.save">保存并检查连接</button>
+      </div>
+      <p id="serverMessage" class="reg-message" role="status" hidden></p>
+    </form>
+    <p class="reg-hint" data-i18n="server.hint">填写管理员提供的认证服务器地址与端口，仅保存在本机；使用 HTTPS 连接。</p>
+  </section>
+
   <section id="regLogged" class="reg-card reg-ok" hidden>
     <div class="reg-row-head">
       <h2 data-i18n="register.loggedIn">已登录</h2>

@@ -1,6 +1,7 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { watchCloudHealth } from './cloudHealth.js';
+import { wireCloudConfig } from './cloudConfigUi.js';
 import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 
 // 登录/注册页：账号注册、登录、租约状态展示、退出登录。
@@ -74,13 +75,16 @@ function render(status) {
   const licensed = !!status.licensed;
   const enforced = !!status.enforced;
   const banner = $('regBanner');
+  const serverCard = $('serverCard');
 
   $('regOfflineLogged').hidden = true;
   $('regLogged').hidden = !licensed;
   $('regAuth').hidden = licensed;
+  if (serverCard) serverCard.hidden = false;
 
   const isOffline = licensed && (status.offline === true || status.mode === 'offline' || String(status.license?.kid || '') === 'k1');
   if (isOffline) {
+    if (serverCard) serverCard.hidden = true;
     $('regLogged').hidden = true;
     $('regAuth').hidden = true;
     $('regOfflineLogged').hidden = false;
@@ -407,5 +411,14 @@ $('offlineForm').addEventListener('submit', async event => {
   }
 });
 
+wireCloudConfig({
+  formId: 'serverForm',
+  hostId: 'serverHost',
+  portId: 'serverPort',
+  messageId: 'serverMessage',
+  statusId: 'serverStatus',
+  buttonId: 'serverSave',
+  onSaved: () => { void loadStatus(); },
+});
 loadStatus();
 watchCloudHealth($('cloudHealth'));

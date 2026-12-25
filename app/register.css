@@ -58,8 +58,13 @@ body{min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
   border:1px solid var(--line-2);border-radius:5px;background:var(--panel-2);
   color:var(--text);font:600 13px/1.4 var(--mono);letter-spacing:.08em;user-select:all;
 }
+.reg-server .reg-form{margin-top:12px}
+.reg-server-grid{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:10px}
+.reg-server .reg-row-head{align-items:flex-start}
+.reg-server #serverStatus{text-align:right;max-width:60%;line-height:1.45}
 @media(max-width:520px){
   .reg-meta{grid-template-columns:1fr}
+  .reg-server-grid{grid-template-columns:minmax(0,1fr) 96px}
   .reg-main{padding:24px 12px 36px}
 }
 

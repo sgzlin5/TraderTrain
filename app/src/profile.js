@@ -2,6 +2,7 @@ import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { promptUpdateIfAvailable, getUpdateStatus, recoverUpdate } from './updater.js';
 import { watchCloudHealth } from './cloudHealth.js';
+import { wireCloudConfig } from './cloudConfigUi.js';
 import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 
 // 个人信息页：展示账号信息、修改昵称与头像（经本地 serve.py 代理到 ECS）。
@@ -70,11 +71,14 @@ function render(status) {
   const banner = $('profBanner');
   const card = $('profCard');
   const offCard = $('profOfflineCard');
+  const serverCard = $('profServerCard');
   const isOffline = !!status.licensed && (status.offline === true || status.mode === 'offline' || String(status.license?.kid || '') === 'k1');
+  if (serverCard) serverCard.hidden = false;
   if (isOffline) {
     const license = status.license || {};
     banner.hidden = true;
     card.hidden = true;
+    if (serverCard) serverCard.hidden = true;
     offCard.hidden = false;
     $('profSub').textContent = t('profile.sub.offline');
     $('profOffSid').textContent = license.sid || t('common.unknown');
@@ -329,6 +333,15 @@ $('profOffLogout').addEventListener('click', async () => {
   }
 });
 
+wireCloudConfig({
+  formId: 'profServerForm',
+  hostId: 'profServerHost',
+  portId: 'profServerPort',
+  messageId: 'profServerMessage',
+  statusId: 'profServerStatus',
+  buttonId: 'profServerSave',
+  onSaved: () => { void loadStatus(); void refreshUpdateState(); },
+});
 void loadStatus();
 void refreshUpdateState();
 watchCloudHealth($('cloudHealth'));

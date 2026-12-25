@@ -280,17 +280,94 @@ class BackgroundTests(unittest.TestCase):
 
     def test_health_monitor_reports_failure_and_recovery(self):
         with tempfile.TemporaryDirectory() as home:
+            with open(os.path.join(home, "cloud.json"), "w", encoding="utf-8") as f:
+                json.dump({"baseUrl": "https://203.0.113.10:9443", "caFile": "cloud_ca.pem", "timeout": 1}, f)
             monitor = cloud.CloudHealthMonitor(home)
-            with patch.object(cloud, "request", side_effect=cloud.CloudError(502, "cloud_unreachable", "error")):
-                self.assertEqual(monitor.check_once()["status"], "unreachable")
-                self.assertEqual(monitor.check_once()["consecutiveFailures"], 2)
-            with patch.object(cloud, "request", return_value={"ok": True, "app": "TraderTrainCloud"}):
-                self.assertEqual(monitor.check_once()["status"], "healthy")
-                self.assertEqual(monitor.snapshot()["consecutiveFailures"], 0)
-            with patch.object(lg, "current_status", return_value={"licensed": True, "payload": {"kid": lg.OFFLINE_KID}}), \
-                    patch.object(cloud, "request") as request:
-                self.assertEqual(monitor.check_once()["status"], "offline")
-                request.assert_not_called()
+            with patch.dict(os.environ, {"TT_CLOUD_URL": "", "TT_CLOUD_CA": "", "TT_CLOUD_TIMEOUT": ""}):
+                os.environ.pop("TT_CLOUD_URL", None)
+                os.environ.pop("TT_CLOUD_CA", None)
+                os.environ.pop("TT_CLOUD_TIMEOUT", None)
+                with patch.object(cloud, "request", side_effect=cloud.CloudError(502, "cloud_unreachable", "error")):
+                    self.assertEqual(monitor.check_once()["status"], "unreachable")
+                    self.assertEqual(monitor.check_once()["consecutiveFailures"], 2)
+                with patch.object(cloud, "request", return_value={"ok": True, "app": "TraderTrainCloud"}):
+                    self.assertEqual(monitor.check_once()["status"], "healthy")
+                    self.assertEqual(monitor.snapshot()["consecutiveFailures"], 0)
+                with patch.object(lg, "current_status", return_value={"licensed": True, "payload": {"kid": lg.OFFLINE_KID}}), \
+                        patch.object(cloud, "request") as request:
+                    self.assertEqual(monitor.check_once()["status"], "offline")
+                    request.assert_not_called()
+
+    def test_manual_server_config_saves_locally_and_validates(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {k: os.environ.pop(k) for k in ("TT_CLOUD_URL", "TT_CLOUD_CA", "TT_CLOUD_TIMEOUT", "TT_CLOUD_CONFIG", "TT_LICENSE_HOME") if k in os.environ}
+            try:
+                out = cloud.save_server_config(home, "203.0.113.10", "9443")
+                self.assertEqual(out, {"configured": True, "host": "203.0.113.10", "port": 9443})
+                cfg = cloud.load_config(home)
+                self.assertEqual(cfg["baseUrl"], "https://203.0.113.10:9443")
+                self.assertEqual(cfg["timeout"], 5.0)
+                self.assertEqual(cloud.server_config_summary(home)["port"], 9443)
+                cloud.save_server_config(home, "cloud.example.com", 443)
+                self.assertEqual(cloud.load_config(home)["baseUrl"], "https://cloud.example.com:443")
+                for host in ("", "https://203.0.113.10", "bad host", "host/path"):
+                    with self.assertRaises(cloud.ServerConfigError) as ctx:
+                        cloud.save_server_config(home, host, 443)
+                    self.assertEqual(ctx.exception.code, "invalid_host")
+                for port in ("0", "65536", "abc", ""):
+                    with self.assertRaises(cloud.ServerConfigError) as ctx:
+                        cloud.save_server_config(home, "203.0.113.10", port)
+                    self.assertEqual(ctx.exception.code, "invalid_port")
+            finally:
+                for k, v in env.items():
+                    os.environ[k] = v
+
+    def test_local_server_config_endpoint(self):
+        with tempfile.TemporaryDirectory() as home:
+            srv = serve.ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+            srv.license_home = home
+            srv.license_enforced = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            port = srv.server_port
+            origin = f"http://127.0.0.1:{port}"
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            env = {k: os.environ.pop(k) for k in ("TT_CLOUD_URL", "TT_CLOUD_CA", "TT_CLOUD_TIMEOUT", "TT_CLOUD_CONFIG", "TT_LICENSE_HOME") if k in os.environ}
+            try:
+                conn.request("GET", "/api/cloud/config")
+                res = conn.getresponse()
+                body = json.loads(res.read())
+                self.assertEqual(res.status, 200)
+                self.assertFalse(body["configured"])
+                payload = json.dumps({"host": "198.51.100.20", "port": 9443}).encode()
+                conn.request("POST", "/api/cloud/config", body=payload,
+                             headers={"Content-Type": "application/json", "Origin": origin})
+                res = conn.getresponse()
+                body = json.loads(res.read())
+                self.assertEqual(res.status, 200, body)
+                self.assertEqual((body["host"], body["port"], body["configured"]), ("198.51.100.20", 9443, True))
+                with open(os.path.join(home, "cloud.json"), encoding="utf-8") as f:
+                    saved = json.load(f)
+                self.assertEqual(saved["baseUrl"], "https://198.51.100.20:9443")
+                conn.request("GET", "/api/cloud/config")
+                res = conn.getresponse()
+                body = json.loads(res.read())
+                self.assertEqual((body["host"], body["port"]), ("198.51.100.20", 9443))
+                bad = json.dumps({"host": "198.51.100.20", "port": 70000}).encode()
+                conn.request("POST", "/api/cloud/config", body=bad,
+                             headers={"Content-Type": "application/json", "Origin": origin})
+                res = conn.getresponse()
+                body = json.loads(res.read())
+                self.assertEqual(res.status, 400)
+                self.assertEqual(body["error"], "invalid_port")
+                conn.request("GET", "/api/license/status")
+                res = conn.getresponse()
+                self.assertTrue(json.loads(res.read())["cloudConfigured"])
+            finally:
+                conn.close()
+                srv.shutdown()
+                srv.server_close()
+                for k, v in env.items():
+                    os.environ[k] = v
 
     def test_local_health_endpoint_uses_cached_status_without_login(self):
         with tempfile.TemporaryDirectory() as home:

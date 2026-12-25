@@ -30,6 +30,30 @@
   <p class="db-sub" id="profSub" data-i18n="profile.sub.manage">管理昵称、头像与账号信息。</p>
   <p id="profBanner" class="prof-banner" role="status" hidden></p>
 
+  <section id="profServerCard" class="prof-card prof-server-card" hidden>
+    <div class="prof-server-head">
+      <div>
+        <h2 data-i18n="server.title">认证服务器</h2>
+        <p id="profServerStatus" class="prof-hint"></p>
+      </div>
+    </div>
+    <form id="profServerForm" class="prof-form" autocomplete="off">
+      <div class="prof-server-grid">
+        <label><span data-i18n="server.hostLabel">服务器地址 / IP</span>
+          <input id="profServerHost" class="prof-input" maxlength="253" autocomplete="off" spellcheck="false" placeholder="例如 203.0.113.10 或 cloud.example.com" data-i18n-placeholder="server.hostPlaceholder" required>
+        </label>
+        <label><span data-i18n="server.portLabel">端口</span>
+          <input id="profServerPort" class="prof-input" type="number" inputmode="numeric" min="1" max="65535" step="1" required>
+        </label>
+      </div>
+      <div class="prof-row">
+        <button id="profServerSave" class="prof-btn primary" type="submit" data-i18n="server.save">保存并检查连接</button>
+      </div>
+      <p id="profServerMessage" class="prof-msg" role="status" hidden></p>
+      <p class="prof-hint" data-i18n="server.hint">填写管理员提供的认证服务器地址与端口，仅保存在本机；使用 HTTPS 连接。</p>
+    </form>
+  </section>
+
   <section id="profOfflineCard" class="prof-card" hidden>
     <h2 data-i18n="profile.offlineTitle">纯离线本地模式</h2>
     <p class="prof-hint" data-i18n="profile.offlineHint">本机已通过发码机离线授权。每日一题与每日排行榜不可用，回放、回测、PF 考试及其他本地功能正常使用。</p>

@@ -46,8 +46,15 @@
 .prof-meta dt{color:var(--muted);font-size:11px}
 .prof-meta dd{margin:3px 0 0;font:600 12.5px/1.45 var(--mono);word-break:break-all}
 .prof-actions{display:flex;justify-content:flex-end;padding-top:4px}
+.prof-server-card{margin-bottom:16px;gap:14px}
+.prof-server-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.prof-server-head h2{margin:0;font-size:15px;font-weight:650}
+.prof-server-card .prof-form{padding-top:12px}
+.prof-server-grid{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:10px}
+.prof-server-grid label{display:grid;gap:5px;color:var(--muted);font-size:12px}
 @media (max-width:560px){
   .prof-meta{grid-template-columns:1fr}
   .prof-head{align-items:flex-start}
+  .prof-server-grid{grid-template-columns:minmax(0,1fr) 96px}
   .prof-main{padding:24px 14px 36px}
 }

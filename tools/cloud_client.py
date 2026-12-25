@@ -1,17 +1,20 @@
 # -*- coding: utf-8 -*-
-"""TraderTrain 认证云端客户端：读 cloud.json/CA，转发注册/登录/续期到 ECS。
+"""TraderTrain 认证云端客户端：按客户端手动配置的服务器地址连接认证服务。
 
-- 配置默认取同目录 cloud.json（{"baseUrl","caFile","timeout"}）；
-  可用环境变量覆盖：TT_CLOUD_URL / TT_CLOUD_CA / TT_CLOUD_TIMEOUT。
+- 内置 cloud.json 仅作为默认模板（不保存固定服务器 IP/端口）；
+- 用户在本机数据目录（license_home/cloud.json）保存的地址优先；
+  可用环境变量覆盖：TT_CLOUD_URL / TT_CLOUD_CA / TT_CLOUD_TIMEOUT / TT_CLOUD_CONFIG。
 - https 使用内置 CA 证书校验（不依赖系统信任库）；
 - 返回的 Ed25519 租约在本机用 license_gate.verify_code 二次校验（kid/指纹/到期）后才落盘。
 - 本模块只做网络与租约保存；密码不在本地存储、不写日志。
 """
+import ipaddress
 import json
 import http.client
 import logging
 import os
 import random
+import re
 import socket
 import ssl
 import threading
@@ -31,6 +34,7 @@ RETRYABLE_HTTP = {408, 502, 503, 504}
 LOG = logging.getLogger("tradertrain.cloud")
 _route_lock = threading.Lock()
 _preferred_routes = {}
+_config_home = None
 
 
 class CloudError(Exception):
@@ -41,16 +45,52 @@ class CloudError(Exception):
         self.message = message or "认证服务错误"
 
 
-def load_config():
-    cfg = {"baseUrl": "", "caFile": "cloud_ca.pem", "timeout": 5}
-    path = os.path.join(HERE, "cloud.json")
+class ServerConfigError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def set_config_home(home):
+    """Set the directory holding this client's user cloud configuration."""
+    global _config_home
+    _config_home = os.path.abspath(home) if home else None
+
+
+def _user_config_path(home=None):
+    if home:
+        return os.path.join(os.path.abspath(home), "cloud.json")
+    env_path = os.environ.get("TT_CLOUD_CONFIG")
+    if env_path:
+        return os.path.abspath(env_path)
+    if _config_home:
+        return os.path.join(_config_home, "cloud.json")
+    env_home = os.environ.get("TT_LICENSE_HOME")
+    if env_home:
+        return os.path.join(os.path.abspath(env_home), "cloud.json")
+    return ""
+
+
+def _read_config_dict(path):
+    if not path:
+        return {}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict):
-            cfg.update(data)
+        return data if isinstance(data, dict) else {}
     except Exception:
-        pass
+        return {}
+
+
+def load_config(home=None):
+    cfg = {"baseUrl": "", "caFile": "cloud_ca.pem", "timeout": 5}
+    cfg.update(_read_config_dict(os.path.join(HERE, "cloud.json")))
+    local_path = _user_config_path(home)
+    if local_path and os.path.abspath(local_path) != os.path.abspath(os.path.join(HERE, "cloud.json")):
+        local = _read_config_dict(local_path)
+        if local:
+            cfg.update(local)
     url = os.environ.get("TT_CLOUD_URL")
     if url is not None:
         cfg["baseUrl"] = url
@@ -72,6 +112,72 @@ def load_config():
     except (TypeError, ValueError):
         cfg["timeout"] = 5.0
     return cfg
+
+
+def normalize_server_host(value):
+    host = str(value or "").strip()
+    if not host or len(host) > 253:
+        raise ServerConfigError("invalid_host", "请输入有效的服务器地址或 IP")
+    if "://" in host or any(ch in host for ch in "/\\?#@") or any(ch.isspace() for ch in host):
+        raise ServerConfigError("invalid_host", "服务器地址只填写主机名或 IP，不要包含协议、路径或空格")
+    if ":" in host:
+        raw = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        try:
+            ipaddress.IPv6Address(raw)
+        except ValueError:
+            raise ServerConfigError("invalid_host", "请输入有效的服务器地址或 IP")
+        return f"[{raw}]"
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", host):
+        raise ServerConfigError("invalid_host", "请输入有效的服务器地址或 IP")
+    if host.startswith(".") or host.endswith(".") or ".." in host:
+        raise ServerConfigError("invalid_host", "请输入有效的服务器地址或 IP")
+    return host
+
+
+def normalize_server_port(value):
+    text = str(value if value is not None else "").strip()
+    if not re.fullmatch(r"\d{1,5}", text):
+        raise ServerConfigError("invalid_port", "端口必须是 1–65535 的整数")
+    port = int(text)
+    if not 1 <= port <= 65535:
+        raise ServerConfigError("invalid_port", "端口必须是 1–65535 的整数")
+    return port
+
+
+def save_server_config(home, host, port):
+    host_value = normalize_server_host(host)
+    port_value = normalize_server_port(port)
+    if not home:
+        raise ServerConfigError("save_failed", "无法确定本地配置目录")
+    base_url = f"https://{host_value}:{port_value}"
+    cfg = {"baseUrl": base_url, "caFile": "cloud_ca.pem", "timeout": 5}
+    try:
+        os.makedirs(home, exist_ok=True)
+        target = os.path.join(home, "cloud.json")
+        tmp = target + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, target)
+    except OSError as exc:
+        raise ServerConfigError("save_failed", f"保存服务器配置失败：{exc}")
+    set_config_home(home)
+    with _route_lock:
+        _preferred_routes.clear()
+    return server_config_summary(home)
+
+
+def server_config_summary(home=None):
+    cfg = load_config(home)
+    base = str(cfg.get("baseUrl") or "").strip().rstrip("/")
+    if not base:
+        return {"configured": False, "host": "", "port": ""}
+    try:
+        parsed = urllib.parse.urlsplit(base)
+        host = parsed.hostname or ""
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return {"configured": False, "host": "", "port": ""}
+    return {"configured": bool(host), "host": host, "port": port}
 
 
 def _ssl_context(cfg):
@@ -405,7 +511,7 @@ def maybe_refresh_lease(home, now=None, force=False, cfg=None, fp=None):
         if exp + REFRESH_GRACE_SECONDS <= now:
             return False  # 超出续期宽限，必须重新登录
     try:
-        out = refresh(code, fp, cfg=cfg)
+        out = refresh(code, fp, cfg=cfg or load_config(home))
         accept_lease(home, out.get("lease") or "", fp=fp, now=now, expected_code=code)
         return True
     except CloudError as exc:
@@ -428,8 +534,16 @@ class CloudHealthMonitor:
         with self._lock:
             return dict(self._status)
 
+    def reset(self):
+        with self._lock:
+            self._status = {"status": "unknown", "checkedAt": None, "latencyMs": None,
+                            "route": None, "consecutiveFailures": 0, "error": None}
+
+    def check_async(self):
+        threading.Thread(target=self.check_once, name="cloud-health-check", daemon=True).start()
+
     def check_once(self):
-        cfg = load_config()
+        cfg = load_config(self.home)
         license_status = lg.current_status(self.home)
         started = time.monotonic()
         details = {}

@@ -711,7 +711,7 @@ class Handler(SimpleHTTPRequestHandler):
         st = license_gate.current_status(self._license_home())
         st["enforced"] = self._license_enforced()
         try:
-            cloud_cfg = cloud_client.load_config()
+            cloud_cfg = cloud_client.load_config(self._license_home())
             cloud_configured = bool(str(cloud_cfg.get("baseUrl") or "").strip())
         except Exception:
             cloud_configured = False
@@ -863,6 +863,11 @@ class Handler(SimpleHTTPRequestHandler):
             if self._offline_license():
                 return self._json({"ok": True, "status": "offline"})
             return self._json({"ok": True, **(monitor.snapshot() if monitor else {"status": "unknown"})})
+
+        if path == "/api/cloud/config":
+            if not self._stateful_get_origin_ok():
+                return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
+            return self._json({"ok": True, **cloud_client.server_config_summary(self._license_home())})
 
         if path.startswith("/api/") and self._license_required():
             return self._json({"ok": False, "error": "unlicensed", "needLicense": True,
@@ -1036,6 +1041,23 @@ class Handler(SimpleHTTPRequestHandler):
                 "symbol": code, "ticker": ticker, "source": "biquote",
                 "at": int(time.time() * 1000), "bars": bars
             })
+
+        if path == "/api/cloud/config":
+            try:
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            try:
+                out = cloud_client.save_server_config(self._license_home(), body.get("host"), body.get("port"))
+            except cloud_client.ServerConfigError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, 400)
+            except Exception:
+                return self._json({"ok": False, "error": "save_failed", "message": "保存服务器配置失败"}, 500)
+            monitor = getattr(self.server, "cloud_health", None)
+            if monitor:
+                monitor.reset()
+                monitor.check_async()
+            return self._json({"ok": True, **out})
 
         if path == "/api/license/apply":
             try:
@@ -1330,6 +1352,7 @@ def start_lease_renewal(home):
 
 def start_cloud_services(srv):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    cloud_client.set_config_home(srv.license_home)
     srv.cloud_health = cloud_client.CloudHealthMonitor(srv.license_home)
     srv.cloud_health.start()
     if srv.license_enforced:
