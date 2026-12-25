@@ -2241,7 +2241,7 @@ test('analysis results are sanitized in history and wired into factor lab UI', (
   for (const marker of [
     'factorIcBtn', 'factorCrossBtn', 'factorCorrelationBtn', 'factorRobustnessBtn',
     'factorAnalysisCancel', 'runAnalysis', 'requestAnalysisWorker', 'factorFilter',
-    '隐藏冗余候选', 'duplicateMap', 'evaluateAnalysisFreshness', 'describeAnalysisFreshness',
+    'factor.results.filter.unique', 'duplicateMap', 'evaluateAnalysisFreshness', 'describeAnalysisFreshness',
     'ensureFactorTickAvailability', 'applyFactorTickButtonState', 'factorRecheckTick',
   ]) assert.ok(ui.includes(marker), `UI missing ${marker}`);
   assert.ok(fs.existsSync(path.join(root, 'app/src/factorAnalysis.js')));
@@ -2828,12 +2828,12 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(ui, /factorFilter/);
   assert.match(ui, /factorCompareCard/);
   assert.match(ui, /factorSaveLib/);
-  assert.match(ui, /最近 20 根信号/);
-  assert.match(ui, /PF 50K 资金近似/);
+  assert.match(ui, /factor\.detail\.recentSignals/);
+  assert.match(ui, /factor\.settings\.account\.pf/);
   assert.match(ui, /factorRunMode/);
   assert.match(ui, /factorWfFields/);
   assert.match(ui, /factorFreeze/);
-  assert.match(ui, /精确 PF 复核/);
+  assert.match(ui, /factor\.action\.pfRecheck/);
   assert.match(ui, /updateFactorExperiment/);
   assert.match(ui, /dataSnapshot/);
   assert.match(ui, /fetched\.truncated/);

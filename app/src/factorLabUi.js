@@ -29,6 +29,7 @@ import {
   evaluateAnalysisFreshness, describeAnalysisFreshness, computeAnalysisSplits, resolveVisibleRange,
   mergeAnalysisEntry, validCorrelationDuplicateMap,
 } from './factorAnalysis.js';
+import { t as tr } from './i18n.js';
 
 const PERIODS = [
   ['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'], ['240', '4h'], ['1440', '1D'],
@@ -60,86 +61,86 @@ export function mountFactorLab(root) {
   root.innerHTML = `<div class="factor-layout">
     <aside id="factorSettings" class="factor-settings db-section db-new-fields">
       <div class="factor-card-head">
-        <div><span class="factor-eyebrow">SETTINGS</span><h2>实验设置</h2><p>选择本地行情、特征与搜索参数；信号在收盘计算，下一根开盘执行。</p></div>
+        <div><span class="factor-eyebrow">SETTINGS</span><h2>${tr('factor.settings.title')}</h2><p>${tr('factor.settings.sub')}</p></div>
       </div>
       <div class="factor-group">
-        <h3>行情与账户</h3>
+        <h3>${tr('factor.settings.group.market')}</h3>
         <div class="factor-grid">
-          <label class="factor-field"><span>品种 / 行情</span><select id="factorProfile" required></select><small id="factorCoverage"></small></label>
-          <label class="factor-field"><span>回测周期</span><select id="factorPeriod">${PERIODS.map(([value, text]) => `<option value="${value}"${value === DEFAULTS.period ? ' selected' : ''}>${text}</option>`).join('')}</select></label>
-          <label class="factor-field"><span>回测时间</span><select id="factorRange">
-            <option value="7">近 1 周</option>
-            <option value="30">近 1 月</option>
-            <option value="90" selected>近 3 月</option>
-            <option value="180">近 6 月</option>
-            <option value="365">近 1 年</option>
-            <option value="all">全部历史</option>
-            <option value="custom">自定义（UTC）</option>
+          <label class="factor-field"><span>${tr('factor.settings.profile')}</span><select id="factorProfile" required></select><small id="factorCoverage"></small></label>
+          <label class="factor-field"><span>${tr('factor.settings.period')}</span><select id="factorPeriod">${PERIODS.map(([value, text]) => `<option value="${value}"${value === DEFAULTS.period ? ' selected' : ''}>${text}</option>`).join('')}</select></label>
+          <label class="factor-field"><span>${tr('factor.settings.range')}</span><select id="factorRange">
+            <option value="7">${tr('factor.settings.range.7')}</option>
+            <option value="30">${tr('factor.settings.range.30')}</option>
+            <option value="90" selected>${tr('factor.settings.range.90')}</option>
+            <option value="180">${tr('factor.settings.range.180')}</option>
+            <option value="365">${tr('factor.settings.range.365')}</option>
+            <option value="all">${tr('factor.settings.range.all')}</option>
+            <option value="custom">${tr('factor.settings.range.custom')}</option>
           </select></label>
-          <label class="factor-field"><span>账户类型</span><select id="factorAccount"><option value="normal">普通策略账户</option><option value="pf">PF 50K 资金近似（不执行 PF 规则）</option></select><small>PF 选项按 50K 初始资金近似初筛；真实 PF 规则需在详情点击「精确 PF 复核」并设置止损模板</small></label>
+          <label class="factor-field"><span>${tr('factor.settings.account')}</span><select id="factorAccount"><option value="normal">${tr('factor.settings.account.normal')}</option><option value="pf">${tr('factor.settings.account.pf')}</option></select><small>${tr('factor.settings.account.hint')}</small></label>
         </div>
         <div class="factor-grid" id="factorCustom" hidden style="margin-top:10px">
-          <label class="factor-field"><span>开始时间（UTC）</span><input id="factorFrom" type="datetime-local" step="60"></label>
-          <label class="factor-field"><span>结束时间（UTC）</span><input id="factorTo" type="datetime-local" step="60"></label>
+          <label class="factor-field"><span>${tr('factor.settings.from')}</span><input id="factorFrom" type="datetime-local" step="60"></label>
+          <label class="factor-field"><span>${tr('factor.settings.to')}</span><input id="factorTo" type="datetime-local" step="60"></label>
         </div>
         <div class="factor-grid" style="margin-top:10px">
-          <label class="factor-field"><span>初始资金（USD）</span><input id="factorCapital" type="number" min="1" step="1000" value="100000" required></label>
-          <label class="factor-field"><span>合约规格</span><select id="factorContract"><option value="standard">标准合约</option><option value="micro">Micro 微型</option></select><small id="factorContractInfo"></small></label>
-          <label class="factor-field"><span>手续费（/手/边）</span><input id="factorFee" type="number" min="0" step="0.01" value="${DEFAULTS.fee}"></label>
-          <label class="factor-field"><span>滑点（点）</span><input id="factorSlippage" type="number" min="0" step="0.01" value="${DEFAULTS.slippage}"></label>
-          <label class="factor-field"><span>止损模板</span><select id="factorStopType"><option value="none" selected>无（仅普通策略）</option><option value="atr">ATR 倍数</option><option value="points">固定点数</option></select><small>仅用于 Pine / PF 精确复核；快速评分仍按原信号初筛</small></label>
-          <label class="factor-field"><span>止损参数</span><input id="factorStopValue" type="number" min="0.01" step="0.01" value="2"></label>
+          <label class="factor-field"><span>${tr('factor.settings.capital')}</span><input id="factorCapital" type="number" min="1" step="1000" value="100000" required></label>
+          <label class="factor-field"><span>${tr('factor.settings.contract')}</span><select id="factorContract"><option value="standard">${tr('factor.settings.contract.standard')}</option><option value="micro">${tr('factor.settings.contract.micro')}</option></select><small id="factorContractInfo"></small></label>
+          <label class="factor-field"><span>${tr('factor.settings.fee')}</span><input id="factorFee" type="number" min="0" step="0.01" value="${DEFAULTS.fee}"></label>
+          <label class="factor-field"><span>${tr('factor.settings.slippage')}</span><input id="factorSlippage" type="number" min="0" step="0.01" value="${DEFAULTS.slippage}"></label>
+          <label class="factor-field"><span>${tr('factor.settings.stopType')}</span><select id="factorStopType"><option value="none" selected>${tr('factor.settings.stopType.none')}</option><option value="atr">${tr('factor.settings.stopType.atr')}</option><option value="points">${tr('factor.settings.stopType.points')}</option></select><small>${tr('factor.settings.stopType.hint')}</small></label>
+          <label class="factor-field"><span>${tr('factor.settings.stopValue')}</span><input id="factorStopValue" type="number" min="0.01" step="0.01" value="2"></label>
         </div>
         <p class="factor-status" id="factorRangeHint"></p>
-        <div class="factor-no-data" id="factorNoData" hidden>请先到 <a href="dashboard.html#data">数据页</a> 导入可用行情（当前支持 ES / NQ / GC 本地档案）。</div>
+        <div class="factor-no-data" id="factorNoData" hidden>${tr('factor.settings.noDataPrefix')} <a href="dashboard.html#data">${tr('factor.settings.dataPage')}</a> ${tr('factor.settings.noDataSuffix')}</div>
       </div>
       <div class="factor-group">
-        <h3>特征</h3>
+        <h3>${tr('factor.settings.group.features')}</h3>
         <div class="factor-checks" id="factorFeatures">${FEATURES.map(feature => `<label class="factor-check${feature.group === 'base' || DEFAULT_FEATURES.includes(feature.token) ? ' on' : ''}" title="${escapeHtml(feature.desc)}"><input type="checkbox" data-feature="${feature.token}"${feature.group === 'base' ? ' checked' : ''}><span><strong>${escapeHtml(feature.token)}</strong> <small>${escapeHtml(feature.name)}</small></span></label>`).join('')}</div>
         <details class="factor-details">
-          <summary>算子（默认全部启用）</summary>
+          <summary>${tr('factor.settings.operators')}</summary>
           <div class="factor-checks" id="factorOperators">${OPERATORS.map(op => `<label class="factor-check on" title="${escapeHtml(op.desc)}"><input type="checkbox" data-operator="${op.token}" checked><span><strong>${escapeHtml(op.token)}</strong> <small>${escapeHtml(op.name)}</small></span></label>`).join('')}</div>
         </details>
       </div>
       <div class="factor-group">
-        <h3>搜索参数</h3>
+        <h3>${tr('factor.settings.group.search')}</h3>
         <div class="factor-grid">
-          <label class="factor-field"><span>搜索方式</span><select id="factorMode"><option value="random">快速随机搜索</option><option value="genetic">遗传进化搜索</option></select></label>
-          <label class="factor-field"><span>候选数量</span><select id="factorCandidates"><option value="100">100</option><option value="300" selected>300</option><option value="500">500</option><option value="1000">1000</option></select></label>
-          <label class="factor-field"><span>最大公式长度</span><select id="factorMaxLen"><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option></select></label>
-          <label class="factor-field"><span>随机种子</span><input id="factorSeed" type="number" step="1" value="${DEFAULTS.seed}"></label>
-          <label class="factor-field"><span>最小交易次数</span><input id="factorMinTrades" type="number" min="1" step="1" value="${DEFAULTS.minTrades}"></label>
-          <label class="factor-field"><span>训练 / 验证 / 测试</span><select id="factorTrainRatio">
+          <label class="factor-field"><span>${tr('factor.settings.mode')}</span><select id="factorMode"><option value="random">${tr('factor.settings.mode.random')}</option><option value="genetic">${tr('factor.settings.mode.genetic')}</option></select></label>
+          <label class="factor-field"><span>${tr('factor.settings.candidates')}</span><select id="factorCandidates"><option value="100">100</option><option value="300" selected>300</option><option value="500">500</option><option value="1000">1000</option></select></label>
+          <label class="factor-field"><span>${tr('factor.settings.maxLen')}</span><select id="factorMaxLen"><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option></select></label>
+          <label class="factor-field"><span>${tr('factor.settings.seed')}</span><input id="factorSeed" type="number" step="1" value="${DEFAULTS.seed}"></label>
+          <label class="factor-field"><span>${tr('factor.settings.minTrades')}</span><input id="factorMinTrades" type="number" min="1" step="1" value="${DEFAULTS.minTrades}"></label>
+          <label class="factor-field"><span>${tr('factor.settings.split')}</span><select id="factorTrainRatio">
             <option value="0.6" data-valid="0.2" selected>60% / 20% / 20%</option>
             <option value="0.7" data-valid="0.15">70% / 15% / 15%</option>
             <option value="0.5" data-valid="0.25">50% / 25% / 25%</option>
             <option value="0.8" data-valid="0.1">80% / 10% / 10%</option>
           </select></label>
-          <label class="factor-field"><span>验证方式</span><select id="factorRunMode"><option value="single" selected>单次三段切分</option><option value="walkforward">真实滚动验证</option></select></label>
-          <label class="factor-field"><span>参数寻优</span><select id="factorParamMode"><option value="off" selected>关闭（默认参数）</option><option value="grid">网格搜索</option><option value="random">随机采样</option></select></label>
+          <label class="factor-field"><span>${tr('factor.settings.runMode')}</span><select id="factorRunMode"><option value="single" selected>${tr('factor.settings.runMode.single')}</option><option value="walkforward">${tr('factor.settings.runMode.walkforward')}</option></select></label>
+          <label class="factor-field"><span>${tr('factor.settings.paramMode')}</span><select id="factorParamMode"><option value="off" selected>${tr('factor.settings.paramMode.off')}</option><option value="grid">${tr('factor.settings.paramMode.grid')}</option><option value="random">${tr('factor.settings.paramMode.random')}</option></select></label>
         </div>
         <div class="factor-grid" id="factorParamFields" hidden style="margin-top:10px">
-          <label class="factor-field"><span>最大参数组合</span><input id="factorParamMaxCombos" type="number" min="1" max="500" step="1" value="12"><small>训练段选参，验证筛选后冻结</small></label>
-          <label class="factor-field"><span>Lookback 最小</span><input id="factorParamLookbackMin" type="number" min="5" max="500" step="1" value="30"></label>
-          <label class="factor-field"><span>Lookback 最大</span><input id="factorParamLookbackMax" type="number" min="5" max="500" step="1" value="120"></label>
-          <label class="factor-field"><span>Lookback 步长</span><input id="factorParamLookbackStep" type="number" min="1" max="500" step="1" value="30"></label>
-          <label class="factor-field"><span>阈值最小</span><input id="factorParamThresholdMin" type="number" min="0" max="10" step="0.01" value="0.3"></label>
-          <label class="factor-field"><span>阈值最大</span><input id="factorParamThresholdMax" type="number" min="0" max="10" step="0.01" value="1.2"></label>
-          <label class="factor-field"><span>阈值步长</span><input id="factorParamThresholdStep" type="number" min="0.01" max="10" step="0.01" value="0.3"></label>
-          <label class="factor-field"><span>最少交易最小</span><input id="factorParamMinTradesMin" type="number" min="1" max="10000" step="1" value="5"></label>
-          <label class="factor-field"><span>最少交易最大</span><input id="factorParamMinTradesMax" type="number" min="1" max="10000" step="1" value="15"></label>
-          <label class="factor-field"><span>最少交易步长</span><input id="factorParamMinTradesStep" type="number" min="1" max="10000" step="1" value="5"></label>
+          <label class="factor-field"><span>${tr('factor.settings.paramMaxCombos')}</span><input id="factorParamMaxCombos" type="number" min="1" max="500" step="1" value="12"><small>${tr('factor.settings.paramMaxCombosHint')}</small></label>
+          <label class="factor-field"><span>${tr('factor.settings.lookbackMin')}</span><input id="factorParamLookbackMin" type="number" min="5" max="500" step="1" value="30"></label>
+          <label class="factor-field"><span>${tr('factor.settings.lookbackMax')}</span><input id="factorParamLookbackMax" type="number" min="5" max="500" step="1" value="120"></label>
+          <label class="factor-field"><span>${tr('factor.settings.lookbackStep')}</span><input id="factorParamLookbackStep" type="number" min="1" max="500" step="1" value="30"></label>
+          <label class="factor-field"><span>${tr('factor.settings.thresholdMin')}</span><input id="factorParamThresholdMin" type="number" min="0" max="10" step="0.01" value="0.3"></label>
+          <label class="factor-field"><span>${tr('factor.settings.thresholdMax')}</span><input id="factorParamThresholdMax" type="number" min="0" max="10" step="0.01" value="1.2"></label>
+          <label class="factor-field"><span>${tr('factor.settings.thresholdStep')}</span><input id="factorParamThresholdStep" type="number" min="0.01" max="10" step="0.01" value="0.3"></label>
+          <label class="factor-field"><span>${tr('factor.settings.minTradesMin')}</span><input id="factorParamMinTradesMin" type="number" min="1" max="10000" step="1" value="5"></label>
+          <label class="factor-field"><span>${tr('factor.settings.minTradesMax')}</span><input id="factorParamMinTradesMax" type="number" min="1" max="10000" step="1" value="15"></label>
+          <label class="factor-field"><span>${tr('factor.settings.minTradesStep')}</span><input id="factorParamMinTradesStep" type="number" min="1" max="10000" step="1" value="5"></label>
         </div>
         <div class="factor-grid" id="factorWfFields" hidden style="margin-top:10px">
-          <label class="factor-field"><span>训练窗口（根）</span><input id="factorWfTrain" type="number" min="20" step="1" value="600"></label>
-          <label class="factor-field"><span>测试窗口（根）</span><input id="factorWfTest" type="number" min="5" step="1" value="150"></label>
-          <label class="factor-field"><span>滚动步长（根）</span><input id="factorWfStep" type="number" min="1" step="1" value="150"><small>必须不小于测试窗口，避免样本外重叠</small></label>
-          <label class="factor-field"><span>预热期（根）</span><input id="factorWfWarmup" type="number" min="0" step="1" value="0"><small>0 = 自动取特征预热 + 滚动窗口</small></label>
+          <label class="factor-field"><span>${tr('factor.settings.wfTrain')}</span><input id="factorWfTrain" type="number" min="20" step="1" value="600"></label>
+          <label class="factor-field"><span>${tr('factor.settings.wfTest')}</span><input id="factorWfTest" type="number" min="5" step="1" value="150"></label>
+          <label class="factor-field"><span>${tr('factor.settings.wfStep')}</span><input id="factorWfStep" type="number" min="1" step="1" value="150"><small>${tr('factor.settings.wfStepHint')}</small></label>
+          <label class="factor-field"><span>${tr('factor.settings.wfWarmup')}</span><input id="factorWfWarmup" type="number" min="0" step="1" value="0"><small>${tr('factor.settings.wfWarmupHint')}</small></label>
         </div>
-        <p class="factor-status">信号按所选周期收盘计算，下一根开盘成交并按合约 tick 取整；搜索只看训练段，参数寻优只在训练段选参，独立测试段需冻结后才评估。快速评分不执行 1m/Tick 撮合，精确复核在公式详情中提供。</p>
+        <p class="factor-status">${tr('factor.settings.note')}</p>
         <div class="factor-actions">
-          <button type="button" class="factor-btn primary" id="factorStart">开始搜索</button>
-          <button type="button" class="factor-btn" id="factorCancel" disabled>取消</button>
+          <button type="button" class="factor-btn primary" id="factorStart">${tr('factor.settings.start')}</button>
+          <button type="button" class="factor-btn" id="factorCancel" disabled>${tr('common.cancel')}</button>
         </div>
         <p class="factor-status" id="factorStatus" role="status"></p>
         <progress class="factor-progress" id="factorProgress" max="100" value="0" hidden></progress>
@@ -149,34 +150,34 @@ export function mountFactorLab(root) {
     <section class="factor-results">
       <section class="factor-card">
         <div class="factor-card-head">
-          <div><span class="factor-eyebrow">RESULTS</span><h2>候选公式排行榜</h2><p id="factorSummary">设置完成后点击「开始搜索」。</p></div>
+          <div><span class="factor-eyebrow">RESULTS</span><h2>${tr('factor.results.title')}</h2><p id="factorSummary">${tr('factor.results.initialSummary')}</p></div>
           <div class="factor-results-tools">
-            <label>排序 <select id="factorSort">
-              <option value="score">训练搜索分</option>
-              <option value="screen">验证筛选分</option>
-              <option value="net">训练净收益</option>
-              <option value="drawdown">训练最大回撤</option>
-              <option value="trades">交易次数</option>
-              <option value="valid">验证集收益</option>
+            <label>${tr('factor.results.sort')} <select id="factorSort">
+              <option value="score">${tr('factor.results.sort.score')}</option>
+              <option value="screen">${tr('factor.results.sort.screen')}</option>
+              <option value="net">${tr('factor.results.sort.net')}</option>
+              <option value="drawdown">${tr('factor.results.sort.drawdown')}</option>
+              <option value="trades">${tr('factor.results.sort.trades')}</option>
+              <option value="valid">${tr('factor.results.sort.valid')}</option>
             </select></label>
-            <label>筛选 <select id="factorFilter"><option value="all">全部候选</option><option value="pass">仅训练+验证通过</option><option value="unique">隐藏冗余候选</option></select></label>
+            <label>${tr('factor.results.filter')} <select id="factorFilter"><option value="all">${tr('factor.results.filter.all')}</option><option value="pass">${tr('factor.results.filter.pass')}</option><option value="unique">${tr('factor.results.filter.unique')}</option></select></label>
           </div>
         </div>
-        <div id="factorResults"><p class="factor-empty">还没有搜索结果。</p></div>
+        <div id="factorResults"><p class="factor-empty">${tr('factor.results.empty')}</p></div>
       </section>
       <section class="factor-card" id="factorDetail" hidden>
-        <div class="factor-card-head"><div><span class="factor-eyebrow">DETAIL</span><h2>公式详情</h2><p id="factorDetailSub"></p></div></div>
+        <div class="factor-card-head"><div><span class="factor-eyebrow">DETAIL</span><h2>${tr('factor.detail.title')}</h2><p id="factorDetailSub"></p></div></div>
         <div id="factorDetailBody"></div>
       </section>
       <section class="factor-card" id="factorCompareCard" hidden>
-        <div class="factor-card-head"><div><span class="factor-eyebrow">COMPARE</span><h2>公式对比</h2><p id="factorCompareSub"></p></div></div>
+        <div class="factor-card-head"><div><span class="factor-eyebrow">COMPARE</span><h2>${tr('factor.compare.title')}</h2><p id="factorCompareSub"></p></div></div>
         <div id="factorCompareBody"></div>
       </section>
       <section class="factor-card">
         <div class="factor-card-head">
-          <div><span class="factor-eyebrow">HISTORY</span><h2>历史实验</h2><p>搜索结果会保存在本机，最多保留 30 条。</p></div>
+          <div><span class="factor-eyebrow">HISTORY</span><h2>${tr('factor.history.title')}</h2><p>${tr('factor.history.sub')}</p></div>
         </div>
-        <div id="factorHistory" class="factor-history-list"><p class="factor-empty">正在读取历史实验…</p></div>
+        <div id="factorHistory" class="factor-history-list"><p class="factor-empty">${tr('factor.history.loading')}</p></div>
       </section>
     </section>
   </div>`;
@@ -256,7 +257,7 @@ export function mountFactorLab(root) {
     if (!profile || !pfSymbolSupported(profile.symbol)) { info.textContent = ''; return; }
     const micro = $('factorContract').value === 'micro';
     const contract = pfContractFor(profile.symbol, micro);
-    info.textContent = `${pfContractLabel(profile.symbol, micro)} · 每点 $${contract.pointValue} · 单边 $${contract.fee}/手`;
+    info.textContent = tr('factor.contractInfo', { contract: pfContractLabel(profile.symbol, micro), point: contract.pointValue, fee: contract.fee });
     if (!$('factorFee').dataset.edited) $('factorFee').value = String(contract.fee);
   }
 
@@ -280,12 +281,12 @@ export function mountFactorLab(root) {
     $('factorCustom').hidden = !custom;
     if (!profile) { $('factorRangeHint').textContent = ''; return; }
     if (custom) {
-      $('factorRangeHint').textContent = `可用行情：${fmtTs(profile.first)} – ${fmtTs(profile.last)}`;
+      $('factorRangeHint').textContent = tr('factor.range.available', { first: fmtTs(profile.first), last: fmtTs(profile.last) });
       return;
     }
     try {
       const range = strategyRangeFor(profile, $('factorRange').value);
-      $('factorRangeHint').textContent = `预计区间：${fmtTs(range.startTs)} – ${fmtTs(range.endTs)}`;
+      $('factorRangeHint').textContent = tr('factor.range.expected', { start: fmtTs(range.startTs), end: fmtTs(range.endTs) });
     } catch (error) {
       $('factorRangeHint').textContent = error.message;
     }
@@ -301,20 +302,20 @@ export function mountFactorLab(root) {
 
   function readConfig() {
     const profile = currentProfile();
-    if (!profile) throw new Error('请先导入可用的本地行情');
+    if (!profile) throw new Error(tr('factor.error.importData'));
     const periodMin = Math.max(1, Number($('factorPeriod').value) || 15);
     const range = strategyRangeFor(profile, $('factorRange').value, $('factorFrom').value, $('factorTo').value);
     const features = selectedFeatures();
-    if (!features.length) throw new Error('请至少勾选一个特征');
+    if (!features.length) throw new Error(tr('factor.error.needFeature'));
     const operators = selectedOperators();
-    if (!operators.length) throw new Error('请至少勾选一个算子');
+    if (!operators.length) throw new Error(tr('factor.error.needOperator'));
     const pf = $('factorAccount').value === 'pf';
     const capital = pf ? PF_START_EQUITY : Number($('factorCapital').value);
-    if (!pf && (!Number.isFinite(capital) || capital <= 0)) throw new Error('请输入有效的初始资金');
+    if (!pf && (!Number.isFinite(capital) || capital <= 0)) throw new Error(tr('factor.error.invalidCapital'));
     const fee = Number($('factorFee').value);
     const slippage = Number($('factorSlippage').value);
-    if (!Number.isFinite(fee) || fee < 0) throw new Error('手续费必须是非负数');
-    if (!Number.isFinite(slippage) || slippage < 0) throw new Error('滑点必须是非负数');
+    if (!Number.isFinite(fee) || fee < 0) throw new Error(tr('factor.error.invalidFee'));
+    if (!Number.isFinite(slippage) || slippage < 0) throw new Error(tr('factor.error.invalidSlippage'));
     const minTrades = Math.max(1, Math.floor(Number($('factorMinTrades').value) || 10));
     const candidates = Math.max(1, Math.floor(Number($('factorCandidates').value) || 300));
     const maxLen = Math.max(2, Math.min(12, Math.floor(Number($('factorMaxLen').value) || 8)));
@@ -328,12 +329,12 @@ export function mountFactorLab(root) {
     const wfTestBars = Math.max(5, Math.floor(Number($('factorWfTest')?.value) || 150));
     const wfStepBars = Math.max(1, Math.floor(Number($('factorWfStep')?.value) || wfTestBars));
     const wfWarmupBars = Math.max(0, Math.floor(Number($('factorWfWarmup')?.value) || 0));
-    if (runMode === 'walkforward' && wfStepBars < wfTestBars) throw new Error('滚动步长必须不小于测试窗口，避免样本外区间重叠');
+    if (runMode === 'walkforward' && wfStepBars < wfTestBars) throw new Error(tr('factor.error.wfStepTooSmall'));
     const stopType = ['atr', 'points', 'none'].includes($('factorStopType')?.value) ? $('factorStopType').value : 'none';
     const stopValueRaw = Number($('factorStopValue')?.value);
-    if (stopType !== 'none' && (!Number.isFinite(stopValueRaw) || stopValueRaw <= 0)) throw new Error('止损参数必须是正数');
+    if (stopType !== 'none' && (!Number.isFinite(stopValueRaw) || stopValueRaw <= 0)) throw new Error(tr('factor.error.stopValuePositive'));
     const stopValue = Number.isFinite(stopValueRaw) && stopValueRaw > 0 ? stopValueRaw : 2;
-    if (pf && stopType === 'none') throw new Error('PF 真实复核需要选择 ATR 或固定点数止损模板');
+    if (pf && stopType === 'none') throw new Error(tr('factor.error.pfNeedsStop'));
     const paramMode = ['grid', 'random'].includes($('factorParamMode')?.value) ? $('factorParamMode').value : 'off';
     let paramSearch = null;
     if (paramMode !== 'off') {
@@ -355,7 +356,7 @@ export function mountFactorLab(root) {
           },
         });
       } catch (error) {
-        throw new Error(`参数寻优配置无效：${error?.message || error}`);
+        throw new Error(tr('factor.error.paramSearchInvalid', { error: error?.message || error }));
       }
     }
     return {
@@ -439,7 +440,7 @@ export function mountFactorLab(root) {
 
   async function fetchBarsFor(config, { onProgress, profile: activeProfile = null } = {}) {
     const profile = activeProfile || state.profiles.find(item => item.id === config.profileId);
-    if (!profile) throw new Error('找不到该实验使用的行情档案，请重新导入或选择其他档案');
+    if (!profile) throw new Error(tr('factor.error.profileNotFoundImport'));
     const spanMs = Math.max(60_000, config.periodMin * 60_000);
     const result = await fetchStrategyRange(profile, {
       startTs: config.startTs,
@@ -452,7 +453,7 @@ export function mountFactorLab(root) {
       },
     });
     result.maxBars = BT_MAX_BARS;
-    if (!result.bars.length) throw new Error('所选区间没有可用的 K 线数据');
+    if (!result.bars.length) throw new Error(tr('factor.error.noBarsInRange'));
     return result;
   }
 
@@ -513,8 +514,8 @@ export function mountFactorLab(root) {
     const rawWindows = Array.isArray(wf?.windows) ? wf.windows : [];
     const windows = rawWindows.filter(win => win && typeof win === 'object' && !Array.isArray(win));
     if (!wf || !windows.length) {
-      box.innerHTML = '<p class="factor-empty">还没有有效的滚动验证窗口结果。</p>';
-      summary.textContent = '设置完成后点击「开始搜索」。';
+      box.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.wf.empty'))}</p>`;
+      summary.textContent = tr('factor.results.initialSummary');
       $('factorDetail').hidden = true;
       return;
     }
@@ -524,27 +525,33 @@ export function mountFactorLab(root) {
     const requestedWindows = Number(s.requestedWindows ?? wf.requestedWindows ?? windows.length);
     const retained = wf.retainedSummary && typeof wf.retainedSummary === 'object' ? wf.retainedSummary : null;
     const truncatedNote = truncated
-      ? ` · 窗口明细已截断（保存 ${windows.length}/${requestedWindows}）`
+      ? tr('factor.wf.truncatedNote', { saved: windows.length, requested: requestedWindows })
       : '';
-    const invalidNote = invalidWindows > 0 ? ` · 跳过异常窗口 ${invalidWindows}` : '';
-    const fullLabel = truncated ? '完整回测汇总' : '滚动验证';
-    summary.textContent = `${fullLabel} 合格 ${s.qualifiedWindows ?? s.completedWindows ?? 0}/${s.windows ?? windows.length} 窗口 · 跳过 ${Number(s.skippedWindows || 0)} · 空仓 ${Number(s.emptyWindows || 0)} · 样本外 ${signed(s.netPct, 2, '%')} · 交易 ${Number(s.trades || 0)}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${truncatedNote}${invalidNote}`;
+    const invalidNote = invalidWindows > 0 ? tr('factor.wf.invalidNote', { n: invalidWindows }) : '';
+    const fullLabel = truncated ? tr('factor.wf.fullSummary') : tr('factor.wf.label');
+    summary.textContent = tr('factor.wf.summary', {
+      label: fullLabel, qualified: s.qualifiedWindows ?? s.completedWindows ?? 0,
+      windows: s.windows ?? windows.length, skipped: Number(s.skippedWindows || 0),
+      empty: Number(s.emptyWindows || 0), net: signed(s.netPct, 2, '%'), trades: Number(s.trades || 0),
+      evaluated: run.stats?.evaluated ? tr('factor.wf.evaluatedSuffix', { n: run.stats.evaluated }) : '',
+      truncated: truncatedNote, invalid: invalidNote,
+    });
     const retainedHtml = truncated && retained ? `<div class="factor-metrics" style="margin-bottom:12px">
-      ${metricCell('保留明细窗口', String(Number(retained.windows || 0)))}
-      ${metricCell('保留明细合格', `${Number(retained.qualifiedWindows || 0)}/${Number(retained.windows || 0)}`)}
-      ${metricCell('保留明细跳过', String(Number(retained.skippedWindows || 0)))}
-      ${metricCell('保留明细空仓', String(Number(retained.emptyWindows || 0)))}
-      ${metricCell('保留明细交易', String(Number(retained.trades || 0)))}
-      ${metricCell('保留明细净收益', `$${Number(retained.net || 0).toFixed(2)}`, true)}
+      ${metricCell(tr('factor.wf.retained.windows'), String(Number(retained.windows || 0)))}
+      ${metricCell(tr('factor.wf.retained.qualified'), `${Number(retained.qualifiedWindows || 0)}/${Number(retained.windows || 0)}`)}
+      ${metricCell(tr('factor.wf.retained.skipped'), String(Number(retained.skippedWindows || 0)))}
+      ${metricCell(tr('factor.wf.retained.empty'), String(Number(retained.emptyWindows || 0)))}
+      ${metricCell(tr('factor.wf.retained.trades'), String(Number(retained.trades || 0)))}
+      ${metricCell(tr('factor.wf.retained.net'), `$${Number(retained.net || 0).toFixed(2)}`, true)}
     </div>
-    <p class="factor-status">完整汇总来自全部 ${Number(s.windows ?? requestedWindows)} 个窗口；窗口明细仅保存前 ${windows.length} 个，以下表格与“保留明细”统计只基于已保存窗口，未保存窗口（第 ${windows.length + 1}–${requestedWindows} 个）的收益和交易不计入保留明细。</p>` : '';
+    <p class="factor-status">${tr('factor.wf.retainedNote', { total: Number(s.windows ?? requestedWindows), saved: windows.length, first: windows.length + 1, last: requestedWindows })}</p>` : '';
     const rows = windows.map((win, index) => {
       const m = win.metrics && typeof win.metrics === 'object' ? win.metrics : {};
       const statusText = win.status === 'no_candidate'
-        ? '无合格候选（跳过）'
+        ? tr('factor.wf.status.noCandidate')
         : (win.status === 'error'
-          ? `评估失败：${String(win.error || '未知错误')}`
-          : (win.metrics ? ((Number(win.metrics.trades) || 0) === 0 ? '已测试（空仓）' : '已冻结并测试') : String(win.error || '无候选')));
+          ? tr('factor.wf.status.error', { error: String(win.error || tr('factor.common.unknownError')) })
+          : (win.metrics ? ((Number(win.metrics.trades) || 0) === 0 ? tr('factor.wf.status.testedEmpty') : tr('factor.wf.status.frozenTested')) : String(win.error || tr('factor.wf.status.noCandidateShort'))));
       return `<tr>
         <td class="num muted">#${index + 1}</td>
         <td>${escapeHtml(fmtTs(Number(win.trainFromTs) || 0).slice(0, 16))} – ${escapeHtml(fmtTs(Number(win.testToTs) || 0).slice(0, 10))}</td>
@@ -556,24 +563,28 @@ export function mountFactorLab(root) {
       </tr>`;
     }).join('');
     box.innerHTML = `<div class="factor-metrics" style="margin-bottom:12px">
-      ${metricCell('样本外净收益', signed(s.netPct, 2, '%'), true)}
-      ${metricCell('期末权益', `$${Number(s.finalEquity || 0).toFixed(2)}`)}
-      ${metricCell('最大回撤', `${(Number(s.maxDDPct || 0) * 100).toFixed(1)}%`)}
-      ${metricCell('样本外交易', String(Number(s.trades || 0)))}
-      ${metricCell('合格/总窗口', `${Number(s.qualifiedWindows ?? s.completedWindows ?? 0)}/${Number(s.windows ?? windows.length)}`)}
-      ${metricCell('跳过窗口', `${Number(s.skippedWindows || 0)}（无候选 ${Number(s.noCandidateWindows || 0)} / 失败 ${Number(s.errorWindows || 0)}）`)}
-      ${metricCell('空仓窗口', String(Number(s.emptyWindows || 0)))}
-      ${metricCell('盈利窗口', `${Number(s.positiveWindows || 0)}/${Number(s.completedWindows || 0)}`)}
-      ${metricCell('窗口均值', signed(s.avgWindowNetPct, 2, '%'), true)}
-      ${metricCell('最差窗口', signed(s.minWindowNetPct, 2, '%'), true)}
-      ${metricCell('手续费', `$${Number(s.fees || 0).toFixed(2)}`)}
+      ${metricCell(tr('factor.wf.metric.netPct'), signed(s.netPct, 2, '%'), true)}
+      ${metricCell(tr('factor.wf.metric.finalEquity'), `$${Number(s.finalEquity || 0).toFixed(2)}`)}
+      ${metricCell(tr('factor.common.maxDrawdown'), `${(Number(s.maxDDPct || 0) * 100).toFixed(1)}%`)}
+      ${metricCell(tr('factor.wf.metric.trades'), String(Number(s.trades || 0)))}
+      ${metricCell(tr('factor.wf.metric.qualifiedWindows'), `${Number(s.qualifiedWindows ?? s.completedWindows ?? 0)}/${Number(s.windows ?? windows.length)}`)}
+      ${metricCell(tr('factor.wf.metric.skippedWindows'), tr('factor.wf.metric.skippedDetail', { skipped: Number(s.skippedWindows || 0), noCandidate: Number(s.noCandidateWindows || 0), failed: Number(s.errorWindows || 0) }))}
+      ${metricCell(tr('factor.wf.metric.emptyWindows'), String(Number(s.emptyWindows || 0)))}
+      ${metricCell(tr('factor.wf.metric.profitableWindows'), `${Number(s.positiveWindows || 0)}/${Number(s.completedWindows || 0)}`)}
+      ${metricCell(tr('factor.wf.metric.windowMean'), signed(s.avgWindowNetPct, 2, '%'), true)}
+      ${metricCell(tr('factor.wf.metric.worstWindow'), signed(s.minWindowNetPct, 2, '%'), true)}
+      ${metricCell(tr('factor.common.fees'), `$${Number(s.fees || 0).toFixed(2)}`)}
     </div>
     ${retainedHtml}
-    <canvas id="factorWfCurve" class="factor-curve" aria-label="滚动验证样本外权益曲线"></canvas>
+    <canvas id="factorWfCurve" class="factor-curve" aria-label="${escapeHtml(tr('factor.wf.curveAria'))}"></canvas>
     <div class="factor-table-wrap" style="margin-top:12px"><table class="factor-table"><thead><tr>
-      <th>窗口</th><th>区间</th><th>冻结公式</th><th style="text-align:right">测试收益</th><th style="text-align:right">最大回撤</th><th style="text-align:right">交易</th><th>状态</th>
+      <th>${tr('factor.wf.col.window')}</th><th>${tr('factor.wf.col.range')}</th><th>${tr('factor.wf.col.frozenExpr')}</th><th style="text-align:right">${tr('factor.wf.col.testNet')}</th><th style="text-align:right">${tr('factor.common.maxDrawdown')}</th><th style="text-align:right">${tr('factor.wf.col.trades')}</th><th>${tr('factor.wf.col.status')}</th>
     </tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="factor-status">每个窗口独立搜索训练、验证筛选并冻结公式，再在后续测试窗评估；窗口边界按最后一根收盘平仓。预热 ${Number(wf.stats?.config?.warmupStart || 0)} 根 · 训练窗 ${Number(wf.stats?.config?.trainBars || 0)} 根 · 测试窗 ${Number(wf.stats?.config?.testBars || 0)} 根 · 步长 ${Number(wf.stats?.config?.stepBars || 0)} 根。${truncatedNote ? `窗口明细：保存 ${windows.length} / 请求 ${requestedWindows}（已截断，完整汇总与保留明细已分开显示）。` : ''}</p>`;
+    <p class="factor-status">${tr('factor.wf.note', {
+      warmup: Number(wf.stats?.config?.warmupStart || 0), train: Number(wf.stats?.config?.trainBars || 0),
+      test: Number(wf.stats?.config?.testBars || 0), step: Number(wf.stats?.config?.stepBars || 0),
+      truncated: truncatedNote ? tr('factor.wf.detailTruncated', { saved: windows.length, requested: requestedWindows }) : '',
+    })}</p>`;
     $('factorDetail').hidden = true;
     if (s.curve?.length) {
       requestAnimationFrame(() => {
@@ -591,8 +602,8 @@ export function mountFactorLab(root) {
       return;
     }
     if (!run || !run.results?.length) {
-      box.innerHTML = '<p class="factor-empty">还没有搜索结果。</p>';
-      summary.textContent = '设置完成后点击「开始搜索」。';
+      box.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.results.empty'))}</p>`;
+      summary.textContent = tr('factor.results.initialSummary');
       $('factorDetail').hidden = true;
       return;
     }
@@ -600,10 +611,17 @@ export function mountFactorLab(root) {
     const list = sortedResults();
     const duplicates = duplicateMap();
     const redundantCount = Object.keys(duplicates).length;
-    const rangeText = run.rangeInfo ? ` · 实际 ${Number(run.rangeInfo.bars || 0).toLocaleString()} 根` : '';
-    summary.textContent = `找到 ${run.results.length} 个候选，${passed} 个训练+验证通过${redundantCount ? ` · 相关性标记冗余 ${redundantCount}` : ''}${run.stats?.evaluated ? ` · 实际评估 ${run.stats.evaluated} 个公式` : ''}${run.config?.periodMin ? ` · ${run.config.symbol} ${run.config.periodMin === 1440 ? '1D' : `${run.config.periodMin}m`}` : ''}${rangeText}`;
+    const rangeText = run.rangeInfo ? tr('factor.results.rangeBars', { n: Number(run.rangeInfo.bars || 0).toLocaleString() }) : '';
+    const configText = run.config?.periodMin
+      ? tr('factor.results.configSuffix', { symbol: run.config.symbol, period: run.config.periodMin === 1440 ? '1D' : `${run.config.periodMin}m` }) : '';
+    summary.textContent = tr('factor.results.summary', {
+      found: run.results.length, passed,
+      redundant: redundantCount ? tr('factor.results.redundantSuffix', { n: redundantCount }) : '',
+      evaluated: run.stats?.evaluated ? tr('factor.results.evaluatedSuffix', { n: run.stats.evaluated }) : '',
+      config: configText, range: rangeText,
+    });
     if (!list.length) {
-      box.innerHTML = '<p class="factor-empty">当前筛选条件下没有公式。</p>';
+      box.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.results.emptyFiltered'))}</p>`;
       return;
     }
     const rows = list.map((item, index) => {
@@ -615,22 +633,22 @@ export function mountFactorLab(root) {
       const reasons = [...(item.reasons || []), ...(item.validReasons || [])].join('；');
       const ok = candidatePassed(item);
       const duplicateOf = duplicates[item.id] || null;
-      const status = duplicateOf ? `冗余→${duplicateOf}` : (!item.passed ? '训练未通过' : (!item.validPassed ? '验证未通过' : (test ? '已冻结' : '待冻结')));
+      const status = duplicateOf ? tr('factor.results.status.duplicate', { id: duplicateOf }) : (!item.passed ? tr('factor.results.status.trainFailed') : (!item.validPassed ? tr('factor.results.status.validFailed') : (test ? tr('factor.results.status.frozen') : tr('factor.results.status.pending'))));
       return `<tr data-factor-id="${escapeHtml(item.id)}" class="${selected ? 'on' : ''}" title="${escapeHtml(reasons)}">
         <td class="num muted">#${index + 1}</td>
-        <td class="compare-cell"><input type="checkbox" data-compare="${escapeHtml(item.id)}"${compared ? ' checked' : ''} aria-label="加入对比"></td>
+        <td class="compare-cell"><input type="checkbox" data-compare="${escapeHtml(item.id)}"${compared ? ' checked' : ''} aria-label="${escapeHtml(tr('factor.compare.addAria'))}"></td>
         <td class="expr">${escapeHtml(item.expr || item.expression || '')}</td>
         <td class="num ${metricClass(item.score)}">${signed(item.score)}</td>
         <td class="num ${metricClass(train.netPct)}">${signed(train.netPct, 2, '%')}</td>
         <td class="num">${(Number(train.maxDDPct || 0) * 100).toFixed(1)}%</td>
         <td class="num">${Number(train.trades || 0)}</td>
         <td class="num ${metricClass(valid.netPct)}">${signed(valid.netPct, 2, '%')}</td>
-        <td class="num ${metricClass(test?.netPct)}">${test ? signed(test.netPct, 2, '%') : '未冻结'}</td>
+        <td class="num ${metricClass(test?.netPct)}">${test ? signed(test.netPct, 2, '%') : tr('factor.results.status.unfrozen')}</td>
         <td><span class="status-chip${ok ? ' pass' : ''}">${escapeHtml(status)}</span></td>
       </tr>`;
     }).join('');
     box.innerHTML = `<div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-      <th>排名</th><th>对比</th><th>公式</th><th style="text-align:right">训练分</th><th style="text-align:right">训练收益</th><th style="text-align:right">训练回撤</th><th style="text-align:right">训练交易</th><th style="text-align:right">验证收益</th><th style="text-align:right">独立测试</th><th>状态</th>
+      <th>${tr('factor.results.col.rank')}</th><th>${tr('factor.results.col.compare')}</th><th>${tr('factor.results.col.expr')}</th><th style="text-align:right">${tr('factor.results.col.trainScore')}</th><th style="text-align:right">${tr('factor.results.col.trainNet')}</th><th style="text-align:right">${tr('factor.results.col.trainDD')}</th><th style="text-align:right">${tr('factor.results.col.trainTrades')}</th><th style="text-align:right">${tr('factor.results.col.validNet')}</th><th style="text-align:right">${tr('factor.results.col.test')}</th><th>${tr('factor.results.col.status')}</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
     box.querySelectorAll('tr[data-factor-id]').forEach(row => {
       row.addEventListener('click', event => {
@@ -651,7 +669,7 @@ export function mountFactorLab(root) {
     if (checked) {
       if (!state.compareIds.includes(id)) {
         if (state.compareIds.length >= 2) {
-          setStatus('最多同时对比 2 个公式。', 'error');
+          setStatus(tr('factor.compare.maxTwo'), 'error');
           renderResults();
           return;
         }
@@ -676,8 +694,8 @@ export function mountFactorLab(root) {
     const [a, b] = state.compareIds.map(id => state.run.results.find(item => item.id === id)).filter(Boolean);
     if (!a || !b) { card.hidden = true; return; }
     card.hidden = false;
-    $('factorCompareSub').textContent = 'A / B 两条公式按相同区间和费用假设对比；曲线仅显示已通过/候选结果。';
-    body.innerHTML = '<p class="factor-empty">正在计算对比数据…</p>';
+    $('factorCompareSub').textContent = tr('factor.compare.sub');
+    body.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.compare.loading'))}</p>`;
     try {
       const [da, db] = [await detailFor(a), await detailFor(b)];
       if (state.compareIds.length !== 2) return;
@@ -687,22 +705,22 @@ export function mountFactorLab(root) {
         const valid = detail?.metrics?.valid || item.metrics?.valid || {};
         const test = detail?.metrics?.test || frozenTestFor(item);
         return `<div class="factor-detail-block">
-          <h3>${escapeHtml(label)} · ${escapeHtml(candidatePassed(item) ? '训练+验证通过' : '未通过')}</h3>
+          <h3>${escapeHtml(label)} · ${escapeHtml(candidatePassed(item) ? tr('factor.compare.passed') : tr('factor.compare.notPassed'))}</h3>
           <p class="factor-detail-expr">${escapeHtml(item.expr || item.expression || '')}</p>
           <div class="factor-metrics" style="margin-top:10px">
-            ${metricCell('筛选区间收益', signed(full.netPct, 2, '%'), true)}
-            ${metricCell('训练集收益', signed(train.netPct, 2, '%'), true)}
-            ${metricCell('验证集收益', signed(valid.netPct, 2, '%'), true)}
-            ${metricCell('独立测试', test ? signed(test.netPct, 2, '%') : '未冻结', true)}
-            ${metricCell('验证夏普', Number(valid.sharpe || 0).toFixed(2))}
-            ${metricCell('验证盈亏比', Number(valid.profitFactor || 0).toFixed(2))}
-            ${metricCell('训练/验证交易', `${Number(train.trades || 0)} / ${Number(valid.trades || 0)}`)}
-            ${metricCell('手续费', `$${Number(full.fees || 0).toFixed(2)}`)}
+            ${metricCell(tr('factor.compare.metric.fullNet'), signed(full.netPct, 2, '%'), true)}
+            ${metricCell(tr('factor.metric.trainNet'), signed(train.netPct, 2, '%'), true)}
+            ${metricCell(tr('factor.metric.validNet'), signed(valid.netPct, 2, '%'), true)}
+            ${metricCell(tr('factor.metric.test'), test ? signed(test.netPct, 2, '%') : tr('factor.results.status.unfrozen'), true)}
+            ${metricCell(tr('factor.metric.validSharpe'), Number(valid.sharpe || 0).toFixed(2))}
+            ${metricCell(tr('factor.metric.validPF'), Number(valid.profitFactor || 0).toFixed(2))}
+            ${metricCell(tr('factor.metric.trainValidTrades'), `${Number(train.trades || 0)} / ${Number(valid.trades || 0)}`)}
+            ${metricCell(tr('factor.common.fees'), `$${Number(full.fees || 0).toFixed(2)}`)}
           </div>
         </div>`;
       };
       body.innerHTML = `<div class="factor-detail-grid">${block('A', a, da)}${block('B', b, db)}</div>
-        <canvas id="factorCompareCurve" class="factor-curve" style="margin-top:12px" aria-label="对比权益曲线"></canvas>`;
+        <canvas id="factorCompareCurve" class="factor-curve" style="margin-top:12px" aria-label="${escapeHtml(tr('factor.compare.curveAria'))}"></canvas>`;
       requestAnimationFrame(() => {
         try {
           drawCurve($('factorCompareCurve'), [
@@ -712,7 +730,7 @@ export function mountFactorLab(root) {
         } catch {}
       });
     } catch (error) {
-      body.innerHTML = `<p class="factor-empty">对比计算失败：${escapeHtml(error?.message || error)}</p>`;
+      body.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.compare.failed', { error: error?.message || error }))}</p>`;
     }
   }
 
@@ -775,10 +793,10 @@ export function mountFactorLab(root) {
     const config = resolved
       ? { ...run.config, startTs: resolved.startTs, endTs: resolved.endTs }
       : run.config;
-    setStatus('正在读取该实验的行情以计算详情…');
+    setStatus(tr('factor.status.loadingRunBars'));
     const fetched = await fetchBarsFor(config);
     if (fetched.truncated) {
-      throw new Error(`当前行情超过单次容量 ${BT_MAX_BARS.toLocaleString()} 根，无法重算详情；已保存的排行榜与快照仍可查看`);
+      throw new Error(tr('factor.error.detailCapacity', { max: BT_MAX_BARS.toLocaleString() }));
     }
     run.bars = fetched.bars;
     const current = buildDataSnapshot({ profile: run.profile, config: run.config, fetched, barCount: fetched.bars.length });
@@ -824,7 +842,7 @@ export function mountFactorLab(root) {
         options: detailOptions(run.config, check.warmup, { evaluateTest: false, params: candidate.params }),
       });
       const detail = { ...response.result, warmup: check.warmup };
-      if (!detail.metrics) throw new Error('长区间详情结果无效');
+      if (!detail.metrics) throw new Error(tr('factor.error.longDetailInvalid'));
       cacheSet(state.detailCache, cacheKey, detail, 8);
       return detail;
     }
@@ -849,10 +867,10 @@ export function mountFactorLab(root) {
 
   function pfResultLabel(result) {
     const status = result?.exam?.status;
-    if (status === 'passed') return 'PF 通过';
-    if (status === 'failed') return `PF 未通过（${result.exam?.reason || '规则失败'}）`;
-    if (status === 'active') return '区间结束仍活跃';
-    return 'PF 结果未知';
+    if (status === 'passed') return tr('factor.pf.status.passed');
+    if (status === 'failed') return tr('factor.pf.status.failed', { reason: result.exam?.reason || tr('factor.pf.status.failedFallback') });
+    if (status === 'active') return tr('factor.pf.status.active');
+    return tr('factor.pf.status.unknown');
   }
 
   function pfResultHtml(result) {
@@ -860,21 +878,27 @@ export function mountFactorLab(root) {
     const exam = result.exam || {};
     const sum = result.sum || {};
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>真实 PF 规则复核（独立于资金近似初筛）</h3>
+      <h3>${tr('factor.pf.title')}</h3>
       <div class="factor-metrics">
-        ${metricCell('考试状态', pfResultLabel(result))}
-        ${metricCell('利润', exam.profit != null ? `$${Number(exam.profit).toFixed(2)}` : '—', true)}
-        ${metricCell('目标', exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
-        ${metricCell('动态底线', exam.floor != null ? `$${Number(exam.floor).toFixed(2)}` : '—')}
-        ${metricCell('拒绝订单', String(Number(exam.rejected || 0)))}
-        ${metricCell('交易天数', String(Number(exam.tradingDays || 0)))}
-        ${metricCell('精确成交', `${Number(result.closed || 0)} 平 / ${Number(result.open || 0)} 持仓`)}
-        ${metricCell('精确净盈亏', sum.net != null ? signed(sum.net) : '—', true)}
-        ${metricCell('精确最大回撤', sum.maxDD != null ? `$${Number(sum.maxDD).toFixed(2)}` : '—')}
-        ${metricCell('一致性目标', exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
-        ${metricCell('最大单日盈利', exam.maxDailyProfit != null ? `$${Number(exam.maxDailyProfit).toFixed(2)}` : '—')}
+        ${metricCell(tr('factor.pf.metric.examStatus'), pfResultLabel(result))}
+        ${metricCell(tr('factor.pf.metric.profit'), exam.profit != null ? `$${Number(exam.profit).toFixed(2)}` : '—', true)}
+        ${metricCell(tr('factor.pf.metric.target'), exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
+        ${metricCell(tr('factor.pf.metric.floor'), exam.floor != null ? `$${Number(exam.floor).toFixed(2)}` : '—')}
+        ${metricCell(tr('factor.pf.metric.rejected'), String(Number(exam.rejected || 0)))}
+        ${metricCell(tr('factor.pf.metric.tradingDays'), String(Number(exam.tradingDays || 0)))}
+        ${metricCell(tr('factor.pf.metric.exactTrades'), tr('factor.pf.metric.exactTradesValue', { closed: Number(result.closed || 0), open: Number(result.open || 0) }))}
+        ${metricCell(tr('factor.pf.metric.exactNet'), sum.net != null ? signed(sum.net) : '—', true)}
+        ${metricCell(tr('factor.pf.metric.exactMaxDD'), sum.maxDD != null ? `$${Number(sum.maxDD).toFixed(2)}` : '—')}
+        ${metricCell(tr('factor.pf.metric.consistencyTarget'), exam.target != null ? `$${Number(exam.target).toFixed(2)}` : '—')}
+        ${metricCell(tr('factor.pf.metric.maxDailyProfit'), exam.maxDailyProfit != null ? `$${Number(exam.maxDailyProfit).toFixed(2)}` : '—')}
       </div>
-      <p class="factor-status">账户 ${escapeHtml(result.contractSymbol || '')} · 初始资金 $${Number(sum.initialCapital || PF_START_EQUITY).toFixed(0)} · 止损模板 ${escapeHtml(runStopText())} · 执行区间 ${escapeHtml(fmtTs(exam.execution?.from ?? result.range?.from ?? 0).slice(0, 16))} – ${escapeHtml(fmtTs(exam.execution?.to ?? result.range?.to ?? 0).slice(0, 16))} · 终止 ${escapeHtml(exam.reason || exam.execution?.endReason || '—')} · 精确复核只执行真实 PF 规则，不替代上方快速评分。</p>
+      <p class="factor-status">${tr('factor.pf.note', {
+        account: escapeHtml(result.contractSymbol || ''), capital: Number(sum.initialCapital || PF_START_EQUITY).toFixed(0),
+        stop: escapeHtml(runStopText()),
+        from: escapeHtml(fmtTs(exam.execution?.from ?? result.range?.from ?? 0).slice(0, 16)),
+        to: escapeHtml(fmtTs(exam.execution?.to ?? result.range?.to ?? 0).slice(0, 16)),
+        end: escapeHtml(exam.reason || exam.execution?.endReason || '—'),
+      })}</p>
     </div>`;
   }
 
@@ -883,24 +907,27 @@ export function mountFactorLab(root) {
     const entries = [['1m', rechecks['1m']], ['tick', rechecks.tick]].filter(([, value]) => value && typeof value === 'object');
     if (!entries.length) return '';
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>普通候选 1m / Tick 精确复核</h3>
+      <h3>${tr('factor.recheck.title')}</h3>
       ${entries.map(([mode, item]) => {
     const quick = item.quick || {};
     const exact = item.exact || {};
     const diff = item.diff || {};
-    const statusText = item.status === 'matched' ? '一致' : '存在差异';
+    const statusText = item.status === 'matched' ? tr('factor.recheck.status.matched') : tr('factor.recheck.status.diff');
     const range = item.exact?.range || item.range || {};
     return `<div style="margin-top:8px">
         <div class="factor-metrics">
-          ${metricCell(`${mode === 'tick' ? 'Tick' : '1m'} 复核状态`, statusText)}
-          ${metricCell('快速净收益', quick.net != null ? `$${Number(quick.net).toFixed(2)}` : '—', true)}
-          ${metricCell('精确净收益', exact.net != null ? `$${Number(exact.net).toFixed(2)}` : '—', true)}
-          ${metricCell('净收益差', diff.net != null ? signed(diff.net) : '—', true)}
-          ${metricCell('快速/精确交易', `${Number(quick.trades ?? 0)} / ${Number(exact.trades ?? 0)}`)}
-          ${metricCell('精确最大回撤', exact.maxDD != null ? `$${Number(exact.maxDD).toFixed(2)}` : '—')}
-          ${metricCell('实际行情指纹', String(item.dataFingerprint || '—'))}
+          ${metricCell(tr('factor.recheck.metric.status', { mode: mode === 'tick' ? 'Tick' : '1m' }), statusText)}
+          ${metricCell(tr('factor.recheck.metric.quickNet'), quick.net != null ? `$${Number(quick.net).toFixed(2)}` : '—', true)}
+          ${metricCell(tr('factor.recheck.metric.exactNet'), exact.net != null ? `$${Number(exact.net).toFixed(2)}` : '—', true)}
+          ${metricCell(tr('factor.recheck.metric.netDiff'), diff.net != null ? signed(diff.net) : '—', true)}
+          ${metricCell(tr('factor.recheck.metric.trades'), `${Number(quick.trades ?? 0)} / ${Number(exact.trades ?? 0)}`)}
+          ${metricCell(tr('factor.recheck.metric.exactMaxDD'), exact.maxDD != null ? `$${Number(exact.maxDD).toFixed(2)}` : '—')}
+          ${metricCell(tr('factor.recheck.metric.fingerprint'), String(item.dataFingerprint || '—'))}
         </div>
-        <p class="factor-status">执行区间 ${escapeHtml(fmtTs(range.from || 0).slice(0, 16))} – ${escapeHtml(fmtTs(range.to || 0).slice(0, 16))} · ${Number(range.total ?? 0).toLocaleString()} 根 · 撮合方式：${mode === 'tick' ? '真实 Tick' : '1m 精细'} · 精确复核结果独立保存。</p>
+        <p class="factor-status">${tr('factor.recheck.note', {
+          from: fmtTs(range.from || 0).slice(0, 16), to: fmtTs(range.to || 0).slice(0, 16),
+          bars: Number(range.total ?? 0).toLocaleString(), mode: mode === 'tick' ? tr('factor.recheck.mode.tick') : tr('factor.recheck.mode.1m'),
+        })}</p>
       </div>`;
   }).join('')}
     </div>`;
@@ -909,8 +936,8 @@ export function mountFactorLab(root) {
   function runStopText() {
     const config = state.run?.config || {};
     if (config.stopType === 'atr') return `ATR × ${config.stopValue}`;
-    if (config.stopType === 'points') return `固定 ${config.stopValue} 点`;
-    return '无止损';
+    if (config.stopType === 'points') return tr('factor.stop.points', { value: config.stopValue });
+    return tr('factor.stop.none');
   }
 
   function fmtNum(value, digits = 4) {
@@ -938,19 +965,19 @@ export function mountFactorLab(root) {
     const symbol = tickSymbolForRun(run);
     if (!symbol) {
       button.disabled = true;
-      button.title = '无法确定该品种的 Tick 行情';
+      button.title = tr('factor.tick.unknownSymbol');
       return;
     }
     const available = state.tickAvailability.get(symbol);
     if (available === true) {
       button.disabled = false;
-      button.title = '使用真实逐笔 Tick 行情精确复核';
+      button.title = tr('factor.tick.useRecheck');
     } else if (available === false) {
       button.disabled = true;
-      button.title = '本地暂无该品种 Tick 数据，请先在数据页导入同源逐笔 Tick';
+      button.title = tr('factor.tick.importHint');
     } else {
       button.disabled = true;
-      button.title = '正在检查本地 Tick 数据…';
+      button.title = tr('factor.tick.checking');
     }
   }
 
@@ -1000,7 +1027,7 @@ export function mountFactorLab(root) {
       if (!horizons) continue;
       for (const key of Object.keys(horizons).sort((a, b) => Number(a) - Number(b))) {
         const item = horizons[key] || {};
-        const label = range === 'train' ? '训练' : (range === 'valid' ? '验证' : '独立测试');
+        const label = range === 'train' ? tr('factor.split.train') : (range === 'valid' ? tr('factor.split.valid') : tr('factor.split.test'));
         rows.push(`<tr>
           <td>${label}</td>
           <td class="num">${Number(item.horizon || key)}</td>
@@ -1011,26 +1038,26 @@ export function mountFactorLab(root) {
           <td class="num">${item.positiveRatio == null ? '—' : `${(Number(item.positiveRatio) * 100).toFixed(1)}%`}</td>
           <td class="num">${fmtNum(item.pearson?.tStat, 2)}</td>
           <td class="num">${fmtNum(item.pearson?.qValue, 4)}</td>
-          <td>${escapeHtml(item.reason || ((item.pearson?.value == null && item.rankIc?.value == null) ? '样本不足' : 'ok'))}</td>
+          <td>${escapeHtml(item.reason || ((item.pearson?.value == null && item.rankIc?.value == null) ? tr('factor.ic.insufficientSamples') : 'ok'))}</td>
         </tr>`);
       }
     }
     const mt = sum.multipleTesting || {};
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>FL-13 IC / Rank IC 预测能力分析</h3>
+      <h3>${tr('factor.ic.title')}</h3>
       ${freshnessHtml(freshness)}
       <div class="factor-metrics" style="margin-bottom:8px">
-        ${metricCell('分析状态', entry.status || '—')}
-        ${metricCell('实际使用区间', (entry.usedRanges || []).join(' / ') || '—')}
-        ${metricCell('多重检验', `${mt.method || 'BH-FDR'} α=${Number(mt.alpha ?? 0.05)}`)}
-        ${metricCell('有效检验数', String(Number(mt.tests || 0)))}
-        ${metricCell('版本', String(entry.version || '—'))}
-        ${metricCell('样本截止下标', String(Number(sum.visibleEndIndex ?? entry.visibleEndIndex ?? 0)))}
+        ${metricCell(tr('factor.ic.metric.status'), entry.status || '—')}
+        ${metricCell(tr('factor.ic.metric.usedRanges'), (entry.usedRanges || []).join(' / ') || '—')}
+        ${metricCell(tr('factor.ic.metric.multipleTesting'), `${mt.method || 'BH-FDR'} α=${Number(mt.alpha ?? 0.05)}`)}
+        ${metricCell(tr('factor.ic.metric.tests'), String(Number(mt.tests || 0)))}
+        ${metricCell(tr('factor.ic.metric.version'), String(entry.version || '—'))}
+        ${metricCell(tr('factor.ic.metric.visibleEnd'), String(Number(sum.visibleEndIndex ?? entry.visibleEndIndex ?? 0)))}
       </div>
       <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-        <th>区间</th><th style="text-align:right">Horizon</th><th style="text-align:right">样本</th><th style="text-align:right">Pearson IC</th><th style="text-align:right">Rank IC</th><th style="text-align:right">ICIR</th><th style="text-align:right">正比例</th><th style="text-align:right">t (NW)</th><th style="text-align:right">q(FDR)</th><th>状态</th>
-      </tr></thead><tbody>${rows.join('') || '<tr><td colspan="10" class="muted">暂无 IC 结果</td></tr>'}</tbody></table></div>
-      <p class="factor-status">时间序列 IC：因子值对 log(close[t+h]/close[t]) 的预测相关性；未冻结仅覆盖训练/验证可见段，且 t+h 不超过区间边界；不进入搜索适应度。</p>
+        <th>${tr('factor.ic.col.range')}</th><th style="text-align:right">Horizon</th><th style="text-align:right">${tr('factor.ic.col.samples')}</th><th style="text-align:right">Pearson IC</th><th style="text-align:right">Rank IC</th><th style="text-align:right">ICIR</th><th style="text-align:right">${tr('factor.ic.col.positiveRatio')}</th><th style="text-align:right">t (NW)</th><th style="text-align:right">q(FDR)</th><th>${tr('factor.ic.col.status')}</th>
+      </tr></thead><tbody>${rows.join('') || `<tr><td colspan="10" class="muted">${escapeHtml(tr('factor.ic.noResults'))}</td></tr>`}</tbody></table></div>
+      <p class="factor-status">${tr('factor.ic.note')}</p>
       ${analysisWarningsHtml(entry.warnings)}
     </div>`;
   }
@@ -1044,40 +1071,40 @@ export function mountFactorLab(root) {
       const m = item.metrics || {};
       const actual = item.actualRange || {};
       const status = item.status === 'ok'
-        ? (item.passed ? '通过' : '未通过门槛')
-        : (item.status === 'partial' ? '部分可用'
-          : (item.status === 'skipped' ? '跳过' : (item.status === 'insufficient_data' ? '数据不足' : '失败')));
+        ? (item.passed ? tr('factor.cross.status.passed') : tr('factor.cross.status.notPassed'))
+        : (item.status === 'partial' ? tr('factor.cross.status.partial')
+          : (item.status === 'skipped' ? tr('factor.cross.status.skipped') : (item.status === 'insufficient_data' ? tr('factor.cross.status.insufficient') : tr('factor.cross.status.failed'))));
       return `<tr>
-        <td>${escapeHtml(item.symbol || '—')}${item.isPrimary ? '（主）' : ''}</td>
+        <td>${escapeHtml(item.symbol || '—')}${item.isPrimary ? ` ${escapeHtml(tr('factor.cross.primary'))}` : ''}</td>
         <td>${escapeHtml(status)}</td>
         <td class="num ${metricClass(m.netPct)}">${m.netPct == null ? '—' : signed(m.netPct, 2, '%')}</td>
         <td class="num">${Number(m.trades ?? 0)}</td>
         <td class="num">${m.maxDDPct == null ? '—' : `${(Number(m.maxDDPct) * 100).toFixed(1)}%`}</td>
         <td class="num">${fmtNum(m.profitFactor, 2)}</td>
         <td class="num">${fmtNum(m.avgTrade, 2)}</td>
-        <td>${escapeHtml(actual.startTs ? `${fmtTs(actual.startTs).slice(0, 16)} – ${fmtTs(actual.endTs).slice(0, 16)} · ${Number(actual.bars || 0)} 根` : '—')}</td>
+        <td>${escapeHtml(actual.startTs ? tr('factor.cross.actualRange', { from: fmtTs(actual.startTs).slice(0, 16), to: fmtTs(actual.endTs).slice(0, 16), bars: Number(actual.bars || 0) }) : '—')}</td>
         <td>${escapeHtml(String(item.reason || (item.warnings || []).join('；') || ''))}</td>
       </tr>`;
     }).join('');
     const blocked = entry.status === 'blocked';
     const score = stability.stabilityScore;
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>FL-10 跨品种验证（ES / NQ / GC）</h3>
+      <h3>${tr('factor.cross.title')}</h3>
       ${freshnessHtml(freshness)}
-      ${blocked ? '<p class="factor-status error">请先冻结候选，再进行跨品种独立测试区间验证；未冻结时不会读取其他品种行情。</p>' : ''}
+      ${blocked ? `<p class="factor-status error">${escapeHtml(tr('factor.cross.blocked'))}</p>` : ''}
       <div class="factor-metrics" style="margin-bottom:8px">
-        ${metricCell('稳定性分', score == null ? '—' : `${score}（${stability.stabilityLabel || '—'}）`)}
-        ${metricCell('盈利品种', `${Number(stability.positiveSymbols ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
-        ${metricCell('通过品种', `${Number(stability.passed ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
-        ${metricCell('部分可用', String(Number(stability.partialSymbols ?? 0)))}
-        ${metricCell('平均净收益%', stability.meanNetPct == null ? '—' : signed(stability.meanNetPct, 2, '%'), true)}
-        ${metricCell('最差品种', stability.worstNetPct == null ? '—' : signed(stability.worstNetPct, 2, '%'), true)}
-        ${metricCell('缺失品种', (sum.missing || []).join(' / ') || '无')}
+        ${metricCell(tr('factor.cross.metric.stabilityScore'), score == null ? '—' : tr('factor.cross.metric.scoreValue', { score, label: stability.stabilityLabel || '—' }))}
+        ${metricCell(tr('factor.cross.metric.positiveSymbols'), `${Number(stability.positiveSymbols ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
+        ${metricCell(tr('factor.cross.metric.passedSymbols'), `${Number(stability.passed ?? 0)} / ${Number(stability.evaluated ?? 0)}`)}
+        ${metricCell(tr('factor.cross.metric.partial'), String(Number(stability.partialSymbols ?? 0)))}
+        ${metricCell(tr('factor.cross.metric.meanNetPct'), stability.meanNetPct == null ? '—' : signed(stability.meanNetPct, 2, '%'), true)}
+        ${metricCell(tr('factor.cross.metric.worstSymbol'), stability.worstNetPct == null ? '—' : signed(stability.worstNetPct, 2, '%'), true)}
+        ${metricCell(tr('factor.cross.metric.missing'), (sum.missing || []).join(' / ') || tr('factor.common.none'))}
       </div>
       <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-        <th>品种</th><th>状态</th><th style="text-align:right">净收益%</th><th style="text-align:right">交易</th><th style="text-align:right">回撤</th><th style="text-align:right">盈亏比</th><th style="text-align:right">均笔</th><th>实际测试区间</th><th>原因/警告</th>
-      </tr></thead><tbody>${rows || '<tr><td colspan="9" class="muted">没有可比较的目标品种</td></tr>'}</tbody></table></div>
-      <p class="factor-status">按 UTC 映射独立测试区间，各品种使用自己的合约点值、手续费和 tickSize；测试前只作预热；连续合约跳空与节假日缺口保留原始行情，不做补值。跨品种结果不改变原品种搜索/冻结成绩。</p>
+        <th>${tr('factor.cross.col.symbol')}</th><th>${tr('factor.cross.col.status')}</th><th style="text-align:right">${tr('factor.cross.col.netPct')}</th><th style="text-align:right">${tr('factor.cross.col.trades')}</th><th style="text-align:right">${tr('factor.cross.col.drawdown')}</th><th style="text-align:right">${tr('factor.cross.col.pf')}</th><th style="text-align:right">${tr('factor.cross.col.avgTrade')}</th><th>${tr('factor.cross.col.actualRange')}</th><th>${tr('factor.cross.col.reason')}</th>
+      </tr></thead><tbody>${rows || `<tr><td colspan="9" class="muted">${escapeHtml(tr('factor.cross.noSymbols'))}</td></tr>`}</tbody></table></div>
+      <p class="factor-status">${tr('factor.cross.note')}</p>
       ${analysisWarningsHtml(entry.warnings)}
     </div>`;
   }
@@ -1094,20 +1121,20 @@ export function mountFactorLab(root) {
     </tr>`).join('');
     const duplicates = Object.keys(sum.duplicateOf || {});
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>FL-12 因子相关性分析与去重（实验候选池）</h3>
+      <h3>${tr('factor.corr.title')}</h3>
       ${freshnessHtml(freshness)}
       <div class="factor-metrics" style="margin-bottom:8px">
-        ${metricCell('候选池', `${Number(sum.candidateIds?.length ?? 0)} / ${Number(sum.candidatePoolRequested ?? sum.candidateIds?.length ?? 0)}`)}
-        ${metricCell('有效独立代表', String(Number(sum.uniqueCandidates ?? 0)))}
-        ${metricCell('标记冗余', String(Number(sum.redundantCandidates ?? duplicates.length)))}
-        ${metricCell('聚类算法', String(sum.algorithm || 'complete-link'))}
-        ${metricCell('阈值 因子/信号/收益', `${Number(sum.thresholds?.factor ?? 0)} / ${Number(sum.thresholds?.signal ?? 0)} / ${Number(sum.thresholds?.returns ?? 0)}`)}
-        ${metricCell('抽样样本', `${Number(sum.samples ?? 0)}${sum.sampled ? `（步长 ${Number(sum.sampleStep || 1)}）` : ''}`)}
+        ${metricCell(tr('factor.corr.metric.pool'), `${Number(sum.candidateIds?.length ?? 0)} / ${Number(sum.candidatePoolRequested ?? sum.candidateIds?.length ?? 0)}`)}
+        ${metricCell(tr('factor.corr.metric.unique'), String(Number(sum.uniqueCandidates ?? 0)))}
+        ${metricCell(tr('factor.corr.metric.redundant'), String(Number(sum.redundantCandidates ?? duplicates.length)))}
+        ${metricCell(tr('factor.corr.metric.algorithm'), String(sum.algorithm || 'complete-link'))}
+        ${metricCell(tr('factor.corr.metric.thresholds'), `${Number(sum.thresholds?.factor ?? 0)} / ${Number(sum.thresholds?.signal ?? 0)} / ${Number(sum.thresholds?.returns ?? 0)}`)}
+        ${metricCell(tr('factor.corr.metric.samples'), `${Number(sum.samples ?? 0)}${sum.sampled ? tr('factor.corr.metric.sampledSuffix', { step: Number(sum.sampleStep || 1) }) : ''}`)}
       </div>
       <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-        <th>冗余组</th><th style="text-align:right">成员数</th><th>代表候选</th><th>组内候选</th>
-      </tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">尚无冗余分组</td></tr>'}</tbody></table></div>
-      <p class="factor-status">默认只对训练/验证阶段候选池计算，不按测试成绩选池；complete-link 阈值聚类避免链式合并；冗余候选只标记 duplicateOf，不删除原始结果、不修改评分。可在筛选器选择「隐藏冗余候选」。</p>
+        <th>${tr('factor.corr.col.group')}</th><th style="text-align:right">${tr('factor.corr.col.members')}</th><th>${tr('factor.corr.col.representative')}</th><th>${tr('factor.corr.col.candidates')}</th>
+      </tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">${escapeHtml(tr('factor.corr.noGroups'))}</td></tr>`}</tbody></table></div>
+      <p class="factor-status">${tr('factor.corr.note')}</p>
       ${analysisWarningsHtml(entry.warnings)}
     </div>`;
   }
@@ -1134,7 +1161,7 @@ export function mountFactorLab(root) {
     const pert = sum.parameterPerturbation || {};
     const pertSum = pert.summary || {};
     const pertRows = Array.isArray(pert.rows) ? pert.rows.map(row => `<tr>
-      <td>${escapeHtml((row.changed || ['基准']).join(', '))}</td>
+      <td>${escapeHtml((row.changed || [tr('factor.robust.baseline')]).join(', '))}</td>
       <td class="num">${Number(row.lookback)}</td>
       <td class="num">${Number(row.threshold)}</td>
       <td class="num">${Number(row.minTrades)}</td>
@@ -1144,28 +1171,28 @@ export function mountFactorLab(root) {
       <td class="num">${row.maxDDPct == null ? '—' : `${(Number(row.maxDDPct) * 100).toFixed(1)}%`}</td>
     </tr>`).join('') : '';
     return `<div class="factor-detail-block" style="margin-top:12px">
-      <h3>FL-14 蒙特卡洛与稳健性测试</h3>
+      <h3>${tr('factor.robust.title')}</h3>
       ${freshnessHtml(freshness)}
       <div class="factor-metrics" style="margin-bottom:8px">
-        ${metricCell('基准净收益', baseMetrics.net == null ? '—' : `$${signed(baseMetrics.net)}`, true)}
-        ${metricCell('已平仓交易', String(Number(base.trades ?? baseMetrics.trades ?? 0)))}
-        ${metricCell('Bootstrap 模式', `${String(boot.mode || '—')} · ${Number(boot.completed ?? 0)}/${Number(boot.iterations ?? 0)}`)}
-        ${metricCell('净收益均值/中位', netDist.mean == null ? '—' : `$${Number(netDist.mean).toFixed(2)} / $${Number(netDist.median).toFixed(2)}`, true)}
-        ${metricCell('净收益 5%/95%', netDist.p05 == null ? '—' : `$${Number(netDist.p05).toFixed(2)} ~ $${Number(netDist.p95).toFixed(2)}`)}
-        ${metricCell('净收益 ≤ 0 概率', boot.summary?.probabilityNetNonPositive == null ? '—' : `${(Number(boot.summary.probabilityNetNonPositive) * 100).toFixed(1)}%`)}
-        ${metricCell('最大回撤 中位/95%', bootSum.maxDrawdown?.median == null ? '—' : `$${Number(bootSum.maxDrawdown.median).toFixed(2)} / $${Number(bootSum.maxDrawdown.p95).toFixed(2)}`)}
-        ${metricCell('参数平台', pertSum.plateau == null ? '—' : (pertSum.plateau ? '通过（≥60% 正收益）' : '未通过/样本不足'))}
+        ${metricCell(tr('factor.robust.metric.baseNet'), baseMetrics.net == null ? '—' : `$${signed(baseMetrics.net)}`, true)}
+        ${metricCell(tr('factor.robust.metric.closedTrades'), String(Number(base.trades ?? baseMetrics.trades ?? 0)))}
+        ${metricCell(tr('factor.robust.metric.bootstrapMode'), `${String(boot.mode || '—')} · ${Number(boot.completed ?? 0)}/${Number(boot.iterations ?? 0)}`)}
+        ${metricCell(tr('factor.robust.metric.netMeanMedian'), netDist.mean == null ? '—' : `$${Number(netDist.mean).toFixed(2)} / $${Number(netDist.median).toFixed(2)}`, true)}
+        ${metricCell(tr('factor.robust.metric.netP05P95'), netDist.p05 == null ? '—' : `$${Number(netDist.p05).toFixed(2)} ~ $${Number(netDist.p95).toFixed(2)}`)}
+        ${metricCell(tr('factor.robust.metric.probNonPositive'), boot.summary?.probabilityNetNonPositive == null ? '—' : `${(Number(boot.summary.probabilityNetNonPositive) * 100).toFixed(1)}%`)}
+        ${metricCell(tr('factor.robust.metric.maxDDMedianP95'), bootSum.maxDrawdown?.median == null ? '—' : `$${Number(bootSum.maxDrawdown.median).toFixed(2)} / $${Number(bootSum.maxDrawdown.p95).toFixed(2)}`)}
+        ${metricCell(tr('factor.robust.metric.plateau'), pertSum.plateau == null ? '—' : (pertSum.plateau ? tr('factor.robust.metric.plateauPass') : tr('factor.robust.metric.plateauFail')))}
       </div>
-      ${boot.status === 'insufficient_data' ? `<p class="factor-status error">${escapeHtml((boot.warnings || []).join('；') || '交易样本不足，未生成蒙特卡洛结论')}</p>` : ''}
-      <h3 style="margin-top:10px">成本敏感度（手续费 × 滑点）</h3>
+      ${boot.status === 'insufficient_data' ? `<p class="factor-status error">${escapeHtml((boot.warnings || []).join('；') || tr('factor.robust.insufficient'))}</p>` : ''}
+      <h3 style="margin-top:10px">${tr('factor.robust.costTitle')}</h3>
       <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-        <th>手续费倍数</th><th>滑点倍数</th><th style="text-align:right">手续费</th><th style="text-align:right">滑点</th><th style="text-align:right">净收益</th><th style="text-align:right">交易</th><th style="text-align:right">盈亏比</th><th style="text-align:right">回撤</th>
-      </tr></thead><tbody>${costRows || '<tr><td colspan="8" class="muted">暂无成本网格结果</td></tr>'}</tbody></table></div>
-      <h3 style="margin-top:10px">参数扰动（一次扰动一个冻结参数）</h3>
+        <th>${tr('factor.robust.col.feeMultiplier')}</th><th>${tr('factor.robust.col.slippageMultiplier')}</th><th style="text-align:right">${tr('factor.common.fees')}</th><th style="text-align:right">${tr('factor.robust.col.slippage')}</th><th style="text-align:right">${tr('factor.robust.col.net')}</th><th style="text-align:right">${tr('factor.robust.col.trades')}</th><th style="text-align:right">${tr('factor.robust.col.pf')}</th><th style="text-align:right">${tr('factor.robust.col.drawdown')}</th>
+      </tr></thead><tbody>${costRows || `<tr><td colspan="8" class="muted">${escapeHtml(tr('factor.robust.noCost'))}</td></tr>`}</tbody></table></div>
+      <h3 style="margin-top:10px">${tr('factor.robust.perturbTitle')}</h3>
       <div class="factor-table-wrap"><table class="factor-table"><thead><tr>
-        <th>扰动项</th><th style="text-align:right">Lookback</th><th style="text-align:right">Threshold</th><th style="text-align:right">MinTrades</th><th style="text-align:right">净收益</th><th style="text-align:right">交易</th><th style="text-align:right">盈亏比</th><th style="text-align:right">回撤</th>
-      </tr></thead><tbody>${pertRows || '<tr><td colspan="8" class="muted">暂无参数扰动结果</td></tr>'}</tbody></table></div>
-      <p class="factor-status">Bootstrap 默认 stationary/block 以保留连续亏损与波动聚集；成本为固定线性近似；参数扰动不修改冻结参数；交易数不足时明确拒绝输出误导性统计。研究结论不构成真实期望为正的证明。</p>
+        <th>${tr('factor.robust.col.changed')}</th><th style="text-align:right">Lookback</th><th style="text-align:right">Threshold</th><th style="text-align:right">MinTrades</th><th style="text-align:right">${tr('factor.robust.col.net')}</th><th style="text-align:right">${tr('factor.robust.col.trades')}</th><th style="text-align:right">${tr('factor.robust.col.pf')}</th><th style="text-align:right">${tr('factor.robust.col.drawdown')}</th>
+      </tr></thead><tbody>${pertRows || `<tr><td colspan="8" class="muted">${escapeHtml(tr('factor.robust.noPerturb'))}</td></tr>`}</tbody></table></div>
+      <p class="factor-status">${tr('factor.robust.note')}</p>
       ${analysisWarningsHtml(entry.warnings)}
     </div>`;
   }
@@ -1198,81 +1225,94 @@ export function mountFactorLab(root) {
     $('factorDetail').hidden = false;
     const validOk = candidate.validPassed !== false;
     $('factorDetailSub').textContent = !candidate.passed
-      ? `训练集未通过：${(candidate.reasons || []).join('；') || '未满足筛选条件'}`
+      ? tr('factor.detail.sub.trainFailed', { reasons: (candidate.reasons || []).join('；') || tr('factor.detail.sub.trainFailedFallback') })
       : (!validOk
-        ? `验证集未通过：${(candidate.validReasons || []).join('；') || '未满足验证筛选条件'}`
-        : (frozen ? '已冻结；独立测试集结果仅供最终评估，不参与公式生成。' : '训练+验证已通过；点击「冻结并测试」查看独立测试集结果。'));
+        ? tr('factor.detail.sub.validFailed', { reasons: (candidate.validReasons || []).join('；') || tr('factor.detail.sub.validFailedFallback') })
+        : (frozen ? tr('factor.detail.sub.frozen') : tr('factor.detail.sub.readyToFreeze')));
     const tokens = (candidate.tokens || []).map(token => `<span class="factor-token">${escapeHtml(token)}</span>`).join('');
     const paramText = paramLabel(candidate.params || defaultParamsFromConfig(run?.config || {}));
     const trades = (analysis?.trades || []).slice(-30).reverse();
     const tradeHtml = trades.length ? `<div class="factor-trades">${trades.map(trade => `<div class="factor-trade-row">
-      <span>${trade.side === 'long' ? '多' : '空'}</span>
+      <span>${trade.side === 'long' ? tr('trade.side.long') : tr('trade.side.short')}</span>
       <span>${escapeHtml(fmtTs(trade.entryTime).slice(0, 16))}</span>
       <span>${escapeHtml(fmtTs(trade.exitTime).slice(0, 16))}</span>
       <b class="${metricClass(trade.pnl)}">${signed(trade.pnl)}</b>
-    </div>`).join('')}</div>` : '<p class="factor-empty">没有已平仓成交记录。</p>';
+    </div>`).join('')}</div>` : `<p class="factor-empty">${escapeHtml(tr('factor.detail.noTrades'))}</p>`;
     const previewRows = buildPreview(analysis, run?.bars);
     const previewHtml = previewRows.length ? `<div class="factor-trades" style="margin-top:8px">${previewRows.slice().reverse().map(row => `<div class="factor-trade-row">
       <span>${escapeHtml(fmtTs(row.time).slice(5, 16))}</span>
-      <span>值 ${Number(row.value || 0).toFixed(4)}</span>
-      <span>信号 ${row.signal > 0 ? '多' : row.signal < 0 ? '空' : '空仓'}</span>
-      <b class="${metricClass(row.pos)}">${row.pos > 0 ? '持多' : row.pos < 0 ? '持空' : '空仓'}</b>
-    </div>`).join('')}</div>` : '<p class="factor-empty">暂无最近信号预览。</p>';
+      <span>${escapeHtml(tr('factor.detail.previewValue', { value: Number(row.value || 0).toFixed(4) }))}</span>
+      <span>${escapeHtml(tr('factor.detail.previewSignal', { signal: row.signal > 0 ? tr('trade.side.long') : row.signal < 0 ? tr('trade.side.short') : tr('factor.detail.flat') }))}</span>
+      <b class="${metricClass(row.pos)}">${row.pos > 0 ? tr('factor.detail.holdLong') : row.pos < 0 ? tr('factor.detail.holdShort') : tr('factor.detail.flat')}</b>
+    </div>`).join('')}</div>` : `<p class="factor-empty">${escapeHtml(tr('factor.detail.noPreview'))}</p>`;
     const split = analysis?.metrics?.split || candidate.metrics?.split || null;
     const splitTimes = analysis?.splitTimes || null;
     let splitText = '';
     if (split && run?.bars?.length) {
       const ts = idx => (idx >= 0 && idx < run.bars.length ? fmtTs(run.bars[idx].timestamp).slice(0, 16) : '—');
-      splitText = ` · 训练 ${escapeHtml(ts(split.trainStart))} – ${escapeHtml(ts(split.trainEnd))} · 验证 ${escapeHtml(ts(split.validStart))} – ${escapeHtml(ts(split.validEnd))}${test ? ` · 测试 ${escapeHtml(ts(split.testStart))} – ${escapeHtml(ts(split.testEnd))}` : ''}`;
+      splitText = tr('factor.detail.splitText', {
+        trainStart: escapeHtml(ts(split.trainStart)), trainEnd: escapeHtml(ts(split.trainEnd)),
+        validStart: escapeHtml(ts(split.validStart)), validEnd: escapeHtml(ts(split.validEnd)),
+        test: test ? tr('factor.detail.splitTest', { start: escapeHtml(ts(split.testStart)), end: escapeHtml(ts(split.testEnd)) }) : '',
+      });
     } else if (splitTimes) {
       const ts = value => (value != null && Number.isFinite(Number(value)) ? fmtTs(Number(value)).slice(0, 16) : '—');
-      splitText = ` · 训练 ${escapeHtml(ts(splitTimes.trainStartTs))} – ${escapeHtml(ts(splitTimes.trainEndTs))} · 验证 ${escapeHtml(ts(splitTimes.validStartTs))} – ${escapeHtml(ts(splitTimes.validEndTs))}${test ? ` · 测试 ${escapeHtml(ts(splitTimes.testStartTs))} – ${escapeHtml(ts(splitTimes.testEndTs))}` : ''}`;
+      splitText = tr('factor.detail.splitText', {
+        trainStart: escapeHtml(ts(splitTimes.trainStartTs)), trainEnd: escapeHtml(ts(splitTimes.trainEndTs)),
+        validStart: escapeHtml(ts(splitTimes.validStartTs)), validEnd: escapeHtml(ts(splitTimes.validEndTs)),
+        test: test ? tr('factor.detail.splitTest', { start: escapeHtml(ts(splitTimes.testStartTs)), end: escapeHtml(ts(splitTimes.testEndTs)) }) : '',
+      });
     }
     const rangeText = snap
-      ? `实际区间 ${escapeHtml(fmtTs(snap.actualStartTs || 0))} – ${escapeHtml(fmtTs(snap.actualEndTs || 0))} · ${Number(snap.bars || 0).toLocaleString()} 根${snap.longRange ? '（1m 长区间）' : ''} · 指纹 ${escapeHtml(String(snap.fingerprint || '—'))} · 引擎 ${escapeHtml(run?.versions?.engine || '—')}`
-      : `区间 ${escapeHtml(fmtTs(run?.config?.startTs || 0))} – ${escapeHtml(fmtTs(run?.config?.endTs || 0))}`;
+      ? tr('factor.detail.rangeSnapshot', {
+          from: escapeHtml(fmtTs(snap.actualStartTs || 0)), to: escapeHtml(fmtTs(snap.actualEndTs || 0)),
+          bars: Number(snap.bars || 0).toLocaleString(),
+          long: snap.longRange ? tr('factor.detail.longRangeSuffix') : '',
+          fingerprint: escapeHtml(String(snap.fingerprint || '—')), engine: escapeHtml(run?.versions?.engine || '—'),
+        })
+      : tr('factor.detail.rangeConfig', { from: escapeHtml(fmtTs(run?.config?.startTs || 0)), to: escapeHtml(fmtTs(run?.config?.endTs || 0)) });
     const mismatch = run?.dataMismatch;
     const mismatchHtml = mismatch
-      ? `<p class="factor-status error">当前行情与实验保存快照不一致（保存 ${escapeHtml(String(mismatch.saved?.fingerprint || '—'))} / 当前 ${escapeHtml(String(mismatch.current?.fingerprint || '—'))}）；不能继续冻结或复核，请恢复配置后重新运行新实验。</p>`
+      ? `<p class="factor-status error">${tr('factor.detail.mismatch', { saved: escapeHtml(String(mismatch.saved?.fingerprint || '—')), current: escapeHtml(String(mismatch.current?.fingerprint || '—')) })}</p>`
       : '';
     const versionMismatch = run?.versionMismatch;
     const versionHtml = versionMismatch
-      ? `<p class="factor-status error">实验保存的引擎/公式版本与当前版本不一致（保存 ${escapeHtml(String(versionMismatch.saved?.engine || '—'))} / 当前 ${escapeHtml(String(versionMismatch.current?.engine || '—'))}）；旧记录不可继续冻结或复核，请重新运行新实验。</p>`
+      ? `<p class="factor-status error">${tr('factor.detail.versionMismatch', { saved: escapeHtml(String(versionMismatch.saved?.engine || '—')), current: escapeHtml(String(versionMismatch.current?.engine || '—')) })}</p>`
       : '';
     const legacyHtml = run?.legacyRecord
-      ? '<p class="factor-status error">该历史实验缺少完整的行情/引擎版本快照，只能查看已保存结果，不能继续冻结或复核；请恢复配置后重新运行新实验。</p>'
+      ? `<p class="factor-status error">${escapeHtml(tr('factor.detail.legacyRecord'))}</p>`
       : '';
     const legacyRangeHtml = run?.legacyRange
-      ? `<p class="factor-status">旧版快照缺少收盘覆盖边界，已按原始请求/周期边界恢复（${escapeHtml(run.legacyRange.source)}）；建议恢复配置后重跑为新实验。</p>`
+      ? `<p class="factor-status">${tr('factor.detail.legacyRange', { source: escapeHtml(run.legacyRange.source) })}</p>`
       : '';
-    const savedHtml = analysis?.saved ? '<p class="factor-status">正在显示实验保存时的冻结快照。</p>' : '';
+    const savedHtml = analysis?.saved ? `<p class="factor-status">${escapeHtml(tr('factor.detail.savedSnapshot'))}</p>` : '';
     const openHtml = openPos
-      ? ` · 期末未平仓：${openPos.side === 'long' ? '多' : '空'} @ ${Number(openPos.entryPrice).toFixed(2)}，浮动 ${signed(openPos.unrealized)}`
-      : ' · 期末已空仓';
+      ? tr('factor.detail.openPosition', { side: openPos.side === 'long' ? tr('trade.side.long') : tr('trade.side.short'), entry: Number(openPos.entryPrice).toFixed(2), unrealized: signed(openPos.unrealized) })
+      : tr('factor.detail.flatAtEnd');
     const afterFreezeMetrics = test ? `
-          ${metricCell('独立测试收益', signed(test.netPct, 2, '%'), true)}
-          ${metricCell('测试最大回撤', `${(Number(test.maxDDPct || 0) * 100).toFixed(1)}%`)}
-          ${metricCell('测试交易', String(Number(test.trades || 0)))}
-          ${metricCell('测试夏普', Number(test.sharpe || 0).toFixed(2))}` : '';
+          ${metricCell(tr('factor.metric.testNet'), signed(test.netPct, 2, '%'), true)}
+          ${metricCell(tr('factor.metric.testMaxDD'), `${(Number(test.maxDDPct || 0) * 100).toFixed(1)}%`)}
+          ${metricCell(tr('factor.metric.testTrades'), String(Number(test.trades || 0)))}
+          ${metricCell(tr('factor.metric.testSharpe'), Number(test.sharpe || 0).toFixed(2))}` : '';
     body.innerHTML = `<div class="factor-detail-grid">
       <div class="factor-detail-block">
-        <h3>公式</h3>
+        <h3>${tr('factor.detail.formula')}</h3>
         <p class="factor-detail-expr">${escapeHtml(candidate.expr || candidate.expression || '')}</p>
         <div class="factor-tokens">${tokens}</div>
-        <p class="factor-status">执行参数：${escapeHtml(paramText)}</p>
+        <p class="factor-status">${escapeHtml(tr('factor.detail.execParams', { params: paramText }))}</p>
         <div class="factor-actions">
-          ${frozen ? '' : '<button type="button" class="factor-btn primary small" id="factorFreeze">冻结并测试</button>'}
-          ${run?.config?.pf ? '<button type="button" class="factor-btn primary small" id="factorPfRecheck">精确 PF 复核</button>' : ''}
-          <button type="button" class="factor-btn small" id="factorRecheck1m">1m 精细复核</button>
-          <button type="button" class="factor-btn small" id="factorRecheckTick" disabled title="正在检查本地 Tick 数据…">Tick 精确复核</button>
+          ${frozen ? '' : `<button type="button" class="factor-btn primary small" id="factorFreeze">${escapeHtml(tr('factor.action.freeze'))}</button>`}
+          ${run?.config?.pf ? `<button type="button" class="factor-btn primary small" id="factorPfRecheck">${escapeHtml(tr('factor.action.pfRecheck'))}</button>` : ''}
+          <button type="button" class="factor-btn small" id="factorRecheck1m">${tr('factor.action.recheck1m')}</button>
+          <button type="button" class="factor-btn small" id="factorRecheckTick" disabled title="${escapeHtml(tr('factor.tick.checking'))}">${tr('factor.action.recheckTick')}</button>
           <button type="button" class="factor-btn small" id="factorIcBtn">IC / Rank IC</button>
-          <button type="button" class="factor-btn small" id="factorCrossBtn">跨品种验证</button>
-          <button type="button" class="factor-btn small" id="factorCorrelationBtn">相关性去重</button>
-          <button type="button" class="factor-btn small" id="factorRobustnessBtn">稳健性测试</button>
-          <button type="button" class="factor-btn small" id="factorAnalysisCancel" hidden>取消分析</button>
-          <button type="button" class="factor-btn small" id="factorToPine">转成 Pine 策略</button>
-          <button type="button" class="factor-btn small" id="factorCopyExpr">复制公式</button>
-          <button type="button" class="factor-btn small" id="factorSaveLib">保存到 Pine 指标库</button>
+          <button type="button" class="factor-btn small" id="factorCrossBtn">${tr('factor.action.cross')}</button>
+          <button type="button" class="factor-btn small" id="factorCorrelationBtn">${tr('factor.action.correlation')}</button>
+          <button type="button" class="factor-btn small" id="factorRobustnessBtn">${tr('factor.action.robustness')}</button>
+          <button type="button" class="factor-btn small" id="factorAnalysisCancel" hidden>${tr('factor.action.cancelAnalysis')}</button>
+          <button type="button" class="factor-btn small" id="factorToPine">${tr('factor.action.toPine')}</button>
+          <button type="button" class="factor-btn small" id="factorCopyExpr">${tr('factor.action.copyExpr')}</button>
+          <button type="button" class="factor-btn small" id="factorSaveLib">${tr('factor.action.saveLib')}</button>
         </div>
         <p class="factor-status" id="factorDetailStatus"></p>
         <p class="factor-status" id="factorAnalysisStatus" role="status"></p>
@@ -1283,27 +1323,27 @@ export function mountFactorLab(root) {
         ${legacyRangeHtml}
       </div>
       <div class="factor-detail-block">
-        <h3>评分概览（训练 / 验证 / 独立测试）</h3>
+        <h3>${tr('factor.detail.scoreOverview')}</h3>
         <div class="factor-metrics">
-          ${metricCell('训练集收益', signed(train.netPct, 2, '%'), true)}
-          ${metricCell('验证集收益', signed(valid.netPct, 2, '%'), true)}
-          ${metricCell('训练搜索分', signed(candidate.score))}
-          ${metricCell('验证筛选分', signed(candidate.screenScore ?? candidate.score))}
-          ${metricCell('验证最大回撤', `${(Number(valid.maxDDPct || 0) * 100).toFixed(1)}%`)}
-          ${metricCell('验证夏普', Number(valid.sharpe || 0).toFixed(2))}
-          ${metricCell('验证盈亏比', Number(valid.profitFactor || 0).toFixed(2))}
-          ${metricCell('训练/验证交易', `${Number(train.trades || 0)} / ${Number(valid.trades || 0)}`)}
-          ${metricCell('验证稳定性', wf.foldCount ? `${wf.positiveFolds || 0}/${wf.foldCount} 折盈利` : '—')}
-          ${metricCell('验证折均值', signed(wf.avgNetPct ?? valid.netPct, 2, '%'), true)}
-          ${metricCell('已实现盈亏', signed(full.netRealized ?? full.net), true)}
-          ${metricCell('浮动盈亏', signed(full.netUnrealized ?? 0), true)}
-          ${metricCell('最终权益', `$${Number(full.finalEquity ?? 0).toFixed(2)}`)}
-          ${metricCell('手续费', `$${Number(full.fees ?? 0).toFixed(2)}`)}
+          ${metricCell(tr('factor.metric.trainNet'), signed(train.netPct, 2, '%'), true)}
+          ${metricCell(tr('factor.metric.validNet'), signed(valid.netPct, 2, '%'), true)}
+          ${metricCell(tr('factor.metric.trainScore'), signed(candidate.score))}
+          ${metricCell(tr('factor.metric.validScreenScore'), signed(candidate.screenScore ?? candidate.score))}
+          ${metricCell(tr('factor.metric.validMaxDD'), `${(Number(valid.maxDDPct || 0) * 100).toFixed(1)}%`)}
+          ${metricCell(tr('factor.metric.validSharpe'), Number(valid.sharpe || 0).toFixed(2))}
+          ${metricCell(tr('factor.metric.validPF'), Number(valid.profitFactor || 0).toFixed(2))}
+          ${metricCell(tr('factor.metric.trainValidTrades'), `${Number(train.trades || 0)} / ${Number(valid.trades || 0)}`)}
+          ${metricCell(tr('factor.metric.validStability'), wf.foldCount ? tr('factor.metric.validStabilityValue', { positive: wf.positiveFolds || 0, count: wf.foldCount }) : '—')}
+          ${metricCell(tr('factor.metric.validFoldMean'), signed(wf.avgNetPct ?? valid.netPct, 2, '%'), true)}
+          ${metricCell(tr('factor.metric.realizedPnl'), signed(full.netRealized ?? full.net), true)}
+          ${metricCell(tr('factor.metric.unrealizedPnl'), signed(full.netUnrealized ?? 0), true)}
+          ${metricCell(tr('factor.metric.finalEquity'), `$${Number(full.finalEquity ?? 0).toFixed(2)}`)}
+          ${metricCell(tr('factor.common.fees'), `$${Number(full.fees ?? 0).toFixed(2)}`)}
           ${afterFreezeMetrics}
         </div>
         <p class="factor-status">${rangeText}${splitText}${openHtml}</p>
-        <p class="factor-status">${run?.config?.pf ? 'PF 50K 资金近似初筛（不执行 PF 规则）；真实 PF 规则请使用「精确 PF 复核」。' : '快速评分口径：收盘计算、下根开盘成交、按 tick 取整；期末不强制平仓。'}</p>
-        <p class="factor-status">测试集结果：${test ? `${signed(test.netPct, 2, '%')} · ${Number(test.trades || 0)} 笔` : '未冻结（冻结后读取独立测试段）'}</p>
+        <p class="factor-status">${run?.config?.pf ? tr('factor.detail.pfApproxNote') : tr('factor.detail.fastScoreNote')}</p>
+        <p class="factor-status">${test ? tr('factor.detail.testResult', { net: signed(test.netPct, 2, '%'), trades: Number(test.trades || 0) }) : tr('factor.detail.testPending')}</p>
       </div>
     </div>
     ${pfResultHtml(pfResult)}
@@ -1313,11 +1353,11 @@ export function mountFactorLab(root) {
     ${correlationAnalysisHtml(correlationEntry, correlationFresh)}
     ${robustnessAnalysisHtml(robustnessEntry, robustnessFresh)}
     <div class="factor-detail-block" style="margin-top:12px">
-      <h3>权益曲线</h3>
-      <canvas id="factorCurve" class="factor-curve" aria-label="因子权益曲线"></canvas>
-      <h3 style="margin-top:12px">最近 20 根信号</h3>
+      <h3>${tr('factor.detail.equityCurve')}</h3>
+      <canvas id="factorCurve" class="factor-curve" aria-label="${escapeHtml(tr('factor.detail.curveAria'))}"></canvas>
+      <h3 style="margin-top:12px">${tr('factor.detail.recentSignals')}</h3>
       ${previewHtml}
-      <h3 style="margin-top:12px">最近成交</h3>
+      <h3 style="margin-top:12px">${tr('factor.detail.recentTrades')}</h3>
       ${tradeHtml}
     </div>`;
     $('factorToPine')?.addEventListener('click', () => launchPine(candidate));
@@ -1350,7 +1390,7 @@ export function mountFactorLab(root) {
     if (!run || !candidate) return;
     const statusEl = () => $('factorDetailStatus');
     try {
-      if (statusEl()) statusEl().textContent = '正在冻结公式并评估独立测试集…';
+      if (statusEl()) statusEl().textContent = tr('factor.freeze.running');
       const check = validateTokens(candidate.tokens);
       if (!check.ok) throw new Error(check.error);
       let analysis;
@@ -1372,7 +1412,7 @@ export function mountFactorLab(root) {
           includeDetails: true,
         });
       }
-      if (!analysis?.ok) throw new Error(analysis?.error || '冻结评估失败');
+      if (!analysis?.ok) throw new Error(analysis?.error || tr('factor.freeze.failed'));
       const snapshot = snapshotFromAnalysis(analysis, run);
       state.frozen.set(candidate.id, { analysis, snapshot });
       state.detailCache.set(candidate.id, analysis);
@@ -1392,13 +1432,13 @@ export function mountFactorLab(root) {
           if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
           renderHistory();
         } catch (error) {
-          if (statusEl()) statusEl().textContent = `已冻结，但保存实验失败：${error?.message || error}`;
+          if (statusEl()) statusEl().textContent = tr('factor.freeze.savedFailed', { error: error?.message || error });
           return;
         }
       }
-      if (statusEl()) statusEl().textContent = '独立测试集评估完成并已冻结。';
+      if (statusEl()) statusEl().textContent = tr('factor.freeze.done');
     } catch (error) {
-      if (statusEl()) statusEl().textContent = `冻结失败：${error?.message || error}`;
+      if (statusEl()) statusEl().textContent = tr('factor.freeze.failedWith', { error: error?.message || error });
     }
   }
 
@@ -1411,9 +1451,9 @@ export function mountFactorLab(root) {
     const statusEl = () => $('factorDetailStatus');
     try {
       if (config.stopType !== 'atr' && config.stopType !== 'points') {
-        throw new Error('PF 真实复核需要选择 ATR 或固定点数止损模板');
+        throw new Error(tr('factor.error.pfNeedsStop'));
       }
-      if (statusEl()) statusEl().textContent = '正在按真实 PF 规则执行精确复核…';
+      if (statusEl()) statusEl().textContent = tr('factor.pf.running');
       let bars = null;
       let actualInputFingerprint = null;
       let actualMinuteSnapshot = null;
@@ -1487,17 +1527,17 @@ export function mountFactorLab(root) {
           tick: false,
         });
       if (!isActive()) return;
-      if (!result.ok) throw new Error(result.error || 'PF 精确复核失败');
+      if (!result.ok) throw new Error(result.error || tr('factor.pf.failed'));
       let actualFingerprint = actualInputFingerprint;
       if (run.longRange) {
         const range = result.range || null;
         const contentFingerprint = result.dataFingerprint ?? range?.fingerprint ?? null;
         if (!contentFingerprint) {
-          throw new Error('PF 复核未返回实际行情内容指纹，无法校验数据版本，已中止；请重试或重跑新实验。');
+          throw new Error(tr('factor.pf.noFingerprint'));
         }
         actualFingerprint = contentFingerprint;
         if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualFingerprint)) {
-          throw new Error(`PF 复核实际读取的行情内容与实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualFingerprint}），已中止；请重跑新实验。`);
+          throw new Error(tr('factor.pf.contentMismatch', { saved: savedSnapshot.fingerprint, actual: actualFingerprint }));
         }
         const info = run.rangeInfo || run.historyRecord?.dataSnapshot;
         const rangeMismatch = info && range && (
@@ -1506,7 +1546,7 @@ export function mountFactorLab(root) {
           (range.to != null && info.actualEndTs != null && Number(range.to) !== Number(info.actualEndTs))
         );
         if (rangeMismatch) {
-          throw new Error('PF 复核读取的行情范围与实验快照不一致，已中止；请重新运行新实验。');
+          throw new Error(tr('factor.pf.rangeMismatch'));
         }
       }
       actualMinuteSnapshot = result.minuteVerification || null;
@@ -1597,16 +1637,16 @@ export function mountFactorLab(root) {
           if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
           renderHistory();
         } catch (error) {
-          if (statusEl()) statusEl().textContent = `复核完成，但保存实验失败：${error?.message || error}`;
+          if (statusEl()) statusEl().textContent = tr('factor.recheck.savedFailed', { error: error?.message || error });
           return;
         }
       }
       if (!isActive()) return;
       const analysis = state.frozen.get(candidate.id)?.analysis || state.detailCache.get(candidate.id) || analysisFromSnapshot(state.frozen.get(candidate.id)?.snapshot || { metrics: candidate.metrics, curve: [], trades: [] });
       renderDetailBody(candidate, analysis);
-      if (statusEl()) statusEl().textContent = 'PF 真实规则复核完成。';
+      if (statusEl()) statusEl().textContent = tr('factor.pf.done');
     } catch (error) {
-      if (statusEl()) statusEl().textContent = `PF 精确复核失败：${error?.message || error}`;
+      if (statusEl()) statusEl().textContent = tr('factor.pf.failedWith', { error: error?.message || error });
     }
   }
 
@@ -1618,12 +1658,12 @@ export function mountFactorLab(root) {
     const config = run.config || {};
     const statusEl = () => $('factorDetailStatus');
     try {
-      if (!['1m', 'tick'].includes(mode)) throw new Error('不支持的精确复核方式');
+      if (!['1m', 'tick'].includes(mode)) throw new Error(tr('factor.error.unsupportedRecheckMode'));
       const frozenNow = state.frozen.get(candidate.id);
       const frozenAnalysis = frozenNow?.analysis || (frozenNow?.snapshot ? analysisFromSnapshot(frozenNow.snapshot) : null);
-      if (!frozenAnalysis?.metrics) throw new Error('请先「冻结并测试」后再执行 1m / Tick 精确复核。');
-      const modeLabel = mode === 'tick' ? 'Tick 精确' : '1m 精细';
-      if (statusEl()) statusEl().textContent = `正在执行 ${modeLabel}复核…`;
+      if (!frozenAnalysis?.metrics) throw new Error(tr('factor.error.freezeBeforeRecheck'));
+      const modeLabel = mode === 'tick' ? tr('factor.recheck.mode.tick') : tr('factor.recheck.mode.1m');
+      if (statusEl()) statusEl().textContent = tr('factor.recheck.running', { mode: modeLabel });
       let bars = null;
       let actualInputFingerprint = null;
       const savedSnapshot = run.rangeInfo || run.historyRecord?.dataSnapshot || null;
@@ -1664,7 +1704,7 @@ export function mountFactorLab(root) {
         const currentTicks = await kvGet(`ticks:${tickSymbol}`) || [];
         tickSnapshot = tickDataSnapshot(currentTicks);
         if (!tickSnapshot.length) {
-          throw new Error(`该品种（${tickSymbol}）没有导入真实 Tick 行情，无法执行 Tick 精确复核。`);
+          throw new Error(tr('factor.error.tickNotImported', { symbol: tickSymbol }));
         }
       }
       const { compileBacktest } = await import('./pine.js');
@@ -1702,17 +1742,17 @@ export function mountFactorLab(root) {
           tick: mode === 'tick',
         });
       if (!isActive()) return;
-      if (!result.ok) throw new Error(result.error || '精确复核失败');
+      if (!result.ok) throw new Error(result.error || tr('factor.recheck.failed'));
       let actualFingerprint = actualInputFingerprint;
       if (run.longRange) {
         const range = result.range || null;
         const contentFingerprint = result.dataFingerprint ?? range?.fingerprint ?? null;
         if (!contentFingerprint) {
-          throw new Error('精确复核未返回实际行情内容指纹，无法校验数据版本，已中止；请重试或重跑新实验。');
+          throw new Error(tr('factor.recheck.noFingerprint'));
         }
         actualFingerprint = contentFingerprint;
         if (savedSnapshot?.fingerprint && !contentFingerprintMatches(savedSnapshot, actualFingerprint)) {
-          throw new Error(`精确复核实际读取的行情内容与实验快照不一致（保存 ${savedSnapshot.fingerprint} / 实际 ${actualFingerprint}），已中止；请重跑新实验。`);
+          throw new Error(tr('factor.recheck.contentMismatch', { saved: savedSnapshot.fingerprint, actual: actualFingerprint }));
         }
         const info = run.rangeInfo || run.historyRecord?.dataSnapshot;
         const rangeMismatch = info && range && (
@@ -1720,7 +1760,7 @@ export function mountFactorLab(root) {
           (range.from != null && info.actualStartTs != null && Number(range.from) !== Number(info.actualStartTs)) ||
           (range.to != null && info.actualEndTs != null && Number(range.to) !== Number(info.actualEndTs))
         );
-        if (rangeMismatch) throw new Error('精确复核读取的行情范围与实验快照不一致，已中止；请重新运行新实验。');
+        if (rangeMismatch) throw new Error(tr('factor.recheck.rangeMismatch'));
       }
       const summary = summarizeStrategyRecheck({
         mode,
@@ -1780,7 +1820,7 @@ export function mountFactorLab(root) {
           if (!run.historyRecordId) run.historyRecord = state.history.find(item => item.id === recordId) || run.historyRecord;
           renderHistory();
         } catch (error) {
-          if (statusEl()) statusEl().textContent = `复核完成，但保存实验失败：${error?.message || error}`;
+          if (statusEl()) statusEl().textContent = tr('factor.recheck.savedFailed', { error: error?.message || error });
           return;
         }
       }
@@ -1788,9 +1828,9 @@ export function mountFactorLab(root) {
       const analysis = state.frozen.get(candidate.id)?.analysis ||
         state.detailCache.get(candidate.id) || frozenAnalysis;
       renderDetailBody(candidate, analysis);
-      if (statusEl()) statusEl().textContent = `${modeLabel}复核完成。`;
+      if (statusEl()) statusEl().textContent = tr('factor.recheck.done', { mode: modeLabel });
     } catch (error) {
-      if (statusEl()) statusEl().textContent = `精确复核失败：${error?.message || error}`;
+      if (statusEl()) statusEl().textContent = tr('factor.recheck.failedWith', { error: error?.message || error });
     }
   }
 
@@ -1801,14 +1841,14 @@ export function mountFactorLab(root) {
     state.selectedId = id;
     renderResults();
     $('factorDetail').hidden = false;
-    $('factorDetailSub').textContent = '正在计算详情…';
-    $('factorDetailBody').innerHTML = '<p class="factor-empty">正在计算权益曲线与成交明细…</p>';
+    $('factorDetailSub').textContent = tr('factor.detail.calculating');
+    $('factorDetailBody').innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.detail.calculatingBody'))}</p>`;
     try {
       const analysis = await detailFor(candidate);
       if (state.selectedId !== id) return;
       if (!analysis?.ok) {
         renderDetailBody(candidate, null);
-        $('factorDetailStatus').textContent = analysis?.error || '无法计算详情';
+        $('factorDetailStatus').textContent = analysis?.error || tr('factor.detail.cannotCalculate');
         return;
       }
       renderDetailBody(candidate, analysis);
@@ -1816,7 +1856,7 @@ export function mountFactorLab(root) {
       if (state.selectedId !== id) return;
       renderDetailBody(candidate, null);
       const detailStatus = $('factorDetailStatus');
-      if (detailStatus) detailStatus.textContent = `详情计算失败：${error?.message || error}`;
+      if (detailStatus) detailStatus.textContent = tr('factor.detail.failed', { error: error?.message || error });
     }
   }
 
@@ -1861,7 +1901,7 @@ export function mountFactorLab(root) {
     const barCount = Array.isArray(run.bars)
       ? run.bars.length
       : (run.bars?.length ?? Number(run.rangeInfo?.bars ?? run.historyRecord?.dataSnapshot?.bars ?? 0));
-    if (!(barCount > 0)) throw new Error('缺少行情根数，无法确定相关性分析可见边界');
+    if (!(barCount > 0)) throw new Error(tr('factor.error.correlationBarCount'));
     const splits = computeAnalysisSplits({
       length: barCount,
       options: {
@@ -1874,7 +1914,7 @@ export function mountFactorLab(root) {
       },
     });
     const visible = resolveVisibleRange({ splits, frozen: false, barCount });
-    if (!visible) throw new Error('无法确定相关性分析的训练/验证可见边界');
+    if (!visible) throw new Error(tr('factor.error.correlationVisibleRange'));
     return visible.visibleEndIndex;
   }
 
@@ -1882,11 +1922,11 @@ export function mountFactorLab(root) {
     const run = state.run;
     if (!run || !candidate) return;
     if (state.analysis) {
-      setAnalysisStatus('已有分析任务正在运行，请等待完成或先取消。', 'error');
+      setAnalysisStatus(tr('factor.analysis.busy'), 'error');
       return;
     }
-    const labels = { ic: 'IC / Rank IC', crossSymbol: '跨品种验证', correlation: '相关性分析', robustness: '稳健性分析' };
-    const label = labels[type] || '分析';
+    const labels = { ic: 'IC / Rank IC', crossSymbol: tr('factor.action.cross'), correlation: tr('factor.action.correlation'), robustness: tr('factor.action.robustness') };
+    const label = labels[type] || tr('factor.analysis.defaultLabel');
     const runToken = run.id;
     const isActive = () => state.run === run && state.run.id === runToken;
     try {
@@ -1894,9 +1934,9 @@ export function mountFactorLab(root) {
       if (!check.ok) throw new Error(check.error);
       const frozen = !!frozenEntry(candidate.id) || !!frozenTestFor(candidate) || candidate.metrics?.test != null;
       if (type === 'crossSymbol' && !frozen) {
-        throw new Error('请先「冻结并测试」候选，再执行跨品种独立测试区间验证。');
+        throw new Error(tr('factor.error.freezeBeforeCross'));
       }
-      setAnalysisStatus(`正在准备 ${label}…`);
+      setAnalysisStatus(tr('factor.analysis.preparing', { label }));
       if (run.longRange) {
         await ensureLongRangeReady(run);
       } else {
@@ -1928,7 +1968,7 @@ export function mountFactorLab(root) {
         const testStartTs = Number(times?.testStartTs);
         const testEndTs = Number(times?.testEndTs);
         if (!(Number.isFinite(testStartTs) && Number.isFinite(testEndTs) && testEndTs >= testStartTs)) {
-          throw new Error('缺少冻结后的独立测试时间范围，无法对齐跨品种测试区间。');
+          throw new Error(tr('factor.error.crossTestRangeMissing'));
         }
         const profilesSnapshot = state.profiles.map(profile => marketDataSnapshot(profile));
         const split = frozenAnalysis?.metrics?.split || frozenEntry(candidate.id)?.snapshot?.metrics?.split || null;
@@ -1945,7 +1985,7 @@ export function mountFactorLab(root) {
         };
       } else if (type === 'correlation') {
         if (!Array.isArray(run.results) || run.results.length < 2) {
-          throw new Error('候选不足 2 个，无法计算候选池相关性。');
+          throw new Error(tr('factor.error.correlationTooFew'));
         }
         const visibleEndIndex = correlationVisibleEndFor(run, check);
         payload = {
@@ -1975,7 +2015,7 @@ export function mountFactorLab(root) {
           ...(run.longRange ? {} : { bars: run.bars }),
         };
       } else {
-        throw new Error(`未知分析类型：${type}`);
+        throw new Error(tr('factor.error.unknownAnalysis', { type }));
       }
       state.analysis = { id: null, type, candidateId: candidate.id, label, runId: run.id };
       const cancelBtn = $('factorAnalysisCancel');
@@ -1984,8 +2024,9 @@ export function mountFactorLab(root) {
         onRequestId: requestId => { if (state.analysis) state.analysis.id = requestId; },
         onProgress: msg => {
           if (!isActive()) return;
-          const extra = msg.phase === 'fetch' && msg.got != null ? ` 已读 ${Number(msg.got).toLocaleString()} 根` : '';
-          setAnalysisStatus(`正在执行 ${label}…（${String(msg.phase || '处理中')}${extra}）`);
+          const extra = msg.phase === 'fetch' && msg.got != null ? tr('factor.analysis.progressRead', { n: Number(msg.got).toLocaleString() }) : '';
+          const phase = String(msg.phase || '') === 'fetch' ? tr('factor.analysis.phase.fetch') : tr('factor.analysis.phase.processing');
+          setAnalysisStatus(tr('factor.analysis.running', { label, phase, extra }));
         },
       });
       if (!isActive()) return;
@@ -2004,7 +2045,7 @@ export function mountFactorLab(root) {
           if (!run.historyRecordId) run.historyRecord = savedRecord || run.historyRecord;
           renderHistory();
         } catch (error) {
-          setAnalysisStatus(`分析完成，但保存实验失败：${error?.message || error}`, 'error');
+          setAnalysisStatus(tr('factor.analysis.savedFailed', { error: error?.message || error }), 'error');
           return;
         }
       }
@@ -2015,11 +2056,11 @@ export function mountFactorLab(root) {
       if (!isActive()) return;
       if (state.selectedId === candidate.id) renderDetailBody(candidate, currentAnalysis);
       const warningText = Array.isArray(result?.warnings) && result.warnings.length ? ` · ${result.warnings[0]}` : '';
-      setAnalysisStatus(`${label}完成（${result?.status || 'ok'}）${warningText}`, result?.status === 'error' || result?.status === 'blocked' ? 'error' : 'ok');
+      setAnalysisStatus(tr('factor.analysis.done', { label, status: result?.status || 'ok', warning: warningText }), result?.status === 'error' || result?.status === 'blocked' ? 'error' : 'ok');
     } catch (error) {
       if (!isActive()) return;
-      const cancelled = error?.name === 'Cancelled' || /取消/.test(String(error?.message || error));
-      setAnalysisStatus(cancelled ? `${label}已取消。` : `${label}失败：${error?.message || error}`, cancelled ? '' : 'error');
+      const cancelled = error?.name === 'Cancelled' || /取消|cancel/i.test(String(error?.message || error));
+      setAnalysisStatus(cancelled ? tr('factor.analysis.cancelled', { label }) : tr('factor.analysis.failed', { label, error: error?.message || error }), cancelled ? '' : 'error');
     } finally {
       if (state.analysis?.runId === runToken) state.analysis = null;
       const cancelBtn = $('factorAnalysisCancel');
@@ -2031,7 +2072,7 @@ export function mountFactorLab(root) {
     if (!state.analysis || !state.worker || !state.analysis.id) return;
     try {
       state.worker.postMessage({ type: 'cancel', id: state.analysis.id });
-      setAnalysisStatus(`正在取消 ${state.analysis.label}…`);
+      setAnalysisStatus(tr('factor.analysis.cancelling', { label: state.analysis.label }));
     } catch {}
   }
 
@@ -2040,10 +2081,10 @@ export function mountFactorLab(root) {
     try {
       await navigator.clipboard.writeText(text);
       const el = $('factorDetailStatus');
-      if (el) el.textContent = '已复制公式';
+      if (el) el.textContent = tr('factor.action.copied');
     } catch {
       const el = $('factorDetailStatus');
-      if (el) el.textContent = '复制失败，请手动选择表达式文本';
+      if (el) el.textContent = tr('factor.action.copyFailed');
     }
   }
 
@@ -2066,9 +2107,9 @@ export function mountFactorLab(root) {
         overlay: true,
         savedAt: Date.now(),
       });
-      if (el) el.textContent = '已保存到 Pine 指标库';
+      if (el) el.textContent = tr('factor.action.savedLib');
     } catch (error) {
-      if (el) el.textContent = `保存到策略库失败：${error?.message || error}`;
+      if (el) el.textContent = tr('factor.action.saveLibFailed', { error: error?.message || error });
     }
   }
 
@@ -2083,7 +2124,7 @@ export function mountFactorLab(root) {
       src = buildPineSource(candidate, pineConfigForCandidate(candidate, config, pointValue));
     } catch (error) {
       const el = $('factorDetailStatus');
-      if (el) el.textContent = `生成 Pine 失败：${error?.message || error}`;
+      if (el) el.textContent = tr('factor.action.pineFailed', { error: error?.message || error });
       return;
     }
     const launch = {
@@ -2106,7 +2147,7 @@ export function mountFactorLab(root) {
       globalThis.sessionStorage.setItem(STRATEGY_LAUNCH_KEY, JSON.stringify(launch));
     } catch (error) {
       const el = $('factorDetailStatus');
-      if (el) el.textContent = `保存策略启动配置失败：${error?.message || error}`;
+      if (el) el.textContent = tr('factor.action.launchSaveFailed', { error: error?.message || error });
       return;
     }
     const url = new URL('index.html', location.href);
@@ -2121,7 +2162,7 @@ export function mountFactorLab(root) {
     const box = $('factorHistory');
     if (!box) return;
     if (!state.history.length) {
-      box.innerHTML = '<p class="factor-empty">还没有历史实验。</p>';
+      box.innerHTML = `<p class="factor-empty">${escapeHtml(tr('factor.history.empty'))}</p>`;
       return;
     }
     const currentVersions = factorVersions();
@@ -2130,15 +2171,15 @@ export function mountFactorLab(root) {
       const best = record.results?.[0];
       const when = record.at ? fmtTs(record.at).slice(0, 16) : '—';
       const isWf = !!record.walkForward;
-      const modeText = isWf ? '滚动验证' : (record.stats?.mode === 'genetic' ? '遗传搜索' : '随机搜索');
+      const modeText = isWf ? tr('factor.history.mode.wf') : (record.stats?.mode === 'genetic' ? tr('factor.history.mode.genetic') : tr('factor.history.mode.random'));
       const compatible = !!(record.versions && versionsCompatible(record.versions, currentVersions));
-      const versionText = compatible ? ` · ${record.versions.engine}` : ' · 旧版本/需重跑';
+      const versionText = compatible ? ` · ${record.versions.engine}` : tr('factor.history.version.old');
       const dataText = record.dataSnapshot
-        ? `${Number(record.dataSnapshot.bars || 0).toLocaleString()} 根 · ${String(record.dataSnapshot.fingerprint || '').slice(0, 12)}`
-        : '旧记录无数据快照';
+        ? tr('factor.history.dataSnapshot', { bars: Number(record.dataSnapshot.bars || 0).toLocaleString(), fp: String(record.dataSnapshot.fingerprint || '').slice(0, 12) })
+        : tr('factor.history.dataSnapshot.none');
       const resultText = isWf
-        ? `样本外 ${signed(record.walkForward?.summary?.netPct, 2, '%')} · 窗口 ${Number(record.walkForward?.summary?.completedWindows || 0)}/${Number(record.walkForward?.summary?.windows || 0)}`
-        : `候选 ${Number(record.results?.length || 0)} · 最佳 ${best ? `${signed(best.score)}（${signed(best.metrics?.valid?.netPct, 2, '%')} 验证）` : '—'}`;
+        ? tr('factor.history.result.wf', { net: signed(record.walkForward?.summary?.netPct, 2, '%'), done: Number(record.walkForward?.summary?.completedWindows || 0), total: Number(record.walkForward?.summary?.windows || 0) })
+        : tr('factor.history.result.single', { count: Number(record.results?.length || 0), best: best ? tr('factor.history.result.best', { score: signed(best.score), valid: signed(best.metrics?.valid?.netPct, 2, '%') }) : '—' });
       const analysisCount = record.analyses
         ? Object.values(record.analyses).reduce((sum, value) => {
           if (!value || typeof value !== 'object') return sum;
@@ -2148,12 +2189,12 @@ export function mountFactorLab(root) {
         : 0;
       return `<div class="factor-history-row" data-history-id="${escapeHtml(record.id)}">
         <div><strong>${escapeHtml(`${config.symbol || ''} · ${config.periodMin === 1440 ? '1D' : `${config.periodMin || '?'}m`} · ${modeText}`)}</strong>
-          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${escapeHtml(versionText)}${record.frozen && Object.keys(record.frozen).length ? ` · 已冻结 ${Object.keys(record.frozen).length}` : ''}${analysisCount ? ` · 研究分析 ${analysisCount}` : ''}</small></div>
+          <small>${escapeHtml(when)} · ${escapeHtml(resultText)} · ${escapeHtml(dataText)}${escapeHtml(versionText)}${record.frozen && Object.keys(record.frozen).length ? escapeHtml(tr('factor.history.frozenSuffix', { n: Object.keys(record.frozen).length })) : ''}${analysisCount ? escapeHtml(tr('factor.history.analysisSuffix', { n: analysisCount })) : ''}</small></div>
         <div class="factor-actions" style="margin-top:0">
-          <button type="button" class="factor-btn small" data-history-view>查看结果</button>
-          <button type="button" class="factor-btn small" data-history-restore>恢复配置</button>
-          <button type="button" class="factor-btn small" data-history-rerun>重跑新实验</button>
-          <button type="button" class="factor-btn small" data-history-delete>删除</button>
+          <button type="button" class="factor-btn small" data-history-view>${tr('factor.history.view')}</button>
+          <button type="button" class="factor-btn small" data-history-restore>${tr('factor.history.restore')}</button>
+          <button type="button" class="factor-btn small" data-history-rerun>${tr('factor.history.rerun')}</button>
+          <button type="button" class="factor-btn small" data-history-delete>${tr('common.delete')}</button>
         </div>
       </div>`;
     }).join('');
@@ -2167,7 +2208,7 @@ export function mountFactorLab(root) {
           if (state.busy) return;
           const initialRun = state.run;
           if (!record?.config) {
-            setStatus('历史实验缺少可恢复配置，无法重跑；历史记录已保留，请手动新建实验。', 'error');
+            setStatus(tr('factor.history.rerunNoConfig'), 'error');
             return;
           }
           let persistedProfiles;
@@ -2175,7 +2216,7 @@ export function mountFactorLab(root) {
             persistedProfiles = await getProfiles();
           } catch (error) {
             if (state.busy || state.run !== initialRun) return;
-            setStatus(`读取当前行情档案失败：${error?.message || error}`, 'error');
+            setStatus(tr('factor.error.readProfiles', { error: error?.message || error }), 'error');
             return;
           }
           if (state.busy || state.run !== initialRun) return;
@@ -2190,7 +2231,7 @@ export function mountFactorLab(root) {
           try {
             nextConfig = readConfig();
           } catch (error) {
-            setStatus(`恢复配置校验失败：${error?.message || error}`, 'error');
+            setStatus(tr('factor.restore.validationFailed', { error: error?.message || error }), 'error');
             return;
           }
           if (!restoredConfigMatches(record.config, nextConfig) ||
@@ -2200,16 +2241,16 @@ export function mountFactorLab(root) {
               parseUtcLocal($('factorTo').value) !== Number(record.config.endTs) ||
               nextConfig.profileId !== resolved.profile.id ||
               String(nextConfig.symbol || '') !== String(resolved.profile.symbol || '')) {
-            setStatus('恢复后的配置与历史实验的档案、品种、周期或时间边界不一致，已中止重跑；历史记录已保留，请手动新建实验。', 'error');
+            setStatus(tr('factor.restore.rerunMismatch'), 'error');
             return;
           }
           const freshProfile = persistedProfiles.find(item => item && item.id === record.config.profileId);
           if (!freshProfile || freshProfile.id !== resolved.profile.id ||
               String(freshProfile.symbol || '') !== String(record.config.symbol || '')) {
-            setStatus('历史实验使用的行情档案已删除或替换，无法重跑；历史记录已保留，请手动选择可用档案新建实验。', 'error');
+            setStatus(tr('factor.restore.profileGone'), 'error');
             return;
           }
-          setStatus('已恢复配置，正在用当前版本重跑为新实验…', 'ok');
+          setStatus(tr('factor.restore.rerunning'), 'ok');
           void startSearch();
         })();
       });
@@ -2217,9 +2258,9 @@ export function mountFactorLab(root) {
         try {
           state.history = await deleteFactorExperiment(id);
           renderHistory();
-          setStatus('历史实验已删除。', 'ok');
+          setStatus(tr('factor.history.deleted'), 'ok');
         } catch (error) {
-          setStatus(`删除失败：${error?.message || error}`, 'error');
+          setStatus(tr('factor.history.deleteFailed', { error: error?.message || error }), 'error');
         }
       });
     });
@@ -2270,11 +2311,14 @@ export function mountFactorLab(root) {
     renderResults();
     void renderCompare();
     if (state.run.walkForward) {
-      setStatus(`已载入历史滚动验证实验：${config.symbol || ''} ${config.periodMin || ''}m · 仅显示保存结果`, 'ok');
+      setStatus(tr('factor.history.loadedWf', { symbol: config.symbol || '', period: config.periodMin || '' }), 'ok');
       return;
     }
     if (state.run.results.length) await selectCandidate(state.run.results[0].id);
-    setStatus(`已载入历史实验：${config.symbol || ''} ${config.periodMin || ''}m${record.dataSnapshot?.fingerprint ? ` · 快照 ${String(record.dataSnapshot.fingerprint).slice(0, 12)}` : ' · 旧记录无数据快照'}`, 'ok');
+    setStatus(tr('factor.history.loaded', {
+      symbol: config.symbol || '', period: config.periodMin || '',
+      snapshot: record.dataSnapshot?.fingerprint ? tr('factor.history.snapshotSuffix', { fp: String(record.dataSnapshot.fingerprint).slice(0, 12) }) : tr('factor.history.noSnapshotSuffix'),
+    }), 'ok');
   }
 
   function restoreConfig(config, { forRerun = false, profiles = state.profiles } = {}) {
@@ -2284,26 +2328,26 @@ export function mountFactorLab(root) {
       return resolved;
     }
     if (![...$('factorPeriod').options].some(o => o.value === String(resolved.periodMin))) {
-      const error = `历史实验周期（${resolved.periodMin}m）不可用，无法恢复或重跑；历史记录已保留，请手动选择可用周期新建实验。`;
+      const error = tr('factor.restore.periodUnavailable', { period: resolved.periodMin });
       setStatus(error, 'error');
       return { ok: false, error };
     }
     const rangeFrom = fmtLocalInput(resolved.startTs);
     const rangeTo = fmtLocalInput(resolved.endTs);
     if (parseUtcLocal(rangeFrom) !== resolved.startTs || parseUtcLocal(rangeTo) !== resolved.endTs) {
-      const error = '历史实验时间边界无法按分钟精度完整恢复，已中止；历史记录已保留，请手动选择时间范围新建实验。';
+      const error = tr('factor.restore.timePrecision');
       setStatus(error, 'error');
       return { ok: false, error };
     }
     if (!(resolved.startTs >= resolved.profile.first && resolved.endTs <= resolved.profile.last)) {
-      const error = '历史实验时间边界已超出当前行情档案范围，无法按原区间恢复或重跑；历史记录已保留，请手动选择时间范围新建实验。';
+      const error = tr('factor.restore.timeOutOfRange');
       setStatus(error, 'error');
       return { ok: false, error };
     }
     try {
       strategyRangeFor(resolved.profile, 'custom', rangeFrom, rangeTo);
     } catch (error) {
-      const message = `历史实验时间边界与当前行情不匹配：${error?.message || error}；历史记录已保留，请手动选择时间范围新建实验。`;
+      const message = tr('factor.restore.timeMismatch', { error: error?.message || error });
       setStatus(message, 'error');
       return { ok: false, error: message };
     }
@@ -2381,11 +2425,11 @@ export function mountFactorLab(root) {
     const appliedEndTs = parseUtcLocal($('factorTo').value);
     if (appliedProfile !== resolved.profileId || appliedPeriod !== resolved.periodMin ||
         appliedStartTs !== resolved.startTs || appliedEndTs !== resolved.endTs) {
-      const error = '恢复后的配置未能匹配历史实验的档案、周期或时间边界，已中止；历史记录已保留，请手动新建实验。';
+      const error = tr('factor.restore.mismatch');
       setStatus(error, 'error');
       return { ok: false, error };
     }
-    setStatus('已恢复配置，点击「开始搜索」重新运行。', 'ok');
+    setStatus(tr('factor.restore.done'), 'ok');
     if (!forRerun) $('factorSettings')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     return {
       ok: true,
@@ -2408,7 +2452,7 @@ export function mountFactorLab(root) {
     state.workerRunId = null;
     for (const [key, pending] of [...pendingLongRequests]) {
       pendingLongRequests.delete(key);
-      pending.reject(new Error('Worker 已重置'));
+      pending.reject(new Error(tr('factor.worker.reset')));
     }
   }
 
@@ -2427,7 +2471,7 @@ export function mountFactorLab(root) {
         if (pending) {
           pendingLongRequests.delete(msg.requestId);
           if (msg.type === 'detailError' || msg.type === 'analysisError') {
-            pending.reject(new Error(msg.error || (msg.type === 'analysisError' ? '分析计算失败' : '长区间计算失败')));
+            pending.reject(new Error(msg.error || (msg.type === 'analysisError' ? tr('factor.worker.analysisFailed') : tr('factor.worker.longFailed'))));
           } else pending.resolve(msg);
         }
         return;
@@ -2436,7 +2480,7 @@ export function mountFactorLab(root) {
         const pending = pendingLongRequests.get(msg.requestId);
         if (pending) {
           pendingLongRequests.delete(msg.requestId);
-          const error = new Error('分析已取消');
+          const error = new Error(tr('factor.worker.analysisCancelled'));
           error.name = 'Cancelled';
           pending.reject(error);
         }
@@ -2445,12 +2489,12 @@ export function mountFactorLab(root) {
       onMessage?.(msg, worker);
     };
     worker.onerror = event => {
-      const error = new Error(event.message || 'Worker 出错');
+      const error = new Error(event.message || tr('factor.worker.error'));
       for (const [key, pending] of [...pendingLongRequests]) {
         pendingLongRequests.delete(key);
         pending.reject(error);
       }
-      onMessage?.({ type: 'workerError', error: error.message || 'Worker 出错' }, worker);
+      onMessage?.({ type: 'workerError', error: error.message || tr('factor.worker.error') }, worker);
     };
     return worker;
   }
@@ -2467,7 +2511,7 @@ export function mountFactorLab(root) {
 
   function longMessageBase(run) {
     const profile = run.profile || state.profiles.find(item => item.id === run.config?.profileId);
-    if (!profile) throw new Error('找不到该实验使用的行情档案');
+    if (!profile) throw new Error(tr('factor.error.profileNotFound'));
     const profileSnapshot = marketDataSnapshot(profile);
     const allProfiles = state.profiles.map(marketDataSnapshot);
     const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
@@ -2521,7 +2565,7 @@ export function mountFactorLab(root) {
     }
     const response = await requestLongWorker(run, { type: 'rangeInfo' });
     const current = response.rangeInfo;
-    if (!current) throw new Error('长区间行情快照缺失');
+    if (!current) throw new Error(tr('factor.error.longSnapshotMissing'));
     const saved = run.historyRecord?.dataSnapshot || run.rangeInfo;
     if (saved && !sameDataSnapshot(saved, current)) {
       run.dataMismatch = { saved, current };
@@ -2537,11 +2581,11 @@ export function mountFactorLab(root) {
       state.runId++;
       progressEl.hidden = true;
       setBusy(false);
-      setStatus('搜索已取消。');
+      setStatus(tr('factor.search.cancelled'));
       return;
     }
     try { state.worker?.postMessage({ type: 'cancel', id: state.runId }); } catch {}
-    setStatus('正在取消搜索…');
+    setStatus(tr('factor.search.cancelling'));
   }
 
   async function startSearch() {
@@ -2559,17 +2603,17 @@ export function mountFactorLab(root) {
       persistedProfiles = await getProfiles();
     } catch (error) {
       if (state.busy || state.run !== initialRun) return;
-      setStatus(`读取当前行情档案失败：${error?.message || error}`, 'error');
+      setStatus(tr('factor.error.readProfiles', { error: error?.message || error }), 'error');
       return;
     }
     if (state.busy || state.run !== initialRun || currentProfile()?.id !== config.profileId) return;
     const persistedProfile = persistedProfiles.find(item => item && item.id === config.profileId) || null;
     if (!persistedProfile || String(persistedProfile.symbol || '') !== String(config.symbol || '')) {
-      setStatus('当前行情档案已删除、替换或与所选品种不一致，无法开始搜索；请重新选择可用档案。', 'error');
+      setStatus(tr('factor.search.profileChanged'), 'error');
       return;
     }
     if (config.startTs < persistedProfile.first || config.endTs > persistedProfile.last) {
-      setStatus('当前行情档案的覆盖区间已变化，请重新选择时间范围后再开始搜索。', 'error');
+      setStatus(tr('factor.search.rangeChanged'), 'error');
       return;
     }
     const profile = persistedProfile;
@@ -2595,7 +2639,7 @@ export function mountFactorLab(root) {
     setBusy(true);
     $('factorDetail').hidden = true;
     $('factorCompareCard').hidden = true;
-    setStatus('正在读取本地行情…');
+    setStatus(tr('factor.search.loadingLocal'));
     progressEl.hidden = false;
     progressEl.value = 0;
     try {
@@ -2635,7 +2679,7 @@ export function mountFactorLab(root) {
           state.history = await saveFactorExperiment(record);
           renderHistory();
         } catch (error) {
-          setStatus(`计算完成，但保存实验失败：${error?.message || error}`, 'error');
+          setStatus(tr('factor.search.savedFailed', { error: error?.message || error }), 'error');
         }
       };
       const handleSearchMessage = async (msg, workerRef) => {
@@ -2650,27 +2694,31 @@ export function mountFactorLab(root) {
           clearWorker();
           progressEl.hidden = true;
           setBusy(false);
-          setStatus(`Worker 出错：${msg.error || '未知错误'}`, 'error');
+          setStatus(tr('factor.search.workerFailed', { error: msg.error || tr('factor.common.unknownError') }), 'error');
           return;
         }
         if (msg.id !== state.runId) return;
         if (msg.type === 'progress') {
           if (msg.phase === 'fetch') {
-            setStatus(`长区间读取 1m 行情：已读 ${Number(msg.got || 0).toLocaleString()} 根…`);
+            setStatus(tr('factor.search.readingLong', { n: Number(msg.got || 0).toLocaleString() }));
             return;
           }
-          if (msg.phase === 'features') { setStatus('正在计算特征矩阵…'); return; }
+          if (msg.phase === 'features') { setStatus(tr('factor.search.computingFeatures')); return; }
           if (msg.phase === 'walkforward') {
             const percent = msg.total ? Math.min(100, Math.round((msg.evaluated / msg.total) * 100)) : 0;
             progressEl.value = percent;
-            const best = msg.best ? ` · 最佳 ${signed(msg.best.score)}` : '';
-            setStatus(`滚动验证 窗口 ${msg.window}/${msg.windowCount}${msg.stage === 'tested' ? ' 测试完成' : ' 搜索中'} · ${Number(msg.evaluated || 0)}/${Number(msg.total || 0)} · ${percent}%${best}`);
+            const best = msg.best ? tr('factor.search.bestSuffix', { score: signed(msg.best.score) }) : '';
+            setStatus(tr('factor.search.wfProgress', {
+              window: msg.window, count: msg.windowCount,
+              stage: msg.stage === 'tested' ? tr('factor.search.wfTested') : tr('factor.search.wfSearching'),
+              evaluated: Number(msg.evaluated || 0), total: Number(msg.total || 0), percent, best,
+            }));
             return;
           }
           const percent = msg.total ? Math.min(100, Math.round((msg.evaluated / msg.total) * 100)) : 0;
           progressEl.value = percent;
-          const best = msg.best ? ` · 最佳 ${signed(msg.best.score)}` : '';
-          setStatus(`搜索中 ${msg.evaluated}/${msg.total} · ${percent}%${best}`);
+          const best = msg.best ? tr('factor.search.bestSuffix', { score: signed(msg.best.score) }) : '';
+          setStatus(tr('factor.search.progress', { evaluated: msg.evaluated, total: msg.total, percent, best }));
         } else if (msg.type === 'result') {
           const longRange = !!state.run.longRange;
           if (!longRange) clearWorker();
@@ -2689,7 +2737,10 @@ export function mountFactorLab(root) {
             renderWalkForward();
             void renderCompare();
             const summary = msg.walkForward.summary || {};
-            setStatus(`滚动验证完成：${summary.completedWindows || 0}/${summary.windows || 0} 窗口，样本外 ${signed(summary.netPct, 2, '%')}，交易 ${Number(summary.trades || 0)} 笔。`, summary.netPct > 0 ? 'ok' : '');
+            setStatus(tr('factor.search.wfDone', {
+              done: summary.completedWindows || 0, total: summary.windows || 0,
+              net: signed(summary.netPct, 2, '%'), trades: Number(summary.trades || 0),
+            }), summary.netPct > 0 ? 'ok' : '');
             await persistRecord();
             return;
           }
@@ -2698,7 +2749,10 @@ export function mountFactorLab(root) {
           renderResults();
           void renderCompare();
           const passed = state.run.results.filter(candidatePassed).length;
-          setStatus(`搜索完成：找到 ${state.run.results.length} 个候选，${passed} 个训练+验证通过${longRange ? ` · 1m 长区间 ${Number(state.run.rangeInfo?.bars || 0).toLocaleString()} 根` : ''}。`, passed ? 'ok' : '');
+          setStatus(tr('factor.search.done', {
+            found: state.run.results.length, passed,
+            longRange: longRange ? tr('factor.search.longRangeSuffix', { n: Number(state.run.rangeInfo?.bars || 0).toLocaleString() }) : '',
+          }), passed ? 'ok' : '');
           if (state.run.results.length) {
             await persistRecord();
             await selectCandidate(state.run.results[0].id);
@@ -2707,23 +2761,23 @@ export function mountFactorLab(root) {
           clearWorker();
           progressEl.hidden = true;
           setBusy(false);
-          setStatus('搜索已取消。');
+          setStatus(tr('factor.search.cancelled'));
         } else if (msg.type === 'error') {
           clearWorker();
           progressEl.hidden = true;
           setBusy(false);
-          setStatus(`搜索失败：${msg.error || '未知错误'}`, 'error');
+          setStatus(tr('factor.search.failed', { error: msg.error || tr('factor.common.unknownError') }), 'error');
         }
       };
       const worker = createWorkerInstance(handleSearchMessage);
       state.worker = worker;
       state.workerRunId = id;
       if (useLongRange) {
-        if (!profile) throw new Error('找不到该实验使用的行情档案');
+        if (!profile) throw new Error(tr('factor.error.profileNotFound'));
         const profileSnapshot = marketDataSnapshot(profile);
         const allProfiles = persistedProfiles.map(marketDataSnapshot);
         const profilesSnapshot = [profileSnapshot, ...allProfiles.filter(item => item.id !== profileSnapshot.id)];
-        setStatus(`所选区间预计约 ${estimateRangeBars(config).toLocaleString()} 根 1m K 线，正在 Worker 中读取长区间并计算特征…`);
+        setStatus(tr('factor.search.longEstimate', { n: estimateRangeBars(config).toLocaleString() }));
         worker.postMessage({
           type: 'search', id,
           longRange: { startTs: config.startTs, endTs: config.endTs },
@@ -2733,40 +2787,44 @@ export function mountFactorLab(root) {
       }
       const fetched = await fetchBarsFor(config, {
         profile,
-        onProgress: progress => setStatus(`正在读取行情：${Number(progress.got || 0).toLocaleString()} 根…`),
+        onProgress: progress => setStatus(tr('factor.search.readingBars', { n: Number(progress.got || 0).toLocaleString() })),
       });
       if (id !== state.runId) return;
       if (fetched.truncated) {
         disposeWorker();
         progressEl.hidden = true;
         setBusy(false);
-        setStatus(`所选区间超过单次容量 ${BT_MAX_BARS.toLocaleString()} 根（已读取 ${fetched.bars.length.toLocaleString()} 根）；为避免静默截断，请缩短区间或提高周期后重试。`, 'error');
+        setStatus(tr('factor.search.capacityExceeded', { max: BT_MAX_BARS.toLocaleString(), read: fetched.bars.length.toLocaleString() }), 'error');
         return;
       }
-      if (!profile || profile.id !== config.profileId) throw new Error('行情档案在读取期间发生变化，请重新选择后重试');
+      if (!profile || profile.id !== config.profileId) throw new Error(tr('factor.error.profileChangedDuringRead'));
       const activeProfile = persistedProfiles.find(item => item && item.id === profile.id && item.symbol === profile.symbol) || null;
-      if (!activeProfile) throw new Error('行情档案在读取期间已不可用，请重新选择后重试');
+      if (!activeProfile) throw new Error(tr('factor.error.profileUnavailableDuringRead'));
       let minuteSnapshot = null;
       if (config.pf && Number(config.periodMin) > 1) {
-        setStatus('正在记录高周期 PF 实验的 1m 执行行情指纹…');
+        setStatus(tr('factor.search.recordingPfFingerprint'));
         minuteSnapshot = await captureMinuteSnapshot({ profile: activeProfile, bars: fetched.bars, config });
         if (id !== state.runId) return;
       }
       const latestProfile = persistedProfiles.find(item => item && item.id === config.profileId && item.symbol === profile.symbol) || null;
-      if (!latestProfile) throw new Error('行情档案在读取期间已不可用，请重新选择后重试');
+      if (!latestProfile) throw new Error(tr('factor.error.profileUnavailableDuringRead'));
       state.run.profile = latestProfile;
       state.run.bars = fetched.bars;
       state.run.rangeInfo = buildDataSnapshot({ profile: latestProfile, config, fetched, barCount: fetched.bars.length, minuteSnapshot });
       state.run.longRangeChecked = true;
-      const slowNote = fetched.bars.length > 200_000 ? '；K 线较多，搜索可能较慢，建议缩短区间或提高周期' : '';
-      setStatus(`已读取 ${fetched.bars.length.toLocaleString()} 根 K 线（${config.runMode === 'walkforward' ? '滚动验证' : '三段切分'}），正在计算特征并搜索…${slowNote}`);
+      const slowNote = fetched.bars.length > 200_000 ? tr('factor.search.slowNote') : '';
+      setStatus(tr('factor.search.ready', {
+        bars: fetched.bars.length.toLocaleString(),
+        mode: config.runMode === 'walkforward' ? tr('factor.settings.runMode.walkforward') : tr('factor.settings.runMode.single'),
+        slow: slowNote,
+      }));
       worker.postMessage({ type: 'search', id, bars: fetched.bars, config });
     } catch (error) {
       if (id !== state.runId) return;
       disposeWorker();
       progressEl.hidden = true;
       setBusy(false);
-      setStatus(`读取或搜索失败：${error?.message || error}`, 'error');
+      setStatus(tr('factor.search.readOrSearchFailed', { error: error?.message || error }), 'error');
     }
   }
 
@@ -2786,12 +2844,12 @@ export function mountFactorLab(root) {
       if (!state.profiles.length) {
         const option = document.createElement('option');
         option.value = '';
-        option.textContent = '暂无可用行情';
+        option.textContent = tr('factor.profile.noneAvailable');
         select.append(option);
         select.disabled = true;
         $('factorNoData').hidden = false;
         $('factorStart').disabled = true;
-        setStatus('请先在数据页导入 ES / NQ / GC 本地行情。', 'error');
+        setStatus(tr('factor.profile.importHint'), 'error');
         return;
       }
       $('factorNoData').hidden = true;
@@ -2799,7 +2857,7 @@ export function mountFactorLab(root) {
       syncAccount();
       syncProfile();
     } catch (error) {
-      setStatus(`读取本地行情失败：${error?.message || error}`, 'error');
+      setStatus(tr('factor.profile.readFailed', { error: error?.message || error }), 'error');
     }
   }
 
