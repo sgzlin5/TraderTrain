@@ -15,6 +15,8 @@ import {
 import { runFactorSearch } from '../app/src/factorSearch.js';
 import { buildPineSource, featurePineLines } from '../app/src/factorPine.js';
 import { buildWalkForwardWindows, pickWalkForwardCandidate, runWalkForward } from '../app/src/factorWalkForward.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 import {
   buildDataSnapshot, factorVersions, fingerprintBars, profileSignature, sameDataSnapshot, versionsCompatible,
   resolveSnapshotRange, contentFingerprintMatches, captureMinuteSnapshot, sameMinuteSnapshot,
