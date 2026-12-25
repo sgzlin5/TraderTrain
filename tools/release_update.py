@@ -105,9 +105,20 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
+def _run_remote(cmd, attempts=4):
+    last = None
+    for i in range(attempts):
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode == 0:
+            return proc
+        last = proc
+        if i + 1 < attempts:
+            time.sleep(1.5 * (i + 1))
+    raise SystemExit(f"远端命令失败：{' '.join(cmd)}\n{(last.stderr or last.stdout or '').strip()}")
+
+
 def remote_sha256(target, remote_path):
-    proc = subprocess.run(["ssh", target, f"sha256sum {remote_path}"],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+    proc = _run_remote(["ssh", target, f"sha256sum {remote_path}"])
     first = (proc.stdout or "").strip().split()
     if not first or not re.match(r"^[0-9a-fA-F]{64}$", first[0]):
         raise SystemExit(f"远端 SHA-256 核验失败：{remote_path}")
@@ -117,11 +128,11 @@ def remote_sha256(target, remote_path):
 def upload_artifacts(target, remote_dir, artifacts):
     """Upload artifacts first and verify remote SHA-256 before touching manifests."""
     remote = remote_dir.rstrip("/")
-    subprocess.run(["ssh", target, f"mkdir -p {remote}"], check=True)
+    _run_remote(["ssh", target, f"mkdir -p {remote}"])
     for item in artifacts:
         exe, manifest = item["exe"], item["manifest"]
         remote_file = f"{remote}/{manifest['file']}"
-        subprocess.run(["scp", exe, f"{target}:{remote_file}"], check=True)
+        _run_remote(["scp", exe, f"{target}:{remote_file}"])
         remote_sha = remote_sha256(target, remote_file)
         if remote_sha != manifest["sha256"].lower():
             raise SystemExit(f"远端产物校验失败：{manifest['file']} 期望 {manifest['sha256']} 实际 {remote_sha}")
@@ -130,8 +141,8 @@ def upload_artifacts(target, remote_dir, artifacts):
 
 def upload_manifest(target, remote, local_path, remote_name):
     tmp_name = remote_name + ".tmp"
-    subprocess.run(["scp", local_path, f"{target}:{remote}/{tmp_name}"], check=True)
-    subprocess.run(["ssh", target, f"mv {remote}/{tmp_name} {remote}/{remote_name}"], check=True)
+    _run_remote(["scp", local_path, f"{target}:{remote}/{tmp_name}"])
+    _run_remote(["ssh", target, f"mv {remote}/{tmp_name} {remote}/{remote_name}"])
 
 
 def main():

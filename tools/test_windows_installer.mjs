@@ -162,10 +162,12 @@ test('updater UI shows kind/size/progress and pauses replay before restart', () 
 
 test('Windows distribution docs cover installer migration and update recovery', () => {
   const txt = read('packaging/README-EXE.txt');
+  const version = read('packaging/trader_train.py').match(/^VERSION = "([^"]+)"/m)?.[1];
+  assert.ok(version);
   for (const needle of [
-    'TraderTrain-0.3.20-x64-setup.exe', 'TraderTrain.exe', '%LOCALAPPDATA%\\Programs\\TraderTrain',
+    `TraderTrain-${version}-x64-setup.exe`, 'TraderTrain.exe', '%LOCALAPPDATA%\\Programs\\TraderTrain',
     'data-sources.json', '--data-dir', 'WebView2', 'setup-install-', 'kind=setup', '恢复上一版本',
-    'build_setup.sh', 'release-0.3.20-x64.json', 'TT_REQUIRE_SIGNING'
+    'build_setup.sh', `release-${version}-x64.json`, 'TT_REQUIRE_SIGNING'
   ]) {
     assert.ok(txt.includes(needle), `README-EXE.txt missing ${needle}`);
   }

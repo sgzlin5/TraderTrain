@@ -341,7 +341,12 @@ class Acceptance:
         self.app_port = 8733 if port_is_free(8733) else free_port()
         print(f"acceptance app port: {self.app_port}", flush=True)
         self.app_id = APP_ID
-        rec_path = os.path.join(ROOT, "packaging", "dist", "release-0.3.20-x64.json")
+        with open(os.path.join(ROOT, "packaging", "trader_train.py"), encoding="utf-8") as f:
+            ver_match = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+        if not ver_match:
+            raise RuntimeError("trader_train.py VERSION not found")
+        source_version = ver_match.group(1)
+        rec_path = os.path.join(ROOT, "packaging", "dist", f"release-{source_version}-x64.json")
         with open(rec_path, encoding="utf-8") as f:
             self.record = json.load(f)
         self.version = self.record["version"]
@@ -470,7 +475,7 @@ class Acceptance:
 
         # launch installed app on same isolated home, then add original portable data dir
         app = self.start_app(installed_exe, expect_build=self.build)
-        self.check("0.3.20" in (open(os.path.join(self.home, "app", "BUILD"), encoding="utf-8").read().strip()),
+        self.check(self.version in (open(os.path.join(self.home, "app", "BUILD"), encoding="utf-8").read().strip()),
                    "installed app unpacks shared app/BUILD")
         self.check(os.path.isfile(sentinel) and os.path.isfile(
             os.path.join(self.home, "webview", "profile-sentinel.txt")),
@@ -911,7 +916,7 @@ class Acceptance:
         # create app/BUILD old marker so update_gate sees current < target build
         os.makedirs(os.path.join(home, "app"), exist_ok=True)
         with open(os.path.join(home, "app", "BUILD"), "w", encoding="utf-8") as f:
-            f.write("0.3.20+20000101-000000\n")
+            f.write(f"{self.version}+20000101-000000\n")
         old_env = self.env
         self.env = self.env.copy()
         self.env["LOCALAPPDATA"] = local
@@ -958,7 +963,7 @@ class Acceptance:
         os.makedirs(os.path.join(home, "updates"), exist_ok=True)
         os.makedirs(os.path.join(home, "app"), exist_ok=True)
         with open(os.path.join(home, "app", "BUILD"), "w", encoding="utf-8") as f:
-            f.write("0.3.20+20000101-000000\n")
+            f.write(f"{self.version}+20000101-000000\n")
         old_env = self.env
         self.env = self.env.copy()
         self.env["LOCALAPPDATA"] = local
