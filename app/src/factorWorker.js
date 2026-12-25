@@ -10,6 +10,7 @@ import { executeTokens } from './factorVm.js';
 import { analyzeFactor } from './factorScore.js';
 import { validateTokens } from './factorVocab.js';
 import { fetchLongMinuteRange, BT_LONG_MAX_BARS } from './longBacktest.js';
+import { t as tr } from './i18n.js';
 import { compactToColumnBars, longRangeSnapshot, compactAnalysisPayload } from './factorLongRange.js';
 import { computeFactorIcAsync } from './factorIc.js';
 import { runCrossSymbolValidation } from './factorCrossSymbol.js';
@@ -32,11 +33,11 @@ async function ensureLongData(msg) {
   if (longCache?.key === key) return longCache;
   const range = msg.longRange || {};
   if (!Number.isFinite(Number(range.startTs)) || !Number.isFinite(Number(range.endTs))) {
-    throw new Error('长区间范围无效');
+    throw new Error(tr('factorWorker.err.longRange'));
   }
   const profile = msg.profileSnapshot ||
     (Array.isArray(msg.profilesSnapshot) ? msg.profilesSnapshot.find(item => item.id === msg.profileId) : null);
-  if (!profile) throw new Error('找不到长区间行情档案');
+  if (!profile) throw new Error(tr('factorWorker.err.profileMissing'));
   const progressId = msg.id ?? msg.runId;
   const fetched = await fetchLongMinuteRange(profile, {
     startTs: Number(range.startTs),
@@ -49,7 +50,7 @@ async function ensureLongData(msg) {
       } catch {}
     },
   });
-  if (!fetched.total || !fetched.bars?.length) throw new Error('所选长区间没有可用的 1m 数据');
+  if (!fetched.total || !fetched.bars?.length) throw new Error(tr('factorWorker.err.noLongData'));
   try {
     self.postMessage({ type: 'progress', id: progressId, requestId: msg.requestId, phase: 'features', evaluated: 0, total: msg.config?.candidates || 0 });
   } catch {}
@@ -72,7 +73,7 @@ async function runSearchMessage(msg) {
     featureMatrix = cache.featureMatrix;
     rangeInfo = cache.rangeInfo;
   } else {
-    if (!bars.length) throw new Error('没有可用的 K 线数据');
+    if (!bars.length) throw new Error(tr('factorWorker.err.noBars'));
     const features = Array.isArray(config.features) && config.features.length ? config.features : undefined;
     self.postMessage({ type: 'progress', id, phase: 'features', evaluated: 0, total: config.candidates || 0 });
     featureMatrix = computeFeatureMatrix(bars, features);
@@ -126,7 +127,7 @@ async function handleDetailMessage(msg) {
       evaluateTest: msg.options?.evaluateTest !== false && msg.options?.flat !== true,
     };
     const analysis = analyzeFactor(cache.bars, values, options);
-    if (!analysis.ok) throw new Error(analysis.error || '长区间详情计算失败');
+    if (!analysis.ok) throw new Error(analysis.error || tr('factorWorker.err.detailFailed'));
     const payload = compactAnalysisPayload(analysis, cache.bars, values, { tradeLimit: 200 });
     self.postMessage({ type: 'detailResult', requestId, result: payload, rangeInfo: cache.rangeInfo });
   } catch (error) {
@@ -166,7 +167,7 @@ async function loadAnalysisContext(msg) {
     return { bars: cache.bars, featureMatrix: cache.featureMatrix, rangeInfo: cache.rangeInfo };
   }
   const bars = msg.bars;
-  if (!bars || !(bars.length > 0)) throw new Error('没有可用的分析行情数据');
+  if (!bars || !(bars.length > 0)) throw new Error(tr('factorWorker.err.noAnalysisData'));
   const featureMatrix = computeFeatureMatrix(bars, Array.isArray(config.features) && config.features.length ? config.features : undefined);
   return { bars, featureMatrix, rangeInfo: null };
 }
@@ -260,7 +261,7 @@ async function handleAnalysisMessage(msg) {
           tokens: msg.tokens || msg.candidate?.tokens, params: msg.params || msg.candidate?.params,
           dataSnapshot: snapshot, frozen: msg.frozen === true,
           status: ic?.status === 'insufficient_data' ? 'insufficient_data' : 'error',
-          warnings: [ic?.error || 'IC 计算失败'],
+          warnings: [ic?.error || tr('factorWorker.err.icFailed')],
         });
         self.postMessage({ type: 'analysisResult', id, requestId, result: envelope });
         return;
@@ -321,7 +322,7 @@ async function handleAnalysisMessage(msg) {
         onProgress: progress => analysisProgress(msg, 'compute', { analysisType, ...progress }),
       });
     } else {
-      throw new Error(`未知分析类型：${analysisType}`);
+      throw new Error(tr('factorWorker.err.unknownAnalysis', { type: analysisType }));
     }
     // 同步计算期间到达的取消消息会在这次让出事件循环后被处理，结果不再回传。
     await yieldToEventLoop();

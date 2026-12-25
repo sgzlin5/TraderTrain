@@ -1,6 +1,7 @@
 // 因子公式 StackVM：按后缀 token 序列执行，返回与 bars 等长的因子值数组。
 // 所有算子对 warmup / 除零 / 非有限值都返回 0，避免 NaN/Inf 污染评分。
 import { FEATURE_MAP, OPERATOR_MAP, validateTokens } from './factorVocab.js';
+import { t as tr } from './i18n.js';
 
 const EPS = 1e-12;
 
@@ -57,18 +58,18 @@ export function executeTokens(tokens, features, length = null) {
   const check = validateTokens(tokens, { features: Object.keys(series) });
   if (!check.ok) throw new Error(check.error);
   const n = Number.isFinite(length) ? length : (series[check.features[0]]?.length || 0);
-  if (!n) throw new Error('没有可计算的数据');
+  if (!n) throw new Error(tr('factorVm.err.noData'));
   const stack = [];
   for (const token of check.tokens) {
     if (FEATURE_MAP.has(token)) {
       const source = series[token];
-      if (!source || source.length !== n) throw new Error(`特征 ${token} 长度不匹配`);
+      if (!source || source.length !== n) throw new Error(tr('factorVm.err.featureLength', { token }));
       stack.push(source);
       continue;
     }
     const op = OPERATOR_MAP.get(token);
-    if (!op) throw new Error(`未知 token：${token}`);
-    if (stack.length < op.arity) throw new Error(`${token} 参数不足`);
+    if (!op) throw new Error(tr('factorVm.err.unknownToken', { token }));
+    if (stack.length < op.arity) throw new Error(tr('factorVm.err.arity', { token }));
     if (op.token === 'GATE') {
       const y = stack.pop();
       const x = stack.pop();
@@ -86,7 +87,7 @@ export function executeTokens(tokens, features, length = null) {
       } else if (op.token === 'MAX3') {
         stack.push(unary(a, (value, i) => Math.max(value, i > 0 ? a[i - 1] : 0, i > 1 ? a[i - 2] : 0)));
       } else {
-        throw new Error(`未实现算子：${op.token}`);
+        throw new Error(tr('factorVm.err.unimplementedOp', { token: op.token }));
       }
     } else {
       const b = stack.pop();
@@ -95,12 +96,12 @@ export function executeTokens(tokens, features, length = null) {
       else if (op.token === 'SUB') stack.push(binary(a, b, (x, y) => x - y));
       else if (op.token === 'MUL') stack.push(binary(a, b, (x, y) => x * y));
       else if (op.token === 'DIV') stack.push(binary(a, b, (x, y) => (y !== 0 ? x / y : 0)));
-      else throw new Error(`未实现算子：${op.token}`);
+      else throw new Error(tr('factorVm.err.unimplementedOp', { token: op.token }));
     }
   }
-  if (stack.length !== 1) throw new Error('公式栈不平衡');
+  if (stack.length !== 1) throw new Error(tr('factorVm.err.unbalanced'));
   const result = stack[0];
-  if (result.length !== n) throw new Error('公式结果长度不匹配');
+  if (result.length !== n) throw new Error(tr('factorVm.err.resultLength'));
   return result;
 }
 

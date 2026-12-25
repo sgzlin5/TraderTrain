@@ -9,6 +9,7 @@ import { FACTOR_ENGINE_VERSION } from './factorVersion.js';
 import { MAX_FORMULA_LEN, maxExpressionWarmup } from './factorVocab.js';
 import { normalizeParamSearch, maxLookbackForConfig } from './factorParams.js';
 import { createBarAccess } from './factorBars.js';
+import { t as tr } from './i18n.js';
 
 const EPS = 1e-12;
 const SIGMA_EPS = 1e-9;
@@ -241,8 +242,8 @@ export function analyzeFactor(bars, values, options = {}) {
     const ts = access.timestamp(index);
     return Number.isFinite(ts) ? ts : null;
   };
-  if (n < 40) return { ok: false, error: '数据太少（至少需要 40 根 K 线）' };
-  if (!values || values.length !== n) return { ok: false, error: '因子值长度与 K 线不一致' };
+  if (n < 40) return { ok: false, error: tr('factorScore.err.tooFewBars') };
+  if (!values || values.length !== n) return { ok: false, error: tr('factorScore.err.valueLength') };
   const capital = Number.isFinite(Number(options.capital)) && Number(options.capital) > 0 ? Number(options.capital) : 100000;
   const symbol = String(options.symbol || 'ES').toUpperCase();
   const micro = !!options.micro;
@@ -266,7 +267,7 @@ export function analyzeFactor(bars, values, options = {}) {
     : startIndex;
   const loopEnd = Math.min(n - 1, Number.isFinite(Number(options.loopEnd)) ? Math.max(0, Math.floor(Number(options.loopEnd))) : n - 1);
   let loopStart = Math.max(startIndex, Number.isFinite(Number(options.loopStart)) ? Math.max(0, Math.floor(Number(options.loopStart))) : splitStart);
-  if (loopStart > loopEnd) return { ok: false, error: 'warmup 后数据太少，请缩短周期或扩大时间范围' };
+  if (loopStart > loopEnd) return { ok: false, error: tr('factorScore.err.tooFewAfterWarmup') };
   const flat = options.flat === true;
 
   const splits = flat ? null : computeSplits({
@@ -277,9 +278,9 @@ export function analyzeFactor(bars, values, options = {}) {
     validRatio,
     segments: options.segments || null,
   });
-  if (!flat && !splits) return { ok: false, error: '无法切分训练集/验证集/测试集' };
+  if (!flat && !splits) return { ok: false, error: tr('factorScore.err.splitFailed') };
   const processEnd = flat ? loopEnd : (includeTest ? loopEnd : Math.min(loopEnd, splits.validEnd));
-  if (processEnd < loopStart) return { ok: false, error: '训练区间不足，无法评估' };
+  if (processEnd < loopStart) return { ok: false, error: tr('factorScore.err.trainRangeShort') };
 
   // 未冻结（evaluateTest:false）时，可见信号/持仓/权益严格截止到 processEnd，
   // 不读取也不返回测试段数据；冻结后才扩展到完整评估区间。
@@ -374,7 +375,7 @@ export function analyzeFactor(bars, values, options = {}) {
   });
 
   const full = summarize(loopStart, processEnd, capital, openPosition);
-  if (!full) return { ok: false, error: '无法生成回测统计' };
+  if (!full) return { ok: false, error: tr('factorScore.err.statsFailed') };
 
   if (flat) {
     const metrics = {
@@ -411,7 +412,7 @@ export function analyzeFactor(bars, values, options = {}) {
   const test = includeTest && splits.testStart <= processEnd
     ? summarize(splits.testStart, Math.min(processEnd, splits.testEnd), splits.testStart > 0 ? equity[splits.testStart - 1] : capital, openPosition)
     : null;
-  if (!train || !valid) return { ok: false, error: '无法切分训练集/验证集/测试集' };
+  if (!train || !valid) return { ok: false, error: tr('factorScore.err.splitFailed') };
 
   // 验证区间分段统计仅用于展示稳定性，不参与搜索适应度。
   const validLength = splits.validEnd - splits.validStart + 1;
@@ -486,9 +487,9 @@ export function scoreMetrics(metrics, options = {}) {
   const maxDDPct = Number.isFinite(Number(options.maxDDPct)) ? Number(options.maxDDPct) : 0.5;
   const train = metrics?.train || {};
   const reasons = [];
-  if ((train.trades || 0) < minTrades) reasons.push(`训练集交易不足（${train.trades || 0} < ${minTrades}）`);
-  if ((train.maxDDPct || 0) > maxDDPct) reasons.push(`训练集最大回撤过大（${((train.maxDDPct || 0) * 100).toFixed(1)}%）`);
-  if ((train.net || 0) <= 0) reasons.push('训练集未盈利');
+  if ((train.trades || 0) < minTrades) reasons.push(tr('factorScore.reason.trainTrades', { actual: train.trades || 0, min: minTrades }));
+  if ((train.maxDDPct || 0) > maxDDPct) reasons.push(tr('factorScore.reason.trainDrawdown', { pct: ((train.maxDDPct || 0) * 100).toFixed(1) }));
+  if ((train.net || 0) <= 0) reasons.push(tr('factorScore.reason.trainUnprofitable'));
   const pf = Number.isFinite(train.profitFactor) ? train.profitFactor : 0;
   const raw = (train.netPct || 0) * 0.55
     - (train.maxDDPct || 0) * 100 * 0.8
@@ -506,9 +507,9 @@ export function scoreValidationMetrics(metrics, options = {}) {
   const maxDDPct = Number.isFinite(Number(options.maxDDPct)) ? Number(options.maxDDPct) : 0.5;
   const valid = metrics?.valid || {};
   const reasons = [];
-  if ((valid.trades || 0) < minValidTrades) reasons.push(`验证集交易不足（${valid.trades || 0} < ${minValidTrades}）`);
-  if ((valid.maxDDPct || 0) > maxDDPct) reasons.push(`验证集最大回撤过大（${((valid.maxDDPct || 0) * 100).toFixed(1)}%）`);
-  if ((valid.net || 0) <= 0) reasons.push('验证集未盈利');
+  if ((valid.trades || 0) < minValidTrades) reasons.push(tr('factorScore.reason.validTrades', { actual: valid.trades || 0, min: minValidTrades }));
+  if ((valid.maxDDPct || 0) > maxDDPct) reasons.push(tr('factorScore.reason.validDrawdown', { pct: ((valid.maxDDPct || 0) * 100).toFixed(1) }));
+  if ((valid.net || 0) <= 0) reasons.push(tr('factorScore.reason.validUnprofitable'));
   const pf = Number.isFinite(valid.profitFactor) ? valid.profitFactor : 0;
   const wf = metrics?.walkForward || {};
   const positiveRatio = wf.foldCount ? (wf.positiveFolds || 0) / wf.foldCount : 1;
