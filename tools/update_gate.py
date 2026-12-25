@@ -250,15 +250,15 @@ def client_identity(exe_path=None):
 
 
 def setup_in_app_enabled():
-    """安装版应用内更新默认关闭：先走下载 Setup 手动覆盖升级。
+    """安装版应用内更新默认开启。
 
-    只有在安装版与便携版的端到端验收都通过后，才显式设置
-    TT_SETUP_IN_APP_UPDATE=1（或在后续发布中把默认值改为开启）。
+    安装版与便携版升级路径均通过端到端验收后，按计划默认启用安装版应用内
+    Setup 更新；仍可用 TT_SETUP_IN_APP_UPDATE=0 显式退回“下载 Setup 手动覆盖升级”。
     """
     raw = os.environ.get("TT_SETUP_IN_APP_UPDATE")
     if raw is None:
-        return False
-    return str(raw).strip().lower() in ("1", "true", "yes", "on", "enabled")
+        return True
+    return str(raw).strip().lower() not in ("0", "false", "no", "manual", "off")
 
 
 def fetch_manifest(cfg=None, kind=None, arch=None):

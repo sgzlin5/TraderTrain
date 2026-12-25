@@ -271,26 +271,25 @@ class UpdateGateTests(unittest.TestCase):
         os.environ["TT_UPDATE_KIND"] = "setup"
         os.environ["TT_UPDATE_ARCH"] = "x64"
 
-        # 安装版默认只提示下载 Setup 手动覆盖升级（应用内更新验收通过前默认关闭）
+        # 两端升级路径端到端验收通过后，安装版默认启用应用内 Setup 更新
         os.environ.pop("TT_SETUP_IN_APP_UPDATE", None)
         info = update_gate.check_update(self.root)
         self.assertEqual(info["currentKind"], "setup")
         self.assertEqual(info["currentArch"], "x64")
-        self.assertEqual(info["updateMode"], "setup-manual")
-        self.assertTrue(info["latest"]["manual"])
+        self.assertEqual(info["updateMode"], "setup")
+        self.assertFalse(info["latest"].get("manual", False))
         self.assertEqual(info["latest"]["kind"], "setup")
         self.assertEqual(info["latest"]["arch"], "x64")
         self.assertTrue(any("kind=setup" in p and "arch=x64" in p for p in requests))
 
-        # 显式开关才启用安装版应用内 Setup 更新
-        os.environ["TT_SETUP_IN_APP_UPDATE"] = "1"
-        in_app = update_gate.check_update(self.root)
-        self.assertEqual(in_app["updateMode"], "setup")
-        self.assertFalse(in_app["latest"].get("manual", False))
+        # 仍可显式退回下载 Setup 手动覆盖升级
         os.environ["TT_SETUP_IN_APP_UPDATE"] = "0"
         manual = update_gate.check_update(self.root)
         self.assertEqual(manual["updateMode"], "setup-manual")
         self.assertTrue(manual["latest"]["manual"])
+        os.environ["TT_SETUP_IN_APP_UPDATE"] = "1"
+        in_app = update_gate.check_update(self.root)
+        self.assertEqual(in_app["updateMode"], "setup")
         os.environ.pop("TT_SETUP_IN_APP_UPDATE", None)
 
         # 检查、下载、安装必须使用同一目标构建号

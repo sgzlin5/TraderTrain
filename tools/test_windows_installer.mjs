@@ -93,7 +93,7 @@ test('release tooling signs kind/arch and switches manifests only after artifact
 
 test('update gate verifies architecture, expected build, setup install journal and rollback guards', () => {
   const gate = read('tools/update_gate.py');
-  assert.match(gate, /def setup_in_app_enabled\(\):[\s\S]*?raw = os\.environ\.get\("TT_SETUP_IN_APP_UPDATE"\)[\s\S]*?if raw is None:\s*\n\s*return False/);
+  assert.match(gate, /def setup_in_app_enabled\(\):[\s\S]*?raw = os\.environ\.get\("TT_SETUP_IN_APP_UPDATE"\)[\s\S]*?if raw is None:\s*\n\s*return True/);
   for (const needle of [
     'detect_client_kind', 'detect_client_arch', 'pe_arch',
     'expect_kind', 'expect_arch', 'update_target_changed',

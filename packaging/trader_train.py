@@ -440,6 +440,16 @@ def main():
 
     import webview
 
+    # 可选远程调试端口（验收/排障用，默认关闭）：pywebview 会覆盖 WebView2 的额外参数，
+    # 必须通过它的 settings 传入。
+    debug_port = str(os.environ.get("TT_WEBVIEW_DEBUG_PORT") or "").strip()
+    if debug_port:
+        try:
+            webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
+            log("webview remote debugging port:", debug_port)
+        except Exception as e:
+            log("invalid TT_WEBVIEW_DEBUG_PORT:", repr(e))
+
     url = f"http://127.0.0.1:{PORT}/app/{entry_page(home)}"
     webview.create_window(
         f"{APP_NAME} v{VERSION}", url,

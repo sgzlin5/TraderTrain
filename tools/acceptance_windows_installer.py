@@ -13,10 +13,12 @@ It never uploads anything. All temporary uninstall registry entries/shortcuts ar
 removed by the normal Inno Setup uninstaller in the cleanup path.
 """
 import argparse
+import asyncio
 import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -51,6 +53,24 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def port_is_free(port):
+    try:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", port))
+            return True
+    except OSError:
+        return False
+
+
+def wait_port_free(port, timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if port_is_free(port):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def http_json(port, path, method="GET", body=None, timeout=4):
@@ -106,7 +126,7 @@ def wait_start_marker(home, expected_build, timeout=45):
 
 
 class App:
-    def __init__(self, exe, env, home, port=None):
+    def __init__(self, exe, env, home, port=None, debug=False):
         self.exe = os.path.abspath(exe)
         self.env = env.copy()
         self.port = port or free_port()
@@ -114,14 +134,20 @@ class App:
         self.env["TT_DEV"] = "1"
         self.home = home
         self.proc = None
+        self.debug_port = free_port() if debug else None
+        if debug:
+            self.env["TT_WEBVIEW_DEBUG_PORT"] = str(self.debug_port)
 
     def start(self, expect_build=None, wait_marker=True):
+        wait_port_free(self.port)
         self.proc = subprocess.Popen(
             [self.exe], cwd=os.path.dirname(self.exe), env=self.env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         health = wait_server(self.proc, self.port, self.home)
         if expect_build and wait_marker:
             wait_start_marker(self.home, expect_build)
+        if self.debug_port:
+            wait_debug_target(self.debug_port)
         return health
 
     def stop(self):
@@ -135,6 +161,51 @@ class App:
             except Exception:
                 pass
         self.proc = None
+
+
+def wait_debug_target(debug_port, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f"http://127.0.0.1:{debug_port}/json/list", timeout=1) as r:
+                targets = json.loads(r.read().decode("utf-8"))
+            if any(t.get("type") == "page" and "/app/" in (t.get("url") or "") and t.get("webSocketDebuggerUrl")
+                   for t in targets):
+                return targets
+        except Exception:
+            pass
+        time.sleep(0.3)
+    raise RuntimeError(f"WebView2 debug target not ready on {debug_port}")
+
+
+def cdp_eval(debug_port, expression, timeout=45):
+    async def run():
+        import websockets
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{debug_port}/json/list", timeout=3) as r:
+            targets = json.loads(r.read().decode("utf-8"))
+        target = next(t for t in targets if t.get("type") == "page" and "/app/" in (t.get("url") or ""))
+        async with websockets.connect(target["webSocketDebuggerUrl"], max_size=32 * 1024 * 1024,
+                                      open_timeout=timeout) as ws:
+            await ws.send(json.dumps({
+                "id": 1, "method": "Runtime.evaluate",
+                "params": {"expression": expression, "awaitPromise": True, "returnByValue": True},
+            }))
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                raw = await asyncio.wait_for(ws.recv(), timeout=max(1, deadline - time.time()))
+                data = json.loads(raw)
+                if data.get("id") != 1:
+                    continue
+                if data.get("error"):
+                    raise RuntimeError(f"CDP error: {data['error']}")
+                res = data.get("result") or {}
+                if res.get("exceptionDetails"):
+                    raise RuntimeError(f"page JS exception: {res['exceptionDetails']}")
+                return (res.get("result") or {}).get("value")
+            raise RuntimeError("CDP evaluate timeout")
+    return asyncio.run(run())
 
 
 def kill_processes_under(path_prefix):
@@ -258,7 +329,7 @@ class Acceptance:
         self.env.update({
             "LOCALAPPDATA": self.local, "APPDATA": self.roaming,
             "USERPROFILE": self.user, "TEMP": self.temp, "TMP": self.temp,
-            "TT_DEV": "1",
+            "TT_DEV": "1", "TT_LOG_REQ": "1",
         })
         for key in ("TT_UPDATE_ALLOW_SOURCE", "TT_UPDATE_TARGET", "TT_UPDATE_KIND",
                     "TT_UPDATE_ARCH", "TT_SETUP_IN_APP_UPDATE", "TT_CLOUD_URL",
@@ -266,6 +337,9 @@ class Acceptance:
             self.env.pop(key, None)
         self.apps = []
         self.installed_dirs = []
+        # 便携版与安装版迁移验收必须使用同一本地服务地址（同一 origin/IndexedDB）。
+        self.app_port = 8733 if port_is_free(8733) else free_port()
+        print(f"acceptance app port: {self.app_port}", flush=True)
         self.app_id = APP_ID
         rec_path = os.path.join(ROOT, "packaging", "dist", "release-0.3.20-x64.json")
         with open(rec_path, encoding="utf-8") as f:
@@ -283,8 +357,8 @@ class Acceptance:
         self.events.append({"ok": True, "check": message})
         print("OK:", message, flush=True)
 
-    def start_app(self, exe, expect_build=None):
-        app = App(exe, self.env, self.home)
+    def start_app(self, exe, expect_build=None, debug=False):
+        app = App(exe, self.env, self.home, port=self.app_port, debug=debug)
         self.apps.append(app)
         health = app.start(expect_build=expect_build)
         self.check(health.get("app") == "TraderTrain", f"local server started from {os.path.basename(exe)}")
@@ -324,11 +398,11 @@ class Acceptance:
         self.check(pe_arch.pe_arch(self.portable) == "x64", "portable EXE is x64 PE")
         saved = os.environ.pop("TT_SETUP_IN_APP_UPDATE", None)
         try:
-            self.check(update_gate.setup_in_app_enabled() is False,
-                       "installed in-app update is gated off by default")
-            os.environ["TT_SETUP_IN_APP_UPDATE"] = "1"
             self.check(update_gate.setup_in_app_enabled() is True,
-                       "installed in-app update can be explicitly enabled")
+                       "installed in-app update is enabled by default after E2E acceptance")
+            os.environ["TT_SETUP_IN_APP_UPDATE"] = "0"
+            self.check(update_gate.setup_in_app_enabled() is False,
+                       "installed in-app update can fall back to manual Setup download")
         finally:
             if saved is None:
                 os.environ.pop("TT_SETUP_IN_APP_UPDATE", None)
@@ -367,6 +441,10 @@ class Acceptance:
         self.check(os.path.isdir(os.path.join(self.home, "webview", "EBWebView")),
                    "portable WebView2 profile directory created")
         app.stop()
+        samples = self.create_real_samples(portable_exe)
+        self.check(samples.get("id") and samples.get("challengeDay") == "2024-01-02"
+                   and "exp-migration" in (samples.get("factorIds") or []),
+                   "portable app created real replay/drawing/challenge/PF/factor samples in IndexedDB")
 
         # ---------------- install over existing isolated home ----------------
         setup_root = os.path.join(self.root, "setup")
@@ -397,6 +475,23 @@ class Acceptance:
         self.check(os.path.isfile(sentinel) and os.path.isfile(
             os.path.join(self.home, "webview", "profile-sentinel.txt")),
             "installed app shares existing user/WebView data")
+        app.stop()
+        migrated = self.verify_real_samples(installed_exe, samples.get("id"))
+        self.check(migrated.get("name") == "迁移回放样本" and migrated.get("trades") == 1,
+                   "installed app reads portable replay session and trades")
+        self.check(migrated.get("drawCount") == 1 and migrated.get("drawId") == "draw-migration-1",
+                   "installed app reads portable drawings")
+        self.check(migrated.get("challengeCount", 0) >= 1 and migrated.get("challengeDay") == "2024-01-02",
+                   "installed app reads portable challenge history")
+        self.check(any(e.get("id") == "PF-MIGRATION" and e.get("status") == "passed"
+                       for e in migrated.get("exams", [])),
+                   "installed app reads portable PF exam result")
+        self.check("exp-migration" in (migrated.get("factorIds") or []),
+                   "installed app reads portable factor experiment history")
+        # 验证脚本读取后停止当前窗口，恢复 dashboard.html 再继续后续接口检查
+        app.stop()
+        self.restore_dashboard()
+        app = self.start_app(installed_exe, expect_build=self.build)
         res = http_json(app.port, "/api/data-sources", "POST",
                         {"action": "add", "path": pdata})
         self.check(any(p.get("id") == "ES-1m" for p in res.get("manifest", {}).get("profiles", [])),
@@ -462,6 +557,182 @@ class Acceptance:
 
         print("\nACCEPTANCE OK:", len(self.events), "checks passed", flush=True)
         return True
+
+    def _instrument_script(self, token, body):
+        return f"""
+(async () => {{
+  const enc = s => btoa(unescape(encodeURIComponent(s))).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+  try {{
+    const out = await (async () => {{
+{body}
+    }})();
+    await fetch('/api/health?{token}=' + enc(JSON.stringify(out)));
+  }} catch (e) {{
+    await fetch('/api/health?{token}_error=' + enc(String(e && (e.stack || e.message) || e)));
+  }}
+}})();
+"""
+
+    def inject_dashboard(self, token, body):
+        path = os.path.join(self.home, "app", "dashboard.html")
+        orig = os.path.join(self.home, "app", "dashboard.acceptance-orig.html")
+        if not os.path.isfile(orig):
+            shutil.copy2(path, orig)
+        with open(orig, encoding="utf-8") as f:
+            html = f.read()
+        if "</body>" not in html:
+            raise RuntimeError("dashboard.html missing </body>")
+        script = self._instrument_script(token, body)
+        html = html.replace("</body>", '<script type="module">\n' + script + '\n</script>\n</body>', 1)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(html)
+        self.injected_dashboard = True
+
+    def restore_dashboard(self):
+        path = os.path.join(self.home, "app", "dashboard.html")
+        orig = os.path.join(self.home, "app", "dashboard.acceptance-orig.html")
+        if os.path.isfile(orig) and getattr(self, "injected_dashboard", False):
+            shutil.copy2(orig, path)
+            self.injected_dashboard = False
+
+    def _wait_log_result(self, token, timeout=45):
+        log_path = os.path.join(self.home, "server.log")
+        ok_pat = re.compile(re.escape(token) + r"=([A-Za-z0-9_-]+)")
+        err_pat = re.compile(re.escape(token) + r"_error=([A-Za-z0-9_-]+)")
+        deadline = time.time() + timeout
+
+        def decode(value):
+            pad = "=" * (-len(value) % 4)
+            return base64.urlsafe_b64decode(value + pad).decode("utf-8")
+
+        while time.time() < deadline:
+            try:
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+                err = err_pat.findall(text)
+                if err:
+                    raise RuntimeError("page instrumentation error: " + decode(err[-1]))
+                matches = ok_pat.findall(text)
+                if matches:
+                    return json.loads(decode(matches[-1]))
+            except RuntimeError:
+                raise
+            except Exception:
+                pass
+            time.sleep(0.3)
+        raise RuntimeError(f"instrumentation result timeout for {token}")
+
+    def create_real_samples(self, portable_exe):
+        body = r"""
+    const { kvGet, kvSet } = await import('/app/src/db.js');
+    const { SessionStore } = await import('/app/src/session.js');
+    const { saveFactorExperiment, loadFactorHistory } = await import('/app/src/factorStore.js');
+    const { factorVersions } = await import('/app/src/factorVersion.js');
+    const { saveChallengeResult, loadChallengeHistory } = await import('/app/src/challenge.js');
+    const store = new SessionStore();
+    for (const row of (await store.list()).filter(r => r && r.name === '迁移回放样本')) {
+      await store.remove(row.id);
+    }
+    const startTs = 1704067200000;
+    const s = await store.create({ symbol: 'ES', name: '迁移回放样本', period: '1m', startTs });
+    Object.assign(s, {
+      note: '便携版迁移验收样本',
+      trades: [{ side: 'long', qty: 1, entry: 4700, exit: 4710, pnl: 500, why: 'target',
+        openTs: startTs + 300000, closeTs: startTs + 900000 }],
+      cursor: startTs + 900000, tags: ['migration'], rating: 5, conclusion: '迁移后保留',
+      initialCapital: 100000, account: { equity: 100000, realized: 500 },
+      replayCfg: { kind: 'continuous', startDate: '2024-01-01' }
+    });
+    await store.save(s);
+    await store.end(s);
+    const drawKey = `draw-session:${s.id}:ES:1m`;
+    const drawing = [{ id: 'draw-migration-1', name: 'segment',
+      points: [{ timestamp: startTs + 300000, value: 4700 }, { timestamp: startTs + 600000, value: 4710 }],
+      styles: { line: { color: '#00e5ff', size: 1 } } }];
+    await kvSet(drawKey, drawing);
+    await kvSet('draw:ES:1m', drawing);
+    await saveChallengeResult(kvGet, kvSet, {
+      day: '2024-01-02', issueDay: '2024-01-02', mode: 'daily', net: 500, r: 1.5,
+      trades: 1, symbol: 'ES', startedAt: Date.now() - 600000, endedAt: Date.now() - 300000
+    });
+    await kvSet('pf:exam:PF-MIGRATION', {
+      id: 'PF-MIGRATION', schema: 3, revision: 1, profileId: 'ES-1m',
+      tag: 'migration-sample', createdAt: Date.now() - 86400000,
+      completedAt: Date.now() - 3600000, tradeCount: 0,
+      ledger: { slots: [], deltaCount: 0 },
+      account: {
+        micro: false, equity: 53000, realized: 3000, balance: 53000, trades: [], orders: [],
+        exam: { version: 1, symbol: 'ES', status: 'passed', mode: 'random',
+          startTs: 1704067200000, cursor: 1704074400000, endTs: 1704074400000,
+          finishedAt: 1704074400000, daily: { '2024-01-02': 3000 }, day: '2024-01-02',
+          dayStartBalance: 50000, switches: [], riskPolicy: 'stop-first-v1' }
+      }
+    });
+    await kvSet('pf:history', ['PF-MIGRATION']);
+    await saveFactorExperiment({
+      id: 'exp-migration', schemaVersion: 4, at: Date.now(),
+      config: { profileId: 'ES-1m', symbol: 'ES', periodMin: 1, features: ['RET'],
+        operators: ['ADD'], fee: 1.75, slippage: 0 },
+      results: [{ id: 'candidate-migration', name: '迁移候选', tokens: ['RET'], expr: 'RET',
+        features: ['RET'], score: 1.2, passed: true, validPassed: true,
+        metrics: { netPct: 3.5, trades: 12 } }],
+      versions: factorVersions(),
+      dataSnapshot: { profileId: 'ES-1m', symbol: 'ES', periodMin: 1, bars: 1000,
+        fingerprint: 'acceptance' }
+    });
+    const history = await loadChallengeHistory(kvGet);
+    const factors = await loadFactorHistory();
+    return { id: s.id, drawKey, challengeCount: history.length,
+      challengeDay: history[0] && history[0].day, factorIds: factors.map(x => x.id) };
+"""
+        self.inject_dashboard("seed_done", body)
+        app = None
+        try:
+            app = self.start_app(portable_exe, expect_build=self.build)
+            return self._wait_log_result("seed_done")
+        finally:
+            if app:
+                app.stop()
+            self.restore_dashboard()
+
+    def verify_real_samples(self, installed_exe, expected_id):
+        body = r"""
+    const { kvGet } = await import('/app/src/db.js');
+    const { SessionStore } = await import('/app/src/session.js');
+    const { loadFactorHistory } = await import('/app/src/factorStore.js');
+    const { listExamSummaries } = await import('/app/src/propFirmStore.js');
+    const { loadChallengeHistory } = await import('/app/src/challenge.js');
+    const store = new SessionStore();
+    const row = (await store.list()).find(x => x && x.name === '迁移回放样本');
+    const session = row ? await store.get(row.id) : null;
+    const drawing = row ? await kvGet(`draw-session:${row.id}:ES:1m`) : null;
+    const challenge = await loadChallengeHistory(kvGet);
+    const exams = await listExamSummaries();
+    const factors = await loadFactorHistory();
+    return {
+      id: row && row.id, name: session && session.name,
+      trades: (session && session.trades && session.trades.length) || 0,
+      drawCount: Array.isArray(drawing) ? drawing.length : 0,
+      drawId: Array.isArray(drawing) && drawing[0] && drawing[0].id,
+      challengeCount: challenge.length,
+      challengeDay: challenge[0] && challenge[0].day,
+      exams: exams.map(e => ({ id: e.id, status: e.account && e.account.exam && e.account.exam.status,
+        realized: e.account && e.account.realized })),
+      factorIds: factors.map(f => f.id)
+    };
+"""
+        self.inject_dashboard("migrate_done", body)
+        app = None
+        try:
+            app = self.start_app(installed_exe, expect_build=self.build)
+            out = self._wait_log_result("migrate_done")
+        finally:
+            if app:
+                app.stop()
+            self.restore_dashboard()
+        if expected_id and out.get("id") != expected_id:
+            raise AssertionError(f"migrated session id mismatch: expected={expected_id} got={out}")
+        return out
 
     def run_script_failures(self):
         sroot = os.path.join(self.root, "scripts")
