@@ -36,6 +36,8 @@
   background:var(--panel-2);color:var(--text);font:13px/1.4 system-ui,sans-serif;outline:none}
 .prof-input:focus{border-color:var(--vela-accent,var(--cyan));box-shadow:0 0 0 2px color-mix(in srgb,var(--vela-accent,var(--cyan)) 22%,transparent)}
 .prof-msg{margin:0;font-size:12px;color:var(--muted)}
+.prof-update-recovery{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel-2)}
+.prof-update-recovery[hidden]{display:none}
 .prof-msg.error{color:var(--down)}
 .prof-msg.ok{color:var(--up)}
 .prof-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding-top:16px;

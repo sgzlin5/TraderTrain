@@ -6,7 +6,7 @@ import { instrumentRows, dailyCard, dashboardOverview, dashboardSession, session
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
 import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
 import { createBacktestDialog } from './newBacktestUi.js';
-import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport } from './dataUi.js';
+import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport, wireDataSources } from './dataUi.js';
 import { dataSections } from './dataMarkup.js';
 import { loadManifest } from './loader.js';
 import { SessionStore, download, sessionToJson, tradesToCsv } from './session.js';
@@ -481,6 +481,11 @@ async function mountData() {
   };
   initDataUi({ state: data, $, MB: value => +((Number(value) || 0) / 1048576).toFixed(1), msg, store: new SessionStore(), refresh });
   wireCsvImport();
+  wireDataSources(async manifest => {
+    if (manifest) data.manifest = manifest;
+    await renderAvail();
+    await refresh();
+  });
   wireTransfer();
   await Promise.all([
     refresh().catch(error => msg(`读取本地存储失败：${error.message}`, true)),

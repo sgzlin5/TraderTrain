@@ -60,6 +60,11 @@ try:
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import update_gate
+try:
+    import data_sources
+except ImportError:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import data_sources
 
 REC = struct.Struct("!IIIIIf")          # time_offset, open, close, low, high, volume
 BASE = "https://datafeed.dukascopy.com/datafeed"
@@ -666,6 +671,29 @@ class Handler(SimpleHTTPRequestHandler):
     def _license_home(self):
         return getattr(self.server, "license_home", None) or getattr(self.server, "root", ".")
 
+    def _data_sources_payload(self, home):
+        """Scan persisted data dirs, refresh the local manifest, and return state."""
+        env_dirs = [os.environ.get("TT_DATA")] if os.environ.get("TT_DATA") else []
+        bin_dir, bins, manifest = data_sources.scan(
+            home,
+            exe_dir=getattr(self.server, "exe_dir", None),
+            bundle_dir=getattr(self.server, "bundle_dir", None),
+            env_dirs=env_dirs,
+        )
+        if manifest is None:
+            data_sources.write_manifest(home, None)
+            manifest = {"version": 1, "recordBytes": 28, "generatedAt": None, "profiles": []}
+        else:
+            data_sources.write_manifest(home, manifest)
+        self.server.bin_dir = bin_dir
+        return {
+            "ok": True,
+            "dirs": data_sources.load_data_dirs(home),
+            "activeBin": bin_dir,
+            "sources": bins,
+            "manifest": manifest,
+        }
+
     def _license_enforced(self):
         forced = getattr(self.server, "license_enforced", None)
         if forced is not None:
@@ -893,6 +921,15 @@ class Handler(SimpleHTTPRequestHandler):
                                    "message": "检查更新失败，请稍后重试"}, 500)
             return self._json(out)
 
+        if path == "/api/update/status":
+            home = self._license_home()
+            root = getattr(self.server, "root", None) or home
+            return self._json(update_gate.update_status(home, root))
+
+        if path == "/api/data-sources":
+            home = self._license_home()
+            return self._json(self._data_sources_payload(home))
+
         if path == "/api/live/stream":
             if not self._stateful_get_origin_ok():
                 return self._json({"ok": False, "error": "forbidden_origin", "message": "来源不合法"}, 403)
@@ -1095,8 +1132,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": False, "error": "not_logged_in",
                                    "message": "请先登录后再更新"}, 400)
             try:
-                out = update_gate.download_update(self._license_home(),
-                                                  getattr(self.server, "root", None) or self._license_home())
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            try:
+                out = update_gate.download_update(
+                    self._license_home(),
+                    getattr(self.server, "root", None) or self._license_home(),
+                    expected_build=str(body.get("expectedBuild") or "").strip() or None)
             except update_gate.UpdateError as e:
                 return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
             except Exception:
@@ -1110,9 +1153,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": False, "error": "not_logged_in",
                                    "message": "请先登录后再更新"}, 400)
             try:
-                out = update_gate.install_update(self._license_home(),
-                                                 getattr(self.server, "root", None) or self._license_home(),
-                                                 exit_delay=None)
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            try:
+                out = update_gate.install_update(
+                    self._license_home(),
+                    getattr(self.server, "root", None) or self._license_home(),
+                    exit_delay=None,
+                    expected_build=str(body.get("expectedBuild") or "").strip() or None)
             except update_gate.UpdateError as e:
                 return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
             except Exception:
@@ -1121,6 +1170,50 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(out)
             threading.Timer(1.0, lambda: os._exit(0)).start()
             return
+
+        if path == "/api/update/recover":
+            lease = license_gate.load_license_code(self._license_home())
+            if not lease:
+                return self._json({"ok": False, "error": "not_logged_in",
+                                   "message": "请先登录后再操作"}, 400)
+            try:
+                body = self._read_json_body(limit=4096)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            try:
+                out = update_gate.recover_update(
+                    self._license_home(),
+                    getattr(self.server, "root", None) or self._license_home(),
+                    action=str(body.get("action") or "rollback"),
+                    exit_delay=None)
+            except update_gate.UpdateError as e:
+                return self._json({"ok": False, "error": e.code, "message": e.message}, e.status)
+            except Exception:
+                return self._json({"ok": False, "error": "update_recover_failed",
+                                   "message": "恢复上一版本失败，请稍后重试"}, 500)
+            self._json(out)
+            if out.get("restarting"):
+                threading.Timer(1.0, lambda: os._exit(0)).start()
+            return
+
+        if path == "/api/data-sources":
+            home = self._license_home()
+            try:
+                body = self._read_json_body(limit=8192)
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_request", "message": str(e)}, 400)
+            action = str(body.get("action") or "add").strip().lower()
+            path_value = str(body.get("path") or "").strip()
+            try:
+                if action == "add":
+                    data_sources.add_data_dir(home, path_value)
+                elif action == "remove":
+                    data_sources.remove_data_dir(home, path_value)
+                else:
+                    raise ValueError("不支持的数据目录操作")
+            except ValueError as e:
+                return self._json({"ok": False, "error": "bad_data_dir", "message": str(e)}, 400)
+            return self._json(self._data_sources_payload(home))
 
         if path in ("/api/cloud/daily-start", "/api/scores") and self._offline_license():
             return self._json({"ok": False, "error": "offline_unavailable",
@@ -1258,6 +1351,8 @@ def main():
     srv.root = root
     srv.license_home = os.environ.get("TT_LICENSE_HOME") or os.path.join(
         os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TraderTrain")
+    srv.exe_dir = root
+    srv.bundle_dir = None
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = secrets.token_hex(16)
     start_cloud_services(srv)

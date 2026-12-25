@@ -16,6 +16,17 @@ export const dataSections = `
   </section>
 
   <section>
+    <h3>数据目录 <small>保留原便携版 / 自定义行情路径</small></h3>
+    <div class="csv-row">
+      <label>目录 <input id="dataDirInput" placeholder="例如 D:\TraderTrain\data" size="36" autocomplete="off"></label>
+      <button id="dataDirAdd" class="btn db-btn db-btn-primary" type="button">保存目录</button>
+    </div>
+    <ul id="dataDirList" class="list"></ul>
+    <p id="dataDirMsg" class="msg" role="status"></p>
+    <p class="hint">填写原便携版 EXE 同目录的 data 文件夹，或自定义的 data/bin 上级目录；保存后会持久化到本机配置并刷新可导入清单（等价于 TT_DATA / --data-dir）。</p>
+  </section>
+
+  <section>
     <h3>从 ZIP / CSV 导入 <small>本地文件</small></h3>
     <div id="csvDrop" class="drop-zone">
       <span class="dz-main">把 .zip（内含多个 csv）或 .csv 拖到这里</span>

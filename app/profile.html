@@ -84,6 +84,14 @@
         <button id="profCheckUpdate" class="prof-btn" type="button">检查更新</button>
       </div>
       <p id="profUpdateMsg" class="prof-msg" role="status" hidden></p>
+      <div id="profUpdateRecovery" class="prof-update-recovery" hidden>
+        <p id="profUpdateLast" class="prof-hint"></p>
+        <div class="prof-row">
+          <button id="profUpdateRetry" class="prof-btn primary" type="button">重试更新</button>
+          <button id="profUpdateRollback" class="prof-btn ghost" type="button">恢复上一版本</button>
+        </div>
+        <p id="profUpdateRecoveryMsg" class="prof-msg" role="status" hidden></p>
+      </div>
     </div>
 
     <div class="prof-actions">

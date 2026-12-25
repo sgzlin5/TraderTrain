@@ -40,7 +40,7 @@ cd TraderTrain
 
 The startup script runs a local server at `127.0.0.1:8733` and opens the dashboard using a dedicated `.chrome-profile`. Create a backtest or resume an existing session from the dashboard to enter the charting workspace. Select **Home** in the upper-left corner of the chart to return to the dashboard. [Open the dashboard](http://127.0.0.1:8733/)
 
-The packaged Windows client is also available as `packaging/dist/TraderTrain-<version>.exe`, built using `packaging/build.sh`. The current version is `0.3.20`. If historical market data is missing on first launch, open **Data** from the dashboard to import it.
+The packaged Windows client is available as the portable `packaging/dist/TraderTrain-<version>.exe` and the Windows x64 installer `packaging/dist/TraderTrain-<version>-x64-setup.exe`, both produced by `packaging/build.sh` / `packaging/build_setup.sh`. The current version is `0.3.20`. The installer uses `%LOCALAPPDATA%\Programs\TraderTrain` with a fixed `TraderTrain.exe` entry and shares `%LOCALAPPDATA%\TraderTrain` with the portable build, so existing IndexedDB data stays available; keep a former portable `data` folder via **Data → Data directories** (also `TT_DATA` / `--data-dir`). If historical market data is missing on first launch, open **Data** from the dashboard to import it.
 
 Use the **Data** page to import local CSV or ZIP files, or import yearly data files placed in `data/bin` according to `data/manifest.json`. The repository includes the data manifest and a prebuilt Vela bundle. Historical market data files must be supplied separately. Daily use relies on local data imports. Online market data downloads and live data collection are currently disabled.
 

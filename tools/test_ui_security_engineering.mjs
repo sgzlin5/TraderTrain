@@ -124,8 +124,10 @@ test('release version references agree with exe source and optional build overri
   assert.ok(sourceVersion);
   assert.equal(build.match(/VER="\$\{VER:-([^}]+)\}"/)?.[1], sourceVersion);
   assert.equal(installer.match(/#define MyAppVersion "([^"]+)"/)?.[1], sourceVersion);
-  assert.match(installer, /#define MyAppExeName "TraderTrain-" \+ MyAppVersion \+ "\.exe"/);
+  assert.match(installer, /#define MyAppExeName "TraderTrain\.exe"/);
+  assert.match(installer, /#define MyPortableExeName "TraderTrain-" \+ MyAppVersion \+ "\.exe"/);
   assert.match(build, /VERSION.*VER|VER.*VERSION/);
+  assert.match(build, /ISS_VERSION=/);
 });
 
 test('build enables pipefail so PyInstaller errors are not masked by tail', () => {

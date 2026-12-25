@@ -1,6 +1,6 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
-import { promptUpdateIfAvailable } from './updater.js';
+import { promptUpdateIfAvailable, getUpdateStatus, recoverUpdate } from './updater.js';
 import { watchCloudHealth } from './cloudHealth.js';
 
 // 个人信息页：展示账号信息、修改昵称与头像（经本地 serve.py 代理到 ECS）。
@@ -232,7 +232,7 @@ $('profNickForm').addEventListener('submit', async event => {
   }
 });
 
-$('profCheckUpdate').addEventListener('click', async () => {
+async function checkForUpdatesInteractive() {
   const btn = $('profCheckUpdate');
   const msg = $('profUpdateMsg');
   btn.disabled = true;
@@ -249,6 +249,56 @@ $('profCheckUpdate').addEventListener('click', async () => {
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
   } finally {
+    btn.disabled = false;
+  }
+}
+
+$('profCheckUpdate').addEventListener('click', () => { void checkForUpdatesInteractive(); });
+
+function renderUpdateState(st) {
+  const box = $('profUpdateRecovery');
+  if (!box) return;
+  const last = st?.lastUpdate || {};
+  const phase = last.phase || st?.status?.phase || '';
+  const active = ['rolling_back', 'rolling_back_complete'].includes(phase);
+  const failure = ['failed', 'rolled_back', 'rollback_blocked'].includes(phase) ||
+    (st?.status?.phase === 'failed') || (st?.status?.phase === 'rolled_back') || (st?.status?.phase === 'rollback_blocked');
+  if (!active && !failure) { box.hidden = true; return; }
+  box.hidden = false;
+  const bits = [];
+  if (last.message) bits.push(last.message);
+  else if (last.error) bits.push(last.error);
+  else if (st?.status?.message) bits.push(st.status.message);
+  else bits.push('更新未完成，可重试或恢复上一版本。');
+  if (last.target?.build) bits.push(`目标版本：${last.target.version || ''} · ${last.target.build}`);
+  if (last.setupExitCode != null) bits.push(`Setup 退出码：${last.setupExitCode}`);
+  if (last.logPath) bits.push(`安装日志：${last.logPath}`);
+  if (last.rollbackBlockedReason) bits.push(last.rollbackBlockedReason);
+  $('profUpdateLast').textContent = bits.join('；');
+  const rollback = $('profUpdateRollback');
+  rollback.disabled = !last.canRollback;
+  if (!last.canRollback) rollback.title = last.rollbackBlockedReason || '没有可恢复的上一版本备份';
+  else rollback.title = '恢复上一已验证版本并重启';
+}
+
+async function refreshUpdateState() {
+  try {
+    renderUpdateState(await getUpdateStatus());
+  } catch { /* 仅展示本机更新状态时失败不打断页面 */ }
+}
+
+$('profUpdateRetry')?.addEventListener('click', () => { void checkForUpdatesInteractive(); });
+$('profUpdateRollback')?.addEventListener('click', async () => {
+  const msg = $('profUpdateRecoveryMsg');
+  const btn = $('profUpdateRollback');
+  if (!globalThis.confirm('确认恢复上一已验证版本并重启应用？')) return;
+  btn.disabled = true;
+  setMessage(msg, '正在恢复上一版本并重启…');
+  try {
+    await recoverUpdate('rollback');
+    setMessage(msg, '正在恢复上一版本，请稍候…', 'ok');
+  } catch (e) {
+    setMessage(msg, e.message || String(e), 'error');
     btn.disabled = false;
   }
 });
@@ -276,4 +326,5 @@ $('profOffLogout').addEventListener('click', async () => {
 });
 
 void loadStatus();
+void refreshUpdateState();
 watchCloudHealth($('cloudHealth'));

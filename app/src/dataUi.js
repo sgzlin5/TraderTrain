@@ -305,4 +305,89 @@ function wireTickImport() {
 }
 
 
-export { renderProfiles, renderAvail, renderUsage, wireCsvImport };
+async function dataSourcesRequest(method, body) {
+  const res = await fetch('/api/data-sources', {
+    method,
+    cache: 'no-store',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.message || `请求失败（HTTP ${res.status}）`);
+  return data;
+}
+
+function wireDataSources(onManifest) {
+  const input = $('dataDirInput');
+  const add = $('dataDirAdd');
+  const list = $('dataDirList');
+  const status = $('dataDirMsg');
+  if (!input || !add || !list) return;
+  const setMsg = (text, error = false) => {
+    if (!status) return;
+    status.textContent = text || '';
+    status.classList.toggle('bad', !!error);
+  };
+  const paint = (data) => {
+    list.replaceChildren();
+    const dirs = Array.isArray(data.dirs) ? data.dirs : [];
+    if (!dirs.length) {
+      const li = document.createElement('li');
+      li.className = 'muted';
+      li.textContent = '尚未保存额外数据目录';
+      list.append(li);
+    }
+    for (const dir of dirs) {
+      const li = document.createElement('li');
+      const span = document.createElement('span');
+      span.textContent = dir;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger';
+      del.textContent = '移除';
+      del.onclick = async () => {
+        del.disabled = true;
+        try {
+          const next = await dataSourcesRequest('POST', { action: 'remove', path: dir });
+          paint(next);
+          setMsg('已移除数据目录并刷新清单');
+          await onManifest?.(next.manifest);
+        } catch (e) {
+          setMsg(e.message || String(e), true);
+          del.disabled = false;
+        }
+      };
+      li.append(span, del);
+      list.append(li);
+    }
+  };
+  const load = async () => {
+    try {
+      const data = await dataSourcesRequest('GET');
+      paint(data);
+      if (data.activeBin) setMsg(`当前生效行情目录：${data.activeBin}`);
+    } catch (e) {
+      // 源码直接运行且未启用桌面更新接口时保持静默
+      if (e.message && !/HTTP 404/.test(e.message)) setMsg(e.message, true);
+    }
+  };
+  add.onclick = async () => {
+    const path = input.value.trim();
+    if (!path) { setMsg('请填写数据目录路径', true); return; }
+    add.disabled = true;
+    try {
+      const data = await dataSourcesRequest('POST', { action: 'add', path });
+      input.value = '';
+      paint(data);
+      setMsg(data.activeBin ? `已保存，当前生效：${data.activeBin}` : '已保存目录，但未在其中找到 data/bin 行情');
+      await onManifest?.(data.manifest);
+    } catch (e) {
+      setMsg(e.message || String(e), true);
+    } finally {
+      add.disabled = false;
+    }
+  };
+  void load();
+}
+
+export { renderProfiles, renderAvail, renderUsage, wireCsvImport, wireDataSources };

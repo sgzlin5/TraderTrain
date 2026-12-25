@@ -113,6 +113,7 @@ def ensure_app(bundle, home):
 # ---------------------------------------------------------------- 扫描盘上行情
 
 DATA_ENV = "TT_DATA"        # 自定义数据目录（其下应有 bin/<profile>/…）。也可放 exe 同级 data/
+DATA_CLI_DIRS = []          # --data-dir <路径>，可重复；启动时持久化到用户目录配置
 
 
 def _exe_dir():
@@ -121,66 +122,64 @@ def _exe_dir():
     return PROJECT_DIR
 
 
+def _tools_dir():
+    return os.path.join(resource_root(), "tools")
+
+
+def _import_data_sources():
+    d = _tools_dir()
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import data_sources
+    return data_sources
+
+
 def _data_candidates(home):
-    """按优先级列出可能带 bin/ 的 data 目录：内置 → TT_DATA → exe 同级 → 逐级上溯的 data → 用户目录。"""
-    exe_dir = _exe_dir()
-    out = []
-    env = os.environ.get(DATA_ENV)
-    if env:
-        out.append(os.path.abspath(env))
-    out.append(os.path.join(exe_dir, "data"))                                    # 便携：data 就放 exe 旁边
-    # exe 可能被放进 dist/release-<戳>/ 之类的子目录，逐级上溯找 <祖先>/data，
-    # 这样仓库根的 data/bin 在开发机上总能被扫到。
-    for n in range(1, 5):
-        out.append(os.path.abspath(os.path.join(exe_dir, *([os.pardir] * n), "data")))
-    out.append(os.path.join(home, "data"))                                       # %LOCALAPPDATA%\TraderTrain\data
-    if getattr(sys, "_MEIPASS", None):
-        out.insert(0, os.path.join(sys._MEIPASS, "data"))                        # WITH_DATA=1 内置的那份
-    return out
+    """按优先级列出可能带 bin/ 的 data 目录：内置 → TT_DATA → 参数/持久化目录 → exe 同级 → 上溯 → 用户目录。"""
+    ds = _import_data_sources()
+    env_dirs = [os.environ.get(DATA_ENV)] if os.environ.get(DATA_ENV) else []
+    bundle = resource_root() if getattr(sys, "_MEIPASS", None) else None
+    return ds.data_candidates(home, exe_dir=_exe_dir(), bundle_dir=bundle,
+                              env_dirs=env_dirs, cli_dirs=DATA_CLI_DIRS)
 
 
 def _bin_dir_of(data_dir):
-    b = os.path.join(data_dir, "bin")
-    try:
-        for name in os.listdir(b):
-            p = os.path.join(b, name)
-            if os.path.isdir(p) and any(f.endswith(".meta.json") for f in os.listdir(p)):
-                return b
-    except Exception:
-        pass
-    return None
+    return _import_data_sources().find_bin_dir(data_dir)
 
 
 def prepare_data(home):
     """扫盘上已有的 data/bin → 生成用户目录里的清单，返回真实 bin 目录（没有就 None）。
 
     exe 不内置 108 MB 历史：哪台机器上有数据就能用哪台的数据，不需要复制。
+    便携版切换安装版后，原便携目录可通过 TT_DATA / --data-dir 固定下来并持久化。
     """
-    bins = []
-    for d in _data_candidates(home):
-        b = _bin_dir_of(d)
-        if b and b not in bins:
-            bins.append(b)
-    mf = os.path.join(home, "data", "manifest.json")
-    os.makedirs(os.path.dirname(mf), exist_ok=True)
+    ds = _import_data_sources()
+    remember = []
+    if os.environ.get(DATA_ENV):
+        remember.append(os.environ[DATA_ENV])
+    remember.extend(DATA_CLI_DIRS)
+    for d in remember:
+        try:
+            if d and os.path.isdir(os.path.abspath(os.path.expanduser(d))):
+                ds.add_data_dir(home, d)
+        except Exception as e:
+            log("保存数据目录失败:", d, repr(e))
+    env_dirs = [os.environ.get(DATA_ENV)] if os.environ.get(DATA_ENV) else []
+    bundle = resource_root() if getattr(sys, "_MEIPASS", None) else None
+    bin_dir, bins, m = ds.scan(home, exe_dir=_exe_dir(), bundle_dir=bundle,
+                               env_dirs=env_dirs, cli_dirs=DATA_CLI_DIRS)
     if not bins:
         log("没扫到 data/bin → 清单置空（用「04 数据 → 在线下载」或导入 CSV）")
-        with open(mf, "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "recordBytes": 28, "generatedAt": None, "profiles": []}, f,
-                      ensure_ascii=False, indent=1)
+        ds.write_manifest(home, None)
         return None
-    bin_dir = bins[0]
     log("行情目录:", bin_dir, f"(候选 {len(bins)} 个)")
-    try:
-        sys.path.insert(0, os.path.join(resource_root(), "tools"))
-        import make_manifest                            # tools/make_manifest.py，打包时一起带上
-        m = make_manifest.build(bin_dir, dir_prefix="data/bin")
-        with open(mf, "w", encoding="utf-8") as f:
-            json.dump(m, f, ensure_ascii=False, indent=1)
-        for p in m["profiles"]:
-            log(f"  可导入 {p['id']}: {p['bars']} 根 / {p['bytes'] / 1048576:.1f} MB")
-    except Exception as e:
-        log("清单生成失败:", repr(e))
+    if m is None:
+        log("清单生成失败：make_manifest 未返回结果")
+        ds.write_manifest(home, None)
+        return bin_dir
+    ds.write_manifest(home, m)
+    for p in m.get("profiles", []):
+        log(f"  可导入 {p['id']}: {p['bars']} 根 / {p['bytes'] / 1048576:.1f} MB")
     return bin_dir
 
 
@@ -256,6 +255,8 @@ def start_server(home, bin_dir=None):
     srv.root = home
     srv.bin_dir = bin_dir
     srv.license_home = home
+    srv.exe_dir = _exe_dir()
+    srv.bundle_dir = resource_root()
     srv.license_enforced = license_gate.enforcement_enabled()
     srv.server_token = token
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -367,7 +368,37 @@ def _install_exit_hooks(home):
         pass
 
 
+def _parse_cli_data_dirs(argv):
+    out = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--data-dir" and i + 1 < len(argv):
+            out.append(argv[i + 1])
+            i += 2
+            continue
+        if arg.startswith("--data-dir="):
+            out.append(arg.split("=", 1)[1])
+        i += 1
+    return out
+
+
+def mark_startup(home):
+    """Write the startup build marker and reconcile pending update state."""
+    try:
+        d = _tools_dir()
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import update_gate
+        return update_gate.record_startup(home)
+    except Exception as e:
+        log("更新启动标记写入失败:", repr(e))
+        return None
+
+
 def main():
+    global DATA_CLI_DIRS
+    DATA_CLI_DIRS = _parse_cli_data_dirs(sys.argv)
     home = data_home()
     setup_log(home)
     log("=" * 60)
@@ -385,6 +416,7 @@ def main():
         else:
             srv = start_server(home, bin_dir)
         proc = launch_chrome_mode(home)
+        mark_startup(home)
         log("chrome mode:", "ok" if proc else "chrome 未找到")
         if srv is not None and proc is not None:
             # Keep the daemon HTTP server alive for as long as the launched Chrome app runs.
@@ -416,6 +448,8 @@ def main():
     )
 
     def _after_start():
+        # 页面已加载后再确认本次构建启动成功（供安装版更新流程核对构建号）
+        mark_startup(home)
         # 页面已加载，补两次主动恢复 + 8 秒盯盘（pywebview 偶发以最小化状态建窗）
         threading.Thread(target=watch_window, args=(9.0,), daemon=True).start()
 

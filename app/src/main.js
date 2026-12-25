@@ -70,6 +70,7 @@ import {
   loadIndPrefs, IND_CATS, loadFavs, loadCombos
 } from './indicators.js';
 import { setBtTrades } from './layerBus.js';
+import { registerBeforeUpdate, promptUpdateIfAvailable } from './updater.js';
 
 const $ = (id) => document.getElementById(id);
 // Stored/user-supplied strings are text even when surrounding UI uses HTML templates.
@@ -3078,6 +3079,27 @@ function saveReplayProgress(session, cursor, period) {
   return saved;
 }
 
+/** 应用内更新重启前：暂停回放并等待所有待写记录落盘。 */
+async function prepareForUpdate() {
+  updateStatus('正在暂停回放并保存进度…');
+  try { state.replay?.pause(); } catch { /* 无回放 */ }
+  try { await state.replay?._currentStep; } catch { /* 无进行中的单步 */ }
+  if (state.pfController?.writer) {
+    await state.pfController.writer.flush();
+    await state.pfController.close();
+  }
+  if (state._tradeSave) await state._tradeSave;
+  if (state.challenge?.active) await checkpointChallenge(state.challenge, state.replay?.cursor);
+  const session = state.session;
+  if (tradePanel.isBacktestAccount() && state.replayMode && session && session.endedAt == null) {
+    const cursor = state._dayWindow ? session.cursor : state.replay?.cursor;
+    await saveReplayProgress(session, cursor, state.replay?.primary?.app.periodKey);
+  }
+  try { state.draw?.capture?.(); await state.draw?.persist?.(); } catch (e) { logErr('update:draw', e); }
+  try { if (state.live) { await state.live.stop(); state.live = null; } } catch (e) { logErr('update:live', e); }
+}
+registerBeforeUpdate(prepareForUpdate);
+
 async function boot() {
   window.__BOOT_STAGE__ = 'boot:start';
   const query = new URLSearchParams(location.search);
@@ -3122,6 +3144,11 @@ async function boot() {
   });
   transferUi.initTransferUi({ $ });
   dataUi.initDataUi({ state, $, MB, msg, store, refresh, loadProfile });
+  dataUi.wireDataSources(async manifest => {
+    if (manifest) state.manifest = manifest;
+    await renderAvail();
+    await refresh();
+  });
   // Vela UI host + 顶栏入口必须在异步加载行情之前生效，否则回测启动时会先闪旧深蓝皮肤。
   state.theme = await loadTheme();
   applyThemeMode(state.theme);
@@ -3351,6 +3378,10 @@ async function boot() {
   try { initReport({ state, $, logErr, openPfPreview }); } catch (e) { logErr('report:init', e); }
   try { wireChallenge(); } catch (e) { logErr('challenge:init', e); }
   window.__UI_READY__ = true;          // 全部事件已绑好（自检要等这个，不是 __APP_READY__）
+  // 交易台内也检查在线升级；用户确认后 prepareForUpdate 会先暂停回放并等待待写记录保存。
+  if (!(Number(query.get('selftest') || 0) > 0)) {
+    void promptUpdateIfAvailable({ interactive: false }).catch(() => {});
+  }
   $('btnData').onclick = () => {
     $('drawer').hidden = !$('drawer').hidden;
     $('btnData').classList.toggle('active', !$('drawer').hidden);

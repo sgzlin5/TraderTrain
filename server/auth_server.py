@@ -1303,8 +1303,18 @@ class AuthService:
         return {"ok": True, "issueDay": issue_day, "questionVersion": qv, "attempted": True, "startedAt": now}
 
     # ---------------------------------------------------------------- 在线升级清单 / 更新包
-    def get_update_manifest(self):
-        path = os.path.join(self.update_dir, "manifest.json")
+    def get_update_manifest(self, kind=None, arch=None):
+        filename = "manifest.json"
+        if kind or arch:
+            kind = (kind or "portable").strip().lower()
+            arch = (arch or "x64").strip().lower()
+            if kind not in ("portable", "setup") or arch not in ("x64", "arm64"):
+                raise AuthError(400, "bad_update_request", "更新清单类型或架构不合法")
+            filename = f"manifest-{kind}-{arch}.json"
+            if kind == "portable" and arch == "x64" and not os.path.isfile(os.path.join(self.update_dir, filename)):
+                # 兼容尚未拆分清单的旧发布目录。
+                filename = "manifest.json"
+        path = os.path.join(self.update_dir, filename)
         try:
             with open(path, encoding="utf-8") as f:
                 manifest = json.load(f)
@@ -1494,7 +1504,10 @@ class Handler(BaseHTTPRequestHandler):
                     scope=scope, day=day, me_sid=info.get("user", {}).get("sid")))
             if path == "/api/update/manifest":
                 self._rate_ok("update_manifest")
-                return self._json(self.server.service.get_update_manifest())
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                kind = (qs.get("kind") or [None])[0]
+                arch = (qs.get("arch") or [None])[0]
+                return self._json(self.server.service.get_update_manifest(kind=kind, arch=arch))
             if path.startswith("/api/update/download/"):
                 filename = urllib.parse.unquote(path[len("/api/update/download/"):])
                 fpath = self.server.service.update_file_path(filename)
