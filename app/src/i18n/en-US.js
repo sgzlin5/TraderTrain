@@ -3647,6 +3647,11 @@ const messages = {
   'chart.tooltip.high': 'H',
   'chart.tooltip.low': 'L',
   'chart.tooltip.close': 'C',
+  'course.imageUnavailable': '[Image unavailable] {src}',
+  'factorFeatures.err.noFeatures': 'At least one usable feature is required',
+  'factorHistorySchema.err.invalidHistory': 'Factor experiment history in the config file is invalid',
+  'factorLongRange.err.missingData': 'Missing long-range market data',
+  'license.err.statusFailed': 'Failed to read license status (HTTP {status})',
 };
 
 export default messages;

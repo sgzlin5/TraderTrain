@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 1m 长区间因子实验管线：复用 longBacktest 的分页/紧凑行情，转成列式数组供 Worker 顺序计算。
 import { BT_MAX_BARS } from './backtest.js';
 import { BT_LONG_MAX_BARS, compactMinuteBars, packMinutePage } from './longBacktest.js';
@@ -42,7 +43,7 @@ function emptyColumns(length) {
 
 /** 紧凑分钟行情 / 普通 bars -> 列式 bars（供 computeFeatureMatrix 与 analyzeFactor 使用）。 */
 export function compactToColumnBars(compact) {
-  if (!compact) throw new Error('缺少长区间行情');
+  if (!compact) throw new Error(tr('factorLongRange.err.missingData'));
   if (!Array.isArray(compact) && compact.columns) return createColumnBars(compact.columns);
   let columns;
   if (!Array.isArray(compact) && typeof compact.exportColumns === 'function') {

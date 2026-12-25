@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 因子特征计算：输入 OHLCV bars，输出与 bars 等长的特征矩阵。
 // warmup 期统一填 0（不是 NaN/Inf）；调用方按 warmup 跳过最开始若干根。
 // 这里的公式与 factorPine.js 中的 Pine 定义逐项对齐；修改任一侧都必须同步测试。
@@ -104,7 +105,7 @@ export function computeFeatureMatrix(bars, requested = DEFAULT_FEATURES) {
   const wanted = new Set((Array.isArray(requested) && requested.length ? requested : DEFAULT_FEATURES)
     .map(token => String(token || '').toUpperCase())
     .filter(token => FEATURE_TOKENS.includes(token)));
-  if (!wanted.size) throw new Error('至少需要一个可用特征');
+  if (!wanted.size) throw new Error(tr('factorFeatures.err.noFeatures'));
 
   const close = access.columnar && access.columns.close instanceof Float64Array
     ? access.columns.close

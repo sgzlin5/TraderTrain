@@ -3647,6 +3647,11 @@ const messages = {
   'chart.tooltip.high': '高',
   'chart.tooltip.low': '低',
   'chart.tooltip.close': '收',
+  'course.imageUnavailable': '[图片不可用] {src}',
+  'factorFeatures.err.noFeatures': '至少需要一个可用特征',
+  'factorHistorySchema.err.invalidHistory': '配置文件中的因子实验历史无效',
+  'factorLongRange.err.missingData': '缺少长区间行情',
+  'license.err.statusFailed': '读取授权状态失败（HTTP {status}）',
 };
 
 export default messages;

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 因子实验室历史存档结构校验与净化。
 // 配置导入、IndexedDB 读取共用；丢弃函数/符号/循环等非 JSON 值，限制数组/对象/字符串大小，
 // 防止外部配置把异常结构或超大载荷带入页面。文本仍由页面统一 escapeHtml 渲染。
@@ -427,7 +428,7 @@ export function sanitizeFactorRecord(record) {
 }
 
 export function sanitizeFactorHistory(raw) {
-  if (!Array.isArray(raw)) throw new Error('配置文件中的因子实验历史无效');
+  if (!Array.isArray(raw)) throw new Error(tr('factorHistorySchema.err.invalidHistory'));
   const out = [];
   for (const item of raw) {
     if (out.length >= FACTOR_HISTORY_LIMIT) break;

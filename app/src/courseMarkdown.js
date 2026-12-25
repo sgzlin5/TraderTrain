@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { escapeHtml } from './html.js';
 
 export function safeImageSrc(src) {
@@ -104,7 +105,7 @@ export function renderMarkdown(markdown) {
       if (src) {
         out.push(`<figure class="course-figure"><img src="${escapeHtml(src)}" alt="${escapeHtml(image[1])}"><figcaption>${escapeHtml(image[1])}</figcaption></figure>`);
       } else {
-        out.push(`<p class="course-muted">[图片不可用] ${escapeHtml(image[1])}</p>`);
+        out.push(`<p class="course-muted">${escapeHtml(tr('course.imageUnavailable', { src: image[1] }))}</p>`);
       }
       i++;
       continue;
