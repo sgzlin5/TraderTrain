@@ -6,6 +6,7 @@ import { computeFeatureMatrix } from './factorFeatures.js';
 import { executeTokens } from './factorVm.js';
 import { validateTokens } from './factorVocab.js';
 import { buildAnalysisEnvelope } from './factorAnalysis.js';
+import { t as tr } from './i18n.js';
 
 const EPS = 1e-12;
 
@@ -67,7 +68,7 @@ function extractPnls(tradesOrPnls) {
 }
 
 function cancelledError() {
-  const error = new Error('分析已取消');
+  const error = new Error(tr('factorRobustness.cancelled'));
   error.name = 'Cancelled';
   return error;
 }
@@ -104,7 +105,7 @@ function prepareBootstrap(tradesOrPnls, options = {}) {
         mode,
         blockSize,
         summary: null,
-        warnings: [`已平仓交易仅 ${pnls.length} 笔，少于最小样本 ${minTrades} 笔，不生成可能误导的蒙特卡洛统计`],
+        warnings: [tr('factorRobustness.warn.minTrades', { actual: pnls.length, min: minTrades })],
       },
     };
   }
@@ -178,7 +179,7 @@ function finalizeBootstrap({
       mode,
       blockSize,
       summary: null,
-      warnings: ['蒙特卡洛有效迭代为 0，无法生成统计结果'],
+      warnings: [tr('factorRobustness.warn.zeroIterations')],
     };
   }
   const netSummary = summarizeDistribution(netValues);
@@ -204,7 +205,7 @@ function finalizeBootstrap({
       maxConsecutiveLosses: summarizeDistribution(lossStreakValues),
       winRate: summarizeDistribution(winRateValues.map(value => value * 100)),
     },
-    warnings: failed > 0 ? [`有 ${failed} 次迭代因非有限 PnL 失败`] : [],
+    warnings: failed > 0 ? [tr('factorRobustness.warn.failedIterations', { n: failed })] : [],
   };
 }
 
@@ -305,7 +306,7 @@ function buildCostPlan({ config = {}, baseOptions = {}, frozen = false, grid = {
     return {
       errorResult: {
         ok: false, status: 'error', rows: [],
-        warnings: [`成本网格过大（${feeMultipliers.length * slippageMultipliers.length} 组，上限 25）`],
+        warnings: [tr('factorRobustness.warn.costGridTooLarge', { n: feeMultipliers.length * slippageMultipliers.length })],
       },
     };
   }
@@ -347,7 +348,7 @@ function buildCostPlan({ config = {}, baseOptions = {}, frozen = false, grid = {
 function evaluateCostCombo({ bars, values, common, combo }) {
   const analysis = analyzeFactor(bars, values, { ...common, fee: combo.fee, slippage: combo.slippage });
   if (!analysis?.ok) {
-    return { ...combo, status: 'error', error: analysis?.error || '回测失败', metrics: null };
+    return { ...combo, status: 'error', error: analysis?.error || tr('factorRobustness.failed'), metrics: null };
   }
   const metrics = metricsFromRow(analysis);
   return {
@@ -366,12 +367,12 @@ function evaluateCostCombo({ bars, values, common, combo }) {
 function finalizeCostSensitivity({ rows, baseRow, feeMultipliers, slippageMultipliers }) {
   const okRows = rows.filter(row => row.status === 'ok');
   const warnings = [];
-  if (!okRows.length) warnings.push('成本敏感度网格没有成功评估的配置');
+  if (!okRows.length) warnings.push(tr('factorRobustness.warn.noCostRows'));
   if (baseRow) {
     const higher = okRows.filter(row => row.feeMultiplier >= 1 && row.slippageMultiplier >= 1 &&
       (row.feeMultiplier > 1 || row.slippageMultiplier > 1));
     const allNotHigher = higher.every(row => Number(row.net) <= Number(baseRow.net) + 1e-9);
-    if (higher.length && !allNotHigher) warnings.push('部分更高成本配置的净收益不低于基准；固定线性成本近似不保证严格单调');
+    if (higher.length && !allNotHigher) warnings.push(tr('factorRobustness.warn.nonMonotonicCost'));
   }
   return {
     ok: okRows.length > 0,
@@ -383,7 +384,7 @@ function finalizeCostSensitivity({ rows, baseRow, feeMultipliers, slippageMultip
       fee: 'per-side fee × multiplier',
       slippage: 'points × pointValue × multiplier',
       tickRounding: 'contract tickSize',
-      note: '固定线性成本近似，不等同真实盘口冲击成本',
+      note: tr('factorRobustness.note.cost'),
     },
     warnings,
   };
@@ -396,7 +397,7 @@ export function costSensitivity({
   bars, values, config = {}, baseOptions = {}, frozen = false, grid = {}, params = null,
 } = {}) {
   if (!bars || !values) {
-    return { ok: false, status: 'error', rows: [], warnings: ['缺少行情或因子值'] };
+    return { ok: false, status: 'error', rows: [], warnings: [tr('factorRobustness.warn.missingInputs')] };
   }
   const plan = buildCostPlan({ config, baseOptions, frozen, grid, params });
   if (plan.errorResult) return plan.errorResult;
@@ -417,7 +418,7 @@ export async function costSensitivityAsync({
 } = {}, hooks = {}) {
   const { isCancelled = null, yieldControl = null, onProgress = null } = hooks;
   if (!bars || !values) {
-    return { ok: false, status: 'error', rows: [], warnings: ['缺少行情或因子值'] };
+    return { ok: false, status: 'error', rows: [], warnings: [tr('factorRobustness.warn.missingInputs')] };
   }
   const plan = buildCostPlan({ config, baseOptions, frozen, grid, params });
   if (plan.errorResult) return plan.errorResult;
@@ -502,7 +503,7 @@ function buildPerturbationPlan({ config = {}, params = null, baseOptions = {}, f
   }
   const capped = points.slice(0, maxCombos);
   const warnings = [];
-  if (points.length > capped.length) warnings.push(`参数扰动组合已限制为 ${capped.length}/${points.length} 个`);
+  if (points.length > capped.length) warnings.push(tr('factorRobustness.warn.perturbationLimited', { capped: capped.length, total: points.length }));
   const baseCommon = {
     ...baseOptions,
     evaluateTest: !!frozen,
@@ -519,7 +520,7 @@ function evaluatePerturbationPoint({ bars, values, baseCommon, point }) {
     minTrades: point.minTrades,
   });
   if (!analysis?.ok) {
-    return { ...point, status: 'error', error: analysis?.error || '回测失败', metrics: null };
+    return { ...point, status: 'error', error: analysis?.error || tr('factorRobustness.failed'), metrics: null };
   }
   const metrics = metricsFromRow(analysis);
   return {
@@ -547,7 +548,7 @@ function finalizeParameterPerturbation({ rows, baseRow, baseParams, bounds, perc
   const perturbedPositiveRatio = perturbedOk.length ? perturbedOk.filter(row => (Number(row.net) || 0) > 0).length / perturbedOk.length : null;
   const plateau = okRows.length > 0 && positiveRatio != null && positiveRatio >= 0.6 && worstNet != null && worstNet >= 0;
   const allWarnings = warnings.slice();
-  if (!okRows.length) allWarnings.push('参数扰动没有成功评估的配置');
+  if (!okRows.length) allWarnings.push(tr('factorRobustness.warn.noPerturbRows'));
   return {
     ok: okRows.length > 0,
     status: okRows.length === rows.length ? 'ok' : (okRows.length ? 'partial' : 'error'),
@@ -565,7 +566,7 @@ function finalizeParameterPerturbation({ rows, baseRow, baseParams, bounds, perc
       bestNet: round(bestNet, 2),
       baseNet: baseRow ? round(baseRow.net, 2) : null,
       plateau,
-      note: '参数扰动结果只做稳健性报告，不会反向修改冻结参数',
+      note: tr('factorRobustness.note.perturbation'),
     },
     warnings: allWarnings,
   };
@@ -578,7 +579,7 @@ export function parameterPerturbation({
   bars, values, config = {}, params = null, baseOptions = {}, frozen = false, options = {},
 } = {}) {
   if (!bars || !values) {
-    return { ok: false, status: 'error', rows: [], warnings: ['缺少行情或因子值'] };
+    return { ok: false, status: 'error', rows: [], warnings: [tr('factorRobustness.warn.missingInputs')] };
   }
   const plan = buildPerturbationPlan({ config, params, baseOptions, frozen, options });
   const rows = [];
@@ -599,7 +600,7 @@ export async function parameterPerturbationAsync({
 } = {}, hooks = {}) {
   const { isCancelled = null, yieldControl = null, onProgress = null } = hooks;
   if (!bars || !values) {
-    return { ok: false, status: 'error', rows: [], warnings: ['缺少行情或因子值'] };
+    return { ok: false, status: 'error', rows: [], warnings: [tr('factorRobustness.warn.missingInputs')] };
   }
   const plan = buildPerturbationPlan({ config, params, baseOptions, frozen, options });
   const rows = [];
@@ -638,7 +639,7 @@ export function summarizeRobustness({ base = null, bootstrap = null, cost = null
     parameterPerturbation: perturbation,
     components: {
       ...components,
-      warning: '研究稳健性报告，不构成对真实期望为正或可实盘交易的证明；需结合独立测试、多重检验与样本外验证',
+      warning: tr('factorRobustness.warning.general'),
     },
     status: failed === 0 ? 'ok' : (base ? 'partial' : 'error'),
     warnings: [...new Set(warnings)],
@@ -652,7 +653,7 @@ function prepareRobustnessContext({
     return {
       errorEnvelope: buildAnalysisEnvelope({
         type: 'robustness', config, candidate, frozen: !!frozen, status: 'error',
-        warnings: ['稳健性分析缺少候选公式或行情'], seed: options.seed ?? 42,
+        warnings: [tr('factorRobustness.warn.missingCandidate')], seed: options.seed ?? 42,
       }),
     };
   }
@@ -663,7 +664,7 @@ function prepareRobustnessContext({
     return {
       errorEnvelope: buildAnalysisEnvelope({
         type: 'robustness', config, candidate, frozen: !!frozen, status: 'error',
-        warnings: [`计算特征矩阵失败：${String(error?.message || error).slice(0, 300)}`],
+        warnings: [tr('factorRobustness.warn.matrixFailed', { error: String(error?.message || error).slice(0, 300) })],
       }),
     };
   }
@@ -683,7 +684,7 @@ function prepareRobustnessContext({
     return {
       errorEnvelope: buildAnalysisEnvelope({
         type: 'robustness', config, candidate, frozen: !!frozen, status: 'error',
-        warnings: [`公式执行失败：${String(error?.message || error).slice(0, 300)}`],
+        warnings: [tr('factorRobustness.warn.executeFailed', { error: String(error?.message || error).slice(0, 300) })],
       }),
     };
   }
@@ -722,7 +723,7 @@ function prepareRobustnessContext({
         type: 'robustness', config, candidate, frozen: !!frozen,
         usedRanges: frozen ? ['train', 'valid', 'test'] : ['train', 'valid'],
         dataSnapshot: options.dataSnapshot || null,
-        status: 'error', warnings: [baseAnalysis?.error || '基准回测失败'],
+        status: 'error', warnings: [baseAnalysis?.error || tr('factorRobustness.warn.baseFailed')],
         seed: options.seed ?? 0,
       }),
     };
@@ -753,10 +754,10 @@ function finalizeRobustnessEnvelope({ candidate, config, frozen, options, contex
   });
   summary.multipleTesting = {
     method: 'descriptive-robustness',
-    note: 'Bootstrap/成本/参数扰动为敏感性报告，不提供真实期望显著性的保证；不改变冻结参数或搜索适应度',
+    note: tr('factorRobustness.note.summary'),
   };
   if (config.pf) {
-    summary.warnings.push('PF 实验的稳健性使用快速评分引擎近似，真实 PF 强平/考试规则请以「精确 PF 复核」为准');
+    summary.warnings.push(tr('factorRobustness.warn.pfApprox'));
   }
   return buildAnalysisEnvelope({
     type: 'robustness',
