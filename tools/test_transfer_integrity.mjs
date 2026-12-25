@@ -9,6 +9,8 @@ import { BarSource } from '../app/src/source.js';
 import { readBtArchive, readBtArchives, marketDataSnapshot, tickDataSnapshot, BT_KV } from '../app/src/btArchive.js';
 import { createTickReader } from '../app/src/tickStore.js';
 import { localMarketData } from '../app/src/pineWorker.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 // Isolated, in-memory IndexedDB subset: never opens the user's browser profile.
 const stores = { chunks: new Map(), kv: new Map(), live: new Map(), blobs: new Map() };
