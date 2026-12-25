@@ -11,7 +11,7 @@ import {
   loadTemplateStore, saveTemplateStore, addTemplate, removeTemplate, setDefaultTemplate,
   defaultTemplateOf, resolveToolStyles
 } from './drawStyles.js';
-import { Workspace, LAYOUTS, layoutByKey } from './workspace.js';
+import { Workspace, LAYOUTS } from './workspace.js';
 import { hideChartLoading } from './loadingUi.js';
 import { isMagnetOn, loadMagnet, toggleMagnet, bindModifierKeys } from './magnet.js';
 import { loadConfigSnapshot } from './config.js';
@@ -71,7 +71,7 @@ import {
 } from './indicators.js';
 import { setBtTrades } from './layerBus.js';
 import { registerBeforeUpdate, promptUpdateIfAvailable } from './updater.js';
-import { initI18n, applyDomI18n, wireLanguageSelect } from './i18n.js';
+import { initI18n, applyDomI18n, wireLanguageSelect, t as tr } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 // Stored/user-supplied strings are text even when surrounding UI uses HTML templates.
@@ -81,7 +81,11 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({
 
 /** 通用二次确认：返回 Promise<boolean>。
  *  用自绘弹层而不是 window.confirm —— 原生 confirm 会阻塞渲染进程（且 CDP 自动化会卡死）。 */
-function confirmDialog({ title = '确认', desc = '', ok = '确定', cancel = '取消' } = {}) {
+function layoutLabel(key) {
+  return tr(`main.layout.label.${key}`) || key;
+}
+
+function confirmDialog({ title = tr('main.confirmTitle'), desc = '', ok = tr('common.confirm'), cancel = tr('common.cancel') } = {}) {
   if (uiEnabled) {
     const p = confirmWithKit({ title, desc, ok, cancel });
     if (p) return p;
@@ -206,28 +210,28 @@ function wsOptions(tabId = null) {
       const day = state._dayWindow;
       if (state._challengeRestoring) return ts === state._challengeReturn?.cursor && opts.skipAccountNavigation === true;
       if (day && (opts.enter === false || ts < day.startTs || ts >= day.endTs)) {
-        updateStatus('只能在本次抽取的交易时段内回放');
+        updateStatus(tr('main.replay.windowOnly'));
         return false;
       }
       if (state.session?.isolatedDrawings && state._backtestReady && opts.enter === false && !state._restoringExam) {
-        updateStatus('当前回测会话需要保持回放模式');
+        updateStatus(tr('main.replay.keepReplay'));
         return false;
       }
       if (state.session?.isolatedDrawings && ts < state.session.startTs && !state._restoringExam && !state._challengeStarting) {
-        updateStatus('不能跳到本次回测起点之前，请新建回测');
+        updateStatus(tr('main.replay.beforeStart'));
         return false;
       }
       if (state.session?.isolatedDrawings && state.session.accountTimelineFloor != null && ts <= state.session.accountTimelineFloor && !state._restoringExam && !state._challengeStarting) {
-        updateStatus('该时间早于可恢复的账户记录，请新建回测');
+        updateStatus(tr('main.replay.beforeAccountRecord'));
         return false;
       }
       if ((state.challenge?.active || (state._standalone?.kind === 'challenge' && state.challenge?.score)) && !state._restoringExam && !state._challengeStarting) {
-        updateStatus('挑战进行中，不能跳转或倒退');
+        updateStatus(tr('main.replay.challengeLocked'));
         return false;
       }
       const exam = state.trade?.exam;
       if (!exam || !state.pfController || state._restoringExam || state._pfSwitching) return true;
-      updateStatus('考试进行中，不能跳转或倒退；请按顺序回放');
+      updateStatus(tr('main.replay.examLocked'));
       return false;
     },
     canAdvance: () => {
@@ -265,8 +269,8 @@ function wsOptions(tabId = null) {
               : replay.revealCommittedHigher(bar, () => revealGuard(bar)),
             reveal: () => {
               replay._lastBarEvent = null;
-              if (!chart.replay.step()) throw new Error('图表未能揭示已保存的行情');
-              if (!replay._lastBarEvent || replay.cursor !== replay._lastBarEvent.timestamp) throw new Error('图表回放游标未同步，请重新继续考试');
+              if (!chart.replay.step()) throw new Error(tr('main.replay.revealFailed'));
+              if (!replay._lastBarEvent || replay.cursor !== replay._lastBarEvent.timestamp) throw new Error(tr('main.replay.cursorDesync'));
               return replay._lastBarEvent;
             }
           });
@@ -277,7 +281,7 @@ function wsOptions(tabId = null) {
         } catch (error) {
           if (sim) { sim.suspended = true; sim.suspendReason ||= error.message; }
           state.replay?.pause(); renderPfPreview();
-          updateStatus(`考试暂停：${error.message}`);
+          updateStatus(tr('main.pf.pausedWithError', { error: error.message }));
           return false;
         }
       })();
@@ -288,7 +292,7 @@ function wsOptions(tabId = null) {
       const challenge = state.challenge;
       if (challenge?.active) {
         if (challenge.account !== state.trade) {
-          state.replay?.pause(); updateStatus('挑战账户已变化，请恢复原账户'); return false;
+          state.replay?.pause(); updateStatus(tr('main.challenge.accountChanged')); return false;
         }
         try {
           await challenge.save;
@@ -297,7 +301,7 @@ function wsOptions(tabId = null) {
           if (challenge !== state.challenge || !challenge.active) return false;
           if (ended) { state.replay.pause(); await finishChallenge(true); return false; }
         } catch (error) {
-          state.replay?.pause(); updateStatus(`挑战暂停：${error.message}`); return false;
+          state.replay?.pause(); updateStatus(tr('main.challenge.pausedWithError', { error: error.message })); return false;
         }
       }
       if (!sim && state._dayWindow && state.replay.primary.revealedThrough >= state._dayWindow.lastTs) {
@@ -308,7 +312,7 @@ function wsOptions(tabId = null) {
       try {
         const [next] = await state.replay.source.nextBars(sim.exam.cursor, 1);
         if (sim !== state.pfController?.sim || sim.suspended) return false;
-        if (!next) throw new Error('区间结束前的后续行情不可用');
+        if (!next) throw new Error(tr('main.replay.nextBarUnavailable'));
         if (next.timestamp >= sim.exam.endTs) {
           if (!sim.expireAtEnd()) { state.replay.pause(); renderPfPreview(); }
           return false;
@@ -317,7 +321,7 @@ function wsOptions(tabId = null) {
       } catch (error) {
         sim.suspended = true; sim.suspendReason = error.message;
         state.replay?.pause(); renderPfPreview();
-        updateStatus(`考试暂停：${error.message}`);
+        updateStatus(tr('main.pf.pausedWithError', { error: error.message }));
         return false;
       }
     },
@@ -396,15 +400,15 @@ async function syncGlobalToCell(i, prof) {
   try { detectVolume(); } catch {}
   try { refreshLegend?.(); } catch {}
   bindActiveCell();
-  updateStatus(`已切到 ${prof.symbol}`);
+  updateStatus(tr('main.symbol.switchedTo', { symbol: prof.symbol }));
 }
 
 function openCellSymbolPicker(i) {
-  if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return; }
-  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
-  if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
+  if (state.challenge?.active || state._challengeStarting) { updateStatus(tr('main.challenge.endFirst')); return; }
+  if (state.pfController || state._pfTransition) { updateStatus(tr('main.pf.exitFirst')); return; }
+  if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus(tr('main.symbol.closeBeforeSwitch')); return; }
   if ((state.workspace?.cells?.length || 0) > 1 && i === 0) {
-    updateStatus('第 1 格是主图（时间与回放跟着它走），请点右侧对照图的品种名来换');
+    updateStatus(tr('main.symbol.mainCellPickerHint'));
     return;
   }
   const menu = $('cellSymMenu') || (() => {
@@ -418,10 +422,10 @@ function openCellSymbolPicker(i) {
 
   const cur = state.workspace?.cells?.[i]?.profile?.symbol || '';
   const list = state.profiles || [];
-  menu.innerHTML = `<div class="mi-head">第 ${i + 1} 格 · 选择品种</div>` + (list.length
+  menu.innerHTML = `<div class="mi-head">${escapeHtml(tr('main.symbol.cellPickerHead', { n: i + 1 }))}</div>` + (list.length
     ? list.map(p => `<button class="mi" data-sym="${escapeHtml(p.id)}" ${p.symbol === cur ? 'data-on="1"' : ''}>
-        <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根 · ${escapeHtml(fmtDay(p.first))} → ${escapeHtml(fmtDay(p.last))}</span></button>`).join('')
-    : `<div class="mi-empty">只导入过一个品种。数据面板可以再导入别的品种（CSV / 下载）。</div>`);
+        <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(tr('main.symbol.profileMeta', { bars: p.bars?.toLocaleString?.() ?? p.bars, first: fmtDay(p.first), last: fmtDay(p.last) }))}</span></button>`).join('')
+    : `<div class="mi-empty">${escapeHtml(tr('main.symbol.onlyOneProfile'))}</div>`);
 
   const tag = state.workspace.cells[i].el.querySelector('.cell-tag').getBoundingClientRect();
   menu.style.left = `${Math.round(tag.left)}px`;
@@ -434,11 +438,11 @@ function openCellSymbolPicker(i) {
       const prof = list.find(p => p.id === b.dataset.sym);
       menu.hidden = true;
       if (!prof) return;
-      if (i === 0 && state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return; }
-      if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return; }
-      updateStatus(`第 ${i + 1} 格切到 ${prof.symbol}…`);
+      if (i === 0 && state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus(tr('main.symbol.backtestLocked')); return; }
+      if (i === 0 && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus(tr('main.symbol.closeBeforeSwitch')); return; }
+      updateStatus(tr('main.symbol.switchingCell', { n: i + 1, symbol: prof.symbol }));
       const ok = await state.workspace.setCellSymbol(i, prof);
-      if (ok === false) { updateStatus(`切换到 ${prof.symbol} 失败`); return; }
+      if (ok === false) { updateStatus(tr('main.symbol.switchFailed', { symbol: prof.symbol })); return; }
       await syncGlobalToCell(i, prof);
       Promise.resolve(pineUi.restoreCellPine(state.workspace.cells[i])).then(refreshLegend).catch(e => logErr('pine:恢复', e));
     };
@@ -468,7 +472,7 @@ async function createTab(opts = {}) {
   const ws = new Workspace(root, state.profile, { ...wsOptions(id), tabId: id, initialReplayAnchor: opts.replayStart });
   const tab = {
     id,
-    name: opts.name || `图表 ${state.tabs.length + 1}`,
+    name: opts.name || tr('main.tab.defaultName', { n: state.tabs.length + 1 }),
     layout: opts.layout || '1',
     periods: Array.isArray(opts.periods) ? opts.periods : null,
     period: opts.period || null,
@@ -486,8 +490,8 @@ async function createTab(opts = {}) {
 }
 
 function activateTab(id) {
-  if ((state.challenge?.active || state._challengeStarting) && id !== state.activeTab) { updateStatus('请先结束挑战'); return false; }
-  if ((state.pfController || state._pfTransition) && id !== state.activeTab) { updateStatus('请先退出考试画面'); return false; }
+  if ((state.challenge?.active || state._challengeStarting) && id !== state.activeTab) { updateStatus(tr('main.challenge.endFirst')); return false; }
+  if ((state.pfController || state._pfTransition) && id !== state.activeTab) { updateStatus(tr('main.pf.exitFirst')); return false; }
   const tab = state.tabs.find(t => t.id === id);
   if (!tab) return false;
   if (state.activeTab !== id) {
@@ -521,13 +525,13 @@ function activateTab(id) {
 }
 
 async function closeTab(id) {
-  if (state._challengeStarting || state._challengeRestoring) { updateStatus('请先结束挑战'); return false; }
-  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
+  if (state._challengeStarting || state._challengeRestoring) { updateStatus(tr('main.challenge.endFirst')); return false; }
+  if (state.pfController || state._pfTransition) { updateStatus(tr('main.pf.exitFirst')); return false; }
   const i = state.tabs.findIndex(t => t.id === id);
   if (i < 0) return false;
-  if (state.tabs.length === 1) { updateStatus('至少保留一个图表'); return false; }
+  if (state.tabs.length === 1) { updateStatus(tr('main.tab.keepOne')); return false; }
   // 挑战期间可关闭额外新建的图表 TAB，但当前挑战工作区必须保留
-  if (state.challenge?.active && id === state.activeTab) { updateStatus('请先结束挑战'); return false; }
+  if (state.challenge?.active && id === state.activeTab) { updateStatus(tr('main.challenge.endFirst')); return false; }
   const [tab] = state.tabs.splice(i, 1);
   try { tab.ws.multi?.pause(); } catch {}
   try { tab.ws.dispose(); } catch {}
@@ -541,15 +545,15 @@ async function closeTab(id) {
 /** 顶栏标签 ✕：关闭当前图表 TAB；只有一个时关闭工作区回首页；挑战模式退出回挑战页。 */
 async function closeActiveChartTab() {
   if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation || state._endingSession) {
-    updateStatus('请等待当前操作完成');
+    updateStatus(tr('main.waitCurrentOperation'));
     return false;
   }
-  if (state.pfController) { updateStatus('请先退出考试画面'); return false; }
+  if (state.pfController) { updateStatus(tr('main.pf.exitFirst')); return false; }
   if (state._standalone?.kind === 'challenge') {
     await goHome(setupPageUrl('challenge'));
     return true;
   }
-  if (state.challenge?.active) { updateStatus('请先结束挑战'); return false; }
+  if (state.challenge?.active) { updateStatus(tr('main.challenge.endFirst')); return false; }
   if (state.tabs.length > 1) return closeTab(state.activeTab);
   if (!state.activeTab) return false;
   await goHome('dashboard.html');
@@ -573,10 +577,10 @@ function renderTabs() {
   box.innerHTML = state.tabs.map(t => {
     const p = t.period || (t.ws?.active?.app?.periodKey) || '1m';
     return `<div class="tab ${t.id === state.activeTab ? 'on' : ''}" data-tab="${escapeHtml(t.id)}" role="tab"
-      tabindex="0" title="双击 / 右键 / F2 重命名">
+      tabindex="0" title="${escapeHtml(tr('main.tab.renameHint'))}">
       <span class="tab-name">${escapeHtml(t.name)}</span>
-      <span class="tab-sub">${escapeHtml(state.profile?.symbol || '')} · ${escapeHtml(p.toUpperCase())}${t.layout !== '1' ? ` · ${escapeHtml(layoutByKey(t.layout).label)}` : ''}</span>
-      <button class="tab-x" data-close="${escapeHtml(t.id)}" title="关闭">✕</button>
+      <span class="tab-sub">${escapeHtml(state.profile?.symbol || '')} · ${escapeHtml(p.toUpperCase())}${t.layout !== '1' ? ` · ${escapeHtml(layoutLabel(t.layout))}` : ''}</span>
+      <button class="tab-x" data-close="${escapeHtml(t.id)}" title="${escapeHtml(tr('common.close'))}">✕</button>
     </div>`;
   }).join('');
   box.querySelectorAll('[data-tab]').forEach(el => {
@@ -639,9 +643,9 @@ function openTabMenu(ev, el, tab) {
     return m;
   })();
   menu.innerHTML = `
-    <button class="mi" data-act="rename">重命名<span class="k">F2</span></button>
-    <button class="mi" data-act="close" ${state.tabs.length < 2 ? 'disabled' : ''}>关闭这个图表</button>
-    <button class="mi" data-act="new">新建图表</button>`;
+    <button class="mi" data-act="rename">${escapeHtml(tr('main.tab.rename'))}<span class="k">F2</span></button>
+    <button class="mi" data-act="close" ${state.tabs.length < 2 ? 'disabled' : ''}>${escapeHtml(tr('main.tab.closeThis'))}</button>
+    <button class="mi" data-act="new">${escapeHtml(tr('main.tab.new'))}</button>`;
   menu.style.left = `${Math.round(ev.clientX)}px`;
   menu.style.top = `${Math.round(ev.clientY)}px`;
   menu.hidden = false;
@@ -690,7 +694,7 @@ function startTabRename(el, tab) {
     if (commit && val && val !== old) {
       tab.name = val;
       saveTabs();
-      updateStatus(`图表已改名为「${val}」`);
+      updateStatus(tr('main.tab.renamed', { name: val }));
     }
     renderTabs();
   };
@@ -720,10 +724,10 @@ function wireTabs() {
   $('tabNew').onclick = async () => {
     const used = new Set(state.tabs.map(t => (t.ws?.cells[0]?.app?.periodKey) || t.period));
     const nextPeriod = TAB_PERIODS.find(p => !used.has(p)) || '1m';
-    const tab = await createTab({ name: `图表 ${state.tabs.length + 1}`, layout: '1', period: nextPeriod });
+    const tab = await createTab({ name: tr('main.tab.defaultName', { n: state.tabs.length + 1 }), layout: '1', period: nextPeriod });
     activateTab(tab.id);
     await saveTabs();
-    updateStatus(`新图表 ${tab.name} · ${nextPeriod.toUpperCase()}`);
+    updateStatus(tr('main.tab.created', { name: tab.name, period: nextPeriod.toUpperCase() }));
   };
 }
 
@@ -768,7 +772,7 @@ function renderPeriods() {
     b.dataset.key = p.key;
     b.className = p.key === state.app?.periodKey ? 'active' : '';
     b.onclick = async () => {
-      if (state._pfTransition || state._pfSwitching) { updateStatus('考试切换中，请稍候'); return; }
+      if (state._pfTransition || state._pfSwitching) { updateStatus(tr('main.pf.switchingWait')); return; }
       const ws = state.workspace, cell = ws?.active, replay = ws?.multi;
       if (!cell || !replay) return;
       [...nav.children].forEach(x => x.classList.remove('active'));
@@ -783,7 +787,7 @@ function renderPeriods() {
             const cursor = state._dayWindow ? state.session.cursor ?? replay.cursor : replay.cursor;
             if ((state._dayWindow || state.pfController || state.challenge?.active) && p.spanMs > 60_000 &&
                 !await cell.replay.source.prevBar(Math.floor(cursor / p.spanMs) * p.spanMs)) {
-              updateStatus('该周期缺少起点前的 K 线，请先使用较短周期');
+              updateStatus(tr('main.period.missingPriorBars'));
               return;
             }
             // The native engine can otherwise execute on unbounded bars as replay stops and restarts.
@@ -814,12 +818,12 @@ function renderPeriods() {
             state.wsPeriods = ws.cells.map(c => c.app.periodKey);
             kvSet('ui:split', { key: state.wsLayout, periods: state.wsPeriods });
           }
-          updateStatus(`切周期 ${p.label} · ${Math.round(performance.now() - t0)} ms`);
+          updateStatus(tr('main.period.switched', { label: p.label, ms: Math.round(performance.now() - t0) }));
           markDirty();
           schedulePineRefresh();
         });
       } catch (error) {
-        if (ws === state.workspace) updateStatus(`切周期失败：${error.message}`);
+        if (ws === state.workspace) updateStatus(tr('main.period.switchFailed', { error: error.message }));
       } finally {
         if (ws === state.workspace) renderPeriods();
       }
@@ -837,7 +841,7 @@ function updateStatus(extra = '') {
   const app = state.app;
   if (!app) { $('stPeriod').textContent = '-'; $('stLoaded').textContent = '-'; $('stMsg').textContent = extra; return; }
   let n = app.bars ? app.bars.length : 0;
-  if (app.dataError) extra = `行情读取失败：${app.dataError.message || app.dataError}`;
+  if (app.dataError) extra = tr('main.status.dataError', { error: app.dataError.message || app.dataError });
   // 自愈：窗口里有行情但业务取到 0 根 = anchor 落在窗口之外（换品种/恢复视图的各种路径都可能造成）。
   // 直接把锚点拉回窗口最新一根，用户不用手动点「最新」。
   if (n === 0 && (app.feed?.mirror?.length || 0) > 0 && !app._healing && !state.replayMode && !state.pfController && !state._pfTransition && !app._controlledRebuild && !app.chart?.replay?.state?.active) {
@@ -845,8 +849,8 @@ function updateStatus(extra = '') {
     try { Promise.resolve(app.seek(app.feed.mirror[app.feed.mirror.length - 1].time)).catch(() => {}); } catch {}
     setTimeout(() => { app._healing = false; }, 1200);
   }
-  $('stPeriod').textContent = `周期 ${app.periodKey}`;
-  $('stLoaded').textContent = `已加载 ${n} 根 · 读窗 ${app.stats.lastMs} ms`;
+  $('stPeriod').textContent = tr('main.status.period', { period: app.periodKey });
+  $('stLoaded').textContent = tr('main.status.loaded', { n, ms: app.stats.lastMs });
   $('stMsg').textContent = extra;
 }
 
@@ -882,8 +886,10 @@ function renderEventCountdown(cursor = null) {
 function renderReplay(s = null) {
   const st = s || (state.replay ? state.replay.state() : null);
   if (!st) return;
-  $('cursorInfo').textContent = `游标 ${fmtTs(st.cursor)} · ${st.playing ? '播放中' : '暂停'} · ${st.speed}×`;
-  $('play').textContent = st.playing ? '暂停' : '播放';
+  $('cursorInfo').textContent = tr('main.replay.cursorInfo', {
+    time: fmtTs(st.cursor), state: st.playing ? tr('main.replay.playing') : tr('main.replay.paused'), speed: st.speed,
+  });
+  $('play').textContent = st.playing ? tr('main.replay.pause') : tr('main.replay.play');
   renderEventCountdown(st.cursor);
   renderDayProgress();
 }
@@ -907,12 +913,15 @@ function renderDayProgress() {
   const sim = state.trade;
   const score = challenge ? challenge.score || scoreChallenge(challenge.account.trades, { initial: challenge.startEquity }) : null;
   const pnl = done && score ? score.net : (sim?.balance ?? 0) - (sim?.equity ?? 0);
-  $('replayDayMode').textContent = challenge ? (challenge.mode === 'daily' ? '每日一题' : '随机一题') :
-    (state.replayCfg.kind === 'session' ? '固定时段' : '随机交易日');
+  $('replayDayMode').textContent = challenge ? (challenge.mode === 'daily' ? tr('main.replayDay.daily') : tr('main.replayDay.random')) :
+    (state.replayCfg.kind === 'session' ? tr('main.replayDay.session') : tr('main.replayDay.randomDay'));
   $('replayDayHours').textContent = `${window.day} · ${dayClock(openTs)}–${dayClock(window.endTs)} ET`;
   $('replayDayProgress').value = done ? 1 : Math.min(1, elapsed / (window.endTs - openTs));
-  $('replayDayRemaining').textContent = done ? '已结算' : `距收盘 ${Math.floor(left / 60)} 小时 ${left % 60} 分`;
-  $('replayDayPnl').textContent = `${challenge ? '挑战盈亏' : '回测盈亏'} ${dayMoney.format(pnl)}`;
+  $('replayDayRemaining').textContent = done ? tr('main.replayDay.settled') : tr('main.replayDay.remaining', { h: Math.floor(left / 60), m: left % 60 });
+  $('replayDayPnl').textContent = tr('main.replayDay.pnl', {
+    label: challenge ? tr('main.replayDay.challengePnl') : tr('main.replayDay.backtestPnl'),
+    value: dayMoney.format(pnl),
+  });
   $('replayDayPnl').dataset.sign = pnl > 0 ? 'up' : pnl < 0 ? 'down' : '';
   $('replayDayR').hidden = !score;
   $('replayDayR').textContent = score ? `${(score.r ?? 0).toFixed(2)}R` : '';
@@ -925,7 +934,7 @@ function renderSessionEnd() {
   const ended = state.session?.endedAt != null;
   const hidden = !state._backtestReady || !!state._dayWindow || !state.session || !tradePanel.isBacktestAccount();
   const disabled = ended || !!state._endingSession;
-  const label = ended ? '已归档' : '结束场次';
+  const label = ended ? tr('main.session.archived') : tr('main.session.end');
   if (button.hidden !== hidden) button.hidden = hidden;
   if (button.disabled !== disabled) button.disabled = disabled;
   if (button.textContent !== label) button.textContent = label;
@@ -938,20 +947,20 @@ async function finishDayBacktest(auto = false) {
   replay.pause();
   try {
     const bar = await replay.source.prevBar(Math.min(window.endTs, replay.primary.revealedThrough + 1));
-    if (!bar || bar.timestamp < window.startTs) throw new Error('无法确定本场最后已回放的行情');
+    if (!bar || bar.timestamp < window.startTs) throw new Error(tr('main.session.lastBarUnavailable'));
     if (session !== state.session || trade !== state.trade || replay !== state.replay) return;
     if (trade.pos) trade.closePos(bar.close, bar, auto ? 'session-close' : 'manual');
     trade.cancelOrders();
     trade.readOnly = true;
-    if (!await saveReplayProgress(session, bar.timestamp, replay.primary.app.periodKey)) throw new Error('回测会话已被清空');
+    if (!await saveReplayProgress(session, bar.timestamp, replay.primary.app.periodKey)) throw new Error(tr('main.session.cleared'));
     await store.end(session);
-    if (session.endedAt == null) throw new Error('回测会话已被清空');
+    if (session.endedAt == null) throw new Error(tr('main.session.cleared'));
     renderTrade(trade.snapshot());
     await renderSession();
-    updateStatus('本次回测已结算并归档');
+    updateStatus(tr('main.session.settledArchived'));
   } catch (error) {
     if (session === state.session && trade === state.trade) trade.readOnly = session.endedAt != null;
-    updateStatus(`结算失败：${error.message}`);
+    updateStatus(tr('main.session.settleFailed', { error: error.message }));
   } finally {
     state._settlingDay = false;
     renderDayProgress();
@@ -976,12 +985,12 @@ function wireReplay() {
   };
   $('setStart').onclick = async () => {
     if (!state.replay) return;
-    if (state._dayWindow) { updateStatus('本场起点由抽题决定'); return; }
+    if (state._dayWindow) { updateStatus(tr('main.replay.startByQuestion')); return; }
     const v = $('startAt').value;
     if (!v) return;
     const ts = Date.parse(v + ':00Z');
     const ms = await applyStart(ts);
-    if (ms != null) updateStatus(`起点 ${fmtTs(ts)} · ${ms} ms`);
+    if (ms != null) updateStatus(tr('main.replay.startSet', { time: fmtTs(ts), ms }));
   };
   /** 在数据范围内随机取一个起点（避开首尾各一天，落点吸到真实存在的 1m bar） */
   async function pickRandomStart() {
@@ -1041,11 +1050,11 @@ function wireReplay() {
 
   $('randomStart').onclick = async () => {
     if (!state.replay) return;
-    if (state._dayWindow) { updateStatus('请新建回测抽取另一交易日'); return; }
+    if (state._dayWindow) { updateStatus(tr('main.replay.newBacktestForDay')); return; }
     const ts = await pickRandomStart();
-    if (!ts) { updateStatus('数据范围太小，无法随机'); return; }
+    if (!ts) { updateStatus(tr('main.replay.rangeTooSmall')); return; }
     const ms = await applyStart(ts);
-    if (ms != null) updateStatus(`随机起点 ${fmtTs(ts)} · ${ms} ms`);
+    if (ms != null) updateStatus(tr('main.replay.randomStart', { time: fmtTs(ts), ms }));
   };
 
   $('fwd').onclick = async () => { if (state.replay) await state.replay.step(1); };
@@ -1116,19 +1125,19 @@ function renderTools() {
   const canUndo = !!(d && d.history && d.history.length);
   const canRedo = !!(d && d.future && d.future.length);
   box.innerHTML = `
-    <button class="drag" data-act="drag" title="拖动工具栏">${'<i></i>'.repeat(6)}</button>
-    <button data-act="magnet" class="${isMagnetOn() ? 'active' : ''}" title="吸附（落点对齐到开高低收）">${TOOL_ACTIONS.magnet}</button>
+    <button class="drag" data-act="drag" title="${escapeHtml(tr('main.tools.drag'))}">${'<i></i>'.repeat(6)}</button>
+    <button data-act="magnet" class="${isMagnetOn() ? 'active' : ''}" title="${escapeHtml(tr('main.tools.magnetTitle'))}">${TOOL_ACTIONS.magnet}</button>
     <span class="tb-sep"></span>
-    ${TOOLS.map((t, i) => `${i === TOOLS.length - 2 ? '<span class="tb-sep"></span>' : ''}<button data-tool="${t.key}" class="${active === t.key ? 'active' : ''}" title="${t.label}">${t.icon}</button>`).join('')}
+    ${TOOLS.map((t, i) => `${i === TOOLS.length - 2 ? '<span class="tb-sep"></span>' : ''}<button data-tool="${t.key}" class="${active === t.key ? 'active' : ''}" title="${escapeHtml(ovLabel(t.key) || t.label)}">${t.icon}</button>`).join('')}
     <span class="tb-sep"></span>
-    <button data-act="undo" ${canUndo ? '' : 'disabled'} title="撤销">${TOOL_ACTIONS.undo}</button>
-    <button data-act="redo" ${canRedo ? '' : 'disabled'} title="重做">${TOOL_ACTIONS.redo}</button>
-    <button data-act="removeLast" title="删除最后一根绘图">${TOOL_ACTIONS.removeLast}</button>
-    <button data-act="clear" title="清空当前周期的绘图">${TOOL_ACTIONS.clear}</button>
-    <button data-act="manage" title="绘图管理（多选 / 批量删除）">▤</button>
-    <button data-act="style" title="绘图样式">${TOOL_ACTIONS.style}</button>
+    <button data-act="undo" ${canUndo ? '' : 'disabled'} title="${escapeHtml(tr('main.tools.undo'))}">${TOOL_ACTIONS.undo}</button>
+    <button data-act="redo" ${canRedo ? '' : 'disabled'} title="${escapeHtml(tr('main.tools.redo'))}">${TOOL_ACTIONS.redo}</button>
+    <button data-act="removeLast" title="${escapeHtml(tr('main.tools.removeLast'))}">${TOOL_ACTIONS.removeLast}</button>
+    <button data-act="clear" title="${escapeHtml(tr('main.tools.clear'))}">${TOOL_ACTIONS.clear}</button>
+    <button data-act="manage" title="${escapeHtml(tr('main.tools.manage'))}">▤</button>
+    <button data-act="style" title="${escapeHtml(tr('main.tools.style'))}">${TOOL_ACTIONS.style}</button>
     <span class="tb-sep"></span>
-    <button data-act="collapse" title="${toolsState().mode === 'rail' ? '切回悬浮工具栏' : '收起到左侧工具栏'}">${toolsState().mode === 'rail' ? TOOL_ACTIONS.float : TOOL_ACTIONS.collapse}</button>
+    <button data-act="collapse" title="${escapeHtml(toolsState().mode === 'rail' ? tr('main.tools.toFloat') : tr('main.tools.toRail'))}">${toolsState().mode === 'rail' ? TOOL_ACTIONS.float : TOOL_ACTIONS.collapse}</button>
   `;
 
   // 图标按钮只有 title：补 aria-label，读屏/键盘才有名字（B1）
@@ -1147,8 +1156,8 @@ function renderTools() {
       state.draw.activate(b.dataset.tool);
       renderTools();
       $('toolHint').textContent = b.dataset.tool === 'polyline'
-        ? '绘制：折线（多次点击，双击/右键/回车结束，Esc 取消）'
-        : `绘制：${t.label}（点两次完成，Esc 取消）`;
+        ? tr('main.tools.hintPolyline')
+        : tr('main.tools.hintDraw', { label: ovLabel(t.key) || t.label });
     };
   });
   box.querySelectorAll('button[data-act]').forEach(b => {
@@ -1162,7 +1171,7 @@ function renderTools() {
         state.app?.setMagnet?.(now);   // [vela P3] 原生吸附
         markDirty();
         renderTools();
-        updateStatus(now ? '吸附已开：落点对齐开高低收' : '吸附已关');
+        updateStatus(now ? tr('main.tools.magnetOn') : tr('main.tools.magnetOff'));
         return;
       }
       if (act === 'undo') { d2.undo(); renderTools(); }
@@ -1175,7 +1184,7 @@ function renderTools() {
       else if (act === 'collapse') {
         const next = toolsState().mode === 'rail' ? 'float' : 'rail';
         setToolsMode(next);
-        updateStatus(next === 'rail' ? '工具栏已贴到左侧，用工具栏里的切换按钮可切回悬浮' : '工具栏已悬浮');
+        updateStatus(next === 'rail' ? tr('main.tools.docked') : tr('main.tools.floating'));
       }
     };
   });
@@ -1184,11 +1193,16 @@ function renderTools() {
 
 /* ---------------- 选中绘图：浮动操作条 ---------------- */
 
-const OV_LABELS = {
-  segment: '趋势线', rayLine: '射线', horizontalStraightLine: '水平线', horizontalRayLine: '水平射线',
-  priceLine: '价格线', fibonacciLine: '斐波那契', priceChannelLine: '平行通道', brush: '涂鸦',
-  longPosition: '做多仓位', shortPosition: '做空仓位', polyline: '折线'
+const OV_LABEL_KEYS = {
+  segment: 'segment', rayLine: 'rayLine', horizontalStraightLine: 'horizontalStraightLine',
+  horizontalRayLine: 'horizontalRayLine', priceLine: 'priceLine', fibonacciLine: 'fibonacciLine',
+  priceChannelLine: 'priceChannelLine', brush: 'brush', longPosition: 'longPosition',
+  shortPosition: 'shortPosition', polyline: 'polyline'
 };
+function ovLabel(name) {
+  const key = OV_LABEL_KEYS[name];
+  return key ? tr(`main.ov.${key}`) : '';
+}
 
 function chartRect() { return $('chart').getBoundingClientRect(); }
 
@@ -1241,7 +1255,7 @@ function showOvBar(o) {
   if (!chart || !o) return;
   state.selOverlay = o.id;
   const line = o.styles?.line || {};
-  $('ovName').textContent = OV_LABELS[o.name] || o.name;
+  $('ovName').textContent = ovLabel(o.name) || o.name;
   $('ovColor').value = toHexColor(line.color);
   const w = String(line.size ?? 1);
   if (![...$('ovWidth').options].some(op => op.value === w)) {
@@ -1289,7 +1303,7 @@ function renderOvMenu() {
   const list = state.drawTemplates?.templates?.[tool] || [];
   const defId = state.drawTemplates?.defaults?.[tool];
   if (!list.length) {
-    box.innerHTML = '<div class="empty">还没有模板，点下面「保存为模板…」</div>';
+    box.innerHTML = `<div class="empty">${escapeHtml(tr('main.tools.noTemplates'))}</div>`;
     return;
   }
   for (const t of list) {
@@ -1297,8 +1311,8 @@ function renderOvMenu() {
     row.className = 'tpl';
     row.innerHTML = `<span class="dot" style="background:${escapeHtml(t.line?.color || themeLineColor())}"></span>
       <span class="nm">${escapeHtml(t.name)}</span>
-      ${t.id === defId ? '<span class="badge2">默认</span>' : ''}
-      <button class="del" title="删除模板">×</button>`;
+      ${t.id === defId ? `<span class="badge2">${escapeHtml(tr('main.tools.defaultBadge'))}</span>` : ''}
+      <button class="del" title="${escapeHtml(tr('main.tools.deleteTemplate'))}">×</button>`;
     row.onclick = (e) => {
       if (e.target.classList.contains('del')) {
         state.drawTemplates = removeTemplate(state.drawTemplates, tool, t.id);
@@ -1332,7 +1346,7 @@ function applyTemplate(tpl, makeDefault) {
   }
   renderOvMenu();
   refreshOvBar();
-  updateStatus(`已应用模板「${tpl.name}」${makeDefault ? '（设为该工具默认）' : ''}`);
+  updateStatus(tr('main.tools.templateApplied', { name: tpl.name, suffix: makeDefault ? tr('main.tools.asDefault') : '' }));
 }
 
 /** 应用该工具的默认模板（没有模板时回到全局样式） */
@@ -1346,7 +1360,7 @@ function applyDefaultTemplate(overlayId) {
   state.draw.capture();
   state.draw.persist();
   refreshOvBar();
-  updateStatus('已恢复内置默认样式');
+  updateStatus(tr('main.tools.builtinRestored'));
 }
 
 /** 把当前选中绘图的样式存成模板 */
@@ -1356,7 +1370,7 @@ function saveOverlayAsTemplate() {
   if (!tool || !o) return;
   const nameRaw = $('ovTplName').value.trim();
   const list = state.drawTemplates?.templates?.[tool] || [];
-  const name = nameRaw || `${OV_LABELS[tool] || tool} ${list.length + 1}`;
+  const name = nameRaw || `${ovLabel(tool) || tool} ${list.length + 1}`;
   const line = o.styles?.line || { color: '', size: 1, style: 'solid' };
   const tpl = {
     name,
@@ -1373,7 +1387,7 @@ function saveOverlayAsTemplate() {
   // 内容变了重新夹一下，避免超出视口
   const el = $('ovMenu');
   if (!el.hidden) placeAt(el, parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0);
-  updateStatus(`已保存模板「${item.name}」并设为 ${OV_LABELS[tool] || tool} 默认`);
+  updateStatus(tr('main.tools.templateSaved', { name: item.name, tool: ovLabel(tool) || tool }));
 }
 
 function renderOvMenuForTest() { renderOvMenu(); }
@@ -1401,7 +1415,7 @@ function wireOverlayBar() {
     const id = state.selOverlay;
     if (!id) return;
     hideOvBar();
-    if (state.draw.removeOverlayById(id)) updateStatus('已删除该绘图');
+    if (state.draw.removeOverlayById(id)) updateStatus(tr('main.tools.overlayDeleted'));
   };
   $('ovTune').onclick = () => openDrawStylePanel();
   $('ovMore').onclick = () => {
@@ -1579,20 +1593,31 @@ function renderPfPreview() {
   if (!box) return;
   const sim = state.pfController?.sim;
   const showCertificate = state._standalone?.kind === 'pf' && sim?.exam.status === 'passed';
-  const leaveLabel = showCertificate ? '查看通过证书' : '退出考试画面';
+  const leaveLabel = showCertificate ? tr('main.pf.viewCertificate') : tr('main.pf.exitExam');
   const leave = $('pfLeave');
   if (leave.textContent !== leaveLabel) leave.textContent = leaveLabel;
   if (!sim) {
-    box.textContent = state.pfAvailable ? '已有进行中的考试，可以继续。' : '暂无进行中的考试。';
+    box.textContent = state.pfAvailable ? tr('main.pf.available') : tr('main.pf.none');
     return;
   }
   const result = sim.result();
-  const label = { active: '进行中', passed: '通过', failed: '失败' }[sim.exam.status];
+  const label = tr(`main.pf.status.${['active', 'passed', 'failed'].includes(sim.exam.status) ? sim.exam.status : 'active'}`);
   const coverage = state.pfController.writer?.record?.coverage;
   const contract = pfContractLabel(sim.exam.symbol, sim.micro);
-  box.textContent = `${label} · ${sim.exam.symbol} ${sim.micro ? 'Micro' : '标准'}（${contract} $${sim.contract.pointValue}/点 · 最多 ${pfMaxQty(sim.micro)} 手）`
-    + `${sim.suspended ? ` · 已暂停：${sim.suspendReason || '请重新载入'}` : ''} · 权益 $${sim.balance.toFixed(2)} · 已实现 $${sim.realized.toFixed(2)}`
-    + ` · 盈利目标 $${result.target.toFixed(2)} · 回撤底线 $${sim.exam.floor.toFixed(2)}${coverage ? ` · 行情长间断 ${coverage.count} 段（含休市）` : ''}`;
+  box.textContent = tr('main.pf.summary', {
+    status: label,
+    symbol: sim.exam.symbol,
+    size: sim.micro ? 'Micro' : tr('report.size.standard'),
+    contract,
+    point: sim.contract.pointValue,
+    max: pfMaxQty(sim.micro),
+    suspended: sim.suspended ? tr('main.pf.suspended', { reason: sim.suspendReason || tr('main.pf.reload') }) : '',
+    balance: sim.balance.toFixed(2),
+    realized: sim.realized.toFixed(2),
+    target: result.target.toFixed(2),
+    floor: sim.exam.floor.toFixed(2),
+    coverage: coverage ? tr('main.pf.coverageSuffix', { count: coverage.count }) : '',
+  });
   syncPfSwitchEnabled();
 }
 
@@ -1612,8 +1637,8 @@ function renderPfSwitch() {
   }));
   const pending = !!sim?.pendingOrders().length;
   sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
-  sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
-    : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
+  sel.title = !sim ? tr('main.pf.switchNoExam') : sim.pos ? tr('main.pf.switchHoldPos')
+    : pending ? tr('main.pf.switchPending') : tr('main.pf.switchFree');
 }
 
 /** 只改可用状态（每根 1m 都会跑，别重建选项） */
@@ -1623,8 +1648,8 @@ function syncPfSwitchEnabled() {
   const sim = state.pfController?.sim;
   const pending = !!sim?.pendingOrders().length;
   sel.disabled = !sim || !!sim.pos || pending || !!sim.suspended || sim.exam.status !== 'active';
-  sel.title = !sim ? '没有进行中的考试' : sim.pos ? '有持仓时不能换品种，请先平仓'
-    : pending ? '有挂单时不能换品种，请先撤单' : '空仓时可以换考核品种，余额与日终账本继续';
+  sel.title = !sim ? tr('main.pf.switchNoExam') : sim.pos ? tr('main.pf.switchHoldPos')
+    : pending ? tr('main.pf.switchPending') : tr('main.pf.switchFree');
 }
 
 /**
@@ -1637,7 +1662,7 @@ async function pfSwitchSymbol(profileId) {
   if (!sim) return;
   if (sim.suspended || sim.exam.status !== 'active' || controller._closing || state._pfTransition ||
       state._pfSwitching || state.replay?._stepBusy) {
-    $('pfPreviewStatus').textContent = '考试正在推进或已暂停，暂时不能换品种';
+    $('pfPreviewStatus').textContent = tr('main.pf.switchBusy');
     renderPfSwitch();
     return;
   }
@@ -1645,12 +1670,12 @@ async function pfSwitchSymbol(profileId) {
   if (!target || target.symbol === sim.symbol) { renderPfSwitch(); return; }
   const pending = !!sim.pendingOrders().length;
   if (sim.pos || pending) {
-    $('pfPreviewStatus').textContent = sim.pos ? '有持仓时不能换品种，请先平仓' : '有挂单时不能换品种，请先撤单';
+    $('pfPreviewStatus').textContent = sim.pos ? tr('main.pf.switchHoldPos') : tr('main.pf.switchPending');
     renderPfSwitch();
     return;
   }
   const cursor = state.replay?.cursor;
-  if (!Number.isFinite(cursor)) { $('pfPreviewStatus').textContent = '当前没有回放位置，无法换品种'; return; }
+  if (!Number.isFinite(cursor)) { $('pfPreviewStatus').textContent = tr('main.pf.noCursor'); return; }
   state.replay.pause();
   state._pfSwitching = true;
   const previousProfile = state.profile;
@@ -1658,22 +1683,22 @@ async function pfSwitchSymbol(profileId) {
     const { BarSource } = await import('./source.js');
     const src = new BarSource(target);
     const bar = (await src.nextBars(cursor - 1, 1))[0];
-    if (!bar || bar.timestamp !== cursor) throw new Error('新品种在当前位置没有对应的 1 分钟行情');
+    if (!bar || bar.timestamp !== cursor) throw new Error(tr('main.pf.newSymbolNoBar'));
     const ok = await state.workspace.setCellSymbol(0, target);
-    if (ok === false) throw new Error('图表切换品种失败');
+    if (ok === false) throw new Error(tr('main.pf.switchChartFailed'));
     setTradeUIApp(state.workspace?.app);
     state.profile = target;
     if (!state._standalone) await kvSet('ui:profile', target.id).catch(() => {});
     if ($('symbol')) $('symbol').textContent = target.symbol;
     const started = await state.replay.setStart(bar.timestamp, { enter: true, skipAccountNavigation: true });
-    if (started === false) throw new Error('无法定位到新品种的行情');
+    if (started === false) throw new Error(tr('main.pf.cannotLocateSymbol'));
     for (let i = 0; i < 40 && state.app.lastBar()?.timestamp !== bar.timestamp; i++) await new Promise(r => setTimeout(r, 50));
-    if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error('图表未定位到切换点');
+    if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error(tr('main.pf.chartNotAtSwitch'));
     controller.noteProfile(target.id);
     const r = sim.setSymbol(target.symbol, bar);
     if (!r.ok) throw new Error(r.reason);
     renderTrade(sim.snapshot());
-    updateStatus(`已换到 ${target.symbol} 继续考试`);
+    updateStatus(tr('main.pf.switchedTo', { symbol: target.symbol }));
   } catch (error) {
     // 换失败就退回原档案，别让图表和考试记录对不上
     if (state.profile?.id !== previousProfile.id) {
@@ -1682,7 +1707,7 @@ async function pfSwitchSymbol(profileId) {
       setTradeUIApp(state.workspace?.app);
       if (!state._standalone) await kvSet('ui:profile', previousProfile.id).catch(() => {});
     }
-    $('pfPreviewStatus').textContent = `换品种失败：${error.message}`;
+    $('pfPreviewStatus').textContent = tr('main.pf.switchFailed', { error: error.message });
   } finally {
     state._pfSwitching = false;
     tradePanel.refreshTradeControls();
@@ -1720,16 +1745,25 @@ function renderPfHistory() {
     contract: $('pfFilterContract').value, tag: $('pfFilterTag').value });
   const stats = summarizeExams(history);
   const fmt = n => n == null ? '—' : `$${n.toFixed(2)}`;
-  $('pfStats').textContent = `考试 ${stats.total} · 进行中 ${stats.active} · 通过 ${stats.passed} · 失败 ${stats.failed} · 通过率 ${stats.passRate == null ? '—' : (stats.passRate * 100).toFixed(1) + '%'} · 已结束净盈亏 ${fmt(stats.bookedPnl)} · 平均 ${fmt(stats.averagePnl)} · 平仓 ${stats.closedTrades} 笔`;
+  $('pfStats').textContent = tr('main.pf.stats', {
+    total: stats.total, active: stats.active, passed: stats.passed, failed: stats.failed,
+    passRate: stats.passRate == null ? '—' : (stats.passRate * 100).toFixed(1) + '%',
+    booked: fmt(stats.bookedPnl), average: fmt(stats.averagePnl), closed: stats.closedTrades,
+  });
   const list = $('pfHistory');
   list.replaceChildren();
-  if (!history.length) list.textContent = '暂无符合条件的考试记录';
+  if (!history.length) list.textContent = tr('main.pf.emptyHistory');
   for (const r of history) {
     const e = r.account.exam;
-    const label = { active: '进行中', passed: '通过', failed: '失败' }[e.status];
+    const label = tr(`main.pf.status.${['active', 'passed', 'failed'].includes(e.status) ? e.status : 'active'}`);
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'pf-history-item';
-    button.textContent = `${label} · ${e.symbol || '—'} · ${r.account.micro ? 'Micro' : '标准'} · 已记账 ${fmt(r.account.realized)} · ${(Number.isInteger(r.tradeCount) ? r.tradeCount : r.account.trades?.length || 0)} 笔${r.tag ? ` · ${r.tag}` : ''}`;
+    button.textContent = tr('main.pf.historyItem', {
+      label, symbol: e.symbol || '—', size: r.account.micro ? 'Micro' : tr('report.size.standard'),
+      realized: fmt(r.account.realized),
+      count: Number.isInteger(r.tradeCount) ? r.tradeCount : r.account.trades?.length || 0,
+      tag: r.tag ? ` · ${r.tag}` : '',
+    });
     button.onclick = () => renderPfDetails(r);
     list.appendChild(button);
   }
@@ -1742,35 +1776,46 @@ function renderPfDetails(record) {
   const details = $('pfDetails');
   details.hidden = false;
   if (record.summary) {
-    details.textContent = '正在读取考试明细…';
+    details.textContent = tr('main.pf.loadingDetails');
     return getExam(record.id).then(full => {
-      if (!full) throw new Error('考试记录不存在');
+      if (!full) throw new Error(tr('main.pf.recordMissing'));
       if (state.pfSelectedId !== record.id) return;
       renderPfDetails(full);
     }).catch(error => {
-      if (state.pfSelectedId === record.id) details.textContent = `读取考试明细失败：${error.message}`;
+      if (state.pfSelectedId === record.id) details.textContent = tr('main.pf.detailsFailed', { error: error.message });
     });
   }
   const account = record.account, exam = account.exam;
   const title = document.createElement('strong');
-  title.textContent = `考试 ${record.id}`;
+  title.textContent = tr('main.pf.examTitle', { id: record.id });
   const meta = document.createElement('p');
-  const reason = { target: '盈利目标', drawdown: '触及回撤底线', range_expired: '区间到期', symbol_retired: '品种下架' }[exam.reason] || '尚未结束';
-  meta.textContent = `品种：${exam.symbol || '—'}（${pfContractLabel(exam.symbol, account.micro)}） · 原因：${reason} · 起点 ${fmtTs(exam.startTs)} · 当前／结束 ${fmtTs(exam.finishedAt ?? exam.cursor)} · 底线 $${exam.floor.toFixed(2)} · 已记账盈亏 $${account.realized.toFixed(2)}`;
+  const reason = ['target', 'drawdown', 'range_expired', 'symbol_retired'].includes(exam.reason)
+    ? tr(`main.pf.reason.${exam.reason}`) : tr('main.pf.reason.open');
+  meta.textContent = tr('main.pf.meta', {
+    symbol: exam.symbol || '—', contract: pfContractLabel(exam.symbol, account.micro), reason,
+    start: fmtTs(exam.startTs), current: fmtTs(exam.finishedAt ?? exam.cursor),
+    floor: exam.floor.toFixed(2), realized: account.realized.toFixed(2),
+  });
   const trades = document.createElement('div');
-  if (!account.trades.length) trades.textContent = '暂无已平仓交易';
+  if (!account.trades.length) trades.textContent = tr('main.pf.noTrades');
   for (const t of account.trades.slice().reverse()) {
     const row = document.createElement('div');
     row.className = 'pf-trade-row';
-    row.textContent = `${t.side === 'long' ? '多' : '空'} ${t.qty} 手 · ${t.entry} → ${t.exit} · 净盈亏 $${t.pnl.toFixed(2)} · ${t.why} · ${t.closeTs == null ? '时间未知' : fmtTs(t.closeTs)}`;
+    row.textContent = tr('main.pf.tradeRow', {
+      side: t.side === 'long' ? tr('trade.side.long') : tr('trade.side.short'),
+      qty: t.qty, entry: t.entry, exit: t.exit, pnl: t.pnl.toFixed(2), why: t.why,
+      time: t.closeTs == null ? tr('main.pf.timeUnknown') : fmtTs(t.closeTs),
+    });
     trades.appendChild(row);
   }
   const coverage = document.createElement('p');
   if (record.coverage) {
-    coverage.textContent = `行情扫描：${record.coverage.bars} 根，${record.coverage.count} 段超过 2 小时的间断（含周末及节假日）。`;
+    coverage.textContent = tr('main.pf.coverageSummary', { bars: record.coverage.bars, count: record.coverage.count });
     for (const gap of record.coverage.largest) {
       const line = document.createElement('div');
-      line.textContent = `${fmtTs(gap.from)} → ${fmtTs(gap.to)}，${(gap.durationMs / 3600000).toFixed(1)} 小时`;
+      line.textContent = tr('main.pf.gapLine', {
+        from: fmtTs(gap.from), to: fmtTs(gap.to), hours: (gap.durationMs / 3600000).toFixed(1),
+      });
       coverage.appendChild(line);
     }
   }
@@ -1781,15 +1826,15 @@ const PF_SYMBOL_HINT = PF_TRADABLE.join(' / ');
 
 /** 不满足开考条件时返回原因，满足时返回 null */
 function pfBlockedReason() {
-  if (state._dayWindow) return '请从控制台的 PF 考试页面领取或继续考试';
+  if (state._dayWindow) return tr('main.pf.hintFromDashboard');
   const sym = state.profile?.symbol;
-  if (!pfSymbolSupported(sym)) return `当前品种 ${sym || '—'} 不能开考试，请选择 ${PF_SYMBOL_HINT}`;
+  if (!pfSymbolSupported(sym)) return tr('main.pf.hintUnsupported', { symbol: sym || '—', supported: PF_SYMBOL_HINT });
   if (state.workspace?.cells.length !== 1 || state.workspace.activeIndex !== 0) {
-    return '当前图表保留了其他分屏，请新建单图标签页再进入考试';
+    return tr('main.pf.hintSplit');
   }
-  if (state.workspace.cells[0]?.profile?.symbol !== sym) return '多图分屏里的品种不一致，请用单图打开考试品种';
-  if (state.app?.periodKey !== '1m') return '请把周期切到 1 分钟';
-  if (!state.replayMode || !state.replay?.cursor) return '请先打开回放并设置起点';
+  if (state.workspace.cells[0]?.profile?.symbol !== sym) return tr('main.pf.hintMismatch');
+  if (state.app?.periodKey !== '1m') return tr('main.pf.hintPeriod');
+  if (!state.replayMode || !state.replay?.cursor) return tr('main.pf.hintReplay');
   return null;
 }
 
@@ -1811,7 +1856,7 @@ function wirePfPreview() {
   };
   $('closePfPreview').onclick = () => { panel.hidden = true; };
   async function enterExam(resume, expectedId) {
-    if (state.challenge?.active || state._challengeStarting || state._challengeRestoring) { $('pfPreviewStatus').textContent = '请先结束挑战'; return; }
+    if (state.challenge?.active || state._challengeStarting || state._challengeRestoring) { $('pfPreviewStatus').textContent = tr('main.challenge.endFirst'); return; }
     if (!pfChartReady()) {
       $('pfPreviewStatus').textContent = pfBlockedReason();
       return;
@@ -1830,41 +1875,41 @@ function wirePfPreview() {
           controller.writer.flush().then(() => refreshPfList()).catch(() => {});
         }
       },
-      onError: e => { state.replay?.pause(); renderPfPreview(); updateStatus(`考试保存失败：${e.message}，请退出并重新继续`); }
+      onError: e => { state.replay?.pause(); renderPfPreview(); updateStatus(tr('main.pf.saveFailed', { error: e.message })); }
     });
     const previousCursor = state.replay.cursor;
     try {
-      if (state.app?._olderBusy) throw new Error('图表正在加载历史行情，请稍后重试');
+      if (state.app?._olderBusy) throw new Error(tr('main.pf.chartLoadingHistory'));
       await state._tradeSave;
       let sim;
       if (resume) {
         const active = await getActiveExam();
-        if (!active) throw new Error('没有进行中的考试');
-        if (expectedId && active.id !== expectedId) throw new Error('考试状态已变化，请从首页重新选择');
+        if (!active) throw new Error(tr('main.pf.noActive'));
+        if (expectedId && active.id !== expectedId) throw new Error(tr('main.pf.stateChangedHome'));
         if (active.profileId !== state.profile.id) {
-          throw new Error(`请先切换到这场考试使用的 ${active.account?.exam?.symbol || '—'} 数据档案`);
+          throw new Error(tr('main.pf.wrongProfile', { symbol: active.account?.exam?.symbol || '—' }));
         }
         const cursor = active.account.exam.cursor;
         const bar = await state.replay.source.prevBar(cursor + 1);
-        if (!bar || bar.timestamp !== cursor) throw new Error('考试游标对应的行情不存在，无法安全恢复');
+        if (!bar || bar.timestamp !== cursor) throw new Error(tr('main.pf.cursorBarMissing'));
         const restored = await controller.resume(active);
-        if (restored.record.id !== active.id || restored.record.profileId !== active.profileId || restored.record.account.exam.cursor !== cursor) throw new Error('考试状态已变化，请重试');
+        if (restored.record.id !== active.id || restored.record.profileId !== active.profileId || restored.record.account.exam.cursor !== cursor) throw new Error(tr('main.pf.stateChangedRetry'));
         const ok = await state.replay.setStart(cursor, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!expectedId });
-        if (ok === false) throw new Error('无法恢复回放位置');
+        if (ok === false) throw new Error(tr('main.pf.restoreCursorFailed'));
         for (let i = 0; i < 30 && state.app.lastBar()?.timestamp !== cursor; i++) await new Promise(r => setTimeout(r, 50));
-        if (state.app.lastBar()?.timestamp !== cursor) throw new Error('图表未恢复到考试游标');
+        if (state.app.lastBar()?.timestamp !== cursor) throw new Error(tr('main.pf.chartNotRestored'));
         sim = restored.sim;
       } else {
         const selectedMode = $('pfMode').value;
         const { bar, endTs, coverage } = await preparePfStart(state.replay.source, state.profile, {
           mode: selectedMode, startDay: $('pfStartDate').value, endDay: $('pfEndDate').value, cursor: state.replay.cursor,
-          onScan: () => { $('pfPreviewStatus').textContent = '正在扫描区间行情…'; }
+          onScan: () => { $('pfPreviewStatus').textContent = tr('main.pf.scanningRange'); }
         });
         if (bar.timestamp !== state.replay.cursor) {
           const ok = await state.replay.setStart(bar.timestamp, { enter: true, skipAccountNavigation: true });
-          if (ok === false) throw new Error('无法定位考试起点');
+          if (ok === false) throw new Error(tr('main.pf.cannotLocateStart'));
           for (let i = 0; i < 30 && state.app.lastBar()?.timestamp !== bar.timestamp; i++) await new Promise(r => setTimeout(r, 50));
-          if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error('图表未定位到考试起点');
+          if (state.app.lastBar()?.timestamp !== bar.timestamp) throw new Error(tr('main.pf.chartNotAtStart'));
         }
         sim = await controller.start({ id: `PF-${crypto.randomUUID()}`, startTs: bar.timestamp, startPrice: bar.close,
           micro: $('pfMicro').checked, symbol: state.profile.symbol, tag: $('pfTag').value.trim(), profileId: state.profile.id,
@@ -1875,8 +1920,8 @@ function wirePfPreview() {
       state._pfProfileAtEnter = state.profile;
       state.pfController = controller;
       bindTradeAccount(sim);
-      await refreshPfList().catch(e => { updateStatus(`读取考试列表失败：${e.message}`); });
-      updateStatus('PF 考试已进入，按顺序回放交易');
+      await refreshPfList().catch(e => { updateStatus(tr('main.pf.listFailed', { error: e.message })); });
+      updateStatus(tr('main.pf.entered'));
       return true;
     } catch (error) {
       try { await controller.close(); } catch {}
@@ -1885,7 +1930,7 @@ function wirePfPreview() {
       }
       lockPfUi(false);
       await refreshPfList().catch(() => {});
-      $('pfPreviewStatus').textContent = `进入考试失败：${error.message}`;
+      $('pfPreviewStatus').textContent = tr('main.pf.enterFailed', { error: error.message });
     } finally { state._pfTransition = false; tradePanel.refreshTradeControls(); }
   }
   $('pfPreviewCreate').onclick = () => enterExam(false);
@@ -1910,7 +1955,7 @@ function wirePfPreview() {
     try {
       if (needReload) {
         const ok = await state.workspace?.setCellSymbol(0, back);
-        if (ok === false) throw new Error('图表切回原品种失败');
+        if (ok === false) throw new Error(tr('main.pf.switchBackFailed'));
         state.profile = back;
         try { await kvSet('ui:profile', back.id); } catch {}
         if ($('symbol')) $('symbol').textContent = back.symbol;
@@ -1920,7 +1965,7 @@ function wirePfPreview() {
         await state.replay.setStart(state._pfPreviousCursor, { enter: true, skipAccountNavigation: true });
         if (state.app?._pfHiddenRestore) {
           for (let i = 0; i < 40 && state.app.lastBar()?.timestamp !== state._pfPreviousCursor; i++) await new Promise(r => setTimeout(r, 50));
-          if (state.app.lastBar()?.timestamp !== state._pfPreviousCursor) throw new Error('普通回放未恢复，图表保持隐藏');
+          if (state.app.lastBar()?.timestamp !== state._pfPreviousCursor) throw new Error(tr('main.pf.normalReplayNotRestored'));
           state.app._pfHiddenRestore();
         }
       }
@@ -1936,7 +1981,7 @@ function wirePfPreview() {
     lockPfUi(false);
     $('pfLeave').disabled = false;
     await refreshPfList().catch(() => {});
-    if (error) $('pfPreviewStatus').textContent = `保存失败：${error.message}。继续考试将从最后保存的位置恢复。`;
+    if (error) $('pfPreviewStatus').textContent = tr('main.pf.saveFailedResume', { error: error.message });
   };
   renderPfPreview();
   return enterExam;
@@ -2061,11 +2106,11 @@ function startBuildWatch() {
 }
 
 async function exportSessionReport(session) {
-  if (!session) { updateStatus('没有可导出的复盘', true); return null; }
+  if (!session) { updateStatus(tr('main.report.noSession'), true); return null; }
   try {
-    updateStatus(`正在生成报告：${session.name}`);
+    updateStatus(tr('main.report.generating', { name: session.name }));
     return await printSessionReport(session, store);
-  } catch (error) { updateStatus(`生成报告失败：${error.message}`, true); return null; }
+  } catch (error) { updateStatus(tr('main.report.generateFailed', { error: error.message }), true); return null; }
 }
 
 /** 绘图管理（D3）：列出当前格当前周期的绘图，支持多选删除 / 清空 */
@@ -2076,8 +2121,13 @@ function renderDrawMgr() {
   const meta = $('drawMgrMeta');
   if (meta) {
     meta.textContent = ovs.length
-      ? `${state.workspace?.active?.profile?.symbol || state.profile?.symbol || ''} · ${state.app?.periodKey?.toUpperCase() || ''} · ${ovs.length} 个绘图`
-      : `${state.workspace?.active?.profile?.symbol || ''} · ${state.app?.periodKey?.toUpperCase() || ''} · 没有绘图`;
+      ? tr('main.drawMgr.metaCount', {
+          symbol: state.workspace?.active?.profile?.symbol || state.profile?.symbol || '',
+          period: state.app?.periodKey?.toUpperCase() || '', count: ovs.length,
+        })
+      : tr('main.drawMgr.metaEmpty', {
+          symbol: state.workspace?.active?.profile?.symbol || '', period: state.app?.periodKey?.toUpperCase() || '',
+        });
   }
   box.innerHTML = ovs.length ? ovs.map((o, i) => {
     const pts = (o.points || []).filter(p => p.timestamp != null);
@@ -2087,7 +2137,7 @@ function renderDrawMgr() {
       <span class="nm">${escapeHtml(o.name || 'drawing')}</span>
       <span class="pts">${p0 ? fmtTsShort(p0.timestamp) : '—'}${p0?.value != null ? ' @ ' + fmtPrice(p0.value, state.profile?.symbol) : ''}</span>
     </label>`;
-  }).join('') : `<div class="empty-card"><b>这个周期还没有绘图</b><p>左侧工具栏画一笔试试；这里可以批量删除或清空。</p></div>`;
+  }).join('') : `<div class="empty-card"><b>${escapeHtml(tr('main.drawMgr.emptyTitle'))}</b><p>${escapeHtml(tr('main.drawMgr.emptyHint'))}</p></div>`;
 }
 
 function openDrawMgr() {
@@ -2106,13 +2156,13 @@ function renderAlerts(alerts, name = '') {
   const box = $('alertList');
   if (!box) return;
   $('alertMeta').textContent = list.length
-    ? `${name || state.profile?.symbol || ''} · ${list.length} 条提醒（最近的在前）`
-    : `${name || ''} · 还没有提醒`;
+    ? tr('main.alerts.metaCount', { name: name || state.profile?.symbol || '', count: list.length })
+    : tr('main.alerts.metaEmpty', { name: name || '' });
   box.innerHTML = list.length
     ? list.map(a => `<div class="a ${/warn|error/.test(a.type) ? 'warn' : ''}">
         <span class="t">${a.time ? fmtTsShort(a.time) : (a.bar != null ? 'bar ' + a.bar : '—')}</span>
         <span class="m">${(a.message || a.title || '').replace(/[<>]/g, '')}</span></div>`).join('')
-    : `<div class="empty-card"><b>还没有提醒</b><p>脚本里写 alert("…", alert.freq_once_per_bar_close)，应用到图上后这里会列出每次触发。</p></div>`;
+    : `<div class="empty-card"><b>${escapeHtml(tr('main.alerts.emptyTitle'))}</b><p>${escapeHtml(tr('main.alerts.emptyHint'))}</p></div>`;
 }
 
 /** 关闭布局浮层（✕ / Esc / 再点按钮 / 点图表外都走这里） */
@@ -2144,11 +2194,11 @@ function syncLayoutMenu() {
     rows.innerHTML = groups.map(g => `<div class="lay-row">
         <span class="lay-n">${g.n}</span>
         <div class="lay-grid">${g.items.map(l => `<button class="layout-opt lay-cell ${cur === l.key ? 'on' : ''}"
-            data-split="${l.key}" title="${l.label} · ${l.cells} 图" aria-label="${l.label}">${miniLayout(l)}</button>`).join('')}</div>
+            data-split="${l.key}" title="${escapeHtml(tr('main.layout.optionTitle', { label: layoutLabel(l.key), cells: l.cells }))}" aria-label="${escapeHtml(layoutLabel(l.key))}">${miniLayout(l)}</button>`).join('')}</div>
       </div>`).join('');
     rows.querySelectorAll('[data-split]').forEach(b => {
       b.onclick = async () => {
-        if (state.pfController || state._pfTransition) { updateStatus('考试期间不能切换布局'); return; }
+        if (state.pfController || state._pfTransition) { updateStatus(tr('main.layout.cannotSwitchInExam')); return; }
         const key = b.dataset.split;
         if (!state.workspace) return;
         const periods = state.workspace.cells.map(c => c.app.periodKey);
@@ -2170,7 +2220,7 @@ function syncLayoutMenu() {
         renderTabs();
         syncLayoutMenu();
         markDirty();
-        updateStatus(`分屏：${layoutByKey(key).label}`);
+        updateStatus(tr('main.layout.splitSet', { label: layoutLabel(key) }));
         closeLayoutMenu();   // 选完就收起浮层
       };
     });
@@ -2180,7 +2230,7 @@ function syncLayoutMenu() {
   if (pane) {
     if (!pane.querySelector('[data-panes]')) {
       pane.innerHTML = [1, 2, 3, 4].map(k => `<button class="layout-opt lay-cell" data-panes="${k}"
-        title="${k === 1 ? '单图' : `主图 + ${k - 1} 副图`}">${miniPanes(k)}</button>`).join('');
+        title="${escapeHtml(k === 1 ? tr('main.layout.paneSingle') : tr('main.layout.paneCount', { n: k - 1 }))}">${miniPanes(k)}</button>`).join('');
       pane.querySelectorAll('[data-panes]').forEach(b => {
         b.onclick = () => setPaneCount(Number(b.dataset.panes));
       });
@@ -2209,7 +2259,7 @@ function wireLayoutMenu() {
       const on = $('cxSync').checked;
       state.cxSync?.setEnabled(on);
       try { await kvSet('ui:cxsync', on); } catch {}
-      updateStatus(on ? '十字光标已跨图同步' : '十字光标同步已关闭');
+      updateStatus(on ? tr('main.cxSync.on') : tr('main.cxSync.off'));
     };
   }
   $('layoutMenu').querySelectorAll('#paneRows .layout-opt').forEach(b => {
@@ -2280,7 +2330,7 @@ async function resetChartView() {
   const app = state.app;
   if (!app?.chart) return;
   try { await app.seek(app.anchor); } catch (e) { logErr('resetChartView', e); }
-  updateStatus('已复位图表');
+  updateStatus(tr('main.status.chartReset'));
 }
 
 function saveBlob(filename, blob) {
@@ -2295,13 +2345,13 @@ function saveBlob(filename, blob) {
 async function copyChartImage() {
   let blob = null;
   try { blob = await captureChart($('chart')); } catch {}
-  if (!blob) { updateStatus('复制失败：截图为空', true); return; }
+  if (!blob) { updateStatus(tr('main.shot.copyEmpty'), true); return; }
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/jpeg': blob })]);
-    updateStatus(`图表已复制到剪贴板（${MB(blob.size)} MB）`);
+    updateStatus(tr('main.shot.copied', { mb: MB(blob.size) }));
   } catch {
     saveBlob(`chart-${state.profile?.symbol || 'chart'}-${Date.now()}.jpg`, blob);
-    updateStatus('剪贴板不可用，已下载图片');
+    updateStatus(tr('main.shot.clipboardFallback'));
   }
 }
 
@@ -2320,10 +2370,10 @@ async function copyWindowShot() {
       symbol: p?.symbol || '',
       period: app?.periodKey ? app.periodKey.toUpperCase() : '',
       range: p ? `${fmt(p.first)} → ${fmt(p.last)}` : '',
-      status: `周期 ${app?.periodKey || '-'} · 已加载 ${bars.length} 根 · ${$('stMsg')?.textContent || ''}`,
-      stamp: last ? `游标 ${fmt(state.replay?.cursor || last)}` : ''
+      status: tr('main.shot.statusBar', { period: app?.periodKey || '-', n: bars.length, msg: $('stMsg')?.textContent || '' }),
+      stamp: last ? tr('main.shot.stamp', { time: fmt(state.replay?.cursor || last) }) : ''
     });
-    if (!blob) { updateStatus('截屏失败：图表还没画出来', true); return; }
+    if (!blob) { updateStatus(tr('main.shot.windowEmpty'), true); return; }
     // 剪贴板写入要设超时：窗口没有焦点/权限弹窗挂着时，clipboard.write() 会永不 settle，
     // 表现就是“点了截屏没反应”。超时或失败一律退回下载，并如实报文案。
     const withTimeout = (pr, ms) => Promise.race([
@@ -2332,13 +2382,13 @@ async function copyWindowShot() {
     ]);
     try {
       await withTimeout(navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]), 3000);
-      updateStatus(`窗口截图已复制到剪贴板（${MB(blob.size)} MB）`);
+      updateStatus(tr('main.shot.windowCopied', { mb: MB(blob.size) }));
     } catch (e) {
       saveBlob(`window-${p?.symbol || 'shot'}-${Date.now()}.png`, blob);
-      updateStatus(`剪贴板不可用（${e.message}），已下载 PNG`);
+      updateStatus(tr('main.shot.windowFallback', { error: e.message }));
     }
   } catch (e) {
-    updateStatus(`截屏失败：${e.message}`, true);
+    updateStatus(tr('main.shot.failed', { error: e.message }), true);
   } finally {
     if (btn) btn.classList.remove('busy');
   }
@@ -2384,16 +2434,16 @@ function wirePine() {
   };
   $('drawMgrDel').onclick = () => {
     const ids = [...$('drawMgrList').querySelectorAll('input[type=checkbox]:checked')].map(b => b.dataset.oid);
-    if (!ids.length) { updateStatus('先勾选要删的绘图', true); return; }
+    if (!ids.length) { updateStatus(tr('main.drawMgr.selectToDelete'), true); return; }
     ids.forEach(id => { try { state.app.chart.removeOverlay({ id }); } catch {} });
     state.draw?.capture?.(); state.draw?.persist?.(); state.draw?.onChange?.();
     renderDrawMgr();
-    updateStatus(`已删除 ${ids.length} 个绘图`);
+    updateStatus(tr('main.drawMgr.deletedCount', { n: ids.length }));
   };
   $('drawMgrClear').onclick = () => {
     state.draw?.clear?.();
     renderDrawMgr();
-    updateStatus('已清空当前周期的绘图');
+    updateStatus(tr('main.drawMgr.cleared'));
   };
   $('closeStrat').onclick = () => { if (_bt.busy) btCancel(); $('stratPanel').hidden = true; };
   wireBacktest();
@@ -2435,10 +2485,10 @@ function resetTabs() {
 }
 
 async function loadProfile(profile, { replayStart, selectedSession = null } = {}) {
-  if (!pfSymbolSupported(profile?.symbol)) { updateStatus(`当前支持 ${PF_SYMBOL_HINT}`); return false; }
-  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return; }
-  if (state.session?.isolatedDrawings && state.profile?.id !== profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
-  if (state.profile?.id !== profile?.id && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
+  if (!pfSymbolSupported(profile?.symbol)) { updateStatus(tr('main.loadProfile.supported', { supported: PF_SYMBOL_HINT })); return false; }
+  if (state.pfController || state._pfTransition) { updateStatus(tr('main.pf.exitFirst')); return; }
+  if (state.session?.isolatedDrawings && state.profile?.id !== profile?.id) { updateStatus(tr('main.symbol.backtestLocked')); return false; }
+  if (state.profile?.id !== profile?.id && (state.trade?.pos || hasPendingOrders(state.trade))) { updateStatus(tr('main.symbol.closeBeforeSwitch')); return false; }
   const previousProfileId = state.profile?.id;
   try { if (state.live) { await state.live.stop(); state.live = null; paintLive({ state: 'idle' }); } } catch {}
   // 换数据源：回测成交层是上一个品种的，先清掉（开关也复位）
@@ -2470,7 +2520,7 @@ async function loadProfile(profile, { replayStart, selectedSession = null } = {}
       await createTab({ ...t, ...(switchingProfile && syms ? { symbols: syms.map((id, i) => i === 0 ? profile.id : id) } : {}), period, replayStart, restore: true });
     }
   } else {
-    const name = standalone?.kind === 'pf' ? 'PF 考试' : standalone ? '每日挑战' : '图表 1';
+    const name = standalone?.kind === 'pf' ? tr('main.workspace.pfExam') : standalone ? tr('main.workspace.dailyChallenge') : tr('main.workspace.chart1');
     await createTab({ name, id: standalone ? `${standalone.kind}-workspace` : undefined,
       layout: state.wsLayout, periods: state.wsPeriods, period: selectedPeriod, replayStart });
     await saveTabs();
@@ -2535,7 +2585,7 @@ async function loadProfile(profile, { replayStart, selectedSession = null } = {}
   syncLayoutMenu();
   placeTools();
   window.__BOOT_STAGE__ = 'periods';
-  updateStatus(`已加载 ${profile.symbol}（${fmtDay(profile.first)} → ${fmtDay(profile.last)}）`);
+  updateStatus(tr('main.loadProfile.loaded', { symbol: profile.symbol, first: fmtDay(profile.first), last: fmtDay(profile.last) }));
   await renderProfiles();
   try { void btUi.syncTickAvailability?.(); } catch {}
   window.__BOOT_STAGE__ = 'profiles';
@@ -2584,19 +2634,19 @@ async function startChallenge(mode = 'daily', prepared = null) {
   let sid = null;
   if (mode === 'daily') {
     const lic = await fetchLicenseStatus({ force: true }).catch(() => null);
-    if (isOfflineStatus(lic)) return refuse('纯离线本地模式不可用每日一题，联网登录账号后可用');
+    if (isOfflineStatus(lic)) return refuse(tr('main.challenge.dailyOffline'));
     sid = lic?.user?.sid;
-    if (!sid) return refuse('请先登录在线账号再开始每日挑战');
+    if (!sid) return refuse(tr('main.challenge.loginFirst'));
   }
-  if (state.pfController || state._pfTransition) return refuse('先在考试里退出，再开挑战');
-  if (state._dayWindow) return refuse('请从控制台的挑战页面开始新挑战');
-  if (state._standalone?.kind === 'challenge' && state.challenge?.score) return refuse('请返回挑战页面抽取新题');
-  if (state.challenge?.active || state._challengeStarting || state._challengeRestoring) return refuse('挑战正在进行中');
-  if (!state.replayMode || state.app?.periodKey !== '1m' || state.workspace?.cells?.length !== 1) return refuse('请先在单图 1 分钟模式打开回放');
-  if (state.trade?.readOnly || state.trade?.pos || hasPendingOrders(state.trade)) return refuse('请使用未归档的空仓账户开始挑战');
+  if (state.pfController || state._pfTransition) return refuse(tr('main.challenge.exitExamFirst'));
+  if (state._dayWindow) return refuse(tr('main.challenge.fromDashboard'));
+  if (state._standalone?.kind === 'challenge' && state.challenge?.score) return refuse(tr('main.challenge.returnToChallenge'));
+  if (state.challenge?.active || state._challengeStarting || state._challengeRestoring) return refuse(tr('main.challenge.inProgress'));
+  if (!state.replayMode || state.app?.periodKey !== '1m' || state.workspace?.cells?.length !== 1) return refuse(tr('main.challenge.singleReplay'));
+  if (state.trade?.readOnly || state.trade?.pos || hasPendingOrders(state.trade)) return refuse(tr('main.challenge.flatAccount'));
   const profile = state.profile, replay = state.replay, trade = state.trade;
   const previousReplayEndTs = replay?.primary?.app?.replayEndTs;
-  if (!pfSymbolSupported(profile?.symbol)) return refuse('挑战仅支持 ES、NQ、GC');
+  if (!pfSymbolSupported(profile?.symbol)) return refuse(tr('main.challenge.symbolsSupported'));
   const today = dayKeyNow();
   const issueDay = prepared?.issueDay || today;
   state._challengeStarting = true;
@@ -2610,31 +2660,31 @@ async function startChallenge(mode = 'daily', prepared = null) {
     let ch = prepared;
     if (!ch && mode === 'daily') {
       const question = await fetchDailyQuestion();
-      if (question.issueDay !== today) throw new Error('服务端题目日期与本地不一致，请检查系统时间');
+      if (question.issueDay !== today) throw new Error(tr('main.challenge.serverDateMismatch'));
       const manifest = state.manifest || await loadManifest();
       const checked = await validateDailyQuestion(question, { manifest, profiles: state.profiles, issueDay: today });
-      if (checked.profile.id !== profile.id) throw new Error(`今日题目为 ${question.symbol}，请在挑战页面开始`);
+      if (checked.profile.id !== profile.id) throw new Error(tr('main.challenge.todaySymbol', { symbol: question.symbol }));
       ch = checked.challenge;
     }
     if (!ch) {
       ch = await makeChallenge({ profile, source: replay?.source, day: issueDay, mode });
     }
-    if (!ch || ch.symbol !== profile.symbol) return refuse('这个档案没有可用的挑战行情');
+    if (!ch || ch.symbol !== profile.symbol) return refuse(tr('main.challenge.noData'));
     const closeBar = await replay.source.prevBar(ch.endTs);
-    if (!closeBar || closeBar.timestamp < ch.startTs) return refuse('这个档案没有可用于结算的行情');
+    if (!closeBar || closeBar.timestamp < ch.startTs) return refuse(tr('main.challenge.noSettlementData'));
     if (mode === 'daily') {
-      if (ch.issueDay !== today) throw new Error('题目日期已变更，请返回挑战页面');
+      if (ch.issueDay !== today) throw new Error(tr('main.challenge.dateChanged'));
       release = await acquireDailyRun(sid, ch.issueDay);
       run = await prepareDailyRun(sid, ch);
-      if (run.result) throw new Error('今日挑战已结算，请返回挑战页面查看或重试提交');
+      if (run.result) throw new Error(tr('main.challenge.alreadySettled'));
     }
     if (state.pfController || state._pfTransition || state.profile !== profile || state.replay !== replay || state.trade !== trade ||
-        trade?.pos || hasPendingOrders(trade)) return refuse('账户或行情已变化，请重新开始挑战');
+        trade?.pos || hasPendingOrders(trade)) return refuse(tr('main.challenge.stateChanged'));
     // 落位时才放行挑战自己的 seek。
     const cursor = run?.cursor ?? ch.startTs;
     replay.primary.app.replayEndTs = ch.endTs;
     const ok = await replay.setStart(cursor, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: !!prepared });
-    if (ok === false || state.app.lastBar()?.timestamp !== cursor) throw new Error('无法定位挑战回放位置');
+    if (ok === false || state.app.lastBar()?.timestamp !== cursor) throw new Error(tr('main.challenge.cannotLocateReplay'));
     const contract = pfContractFor(ch.symbol, false);
     const account = new FuturesTrade({ symbol: ch.symbol, micro: false, fee: contract.fee,
       equity: PF_START_EQUITY });
@@ -2642,7 +2692,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
     account.challengeBar = state.app.lastBar();
     if (run) {
       const claim = await claimDailyAttempt(run);
-      if (claim.issueDay !== ch.issueDay || claim.questionVersion !== ch.questionVersion) throw new Error('每日挑战题面已变更');
+      if (claim.issueDay !== ch.issueDay || claim.questionVersion !== ch.questionVersion) throw new Error(tr('main.challenge.questionChanged'));
     }
     account.tradeGuard = challengeTradeGuard;
     state._challengeReturn = state._standalone ? null : { trade, cursor: previousCursor, date: $('date').value, replayEndTs: previousReplayEndTs };
@@ -2656,7 +2706,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
     };
     $('date').value = ch.day;
     bindTradeAccount(account);
-    updateStatus(`挑战开始：${ch.day} ${ch.symbol}，09:30–16:00（纽约时间）`);
+    updateStatus(tr('main.challenge.started', { day: ch.day, symbol: ch.symbol }));
     renderChallenge();
     if (cursor >= challenge.lastTs) await finishChallenge(true);
     return true;
@@ -2666,7 +2716,7 @@ async function startChallenge(mode = 'daily', prepared = null) {
     if (!state.challenge?.active && !state._standalone && Number.isFinite(previousCursor) && replay.cursor !== previousCursor) {
       try { await replay.setStart(previousCursor, { enter: true, skipAccountNavigation: true }); } catch (restoreError) { logErr('challenge:restore', restoreError); }
     }
-    return refuse(`挑战开始失败：${error.message}`);
+    return refuse(tr('main.challenge.startFailed', { error: error.message }));
   }
   finally {
     state._challengeStarting = false;
@@ -2682,7 +2732,7 @@ function checkpointChallenge(ch, cursor) {
   ch.save = Promise.resolve(ch.save).catch(() => {}).then(() => saveDailyRun(ch.sid, next));
   void ch.save.catch(error => {
     state.replay?.pause();
-    updateStatus(`每日挑战保存失败：${error.message}`);
+    updateStatus(tr('main.challenge.saveFailed', { error: error.message }));
   });
   return ch.save;
 }
@@ -2699,14 +2749,14 @@ async function finishChallenge(auto = false) {
     if (auto && bar?.timestamp !== ch.lastTs) {
       const finalBar = await state.replay.source.prevBar(ch.endTs);
       if (!finalBar || bar?.timestamp !== finalBar.timestamp || bar.close !== finalBar.close) {
-        throw new Error('收盘前最后一分钟尚未完成撮合，无法自动结算');
+        throw new Error(tr('main.challenge.autoSettleBarPending'));
       }
       bar = finalBar;
     }
     const settledAt = bar?.timestamp ?? state.replay.cursor;
     if (sim.pos) {
       if (!Number.isFinite(bar?.close) || !Number.isFinite(bar.timestamp) ||
-          !sim.closePos(bar.close, bar, auto ? 'challenge-close' : 'manual')) throw new Error('无法按最后一根有效分钟行情平仓');
+          !sim.closePos(bar.close, bar, auto ? 'challenge-close' : 'manual')) throw new Error(tr('main.challenge.autoCloseFailed'));
     }
     sim.cancelOrders();
     sim.tradeGuard = null;
@@ -2722,10 +2772,10 @@ async function finishChallenge(auto = false) {
     ch.active = false;
     ch.score = score;
     ch.uploaded = false;
-    let submitNote = '（随机练习不上榜）';
-    ch.submitNote = ch.run ? '（成绩提交中）' : submitNote;
+    let submitNote = tr('main.challenge.note.randomPractice');
+    ch.submitNote = ch.run ? tr('main.challenge.note.submitting') : submitNote;
     renderChallenge();
-    updateStatus(`挑战已结算${ch.submitNote}`);
+    updateStatus(tr('main.challenge.settled', { note: ch.submitNote }));
     await saveChallengeResult(kvGet, kvSet, result);
     if (ch.run) {
       try {
@@ -2734,9 +2784,9 @@ async function finishChallenge(auto = false) {
         result = { ...result, ...res.score, at: result.at, uploaded: !!score.rankable };
         ch.run = { ...ch.run, result, submitted: true };
         await checkpointChallenge(ch, settledAt);
-        submitNote = result.uploaded ? '（已上榜）' : '（本局未达到排名条件）';
+        submitNote = result.uploaded ? tr('main.challenge.note.uploaded') : tr('main.challenge.note.notRanked');
       } catch (error) {
-        submitNote = `（成绩待提交：${error.message}，可返回挑战页面重试）`;
+        submitNote = tr('main.challenge.note.submitPending', { error: error.message });
         result.submitError = submitNote;
       }
       await saveChallengeResult(kvGet, kvSet, result);
@@ -2748,11 +2798,15 @@ async function finishChallenge(auto = false) {
     if (previous) {
       state.replay.primary.app.replayEndTs = previous.replayEndTs;
       const restored = await state.replay.setStart(previous.cursor, { enter: true, skipAccountNavigation: true });
-      if (!restored || state.replay.cursor !== previous.cursor) throw new Error('普通回放位置暂时无法恢复，请返回控制台继续');
+      if (!restored || state.replay.cursor !== previous.cursor) throw new Error(tr('main.challenge.restoreReplayFailed'));
       $('date').value = previous.date;
       bindTradeAccount(previous.trade);
     }
-    updateStatus(`挑战结束：${score.net >= 0 ? '+' : ''}${score.net.toFixed(2)} · R ${score.r ?? '—'}${submitNote}`);
+    updateStatus(tr('main.challenge.finished', {
+      net: `${score.net >= 0 ? '+' : ''}${score.net.toFixed(2)}`,
+      r: score.r ?? '—',
+      note: submitNote,
+    }));
   } catch (error) {
     updateStatus(error.message);
   } finally {
@@ -2784,29 +2838,29 @@ function renderChallenge() {
   if (!status) return;
   if (ch?.active) {
     const live = scoreChallenge(ch.account.trades, { initial: ch.startEquity });
-    status.textContent = `进行中：${ch.day} · ${ch.symbol} · 09:30–16:00（纽约时间）`;
+    status.textContent = tr('main.challenge.status.active', { day: ch.day, symbol: ch.symbol });
     scoreBox.innerHTML = [
-      ['净盈亏', `${live.net >= 0 ? '+' : ''}${live.net.toFixed(2)}`],
+      [tr('main.challenge.field.net'), `${live.net >= 0 ? '+' : ''}${live.net.toFixed(2)}`],
       ['R', live.r == null ? '—' : `${live.r}`],
-      ['Σ风险', live.riskSum.toFixed(2)],
-      ['笔数', String(live.count)],
-      ['合规', live.valid ? '是' : live.problems[0] || '否']
-    ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+      [tr('main.challenge.field.risk'), live.riskSum.toFixed(2)],
+      [tr('main.challenge.field.count'), String(live.count)],
+      [tr('main.challenge.field.valid'), live.valid ? tr('main.challenge.yes') : live.problems[0] || tr('main.challenge.no')]
+    ].map(([k, v]) => `<div class="cell"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(v)}</div></div>`).join('');
     return;
   }
   if (ch?.score) {
     const s = ch.score;
-    status.textContent = `已结束：${ch.day} · ${ch.symbol}`;
+    status.textContent = tr('main.challenge.status.ended', { day: ch.day, symbol: ch.symbol });
     scoreBox.innerHTML = [
-      ['净盈亏', `${s.net >= 0 ? '+' : ''}${s.net.toFixed(2)}`],
+      [tr('main.challenge.field.net'), `${s.net >= 0 ? '+' : ''}${s.net.toFixed(2)}`],
       ['R', s.r == null ? '—' : `${s.r}`],
-      ['Σ风险', s.riskSum.toFixed(2)],
-      ['笔数', String(s.count)],
-      ['上榜', ch.mode === 'daily' && s.rankable && ch.uploaded ? '是' : '否']
-    ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+      [tr('main.challenge.field.risk'), s.riskSum.toFixed(2)],
+      [tr('main.challenge.field.count'), String(s.count)],
+      [tr('main.challenge.field.ranked'), ch.mode === 'daily' && s.rankable && ch.uploaded ? tr('main.challenge.yes') : tr('main.challenge.no')]
+    ].map(([k, v]) => `<div class="cell"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(v)}</div></div>`).join('');
     return;
   }
-  status.textContent = '还没有开始。点「开始今日挑战」按今天出题。';
+  status.textContent = tr('main.challenge.status.notStarted');
   scoreBox.innerHTML = '';
 }
 
@@ -2815,14 +2869,14 @@ async function renderChallengeHistory() {
   if (!box) return;
   const list = await loadChallengeHistory(kvGet);
   box.innerHTML = list.length
-    ? '<div class="row head"><span>日期</span><span>品种</span><span>净盈亏</span><span>R</span><span>笔数</span></div>'
+    ? `<div class="row head"><span>${escapeHtml(tr('main.challenge.history.date'))}</span><span>${escapeHtml(tr('main.challenge.history.symbol'))}</span><span>${escapeHtml(tr('main.challenge.history.net'))}</span><span>R</span><span>${escapeHtml(tr('main.challenge.history.count'))}</span></div>`
       + list.map(x => {
         const net = Number(x.net) || 0, count = Number(x.count) || 0, r = x.r == null ? null : Number(x.r);
         return `<div class="row"><span>${escapeHtml(x.day)}</span><span>${escapeHtml(x.symbol)}</span>
           <span class="${net >= 0 ? 'up' : 'down'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}</span>
           <span>${r == null || !Number.isFinite(r) ? '—' : r}</span><span>${count}</span></div>`;
       }).join('')
-    : '<p class="muted">还没有成绩。</p>';
+    : `<p class="muted">${escapeHtml(tr('main.challenge.emptyHistory'))}</p>`;
 }
 
 function wireChallenge() {
@@ -2834,12 +2888,12 @@ function wireChallenge() {
   $('chFinish')?.addEventListener('click', () => $('replayDayFinish').click());
   // 挑战期间开仓必须有止损（trade-ui 的下单入口会查这里）
   window.__TT_CHALLENGE_GUARD__ = ({ sim, side, price, sl, qty } = {}) => {
-    if (state._challengeStarting) return '挑战正在初始化，请稍候';
+    if (state._challengeStarting) return tr('main.challenge.guard.starting');
     if (!state.challenge?.active) return null;
     const hasSl = Number.isFinite(sl) && sl > 0;
-    if (!hasSl) return '挑战要求每笔都带止损：先在图上拖动止损线再下单';
-    if (!Number.isFinite(price) || price <= 0 || !['long', 'short'].includes(side)) return '无法确定下单方向和价格';
-    if (side === 'long' ? sl >= price : sl <= price) return '止损价方向不对';
+    if (!hasSl) return tr('main.challenge.guard.needStop');
+    if (!Number.isFinite(price) || price <= 0 || !['long', 'short'].includes(side)) return tr('main.challenge.guard.invalidOrder');
+    if (side === 'long' ? sl >= price : sl <= price) return tr('main.challenge.guard.stopWrongSide');
     const orderQty = qty ?? sim?.sizeFor?.(price) ?? sim?.qty ?? 1;
     return challengeTradeGuard({ action: 'entry', sim, side, price, qty: orderQty, sl });
   };
@@ -2868,28 +2922,28 @@ const JUMP_RECENT_KEY = 'ui:jumpRecent';
 
 function jumpBlockedReason() {
   const sim = state.trade;
-  if (state.pfController) return '考试进行中不能跳转';
-  if (sim?.pos) return '有持仓时不能跳转';
-  if (sim?.pendingOrders().length) return '有挂单时不能跳转';
+  if (state.pfController) return tr('main.jump.examLocked');
+  if (sim?.pos) return tr('main.jump.holdPosition');
+  if (sim?.pendingOrders().length) return tr('main.jump.pendingOrders');
   return null;
 }
 
 async function jumpToClock(hhmm) {
   const minutes = parseHM(hhmm);
-  if (minutes == null) { updateStatus('时间格式不对'); return false; }
+  if (minutes == null) { updateStatus(tr('main.jump.badTime')); return false; }
   const blocked = jumpBlockedReason();
   if (blocked) { updateStatus(blocked); return false; }
   const first = state.profile?.first, last = state.profile?.last;
   const cursor = state.replay?.cursor ?? last;
-  if (!Number.isFinite(cursor) || !Number.isFinite(last)) { updateStatus('还没有行情'); return false; }
+  if (!Number.isFinite(cursor) || !Number.isFinite(last)) { updateStatus(tr('main.jump.noMarketData')); return false; }
   let day = pfEasternTime(cursor).day;
   let ts = etAt(day, minutes);
   if (!Number.isFinite(ts) || ts > last) { day = addDays(day, -1); ts = etAt(day, minutes); }
-  if (!Number.isFinite(ts) || ts < first) { updateStatus('这个时刻没有行情'); return false; }
+  if (!Number.isFinite(ts) || ts < first) { updateStatus(tr('main.jump.noBarAtTime')); return false; }
   const hit = await snapForward(state.replay.source, ts);
-  if (!hit) { updateStatus('这个时刻没有行情'); return false; }
+  if (!hit) { updateStatus(tr('main.jump.noBarAtTime')); return false; }
   if (await state.replay.setStart(hit, { enter: true }) === false) return false;
-  updateStatus(`已跳到 ${hhmm}（纽约时间）`);
+  updateStatus(tr('main.jump.jumped', { time: hhmm }));
   const list = [hhmm, ...((state._jumpRecent || []).filter(t => t !== hhmm))].slice(0, 3);
   state._jumpRecent = list;
   try { await kvSet(JUMP_RECENT_KEY, list); } catch {}
@@ -2901,7 +2955,7 @@ function renderJumpRecent() {
   const box = $('jpRecent');
   if (!box) return;
   const list = state._jumpRecent || [];
-  box.innerHTML = list.length ? '' : '<span class="muted" style="font-size:10px">最近用过的时刻会出现在这里</span>';
+  box.innerHTML = list.length ? '' : `<span class="muted" style="font-size:10px">${escapeHtml(tr('main.jump.recentHint'))}</span>`;
   for (const t of list) {
     const b = document.createElement('button');
     b.textContent = t;
@@ -2939,10 +2993,10 @@ function wireJumpPop() {
 window.__TT_PICK_PROFILE__ = async (profileId) => {
   const prof = (state.profiles || []).find(p => p.id === profileId);
   if (!prof) return false;
-  if (state.challenge?.active || state._challengeStarting) { updateStatus('请先结束挑战'); return false; }
-  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return false; }
-  if (state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus('本回测行情不可切换，请新建回测'); return false; }
-  if (state.trade?.pos || hasPendingOrders(state.trade)) { updateStatus('请先平仓并撤销所有挂单，再切换主图品种'); return false; }
+  if (state.challenge?.active || state._challengeStarting) { updateStatus(tr('main.challenge.endFirst')); return false; }
+  if (state.pfController || state._pfTransition) { updateStatus(tr('main.pf.exitFirst')); return false; }
+  if (state.session?.isolatedDrawings && prof.id !== state.profile?.id) { updateStatus(tr('main.symbol.backtestLocked')); return false; }
+  if (state.trade?.pos || hasPendingOrders(state.trade)) { updateStatus(tr('main.symbol.closeBeforeSwitch')); return false; }
   const cells = state.workspace?.cells?.length || 1;
   if (cells > 1) {
     const ok = await state.workspace.setCellSymbol(0, prof);
@@ -2968,11 +3022,10 @@ async function offerPackagedImport() {
     const totalMB = MB(pack.reduce((sum, p) => sum + (p.bytes || 0), 0));
     const names = pack.map(p => p.symbol).join(' / ');
     const ok = await confirmDialog({
-      title: '发现内置行情数据',
-      desc: `随程序附带 ${pack.length} 个 1 分钟档案：${names}（合计约 ${totalMB} MB）。
-导入到本地后即可离线回放；也可以在「数据」面板里逐个导入。`,
-      ok: '导入全部',
-      cancel: '稍后'
+      title: tr('main.pack.title'),
+      desc: tr('main.pack.desc', { count: pack.length, names, mb: totalMB }),
+      ok: tr('main.pack.ok'),
+      cancel: tr('main.pack.cancel')
     });
     if (!ok) return;
     const { importProfile } = await import('./loader.js');
@@ -2982,17 +3035,17 @@ async function offerPackagedImport() {
         await importProfile(p, {
           onProgress: ({ doneBytes, totalBytes }) => {
             const pct = totalBytes ? Math.round(doneBytes / totalBytes * 100) : 0;
-            updateStatus(`导入内置行情 ${p.symbol}（${done + 1}/${pack.length}）${pct}%`);
+            updateStatus(tr('main.pack.importing', { symbol: p.symbol, index: done + 1, total: pack.length, pct }));
           }
         });
         done += 1;
       } catch (e) {
         logErr('autopack:import', e);
-        updateStatus(`导入 ${p.symbol} 失败：${e?.message || e}`);
+        updateStatus(tr('main.pack.importFailed', { symbol: p.symbol, error: e?.message || e }));
       }
     }
     await refresh();
-    updateStatus(`内置行情导入完成：${done}/${pack.length} 个档案`);
+    updateStatus(tr('main.pack.importDone', { done, total: pack.length }));
     if (done) {
       const first = state.profiles[0];
       if (first) await loadProfile(first);
@@ -3015,9 +3068,9 @@ function showBootError(err) {
         + 'color:#ffd9de;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:40vh;overflow:auto';
       document.body.appendChild(box);
     }
-    box.textContent = '启动失败：' + msg + '\n\n按 Ctrl+R 重试；若反复出现，把这段发给维护者。';
+    box.textContent = tr('main.boot.failed', { error: msg });
   } catch {}
-  try { const sb = document.getElementById('stMsg'); if (sb) sb.textContent = '启动失败：' + msg.slice(0, 120); } catch {}
+  try { const sb = document.getElementById('stMsg'); if (sb) sb.textContent = tr('main.boot.failedShort', { error: msg.slice(0, 120) }); } catch {}
 }
 
 /* ---------------- 实时采集（biquote → live store） ---------------- */
@@ -3040,7 +3093,7 @@ function returnToSetup(kind, errorKey, message) {
 }
 
 async function goHome(url) {
-  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation || state._endingSession) { updateStatus('请等待当前操作完成'); return; }
+  if (state._pfTransition || state._challengeStarting || state._challengeRestoring || state._homeNavigation || state._endingSession) { updateStatus(tr('main.waitCurrentOperation')); return; }
   cancelOrderConfirmation();
   state._homeNavigation = true;
   $('wsHome').setAttribute('aria-disabled', 'true');
@@ -3048,7 +3101,7 @@ async function goHome(url) {
     state.replay?.pause();
     await state.replay?._currentStep;
     if (state.pfController) {
-      if (!state.pfController.writer) throw new Error('考试状态不可用，请重新进入考试后重试');
+      if (!state.pfController.writer) throw new Error(tr('main.home.examStateUnavailable'));
       await state.pfController.writer.flush();
       await state.pfController.close();
     }
@@ -3061,7 +3114,7 @@ async function goHome(url) {
     }
     location.assign(url);
   } catch (error) {
-    updateStatus(`返回首页失败：${error.message || error}`);
+    updateStatus(tr('main.home.failed', { error: error.message || error }));
     // close() may release a failed writer. A second click cannot treat it as saved.
     if (!state.pfController || state.pfController.writer) {
       state._homeNavigation = false;
@@ -3082,7 +3135,7 @@ function saveReplayProgress(session, cursor, period) {
 
 /** 应用内更新重启前：暂停回放并等待所有待写记录落盘。 */
 async function prepareForUpdate() {
-  updateStatus('正在暂停回放并保存进度…');
+  updateStatus(tr('main.update.preparing'));
   try { state.replay?.pause(); } catch { /* 无回放 */ }
   try { await state.replay?._currentStep; } catch { /* 无进行中的单步 */ }
   if (state.pfController?.writer) {
@@ -3167,7 +3220,7 @@ async function boot() {
   } catch (e) { logErr('ui:kit', e); }
   // 看门狗：20 秒还没 ready 就把当前阶段报出来，避免"白屏转圈、点啥都没反应"
   setTimeout(() => {
-    if (!window.__UI_READY__) showBootError('启动超时，卡在阶段：' + (window.__BOOT_STAGE__ || 'boot:start'));
+    if (!window.__UI_READY__) showBootError(tr('main.boot.timeout', { stage: window.__BOOT_STAGE__ || 'boot:start' }));
   }, 20000);
   state.tools = (await kvGet('ui:tools')) || { mode: 'float', x: null, y: null };
   state.drawStyles = await loadDrawStyles();
@@ -3194,7 +3247,7 @@ async function boot() {
   bindModifierKeys();
   wireModifierNudge();
   try { state.manifest = await loadManifest(); }
-  catch (err) { msg(`manifest 读取失败：${err.message}`, true); }
+  catch (err) { msg(tr('main.manifestFailed', { error: err.message }), true); }
   await renderAvail();
   await refresh();
   if (strategyLaunchRequested) {
@@ -3202,17 +3255,17 @@ async function boot() {
     catch { strategyLaunch = null; }
     if (!strategyLaunch || typeof strategyLaunch !== 'object') {
       try { globalThis.sessionStorage.removeItem(STRATEGY_LAUNCH_KEY); } catch {}
-      rejectStrategy('请先在策略回测页选择设置并开始');
+      rejectStrategy(tr('main.strategy.chooseFirst'));
       return;
     }
     strategyProfile = state.profiles.find(profile => profile.id === strategyLaunch.profileId);
     if (!strategyProfile) {
-      rejectStrategy(state.profiles.length ? '找不到所选行情档案，请重新选择品种' : '本地行情为空，请先在数据页导入行情');
+      rejectStrategy(state.profiles.length ? tr('main.strategy.profileMissing') : tr('main.strategy.localDataEmpty'));
       return;
     }
     if (!Number.isFinite(strategyLaunch.startTs) || !Number.isFinite(strategyLaunch.endTs) ||
         strategyLaunch.startTs >= strategyLaunch.endTs) {
-      rejectStrategy('回测时间范围无效，请重新设置');
+      rejectStrategy(tr('main.strategy.invalidRange'));
       return;
     }
   }
@@ -3234,24 +3287,24 @@ async function boot() {
       let profileId, replayStart;
       if (examId) {
         const exam = await getActiveExamSummary();
-        if (exam?.id !== examId) throw new Error('此考试已结束或不存在');
+        if (exam?.id !== examId) throw new Error(tr('main.launch.examGone'));
         profileId = exam.profileId;
-        if (query.has('pfProfile') && query.get('pfProfile') !== profileId) throw new Error('考试品种已变化，请重新选择');
+        if (query.has('pfProfile') && query.get('pfProfile') !== profileId) throw new Error(tr('main.launch.examSymbolChanged'));
         replayStart = exam.account.exam.cursor;
       } else {
         const saved = globalThis.sessionStorage.getItem(CHALLENGE_LAUNCH_KEY);
         challengePlan = JSON.parse(saved);
         if (!['daily', 'random'].includes(challengePlan?.mode) || !Number.isFinite(challengePlan.challenge?.startTs) ||
-            !(challengePlan.challenge.endTs > challengePlan.challenge.startTs)) throw new Error('请在首页重新选择挑战');
+            !(challengePlan.challenge.endTs > challengePlan.challenge.startTs)) throw new Error(tr('main.launch.reselectChallenge'));
         if (challengePlan.mode === 'random') globalThis.sessionStorage.removeItem(CHALLENGE_LAUNCH_KEY);
         profileId = challengePlan.profileId;
         replayStart = challengePlan.challenge.startTs;
       }
       const profile = state.profiles.find(p => p.id === profileId);
-      if (!profile || (challengePlan && challengePlan.challenge.symbol !== profile.symbol)) throw new Error('缺少所选行情档案');
+      if (!profile || (challengePlan && challengePlan.challenge.symbol !== profile.symbol)) throw new Error(tr('main.launch.missingProfile'));
       state._standalone = { kind: launchKind, drawingId: examId || 'daily-challenge', replayEndTs: challengePlan?.challenge.endTs };
       const loaded = await loadProfile(profile, { replayStart });
-      if (loaded === false || !state.app || state.app.dataError) throw new Error('无法载入所选行情');
+      if (loaded === false || !state.app || state.app.dataError) throw new Error(tr('main.launch.loadFailed'));
     } catch (error) { failLaunch(error.message); return; }
   }
 
@@ -3266,7 +3319,7 @@ async function boot() {
     location.replace(url);
   };
   if (requestedSession && (!launchSession || launchSession.endedAt != null || launchSession.account?.exam)) {
-    rejectSession('该会话不可继续复盘。');
+    rejectSession(tr('main.launch.sessionEnded'));
     return;
   }
   if (launchId && !launchSession) globalThis.sessionStorage.removeItem('tt:new-backtest');
@@ -3276,7 +3329,7 @@ async function boot() {
   const replayStart = backtestSession && selectedProfile ? sessionCursor(backtestSession) ?? selectedProfile.last : null;
   state._dayWindow = selectedProfile ? sessionReplayDay(backtestSession) : null;
   if (requestedSession && (!selectedProfile || !Number.isFinite(replayStart) || replayStart < selectedProfile.first || replayStart > selectedProfile.last)) {
-    rejectSession('本地行情缺少该会话的回放位置，请先导入对应行情。');
+    rejectSession(tr('main.launch.sessionMissingCursor'));
     return;
   }
   if (backtestSession && selectedProfile) $('chart').style.visibility = 'hidden';
@@ -3286,18 +3339,18 @@ async function boot() {
     try { await loadProfile(pick, { replayStart, selectedSession: selectedProfile ? backtestSession : null }); }
     catch (error) {
       if (!requestedSession) throw error;
-      rejectSession(`恢复回测失败：${error.message}`);
+      rejectSession(tr('main.launch.restoreBacktestFailed', { error: error.message }));
       return;
     }
   }
 
   if (backtestSession && selectedProfile) {
     try {
-      if (state.profile?.id !== selectedProfile.id || state.session?.id !== backtestSession.id) throw new Error('找不到所选的行情或回测会话');
-      if ((await state.replay.source.prevBar(replayStart + 1))?.timestamp !== replayStart) throw new Error('保存的回放位置缺少分钟行情');
+      if (state.profile?.id !== selectedProfile.id || state.session?.id !== backtestSession.id) throw new Error(tr('main.launch.sessionNotFound'));
+      if ((await state.replay.source.prevBar(replayStart + 1))?.timestamp !== replayStart) throw new Error(tr('main.launch.savedCursorMissingBar'));
       if (state._dayWindow) {
         const closeBar = await state.replay.source.prevBar(state._dayWindow.endTs);
-        if (!closeBar || closeBar.timestamp < replayStart) throw new Error('已抽取时段的收盘行情不可用');
+        if (!closeBar || closeBar.timestamp < replayStart) throw new Error(tr('main.launch.closeBarUnavailable'));
         state._dayWindow = { ...state._dayWindow, lastTs: closeBar.timestamp };
         $('date').value = state._dayWindow.day;
       }
@@ -3316,8 +3369,8 @@ async function boot() {
       const ok = await state.replay.setStart(replayStart, { enter: true, skipAccountNavigation: true, reuseLoadedWindow: true });
       const primary = state.replay.primary.app;
       const span = periodSpanMs(primary.periodKey);
-      if (!ok || state.replay.cursor !== replayStart || primary.lastBar()?.timestamp !== Math.floor(replayStart / span) * span) throw new Error('无法恢复回测游标');
-      if (await store.setActive(backtestSession.id) === false) throw new Error('该回测会话已被清空');
+      if (!ok || state.replay.cursor !== replayStart || primary.lastBar()?.timestamp !== Math.floor(replayStart / span) * span) throw new Error(tr('main.launch.cursorRestoreFailed'));
+      if (await store.setActive(backtestSession.id) === false) throw new Error(tr('main.launch.sessionCleared'));
       if (backtestSession.endedAt == null) await saveReplayProgress(backtestSession, replayStart, primary.periodKey);
       state.replayCfg = normalizeReplayCfg(backtestSession.replayCfg);
       if (state._dayWindow && !backtestSession.replayWindow && backtestSession.endedAt == null) {
@@ -3329,8 +3382,8 @@ async function boot() {
       renderPeriods();
       if (!requestedSession) globalThis.sessionStorage.removeItem('tt:new-backtest');
     } catch (error) {
-      if (requestedSession) { rejectSession(`恢复回测失败：${error.message}`); return; }
-      updateStatus(`恢复回测失败：${error.message}`);
+      if (requestedSession) { rejectSession(tr('main.launch.restoreBacktestFailed', { error: error.message })); return; }
+      updateStatus(tr('main.launch.restoreBacktestFailed', { error: error.message }));
       $('chart').style.visibility = '';
     }
   }
@@ -3414,7 +3467,7 @@ async function boot() {
     } else await state.app.goto(ts);
     $('startAt').value = fmtLocalInput(ts);
     if (state.draw) await state.draw.load();
-    updateStatus(`定位 ${v}（UTC）· ${Math.round(performance.now() - t0)} ms`);
+    updateStatus(tr('main.goto.located', { date: v, ms: Math.round(performance.now() - t0) }));
     schedulePineRefresh();
   };
   // vela-ui：把顶栏入口换成 kit 按钮（原按钮留在 DOM 里只做转发，行为不变）
@@ -3429,7 +3482,7 @@ async function boot() {
   if (examId) {
     const entered = await enterPfExam(true, examId);
     if (!entered) {
-      returnToSetup('pf', PF_LAUNCH_ERROR, $('pfPreviewStatus').textContent || '无法进入考试');
+      returnToSetup('pf', PF_LAUNCH_ERROR, $('pfPreviewStatus').textContent || tr('main.pf.cannotEnter'));
       return;
     }
     $('chart').style.visibility = '';
@@ -3464,11 +3517,11 @@ async function boot() {
         await applyStrategyLaunch(launch);
       } catch (e) {
         logErr('strategy:launch', e);
-        updateStatus(`启动策略回测失败：${e?.message || e}`, true);
+        updateStatus(tr('main.strategy.startFailed', { error: e?.message || e }), true);
       }
     } else {
       $('stratSrc')?.focus();
-      updateStatus('策略回测：粘贴 Pine v5/v6 strategy() 脚本后点击「运行」');
+      updateStatus(tr('main.strategy.hint'));
     }
   } else if (panel === 'pine') {
     $('indicatorPanel').hidden = true;
@@ -3477,7 +3530,7 @@ async function boot() {
     $('pinePanel').hidden = false;
     renderInputs(parseInputs($('pineSrc').value), {});
     $('pineSrc')?.focus();
-    updateStatus('自编指标：粘贴 Pine v5/v6 indicator 脚本后点击「保存并加图」');
+    updateStatus(tr('main.indicator.hint'));
   } else if (panel && PANEL_BTN[panel]) {
     try { $(PANEL_BTN[panel])?.click(); } catch (e) { logErr('panel:deeplink', e); }
   }

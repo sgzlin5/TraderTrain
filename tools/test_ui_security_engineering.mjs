@@ -19,7 +19,7 @@ test('stored tab name renders as text, not HTML', () => {
   const helper = source.slice(source.indexOf('const escapeHtml ='), source.indexOf('/** 通用二次确认'));
   const box = { innerHTML: '', querySelectorAll: () => [] };
   const state = { tabs: [{ id: 't1" onclick="alert(1)', name: payload, period: '1m', layout: '1' }], activeTab: 't1', profile: { symbol: payload } };
-  vm.runInNewContext(`${helper}\n${section}\nrenderTabs()`, { state, $: () => box, layoutByKey: () => ({ label: '' }) });
+  vm.runInNewContext(`${helper}\n${section}\nrenderTabs()`, { state, $: () => box, tr: key => key, layoutByKey: () => ({ label: '' }) });
   assert.ok(box.innerHTML.includes('&lt;img'), box.innerHTML);
   assert.ok(!box.innerHTML.includes(payload), box.innerHTML);
   assert.ok(!box.innerHTML.includes('onclick="alert(1)"'), box.innerHTML);
