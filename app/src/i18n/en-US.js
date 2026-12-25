@@ -2654,6 +2654,15 @@ const messages = {
   'instruments.OPUSDT.name': 'OP/USDT',
   'instruments.NEARUSDT.name': 'NEAR/USDT',
   'instruments.INJUSDT.name': 'INJ/USDT',
+  'desk.chooseSymbol': 'Choose Symbol',
+  'desk.bars': '{n} bars',
+  'desk.noProfiles': 'No market data imported yet. Use "Import / Manage Data" below.',
+  'desk.importManage': '+ Import / Manage Data…',
+  'calendar.remaining': 'in {time}',
+  'calendar.released': 'Released',
+  'calendar.todayCount': ' · {n} events today',
+  'calendar.todayLine': 'Today · {title} {clock} ET · {status}{extra}',
+  'calendar.loadFailed': 'Failed to read economic calendar ({status})',
 };
 
 export default messages;

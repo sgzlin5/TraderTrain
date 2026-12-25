@@ -6,6 +6,8 @@ import {
   normalizeCalendar, eventsOnEasternDay, describeEventDay,
   formatCountdown, formatEtClock, formatCountdownText, formatEventLine,
 } from '../app/src/eventCalendar.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');

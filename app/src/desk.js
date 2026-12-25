@@ -5,6 +5,7 @@
  */
 
 import { escapeHtml } from './html.js';
+import { t as tr } from './i18n.js';
 
 export function initDesk({ state, $, logErr = () => {}, closeActiveTab = null }) {
   // 品牌区：＋ 新增图表、? 快捷键
@@ -26,11 +27,11 @@ export function initDesk({ state, $, logErr = () => {}, closeActiveTab = null })
     }
     const list = state.profiles || [];
     const curId = state.profile?.id || state.workspace?.cells?.[0]?.profile?.id || '';
-    menu.innerHTML = '<div class="mi-head">选择标的</div>' + (list.length
+    menu.innerHTML = `<div class="mi-head">${escapeHtml(tr('desk.chooseSymbol'))}</div>` + (list.length
       ? list.map(p => `<button class="mi" data-prof="${escapeHtml(p.id)}" ${p.id === curId ? 'data-on="1"' : ''}>
-          <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(p.id)} · ${escapeHtml(p.bars?.toLocaleString?.() ?? p.bars)} 根</span></button>`).join('')
-      : '<div class="mi-empty">还没有导入任何行情。用下面的「导入 / 管理数据」。</div>')
-      + '<button class="mi" data-act="data"><span class="nm">＋ 导入 / 管理数据…</span></button>';
+          <span class="nm">${escapeHtml(p.symbol)}</span><span class="sub">${escapeHtml(p.id)} · ${escapeHtml(tr('desk.bars', { n: p.bars?.toLocaleString?.() ?? p.bars }))}</span></button>`).join('')
+      : `<div class="mi-empty">${escapeHtml(tr('desk.noProfiles'))}</div>`)
+      + `<button class="mi" data-act="data"><span class="nm">${escapeHtml(tr('desk.importManage'))}</span></button>`;
     const r = anchor.getBoundingClientRect();
     menu.style.left = `${Math.round(r.left)}px`;
     menu.style.top = `${Math.round(r.bottom + 4)}px`;

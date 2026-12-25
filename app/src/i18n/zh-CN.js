@@ -2654,6 +2654,15 @@ const messages = {
   'instruments.OPUSDT.name': 'OP/USDT',
   'instruments.NEARUSDT.name': 'NEAR/USDT',
   'instruments.INJUSDT.name': 'INJ/USDT',
+  'desk.chooseSymbol': '选择标的',
+  'desk.bars': '{n} 根',
+  'desk.noProfiles': '还没有导入任何行情。用下面的「导入 / 管理数据」。',
+  'desk.importManage': '＋ 导入 / 管理数据…',
+  'calendar.remaining': '还有 {time}',
+  'calendar.released': '已发布',
+  'calendar.todayCount': ' · 今日 {n} 项',
+  'calendar.todayLine': '今日数据 · {title} {clock} ET · {status}{extra}',
+  'calendar.loadFailed': '读取经济日历失败（{status}）',
 };
 
 export default messages;

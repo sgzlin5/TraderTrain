@@ -1,6 +1,7 @@
 // 本地经济日历：读取 app/data/events.json，按回放游标所在 ET 日历日筛选今日重大数据。
 // 纯函数便于单测；页面只负责把 describeEventDay 的结果渲染成回放栏倒计时。
 import { pfEasternTime } from './propFirm.js';
+import { t as tr } from './i18n.js';
 
 export const SOON_WINDOW_MS = 30 * 60_000;
 
@@ -100,8 +101,8 @@ export function formatEventLine(event, cursorTs) {
   if (!event) return '';
   const clock = formatEtClock(event.ts);
   const status = event.ts > cursorTs
-    ? `还有 ${formatCountdown(event.ts - cursorTs)}`
-    : '已发布';
+    ? tr('calendar.remaining', { time: formatCountdown(event.ts - cursorTs) })
+    : tr('calendar.released');
   return `${clock} ET ${event.title} · ${status}`;
 }
 
@@ -110,15 +111,15 @@ export function formatCountdownText(info, cursorTs) {
   const event = info.next || info.last;
   if (!event) return '';
   const clock = formatEtClock(event.ts);
-  const status = info.next ? `还有 ${formatCountdown(event.ts - cursorTs)}` : '已发布';
-  const extra = info.today.length > 1 ? ` · 今日 ${info.today.length} 项` : '';
-  return `今日数据 · ${event.title} ${clock} ET · ${status}${extra}`;
+  const status = info.next ? tr('calendar.remaining', { time: formatCountdown(event.ts - cursorTs) }) : tr('calendar.released');
+  const extra = info.today.length > 1 ? tr('calendar.todayCount', { n: info.today.length }) : '';
+  return tr('calendar.todayLine', { title: event.title, clock, status, extra });
 }
 
 export async function loadEventCalendar(url) {
   const target = url || new URL('data/events.json', location.href);
   const response = await fetch(target, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`读取经济日历失败（${response.status}）`);
+  if (!response.ok) throw new Error(tr('calendar.loadFailed', { status: response.status }));
   const data = await response.json();
   return {
     events: normalizeCalendar(data),
