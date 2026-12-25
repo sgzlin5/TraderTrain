@@ -8,6 +8,7 @@
 import { kvGet, kvSet } from './db.js';
 import { decideCatchUp } from './replayPolicy.js';
 import { fmtTs } from './fmt.js';
+import { t as tr } from './i18n.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -36,7 +37,7 @@ export function initLiveUi(deps) {
 // 2026-12：在线实时数据下线（没有能长期稳定用的源）。置 true 即彻底停用，
 // 保留模块是因为回放模式（applyReplayMode / jumpToLatest）仍在这里。
 const LIVE_DISABLED = true;
-const LIVE_DISABLED_MSG = '在线实时数据已停用（暂无稳定数据源）；行情请用 data\\bin 或导入本地 CSV';
+const LIVE_DISABLED_MSG = () => tr('live.disabled');
 function liveBtn() { return $('btnLive'); }
 
 function paintLive(s = {}) {
@@ -46,21 +47,21 @@ function paintLive(s = {}) {
   b.classList.toggle('err', !!s.err);
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
   const t = b.querySelector('.live-txt');
-  if (t) t.textContent = on ? '实时中' : '实时';
+  if (t) t.textContent = on ? tr('live.on') : tr('live.off');
   const bits = [];
   if (s.symbol) bits.push(s.symbol);
-  if (s.last) bits.push(`最近 ${new Date(s.last).toISOString().slice(11, 16)}Z`);
-  if (s.lagSec != null) bits.push(`延迟 ${s.lagSec}s`);
-  if (s.pending) bits.push(`待写 ${s.pending}`);
-  if (s.written) bits.push(`已入库 ${s.written} 根`);
-  if (s.backfilled) bits.push(`回补 ${s.backfilled} 根`);
-  if (s.err) bits.push(`错误 ${String(s.err).slice(0, 60)}`);
-  b.title = on ? `实时采集中：${bits.join(' · ')}` : '实时采集（biquote）：每 3 s 拉一次，收盘那根自动入库';
+  if (s.last) bits.push(tr('live.last', { time: new Date(s.last).toISOString().slice(11, 16) }));
+  if (s.lagSec != null) bits.push(tr('live.lag', { sec: s.lagSec }));
+  if (s.pending) bits.push(tr('live.pending', { n: s.pending }));
+  if (s.written) bits.push(tr('live.written', { n: s.written }));
+  if (s.backfilled) bits.push(tr('live.backfilled', { n: s.backfilled }));
+  if (s.err) bits.push(tr('live.error', { error: String(s.err).slice(0, 60) }));
+  b.title = on ? tr('live.collecting', { info: bits.join(' · ') }) : tr('live.collectHint');
   // 状态栏只在“状态/错误”变化时写一行；每轮轮询都写会把用户的提示（随机起点/截屏…）冲掉
   const sig = `${on}|${s.err ? 1 : 0}`;
   if (sig !== state._liveSig) {
     state._liveSig = sig;
-    if (on || s.err) updateStatus(`实时 · ${bits.join(' · ')}`);
+    if (on || s.err) updateStatus(tr('live.status', { info: bits.join(' · ') }));
   }
   try { updateAsOf(); } catch {}
 }
@@ -80,9 +81,9 @@ function pushLiveBar(ch, bar) {
 
 async function startLiveFeed({ jump = false } = {}) {
   // 在线实时数据已下线：统一从这里挡住，UI/看门狗/脚本入口都进不来
-  if (LIVE_DISABLED) { updateStatus(LIVE_DISABLED_MSG); return { disabled: true }; }
+  if (LIVE_DISABLED) { updateStatus(LIVE_DISABLED_MSG()); return { disabled: true }; }
   const p = state.profile;
-  if (!p) { updateStatus('实时：还没有行情数据'); return; }
+  if (!p) { updateStatus(tr('live.noData')); return; }
   // 单实例：同一品种已经在采就不要再起一个（两个 feed 会互相覆盖 live 分片）
   if (state.live && state.live.running && state.live.profile?.id === p.id) {
     paintLive(state.live.status());
@@ -148,7 +149,7 @@ async function startLiveFeed({ jump = false } = {}) {
       const tail = state.app?.lastTs?.();
       if (s?.last && tail && s.last - tail > NEAR_LIVE_MS) {
         await catchUpLive(s.last);
-        updateStatus(`实时已开 · 图表已贴到实时（${fmtTs(s.last)}）`);
+        updateStatus(tr('live.startedAt', { time: fmtTs(s.last) }));
       }
     } catch (e) { logErr('live:贴实时', e); }
   }
@@ -160,7 +161,7 @@ async function startLiveFeed({ jump = false } = {}) {
     const firstLive = meta.days?.[0]?.first;
     if (p.last && firstLive && firstLive - p.last > 86400000) {
       const days = Math.round((firstLive - p.last) / 86400000);
-      updateStatus(`实时已开 · 历史止于 ${fmtTs(p.last)}，与实时之间缺 ${days} 天 · 用「补到昨天」补齐`, true);
+      updateStatus(tr('live.startedGap', { time: fmtTs(p.last), days }), true);
     }
   } catch {}
 }
@@ -169,7 +170,7 @@ async function stopLiveFeed() {
   if (state.live) { await state.live.stop(); state.live = null; }
   await kvSet('ui:live', false).catch(() => {});
   paintLive({ state: 'idle' });
-  updateStatus('实时已停止');
+  updateStatus(tr('live.stopped'));
 }
 
 /** 源探活：能取到 1 根已收盘 bar 就算“源可用”（3 s 超时） */
@@ -198,9 +199,9 @@ async function liveSourceReady(symbol, { timeout = 8000, tries = 2 } = {}) {
 
 /** 回放模式开关：关着的时候回放相关控件全部不出现 */
 async function applyReplayMode(on, opts = {}) {
-  if (!on && state.session?.isolatedDrawings && state._backtestReady) { updateStatus('当前回测会话需要保持回放模式'); return false; }
+  if (!on && state.session?.isolatedDrawings && state._backtestReady) { updateStatus(tr('main.replay.keepReplay')); return false; }
   if (!on && state.trade?.exam?.status === 'active' && !state._restoringExam) {
-    updateStatus('考试进行中，请先完成考试');
+    updateStatus(tr('live.examActive'));
     return false;
   }
   state.replayMode = !!on;
@@ -210,7 +211,7 @@ async function applyReplayMode(on, opts = {}) {
   if (btn) {
     btn.classList.toggle('on', !!on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn.title = on ? '回放模式：开（点一下收起回放控件）' : '回放模式：打开后显示起点 / 播放 / 步进 / 速度';
+    btn.title = on ? tr('live.replayOnTitle') : tr('ws.top.replayTitle');
   }
   document.body.classList.toggle('replay-on', !!on);
   try { state.tradeUI?.setVisible?.(!!on); } catch {}   // 模拟账户面板只在回放时常驻
@@ -277,10 +278,10 @@ async function catchUpLive(newestTs) {
 
 /** 跳到最新 K 线：退出回放、回到实时边缘，并把实时采集拉起来 */
 async function jumpToLatest(opts = {}) {
-  if (state.session?.isolatedDrawings && state._backtestReady) { updateStatus('当前回测会话需要保持回放模式'); return null; }
-  if (state.pfController || state._pfTransition) { updateStatus('请先退出考试画面'); return null; }
+  if (state.session?.isolatedDrawings && state._backtestReady) { updateStatus(tr('main.replay.keepReplay')); return null; }
+  if (state.pfController || state._pfTransition) { updateStatus(tr('main.pf.exitFirst')); return null; }
   const p = state.profile;
-  if (!p) { updateStatus('还没有行情数据', true); return null; }
+  if (!p) { updateStatus(tr('main.error.noMarketData'), true); return null; }
   try {
     // 回放开着就先关掉（内部会 pause + 把游标/窗口送回最新）
     if (state.replayMode) await applyReplayMode(false, { silent: !!opts.silent });
@@ -303,8 +304,8 @@ async function jumpToLatest(opts = {}) {
   } catch (e) { logErr('latest:实时', e); }
   if (!opts.silent) {
     updateStatus(state.live
-      ? `已跳到最新 K 线 · 实时中${at ? ' · ' + fmtTs(at) : ''}`
-      : `已跳到最新 K 线${at ? ' · ' + fmtTs(at) : ''}（实时源不可用）`);
+      ? tr('live.latestLive', { time: at ? ' · ' + fmtTs(at) : '' })
+      : tr('live.latestOffline', { time: at ? ' · ' + fmtTs(at) : '' }));
   }
   return { at, live: !!state.live, replayMode: !!state.replayMode };
 }
@@ -318,22 +319,22 @@ function wireLive() {
   $('btnReplay')?.addEventListener('click', async () => {
     if (!state.replayMode) {
       const ok = await confirmDialog({
-        title: '进入回放模式',
-        desc: '进入后右侧「未来」K 线会被隐藏，从当前起点逐根揭示。\n起点可用「设为起点 / 随机时间」指定，随时可点「回放」退出。',
-        ok: '进入回放'
+        title: tr('live.enterReplayTitle'),
+        desc: tr('live.enterReplayDesc'),
+        ok: tr('live.enterReplayOk')
       });
       if (!ok) return;
       await applyReplayMode(true);
-      updateStatus('回放模式：开（起点/播放/步进/速度已就位）');
+      updateStatus(tr('live.replayOn'));
     } else {
       const ok = await confirmDialog({
-        title: '退出回放模式',
-        desc: '将结束当前回放并回到最新一根 K 线（含实时）。\n未保存的临时游标会丢失，场次/档案里的记录不受影响。',
-        ok: '退出回放',
-        cancel: '继续回放'
+        title: tr('live.exitReplayTitle'),
+        desc: tr('live.exitReplayDesc'),
+        ok: tr('live.exitReplayOk'),
+        cancel: tr('live.continueReplay')
       });
       if (!ok) return;
-      if (await applyReplayMode(false) !== false) updateStatus('回放模式：关（回到实时视图）');
+      if (await applyReplayMode(false) !== false) updateStatus(tr('live.replayOff'));
     }
   });
   window.__TT_JUMP_LATEST__ = (o) => jumpToLatest(o);
