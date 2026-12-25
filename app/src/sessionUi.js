@@ -15,6 +15,7 @@ import { PF_START_EQUITY, PF_TRADABLE, pfContractFor } from './propFirm.js';
 import { backtestSetupUrl, sessionChartUrl, sessionReportUrl } from './sessionLaunch.js';
 import { sessionReplayDay } from './replayModes.js';
 import { cancelOrderConfirmation } from './trade-ui.js';
+import { t as tr } from './i18n.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -164,15 +165,15 @@ function renderStats(session) {
   const st = computeStats(session.trades || [], sessionInitialCapital(session));
   const cell = (v, label) => `<div class="s"><b>${v}</b><span>${label}</span></div>`;
   $('statBox').innerHTML = [
-    cell(st.count, '笔数'),
-    cell(st.winRate + '%', '胜率'),
-    cell(st.netProfit.toFixed(2), '净盈亏'),
-    cell(st.profitFactor === Infinity ? '∞' : st.profitFactor, '盈亏比'),
-    cell(st.expectancy.toFixed(2), '期望/笔'),
-    cell(st.maxDrawdown.toFixed(2), '最大回撤'),
-    cell(st.wins + '/' + st.losses, '胜/负'),
-    cell(st.maxConsecWins, '最多连赢'),
-    cell(st.maxConsecLosses, '最多连输')
+    cell(st.count, tr('session.ui.trades')),
+    cell(st.winRate + '%', tr('session.ui.winRate')),
+    cell(st.netProfit.toFixed(2), tr('session.ui.net')),
+    cell(st.profitFactor === Infinity ? '∞' : st.profitFactor, tr('session.ui.pf')),
+    cell(st.expectancy.toFixed(2), tr('session.ui.expectancy')),
+    cell(st.maxDrawdown.toFixed(2), tr('session.ui.maxDD')),
+    cell(st.wins + '/' + st.losses, tr('session.ui.winsLosses')),
+    cell(st.maxConsecWins, tr('session.ui.maxWins')),
+    cell(st.maxConsecLosses, tr('session.ui.maxLosses'))
   ].join('');
   return st;
 }
@@ -181,13 +182,13 @@ async function renderSession() {
   const ses = state.session;
   if (!ses) return;
   const st = renderStats(ses);
-  $('sessInfo').textContent = `${ses.name} · ${ses.symbol} · 创建 ${fmtTs(ses.createdAt)}${ses.endedAt ? ` · 结束 ${fmtTs(ses.endedAt)}` : ' · 进行中'} · 收官权益 ${st.finalEquity.toFixed(2)}`;
+  $('sessInfo').textContent = tr('session.ui.info', { name: ses.name, symbol: ses.symbol, created: fmtTs(ses.createdAt), ended: ses.endedAt ? tr('session.ui.endedAt', { time: fmtTs(ses.endedAt) }) : tr('session.ui.active'), equity: st.finalEquity.toFixed(2) });
   $('sessTrades').innerHTML = ses.trades.length
     ? ses.trades.slice().reverse().map((t, i) => `
-      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, ses.symbol || state.profile?.symbol)} → ${fmtPrice(t.exit, ses.symbol || state.profile?.symbol)}
+      <div class="t"><span>${ses.trades.length - i}. ${t.side === 'long' ? tr('trade.side.long') : tr('trade.side.short')} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, ses.symbol || state.profile?.symbol)} → ${fmtPrice(t.exit, ses.symbol || state.profile?.symbol)}
         <span class="muted">${escapeHtml(t.why)} · ${fmtTs(t.closeTs)}</span></span>
         <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('')
-    : '<div class="muted">还没有已平仓交易</div>';
+    : `<div class="muted">${escapeHtml(tr('archive.noClosedTrades'))}</div>`;
   await renderShotList();
   await renderSessionList();
 }
@@ -204,11 +205,11 @@ async function renderShotList() {
     if (!url) continue;
     const img = document.createElement('img');
     img.src = url;
-    img.title = `${s.phase === 'open' ? '开仓' : '平仓'} ${fmtTs(s.ts)}`;
+    img.title = tr(s.phase === 'open' ? 'session.ui.shotOpen' : 'session.ui.shotClose', { time: fmtTs(s.ts) });
     img.onclick = () => window.open(url, '_blank');
     box.appendChild(img);
   }
-  $('shotInfo').textContent = ses.shots?.length ? `${ses.shots.length} 张 · ${MB(bytes)} MB` : '（暂无）';
+  $('shotInfo').textContent = ses.shots?.length ? tr('session.ui.shotsCount', { n: ses.shots.length, mb: MB(bytes) }) : tr('session.ui.shotsNone');
 }
 
 async function renderSessionList() {
@@ -217,15 +218,15 @@ async function renderSessionList() {
   const ul = $('sessList');
   ul.innerHTML = '';
   if (!list.length) {
-    ul.innerHTML = `<li class="empty-card"><b>还没有场次</b>
-      <p>「新建场次」开始一轮练习；结束时点「结束并归档」，之后能在复盘档案里回看。</p></li>`;
+    ul.innerHTML = `<li class="empty-card"><b>${escapeHtml(tr('session.ui.empty'))}</b>
+      <p>${escapeHtml(tr('session.ui.emptyHint'))}</p></li>`;
   }
   for (const s of list.slice().reverse().slice(0, 20)) {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${escapeHtml(s.name)}<div class="meta">${escapeHtml(s.symbol)} · ${s.count} 笔 · ${fmtDay(s.createdAt)}</div></span>`;
+    li.innerHTML = `<span>${escapeHtml(s.name)}<div class="meta">${escapeHtml(s.symbol)} · ${escapeHtml(tr('session.ui.listMeta', { n: s.count, day: fmtDay(s.createdAt) }))}</div></span>`;
     const box = document.createElement('span');
     const open = document.createElement('button');
-    open.textContent = state.session?.id === s.id ? '当前' : '查看';
+    open.textContent = state.session?.id === s.id ? tr('session.ui.current') : tr('session.ui.view');
     open.onclick = async () => {
       state.replay?.pause?.();
       await state.replay?._currentStep;
@@ -239,7 +240,7 @@ async function renderSessionList() {
       }
       if ((full.profileId && full.profileId !== state.profile?.id) ||
           (full.symbol && state.profile?.symbol && full.symbol !== state.profile.symbol)) {
-        const el = $('stMsg'); if (el) el.textContent = '此会话使用不同的行情，请先打开对应品种'; return;
+        const el = $('stMsg'); if (el) el.textContent = tr('session.ui.wrongSymbol'); return;
       }
       state._backtestReady = false;
       if (full.isolatedDrawings) $('chart').style.visibility = 'hidden';
@@ -251,24 +252,24 @@ async function renderSessionList() {
           if (state.app.periodKey !== '1m') await state.app.switchPeriod('1m');
           if (!state.replayMode) await enableReplay?.(true, { silent: true });
           const cursor = full.cursor ?? full.startTs;
-          if (await state.replay.setStart(cursor, { enter: true, skipAccountNavigation: true }) === false || state.app.lastBar()?.timestamp !== cursor) throw new Error('无法恢复回测游标');
+          if (await state.replay.setStart(cursor, { enter: true, skipAccountNavigation: true }) === false || state.app.lastBar()?.timestamp !== cursor) throw new Error(tr('main.launch.cursorRestoreFailed'));
           state.replayCfg = full.replayCfg || state.replayCfg;
           if ($('rpMode')) { $('rpMode').value = state.replayCfg.kind; $('rpMode').dispatchEvent(new Event('change')); }
           state._backtestReady = true;
           $('chart').style.visibility = '';
-        } catch (error) { if ($('stMsg')) $('stMsg').textContent = `恢复回测失败：${error.message}`; return; }
+        } catch (error) { if ($('stMsg')) $('stMsg').textContent = tr('main.launch.restoreBacktestFailed', { error: error.message }); return; }
       }
       $('sessName').value = full.name;
       $('sessNote').value = full.note || '';
       await renderSession();
     };
     const del = document.createElement('button');
-    del.className = 'ghost'; del.textContent = '删除';
+    del.className = 'ghost'; del.textContent = tr('common.delete');
     let armed = false, timer = null;
     del.onclick = async () => {
       if (!armed) {
-        armed = true; del.textContent = '再点一次';
-        timer = setTimeout(() => { armed = false; del.textContent = '删除'; }, 3000);
+        armed = true; del.textContent = tr('archive.confirmDelete');
+        timer = setTimeout(() => { armed = false; del.textContent = tr('common.delete'); }, 3000);
         return;
       }
       clearTimeout(timer);
@@ -300,15 +301,15 @@ async function endSession() {
     await state.replay?._currentStep;
     await state._tradeSave;
     await store.end(session);
-    if (session.endedAt == null) throw new Error('场次不存在');
+    if (session.endedAt == null) throw new Error(tr('session.ui.missing'));
     if (state.session === session) {
       state.tradeUI?.sync?.();
       await renderSession();
-      if (status) status.textContent = '场次已归档，请新建场次后交易';
+      if (status) status.textContent = tr('session.ui.archived');
     }
   } catch (error) {
     if (trade && trade === state.trade && state.session === session) trade.readOnly = session.endedAt != null;
-    if (status) status.textContent = `归档失败：${error.message}`;
+    if (status) status.textContent = tr('session.ui.archiveFailed', { error: error.message });
   } finally { state._endingSession = false; }
 }
 
@@ -336,7 +337,7 @@ function wireSession() {
     state.replay?.pause?.();
     await state.replay?._currentStep;
     await state._tradeSave;
-    const name = ($('sessName').value || '').trim() || `场次 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`;
+    const name = ($('sessName').value || '').trim() || tr('session.ui.defaultName', { time: new Date().toISOString().slice(5, 16).replace('T', ' ') });
     state.session = await store.create({ symbol: state.profile.symbol, name, period: state.app?.periodKey || null, startTs: state.replay?.cursor || null });
     await activateAccount(state.session);
     $('sessName').value = state.session.name;
@@ -354,7 +355,7 @@ function wireSession() {
   $('sessExportCsv').onclick = () => {
     if (!state.session) return;
     const ses = state.session;
-    const unit = ses.account?.kind === 'futures' ? '手' : 'oz';
+    const unit = ses.account?.kind === 'futures' ? tr('trade.unit.contracts') : 'oz';
     download(`${ses.symbol}-${ses.id}.csv`, '\ufeff' + tradesToCsv(ses.trades, unit), 'text/csv');
   };
 }
