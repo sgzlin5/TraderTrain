@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 真实 Walk-forward：每个滚动窗口重新搜索、在窗口内验证筛选、冻结公式，再在后续独立测试窗评估。
 // 输出拼接后的样本外权益与交易；窗口边界默认按最后一根收盘平仓，避免跨窗口持仓归属不清。
 import { runFactorSearch } from './factorSearch.js';
@@ -31,7 +32,7 @@ export function buildWalkForwardWindows({ length, warmupStart, trainBars, testBa
   const train = Math.max(20, Math.floor(Number(trainBars) || 300));
   const test = Math.max(5, Math.floor(Number(testBars) || 100));
   const step = Math.max(1, Math.floor(Number(stepBars) || test));
-  if (step < test) throw new Error('滚动步长必须不小于测试窗口，避免样本外区间重叠');
+  if (step < test) throw new Error(tr('factorWF.err.stepTooSmall'));
   const first = Math.max(1, Math.floor(Number(warmupStart) || 1));
   for (let start = first; ; start += step) {
     const trainEnd = start + train - 1;
@@ -64,7 +65,7 @@ export function pickWalkForwardCandidate(candidates = [], { strict = true } = {}
 export async function runWalkForward({
   featureMatrix, bars, config = {}, onProgress, isCancelled, yieldControl,
 } = {}) {
-  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error('缺少行情或特征数据');
+  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error(tr('factorWF.err.noData'));
   const barAccess = createBarAccess(bars);
   const timeAt = index => {
     const ts = barAccess.timestamp(index);
@@ -86,7 +87,7 @@ export async function runWalkForward({
   const windows = buildWalkForwardWindows({ length: n, warmupStart, trainBars, testBars, stepBars });
   if (!windows.length) {
     const need = warmupStart + trainBars + testBars;
-    throw new Error(`行情长度不足以生成滚动窗口（需要至少 ${need} 根，当前 ${n} 根）`);
+    throw new Error(tr('factorWF.err.tooShort', { need, n }));
   }
 
   const totalPerWindow = Math.max(1, Math.floor(Number(config.candidates) || 300));
@@ -156,13 +157,13 @@ export async function runWalkForward({
         searchSliceStart, searchSliceBars: windowBars.length,
         frozen: null, metrics: null,
         status: 'no_candidate',
-        error: '无训练+验证合格候选，本窗口跳过测试',
+        error: tr('factorWF.noCandidate'),
         elapsedMs: Math.round(performance.now() - windowStarted),
       });
       continue;
     }
     const check = validateTokens(frozen.tokens, { features: featureMatrix.names, maxLen: config.maxLen });
-    if (!check.ok) throw new Error(`窗口 ${wi + 1} 冻结公式无效：${check.error}`);
+    if (!check.ok) throw new Error(tr('factorWF.err.invalidFrozen', { window: wi + 1, error: check.error }));
     const testSliceStart = Math.max(0, win.testStart - slicePrefix);
     const testShift = testSliceStart;
     const testBars = sliceBars(bars, testSliceStart, win.testEnd + 1);
@@ -196,7 +197,7 @@ export async function runWalkForward({
         },
         metrics: null,
         status: 'error',
-        error: testResult?.error || '测试窗口评估失败',
+        error: testResult?.error || tr('factorWF.err.testFailed'),
         elapsedMs: Math.round(performance.now() - windowStarted),
       });
       continue;

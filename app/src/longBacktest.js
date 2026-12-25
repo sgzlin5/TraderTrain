@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { BarSource } from './source.js';
 import { createFingerprintStream } from './factorVersion.js';
 
@@ -26,7 +27,7 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
   const offsets = [];
   let length = 0;
   for (const page of pages) {
-    if (!(page instanceof Float64Array) || page.length % STRIDE) throw new TypeError('无效分钟行情页');
+    if (!(page instanceof Float64Array) || page.length % STRIDE) throw new TypeError(tr('longBt.err.badPage'));
     offsets.push(length);
     length += page.length / STRIDE;
   }
@@ -60,7 +61,7 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
       case 'hlc3': return (p[offset + 2] + p[offset + 3] + p[offset + 4]) / 3;
       case 'ohlc4': return (p[offset + 1] + p[offset + 2] + p[offset + 3] + p[offset + 4]) / 4;
       case 'hlcc4': return (p[offset + 2] + p[offset + 3] + 2 * p[offset + 4]) / 4;
-      default: throw new Error(`未知行情字段 ${field}`);
+      default: throw new Error(tr('longBt.err.unknownField', { field }));
     }
   }
   function at(index) {
@@ -118,20 +119,20 @@ export function compactMinuteBars(pages, historyLimit = BT_HISTORY_WINDOW) {
 /** Read the full selected 1m interval into packed pages in the worker. */
 export async function fetchLongMinuteRange(profile, { startTs, endTs, onProgress, maxBars = BT_LONG_MAX_BARS, shouldCancel = null } = {}) {
   if (!profile || !Number.isFinite(startTs) || !Number.isFinite(endTs) || startTs > endTs)
-    throw new Error('长区间回测时间无效');
+    throw new Error(tr('longBt.err.badRange'));
   const source = profile.__btSource || new BarSource(profile);
   const t0 = performance.now();
   const pages = [];
   let count = 0, anchor = endTs;
   while (anchor >= startTs) {
-    if (shouldCancel?.()) throw new DOMException('用户取消', 'AbortError');
+    if (shouldCancel?.()) throw new DOMException(tr('longBt.cancel'), 'AbortError');
     const rows = await source.frame(anchor, MIN, PAGE);
-    if (shouldCancel?.()) throw new DOMException('用户取消', 'AbortError');
+    if (shouldCancel?.()) throw new DOMException(tr('longBt.cancel'), 'AbortError');
     if (!rows.length) break;
     const first = rows[0].timestamp;
-    if (rows.at(-1).timestamp > anchor || !Number.isFinite(first)) throw new Error('长区间行情顺序无效');
+    if (rows.at(-1).timestamp > anchor || !Number.isFinite(first)) throw new Error(tr('longBt.err.badOrder'));
     const selected = rows.filter(b => b.timestamp >= startTs && b.timestamp <= endTs);
-    if (count + selected.length > maxBars) throw new Error(`长区间回测最多 ${maxBars.toLocaleString()} 根，请缩短区间`);
+    if (count + selected.length > maxBars) throw new Error(tr('longBt.err.maxBars', { max: maxBars.toLocaleString() }));
     if (selected.length) {
       pages.push(packMinutePage(selected));
       count += selected.length;

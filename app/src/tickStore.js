@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { getBlob, kvGet, kvTransaction } from './db.js';
 import { detectDelimiter, parseTs } from './csvparse.js';
 import { pfSymbolSupported } from './propFirm.js';
@@ -31,7 +32,7 @@ async function* fileLines(file) {
 /** Validate before publishing anything. Equal timestamps retain source order;
  * an OHLC row cannot accidentally be imported as one actual transaction. */
 export async function parseTickFile(file, onProgress) {
-  if (!file || file.size > MAX_TICK_FILE_BYTES) throw new Error('每个 Tick CSV 最大 256 MB，请分批导入');
+  if (!file || file.size > MAX_TICK_FILE_BYTES) throw new Error(tr('tick.err.tooLarge'));
   let timeColumn, priceColumn, delimiter, last = -Infinity, first = null, count = 0;
   let page = new Float64Array(PAGE * fields), used = 0;
   const pages = [];
@@ -47,38 +48,38 @@ export async function parseTickFile(file, onProgress) {
     if (delimiter == null) {
       delimiter = detectDelimiter(line);
       const cols = line.split(delimiter).map(v => cell(v.replace(/^\ufeff/, '')).toLowerCase());
-      if (['open', 'high', 'low', 'close'].every(v => cols.includes(v))) throw new Error('Tick CSV 必须包含逐笔成交价，不接受 K 线');
+      if (['open', 'high', 'low', 'close'].every(v => cols.includes(v))) throw new Error(tr('tick.err.ohlc'));
       timeColumn = cols.findIndex(v => ['timestamp', 'time', 'datetime'].includes(v));
       priceColumn = cols.findIndex(v => ['price', 'last'].includes(v));
-      if (timeColumn < 0 || priceColumn < 0) throw new Error('Tick CSV 表头需要 timestamp 和 price');
+      if (timeColumn < 0 || priceColumn < 0) throw new Error(tr('tick.err.header'));
       continue;
     }
     const cols = line.split(delimiter);
     const time = parseTs(cell(cols[timeColumn]));
     const price = Number(cell(cols[priceColumn]));
     if (!Number.isSafeInteger(time) || time <= 0 || !Number.isFinite(price) || price <= 0)
-      throw new Error(`第 ${count + 2} 行 Tick 时间或价格无效`);
-    if (time < last) throw new Error('Tick 必须按时间升序，时间相同的记录按文件原始顺序执行');
+      throw new Error(tr('tick.err.badRow', { line: count + 2 }));
+    if (time < last) throw new Error(tr('tick.err.unsorted'));
     first ??= time; last = time; count++;
     page[used++] = time; page[used++] = price;
     if (used === page.length) { flush(); onProgress?.(count); }
   }
   flush();
-  if (!count) throw new Error('Tick CSV 没有数据');
+  if (!count) throw new Error(tr('tick.err.empty'));
   return { first, last, count, pages };
 }
 
 export async function tickArchives(symbol) { return await kvGet(keyFor(symbol)) || []; }
 
 export async function importTickFile(symbol, file, onProgress) {
-  if (!pfSymbolSupported(symbol)) throw new Error('Tick 仅支持 ES、NQ、GC');
+  if (!pfSymbolSupported(symbol)) throw new Error(tr('tick.err.unsupported'));
   const parsed = await parseTickFile(file, onProgress);
   const id = globalThis.crypto.randomUUID();
   const record = { id, name: file.name, first: parsed.first, last: parsed.last, count: parsed.count,
     pages: parsed.pages.map((p, i) => ({ key: `${PREFIX}${symbol}:${id}:${i}`, first: p.first, last: p.last, count: p.count })) };
   await kvTransaction(async db => {
     const current = await db.get(keyFor(symbol)) || [];
-    if (current.some(r => r.first <= record.last && record.first <= r.last)) throw new Error('该 Tick 时间区间与已有档案重叠');
+    if (current.some(r => r.first <= record.last && record.first <= r.last)) throw new Error(tr('tick.err.overlap'));
     for (let i = 0; i < record.pages.length; i++) await db.blobs.set(record.pages[i].key, parsed.pages[i].data.buffer);
     await db.set(keyFor(symbol), [...current, record].sort((a, b) => a.first - b.first));
   }, { withBlobs: true });
@@ -117,7 +118,7 @@ export async function createTickReader(symbol, snapshot = null) {
         let data = cache.get(p.key);
         if (!data) {
           const raw = await getBlob(p.key);
-          if (!raw) throw new Error(`Tick 档案分片丢失：${p.key}`);
+          if (!raw) throw new Error(tr('tick.err.missingPage', { key: p.key }));
           data = new Float64Array(raw);
           cache.set(p.key, data);
           if (cache.size > 4) cache.delete(cache.keys().next().value);

@@ -3,6 +3,7 @@
 // 宿主依赖（state / $ / updateStatus / placeAt / toHexColor）由 initDrawStyleUi() 注入。
 
 import { TOOLS } from './draw.js';
+import { t as tr } from './i18n.js';
 import {
   LINE_STYLE_OPTIONS, SIZE_OPTIONS, FIB_DEFAULT_LEVELS, FIB_PRESETS,
   defaultDrawStyles, saveDrawStyles, normalizeDrawStyles,
@@ -25,10 +26,10 @@ function renderDrawStylePanel() {
     const s = st[t.key] || {};
     return `<div class="ds-row">
       <span class="ds-name">${t.label}</span>
-      <input type="color" class="swatch" data-color="${t.key}" value="${toHexColor(s.color)}" title="线条颜色">
-      <select data-style="${t.key}" title="线型">${LINE_STYLE_OPTIONS.map(o => `<option value="${o.key}"${s.style === o.key ? ' selected' : ''}>${o.label}</option>`).join('')}</select>
-      <select data-size="${t.key}" title="粗细">${SIZE_OPTIONS.map(n => `<option value="${n}"${Number(s.size) === n ? ' selected' : ''}>${n}px</option>`).join('')}</select>
-      <button class="ds-reset" data-reset="${t.key}" title="恢复该工具默认">⟲</button>
+      <input type="color" class="swatch" data-color="${t.key}" value="${toHexColor(s.color)}" title="${tr('drawStyle.colorTitle')}">
+      <select data-style="${t.key}" title="${tr('drawStyle.lineTitle')}">${LINE_STYLE_OPTIONS.map(o => `<option value="${o.key}"${s.style === o.key ? ' selected' : ''}>${o.label}</option>`).join('')}</select>
+      <select data-size="${t.key}" title="${tr('drawStyle.sizeTitle')}">${SIZE_OPTIONS.map(n => `<option value="${n}"${Number(s.size) === n ? ' selected' : ''}>${n}px</option>`).join('')}</select>
+      <button class="ds-reset" data-reset="${t.key}" title="${tr('drawStyle.resetTitle')}">⟲</button>
     </div>`;
   }).join('');
 
@@ -54,14 +55,14 @@ function renderDrawStylePanel() {
   // 斐波那契层级
   const lv = st.fibonacciLine?.levels || FIB_DEFAULT_LEVELS;
   $('fibLevels').innerHTML = lv.map((n, i) =>
-    `<span class="ds-chip"><b>${(n * 100).toFixed(1)}%</b><button data-lv="${i}" title="删除">×</button></span>`
-  ).join('') || '<span class="pl-hint">没有层级</span>';
+    `<span class="ds-chip"><b>${(n * 100).toFixed(1)}%</b><button data-lv="${i}" title="${tr('drawStyle.deleteTitle')}">×</button></span>`
+  ).join('') || '<span class="pl-hint">' + tr('drawStyle.noLevels') + '</span>';
   $('fibLevels').querySelectorAll('button[data-lv]').forEach(b => {
     b.onclick = () => {
       const i = Number(b.dataset.lv);
       const next = lv.slice();
       next.splice(i, 1);
-      if (!next.length) { updateStatus('至少保留一个层级', true); return; }
+      if (!next.length) { updateStatus(tr('drawStyle.minLevel'), true); return; }
       state.drawStyles.fibonacciLine.levels = next;
       commitDrawStyles();
       renderDrawStylePanel();
@@ -95,11 +96,11 @@ function addFibLevel() {
   const raw = $('fibLevelInput').value.trim();
   if (!raw) return;
   let v = Number(raw);
-  if (!Number.isFinite(v)) { updateStatus('层级要填数字，例如 0.705 或 1.618', true); return; }
+  if (!Number.isFinite(v)) { updateStatus(tr('drawStyle.badLevel'), true); return; }
   if (v > 2 && v <= 200) v = v / 100;          // 允许直接输入 70.5 表示 70.5%
-  if (v < -1 || v > 3) { updateStatus('层级范围建议 -100% ~ 300%', true); return; }
+  if (v < -1 || v > 3) { updateStatus(tr('drawStyle.rangeLevel'), true); return; }
   const levels = (state.drawStyles.fibonacciLine.levels || []).slice();
-  if (levels.some(n => Math.abs(n - v) < 1e-9)) { updateStatus('该层级已存在', true); return; }
+  if (levels.some(n => Math.abs(n - v) < 1e-9)) { updateStatus(tr('drawStyle.dupLevel'), true); return; }
   levels.push(v);
   levels.sort((a, b) => b - a);
   state.drawStyles.fibonacciLine.levels = levels.slice(0, 16);

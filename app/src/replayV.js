@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Vela 原生回放：公开面 = 旧 replay.js 的 Replay。
 // 从 vela.js 拆出来 —— 回放是独立的一块（游标 / 跑道 / tick 源），与图表窗口装配无耦合，
 // 只是都挂在同一个 app 上。调用方仍从 './vela.js' 拿（vela.js 里 re-export），导入点不用改。
@@ -212,7 +213,7 @@ export class ReplayV {
           (this._rendered?.timestamp === bucketStart || !r.state.active)) return;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    throw new Error('回放起点的分钟数据加载超时');
+    throw new Error(tr('replay.err.prebakeTimeout'));
   }
 
   /** 把 Vela 内部回放停干净。它在 setMarket/historyComplete 之后会把 active **异步续回来**
@@ -288,7 +289,7 @@ export class ReplayV {
     if (!this.canAdvance() || this.cursor !== cursor || engine.state.nextTime !== bucket) return false;
     const minutes = bars.filter(bar => bar.timestamp < end);
     if (minutes.some(bar => bar.timestamp <= cursor || bar.timestamp < bucket) ||
-        (!minutes.length && cursor < bucket)) throw new Error('挑战的分钟行情与回放窗口不一致，请重新进入本场挑战');
+        (!minutes.length && cursor < bucket)) throw new Error(tr('replay.err.challengeMinutes'));
 
     // 原生 step 可能只发出最后一个 tick，或直接揭示整根聚合线。
     // 图表完成这一桶后，按原始分钟顺序撮合所有新揭示的行情。
@@ -297,7 +298,7 @@ export class ReplayV {
     try { revealed = engine.step(); }
     finally { this._steppingMinuteBucket = false; }
     if (!revealed) return false;
-    if (this._completedBucket !== bucket) throw new Error('挑战的高周期行情未完整揭示');
+    if (this._completedBucket !== bucket) throw new Error(tr('replay.err.challengeBucket'));
     this.cursor = cursor;
     for (const bar of minutes) {
       this.cursor = bar.timestamp;
@@ -397,13 +398,13 @@ export class ReplayV {
    * Fast path steps exactly one forming-bucket tick when the buffered tick is
    * provably the committed bar; otherwise rebuilds the window at that minute. */
   async revealCommittedHigher(bar, validate) {
-    if (this.spanMs === 60_000 || !bar || typeof validate !== 'function' || !validate()) throw new Error('无法安全揭示考试行情');
+    if (this.spanMs === 60_000 || !bar || typeof validate !== 'function' || !validate()) throw new Error(tr('replay.err.cannotReveal'));
     const app = this.app, chartReplay = app.chart?.replay;
     const finish = async () => {
-      if (!validate()) throw new Error('考试状态已变化');
+      if (!validate()) throw new Error(tr('pfGate.err.stateChanged'));
       const shown = app.lastBar();
       if (this.cursor !== bar.timestamp || !shown || Math.abs(shown.close - bar.close) > 1e-9) {
-        throw new Error('图表未显示已保存的行情');
+        throw new Error(tr('replay.err.chartNotShown'));
       }
       return { ...bar };
     };
@@ -433,11 +434,11 @@ export class ReplayV {
   /** Rebuild a depleted 1m window only after its target bar is committed.
    * The caller owns the account lock and validates that commit throughout. */
   async revealCommittedByReload(bar, validate) {
-    if (this.spanMs !== 60000 || !bar || typeof validate !== 'function' || !validate()) throw new Error('无法安全重建考试行情窗口');
+    if (this.spanMs !== 60000 || !bar || typeof validate !== 'function' || !validate()) throw new Error(tr('replay.err.cannotRebuild'));
     const app = this.app, replay = app.chart?.replay, previousCursor = this.cursor;
-    if (!replay || !app.container || app._controlledRebuild || app._pfHiddenRestore) throw new Error('图表不能重建行情窗口');
+    if (!replay || !app.container || app._controlledRebuild || app._pfHiddenRestore) throw new Error(tr('replay.err.chartCannotRebuild'));
     const carry = await this.source.prevBar(previousCursor + 1);
-    if (!carry || carry.timestamp !== previousCursor || !validate()) throw new Error('缺少换窗前的已知行情');
+    if (!carry || carry.timestamp !== previousCursor || !validate()) throw new Error(tr('replay.err.missingCarry'));
     const container = app.container, oldVisibility = container.style.visibility;
     const oldInert = container.inert, oldAria = container.getAttribute('aria-hidden');
     const restoreChart = () => {
@@ -447,7 +448,7 @@ export class ReplayV {
       app._pfHiddenRestore = null;
     };
     const shield = document.createElement('div');
-    shield.textContent = '正在安全加载考试行情…';
+    shield.textContent = tr('replay.err.loadingShield');
     Object.assign(shield.style, { position: 'fixed', inset: '0', zIndex: '2147483647',
       background: '#101114', color: '#fff', display: 'grid', placeItems: 'center', fontSize: '16px' });
     const blockKey = event => { event.preventDefault(); event.stopImmediatePropagation(); };
@@ -458,11 +459,11 @@ export class ReplayV {
     let complete = false;
     try {
       await this._stopReplayHard(replay);
-      if (!validate()) throw new Error('考试状态已变化');
+      if (!validate()) throw new Error(tr('pfGate.err.stateChanged'));
       app.replayCarryBar = carry;
       try { await app.seek(bar.timestamp); }
       finally { app.replayCarryBar = null; }
-      if (!validate()) throw new Error('考试状态已变化');
+      if (!validate()) throw new Error(tr('pfGate.err.stateChanged'));
       app.replayParked = false;
       await replay.start({ from: bar.timestamp });
       if (replay.state.cursorTime == null && validate()) {
@@ -470,16 +471,16 @@ export class ReplayV {
         app.replayCarryBar = carry;
         try { await app.seek(bar.timestamp); } finally { app.replayCarryBar = null; }
         await this._stopReplayHard(replay);
-        if (!validate()) throw new Error('考试状态已变化');
+        if (!validate()) throw new Error(tr('pfGate.err.stateChanged'));
         await replay.start({ from: bar.timestamp });
       }
       const actual = app.feed.barAt(bar.timestamp), state = replay.state;
       if (!validate() || !state.active || state.cursorTime !== bar.timestamp || !actual ||
           ['timestamp', 'open', 'high', 'low', 'close'].some(k => actual[k] !== bar[k]) ||
-          (actual.volume ?? 0) !== (bar.volume ?? 0)) throw new Error('换窗后图表与已保存行情不一致，请退出并继续考试');
+          (actual.volume ?? 0) !== (bar.volume ?? 0)) throw new Error(tr('replay.err.windowMismatch'));
       this.cursor = bar.timestamp; this._rendered = { ...actual }; this._tickMap = new Map();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (!validate() || !replay.state.active || replay.state.cursorTime !== bar.timestamp) throw new Error('换窗后回放状态已变化');
+      if (!validate() || !replay.state.active || replay.state.cursorTime !== bar.timestamp) throw new Error(tr('replay.err.stateAfterWindow'));
       complete = true;
       return actual;
     } finally {

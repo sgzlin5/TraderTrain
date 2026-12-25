@@ -5,6 +5,8 @@ import { scanCompat } from '../app/src/pine.js';
 import { PineManagerV } from '../app/src/vela-ind.js';
 import { readFileSync } from 'node:fs';
 import { LUX_SMC_ID, loadLuxSmc } from '../app/src/smcPreset.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 test('the official drawing-only script is recognized as visible output', () => {
   const src = readFileSync(new URL('../app/fixtures/luxalgo-smart-money-concepts.pine', import.meta.url), 'utf8');

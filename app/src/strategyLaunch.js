@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 export const STRATEGY_LAUNCH_KEY = 'tt:strategy-launch';
 export const STRATEGY_LAUNCH_ERROR = 'tt:strategy-launch-error';
 
@@ -32,18 +33,18 @@ export function parseUtcLocal(value) {
 /** Resolve the setup page range selection against the selected profile. */
 export function strategyRangeFor(profile, preset, from, to) {
   if (!profile || !Number.isFinite(profile.first) || !Number.isFinite(profile.last) || profile.last <= profile.first) {
-    throw new Error('缺少可用行情');
+    throw new Error(tr('strategyLaunch.err.noData'));
   }
   if (preset === 'custom') {
     const startTs = parseUtcLocal(from);
     const endTs = parseUtcLocal(to);
-    if (!Number.isFinite(startTs) || !Number.isFinite(endTs)) throw new Error('请选择有效的开始和结束时间');
-    if (startTs >= endTs) throw new Error('结束时间必须晚于开始时间');
-    if (endTs <= profile.first || startTs >= profile.last) throw new Error('所选时间范围与本地行情没有重叠');
+    if (!Number.isFinite(startTs) || !Number.isFinite(endTs)) throw new Error(tr('strategyLaunch.err.invalidTime'));
+    if (startTs >= endTs) throw new Error(tr('strategyLaunch.err.endAfterStart'));
+    if (endTs <= profile.first || startTs >= profile.last) throw new Error(tr('strategyLaunch.err.noOverlap'));
     return { startTs, endTs };
   }
   if (preset === 'all') return { startTs: profile.first, endTs: profile.last };
   const days = Number(preset);
-  if (!Number.isFinite(days) || days <= 0) throw new Error('回测区间无效');
+  if (!Number.isFinite(days) || days <= 0) throw new Error(tr('strategyLaunch.err.invalidRange'));
   return { startTs: Math.max(profile.first, profile.last - days * DAY), endTs: profile.last };
 }

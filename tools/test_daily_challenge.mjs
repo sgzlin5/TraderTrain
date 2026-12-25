@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { canonicalSnapshotId, validateDailyQuestion } from '../app/src/dailyChallenge.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const digestImpl = async bytes => createHash('sha256').update(Buffer.from(bytes)).digest();
 const sha256 = data => createHash('sha256').update(data).digest('hex');

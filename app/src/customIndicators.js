@@ -1,5 +1,7 @@
 // 自建指标：klinecharts 内置库里没有的「关键位 / 结构」类
 // 统一用 figures（线/圆点）表达，不用自定义 draw —— 这个版本里 draw 回调不会被调用（实测）
+import { t as tr } from './i18n.js';
+
 const DAY = 86400000;
 const NEAR_RATIO = 0.015;        // 离现价 1.5% 以外的参考位不画（避免把纵轴拉爆）
 
@@ -30,7 +32,7 @@ function vwapAnchor(indicator) {
 /* ---------------- 1. 前日高/低/收（只画当天） ---------------- */
 const PDHL = {
   name: 'PDHL',
-  shortName: '前日高低',
+  get shortName() { return tr('customInd.PDHL.shortName'); },
   series: 'price',
   precision: 2,
   figures: [
@@ -65,7 +67,7 @@ const PDHL = {
 /* ---------------- 2. 开盘区间 OR（当天前 N 分钟的高低，只画当天） ---------------- */
 const ORB = {
   name: 'ORB',
-  shortName: '开盘区间',
+  get shortName() { return tr('customInd.ORB.shortName'); },
   series: 'price',
   precision: 2,
   calcParams: [30],
@@ -100,7 +102,7 @@ const ORB = {
 /* ---------------- 3. 锚定 VWAP（按日锚定，无量数据退化成均价） ---------------- */
 const AVWAP = {
   name: 'AVWAP',
-  shortName: '锚定VWAP',
+  get shortName() { return tr('customInd.AVWAP.shortName'); },
   series: 'price',
   precision: 2,
   figures: [{ key: 'vwap', title: 'VWAP: ', type: 'line', styles: () => ({ color: '#c9a0ff', size: 1.4 }) }],
@@ -234,35 +236,29 @@ const ZLEMA = maLike('ZLEMA', 'ZLEMA', [20, 50, 200], ['#aceaff', '#f0b25b', '#c
 
 export const CUSTOM_INDS = [PDHL, ORB, AVWAP, EMA, RMA, ZLEMA];
 
+function localMeta(cat, overlay, key) {
+  return {
+    get label() { return tr(`customInd.${key}.label`); },
+    cat, overlay,
+    get desc() { return tr(`customInd.${key}.desc`); }
+  };
+}
+
 export const CUSTOM_META = {
-  PDHL: { label: '前日高/低/收 PDH·PDL·PDC', cat: '关键位', overlay: true,
-    desc: '上一交易日高/低/收 · 当天三条参考虚线' },
-  ORB: { label: '开盘区间 OR', cat: '关键位', overlay: true,
-    desc: '开盘后 N 分钟高/低 · 突破/回踩观察' },
-  AVWAP: { label: '锚定 VWAP', cat: '关键位', overlay: true,
-    desc: '日锚定成交量加权均价 · 无量退化均价' },
-  EMA: { label: '指数均线 EMA', cat: '均线', overlay: true,
-    desc: 'LuxAlgo/Pine ta.ema 口径：alpha=2/(N+1)，前 N 根用 SMA 起头 · 比 MA 更贴价' },
-  RMA: { label: '怀尔德平滑 RMA', cat: '均线', overlay: true,
-    desc: 'LuxAlgo/Pine ta.rma 口径：alpha=1/N，SMA 起头 · RSI/ATR/DMI 的内核平滑' },
-  ZLEMA: { label: '零延迟均线 ZLEMA', cat: '均线', overlay: true,
-    desc: '去滞后 EMA：EMA(2×收盘 − 收盘[lag])，lag=(N−1)/2 · 拐头比同周期 EMA 更快' },
-  SMC_FVG: { label: 'FVG / IFVG', cat: 'SMC', overlay: true,
-    desc: '延伸至填补 · 收盘穿越后反转' },
-  SMC_MST: { label: 'Smart Money Concepts (SMC) · 聪明钱概念', cat: 'SMC', overlay: true,
-    desc: 'LuxAlgo 同源思路：内部/摆动结构 · BOS / CHoCH · 订单块 · EQH/EQL（参数=摆动回看）' },
-  SMC_ICT: { label: 'ICT 杀区工具箱', cat: 'SMC', overlay: true,
-    desc: '四大 Killzone · 未填补 FVG（UTC 时区）' },
-  SMC_HTF: { label: '波段 & 中期结构', cat: 'SMC', overlay: true,
-    desc: '当前周期内部结构 + 可选 1 小时外部结构与 OB' },
-  FLOW_VOL: { label: '成交量', cat: '订单流', overlay: false,
-    desc: '按当前周期聚合显示 · 无量数据源为空' },
-  FLOW_VP: { label: '综合 VP', cat: '订单流', overlay: true,
-    desc: 'POC / VAH / VAL · 无量时退化为价格停留时间' },
-  FLOW_WALL: { label: '订单墙', cat: '订单流', overlay: true,
-    desc: '成交量突增的墙 · 无量时用同价反复触及代替' },
-  FLOW_DEPTH: { label: '挂单深度', cat: '订单流', overlay: true,
-    desc: '按价位的买卖成交差 · 真实盘口需 L2 逐笔数据' },
+  PDHL: localMeta('关键位', true, 'PDHL'),
+  ORB: localMeta('关键位', true, 'ORB'),
+  AVWAP: localMeta('关键位', true, 'AVWAP'),
+  EMA: localMeta('均线', true, 'EMA'),
+  RMA: localMeta('均线', true, 'RMA'),
+  ZLEMA: localMeta('均线', true, 'ZLEMA'),
+  SMC_FVG: localMeta('SMC', true, 'SMC_FVG'),
+  SMC_MST: localMeta('SMC', true, 'SMC_MST'),
+  SMC_ICT: localMeta('SMC', true, 'SMC_ICT'),
+  SMC_HTF: localMeta('SMC', true, 'SMC_HTF'),
+  FLOW_VOL: localMeta('订单流', false, 'FLOW_VOL'),
+  FLOW_VP: localMeta('订单流', true, 'FLOW_VP'),
+  FLOW_WALL: localMeta('订单流', true, 'FLOW_WALL'),
+  FLOW_DEPTH: localMeta('订单流', true, 'FLOW_DEPTH')
 };
 
 let _registered = false;

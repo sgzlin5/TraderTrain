@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { PF_CONTRACTS, PF_START_EQUITY, PF_TRAILING_DRAWDOWN, pfClosingFloor, pfEasternTime, pfExamResult, pfMaxQty, pfTradingAllowedFromEastern, pfTradingDayFromEastern } from './propFirm.js';
 import { allocateExitOrders, pathForCandle, planPfBar } from './pfRules.js';
 import { createMinuteFingerprintStream, normalizeMinuteSnapshot, pfExecutionMinuteAllowed } from './factorVersion.js';
@@ -11,8 +12,8 @@ const positive = n => Number.isFinite(n) && n > 0;
  * with the manual exam but never writes to the real exam/leaderboard. */
 export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose, pf = false, magnifier = false, loadTicks = null, capital = null }) {
   const contract = PF_CONTRACTS[symbol];
-  if (pf && !contract) throw new Error('PF 模拟仅支持 ES、NQ、GC 及微型合约');
-  if (loadTicks && spanMs > 60 * MIN) throw new Error('Tick 撮合目前支持 1h 及以下主周期');
+  if (pf && !contract) throw new Error(tr('pineBroker.err.pfUnsupported'));
+  if (loadTicks && spanMs > 60 * MIN) throw new Error(tr('pineBroker.err.tickTimeframe'));
   const exam = pf ? { status: 'active', floor: PF_START_EQUITY - PF_TRAILING_DRAWDOWN,
     day: null, dayStartBalance: PF_START_EQUITY, daily: {}, rejected: 0, reason: null,
     execution: { from: null, to: null, bars: 0, endedAt: null, endReason: null, finalPrice: null } } : null;
@@ -161,9 +162,9 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       while (i < points.length && points[i].openTime < minute.closeTime) i++;
       const part = points.slice(start, i);
       if (part[0]?.openTime < minute.openTime || !verifyOHLC(part, minute))
-        throw new Error(`Tick 行情缺失或与 1m OHLC 不一致：${new Date(minute.openTime).toISOString()}`);
+        throw new Error(tr('pineBroker.err.tickMismatch', { time: new Date(minute.openTime).toISOString() }));
     }
-    if (i !== points.length) throw new Error('Tick 行情包含 1m 档案中不存在的交易时段');
+    if (i !== points.length) throw new Error(tr('pineBroker.err.tickExtraSession'));
     if (points.length) lastTickTime = points[points.length - 1].openTime;
     return points;
   }
@@ -245,7 +246,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
     },
     async candles(bar) {
       if (spanMs <= MIN) return preciseTicks([bar], bar);
-      if (!loadMarketData) throw new Error('分钟级撮合需要已导入的 1m 原始行情');
+      if (!loadMarketData) throw new Error(tr('pineBroker.err.needMinuteData'));
       if (bar.openTime < windowStart || bar.closeTime > windowEnd) {
         windowStart = bar.openTime;
         windowEnd = Math.min(lastClose, Math.max(bar.closeTime, bar.openTime + WINDOW));
@@ -261,7 +262,7 @@ export function createBacktestBroker({ symbol, spanMs, loadMarketData, lastClose
       // back to a different order of price extremes.
       const sessionMinutes = contract && spanMs > 60 * MIN ? slice.filter(b => pfExecutionMinuteAllowed(b.openTime)) : slice;
       if (!verifyOHLC(sessionMinutes, bar))
-        throw new Error('分钟级撮合的原始行情与主周期 OHLC 不一致，请检查行情范围');
+        throw new Error(tr('pineBroker.err.minuteMismatch'));
       recordMinuteVerification(bar, sessionMinutes);
       return preciseTicks(sessionMinutes, bar);
     },

@@ -130,7 +130,7 @@ async function postJson(path, body) {
   let data = {};
   try { data = await r.json(); } catch { data = {}; }
   if (!r.ok || !data.ok) {
-    const err = new Error(data.message || `请求失败（HTTP ${r.status}）`);
+    const err = new Error(data.message || t('profile.err.requestFailed', { status: r.status }));
     err.code = data.error;
     throw err;
   }
@@ -140,10 +140,10 @@ async function postJson(path, body) {
 function resizeImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.onerror = () => reject(new Error(t('profile.err.imageRead')));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('无法解析该图片'));
+      img.onerror = () => reject(new Error(t('profile.err.imageParse')));
       img.onload = () => {
         const draw = size => {
           const canvas = document.createElement('canvas');
@@ -314,13 +314,13 @@ $('profLogout').addEventListener('click', async () => {
   } catch (e) {
     $('profBanner').hidden = false;
     $('profBanner').className = 'prof-banner error';
-    $('profBanner').textContent = `退出登录失败：${e.message || e}`;
+    $('profBanner').textContent = t('profile.err.logoutFailed', { error: e.message || e });
   }
 });
 
 $('profOffLogout').addEventListener('click', async () => {
   const msg = $('profOffMsg');
-  setMessage(msg, '正在退出离线授权…');
+  setMessage(msg, t('profile.msg.loggingOutOffline'));
   try {
     await postJson('/api/auth/logout', {});
     location.assign('register.html');

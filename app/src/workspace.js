@@ -4,21 +4,22 @@ import { VelaChartApp, ReplayV } from './vela.js';
 import { DrawLayerV } from './vela-draw.js';
 import { PineManagerV, registerChartRoot, wireSmcLayerTriggers } from './vela-ind.js';
 import { kick } from './layerBus.js';
+import { t as tr } from './i18n.js';
 
 /** 分屏布局表：cells = 格子数，css = 容器 grid 模板，areas = 每格 grid-area */
 export const LAYOUTS = [
-  { key: '1', label: '单图', cells: 1, cols: '1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2'] },
-  { key: '2h', label: '上下', cells: 2, cols: '1fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2'] },
-  { key: '2v', label: '左右', cells: 2, cols: '1fr 1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3'] },
-  { key: '3h', label: '三行', cells: 3, cols: '1fr', rows: '1fr 1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2', '3 / 1 / 4 / 2'] },
-  { key: '3v', label: '三列', cells: 3, cols: '1fr 1fr 1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '1 / 3 / 2 / 4'] },
-  { key: '3lv', label: '左一 右二', cells: 3, cols: '1.15fr 1fr', rows: '1fr 1fr', areas: ['1 / 1 / 3 / 2', '1 / 2 / 2 / 3', '2 / 2 / 3 / 3'] },
-  { key: '3rv', label: '左二 右一', cells: 3, cols: '1fr 1.15fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2', '1 / 2 / 3 / 3'] },
-  { key: '3th', label: '上一下二', cells: 3, cols: '1fr 1fr', rows: '1.15fr 1fr', areas: ['1 / 1 / 2 / 3', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3'] },
-  { key: '3bh', label: '上二下一', cells: 3, cols: '1fr 1fr', rows: '1fr 1.15fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '2 / 1 / 3 / 3'] },
-  { key: '4g', label: '四格', cells: 4, cols: '1fr 1fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3'] },
-  { key: '4t', label: '上一下三', cells: 4, cols: '1fr 1fr 1fr', rows: '1.15fr 1fr', areas: ['1 / 1 / 2 / 4', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3', '2 / 3 / 3 / 4'] },
-  { key: '4b', label: '上三下一', cells: 4, cols: '1fr 1fr 1fr', rows: '1fr 1.15fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '1 / 3 / 2 / 4', '2 / 1 / 3 / 4'] }
+  { key: '1', get label() { return tr('workspace.layout.1'); }, cells: 1, cols: '1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2'] },
+  { key: '2h', get label() { return tr('workspace.layout.2h'); }, cells: 2, cols: '1fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2'] },
+  { key: '2v', get label() { return tr('workspace.layout.2v'); }, cells: 2, cols: '1fr 1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3'] },
+  { key: '3h', get label() { return tr('workspace.layout.3h'); }, cells: 3, cols: '1fr', rows: '1fr 1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2', '3 / 1 / 4 / 2'] },
+  { key: '3v', get label() { return tr('workspace.layout.3v'); }, cells: 3, cols: '1fr 1fr 1fr', rows: '1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '1 / 3 / 2 / 4'] },
+  { key: '3lv', get label() { return tr('workspace.layout.3lv'); }, cells: 3, cols: '1.15fr 1fr', rows: '1fr 1fr', areas: ['1 / 1 / 3 / 2', '1 / 2 / 2 / 3', '2 / 2 / 3 / 3'] },
+  { key: '3rv', get label() { return tr('workspace.layout.3rv'); }, cells: 3, cols: '1fr 1.15fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '2 / 1 / 3 / 2', '1 / 2 / 3 / 3'] },
+  { key: '3th', get label() { return tr('workspace.layout.3th'); }, cells: 3, cols: '1fr 1fr', rows: '1.15fr 1fr', areas: ['1 / 1 / 2 / 3', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3'] },
+  { key: '3bh', get label() { return tr('workspace.layout.3bh'); }, cells: 3, cols: '1fr 1fr', rows: '1fr 1.15fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '2 / 1 / 3 / 3'] },
+  { key: '4g', get label() { return tr('workspace.layout.4g'); }, cells: 4, cols: '1fr 1fr', rows: '1fr 1fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3'] },
+  { key: '4t', get label() { return tr('workspace.layout.4t'); }, cells: 4, cols: '1fr 1fr 1fr', rows: '1.15fr 1fr', areas: ['1 / 1 / 2 / 4', '2 / 1 / 3 / 2', '2 / 2 / 3 / 3', '2 / 3 / 3 / 4'] },
+  { key: '4b', get label() { return tr('workspace.layout.4b'); }, cells: 4, cols: '1fr 1fr 1fr', rows: '1fr 1.15fr', areas: ['1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '1 / 3 / 2 / 4', '2 / 1 / 3 / 4'] }
 ];
 
 export function layoutByKey(key) {
@@ -106,7 +107,7 @@ export class Workspace {
     const cell = { i, el, app, draw, pine, replay, profile: prof };
     const tag = cell.el.querySelector('.cell-tag');
     tag.textContent = `${prof.symbol} · ${app.periodKey.toUpperCase()}`;
-    tag.title = '点击切换该格品种';
+    tag.title = tr('workspace.cell.switchSymbol');
     tag.style.cursor = 'pointer';
     tag.onclick = (e) => { e.stopPropagation(); this.opts.onPickSymbol?.(i); };
     if (!hidden) el.style.visibility = '';

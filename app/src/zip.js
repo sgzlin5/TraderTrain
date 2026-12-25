@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 极简 ZIP 读取器：只解压 .csv 这类文本条目（stored / deflate）
 // 支持 ZIP64：>4 GB 或 >65535 条目时，尺寸/偏移放在 ZIP64 EOCD 与 0x0001 扩展字段里
 const SIG_EOCD = 0x06054b50;
@@ -28,7 +29,7 @@ async function findEocd(file) {
       return { ...base0, ...fixed };
     }
   }
-  throw new Error('不是有效的 zip（找不到目录结尾 EOCD）');
+  throw new Error(tr('zip.err.eocd'));
 }
 
 /** EOCD 里的字段是 0xFFFFFFFF / 0xFFFF 时，去 ZIP64 里取真值 */
@@ -36,12 +37,12 @@ async function resolveZip64(file, eocd, dv, at) {
   const needs = eocd.entries === 0xffff || eocd.cdirSize === U32_MAX || eocd.cdirOffset === U32_MAX;
   if (!needs) return eocd;
   const locOffset = at - 20;
-  if (locOffset < 0) throw new Error('ZIP64 定位器不在尾部 64KB 内，暂不支持');
+  if (locOffset < 0) throw new Error(tr('zip.err.zip64Locator'));
   if (u32(dv, locOffset) !== SIG_EOCD64_LOC) return eocd;   // 只是条目数恰好 65535
   const eocd64Offset = Number(dv.getBigUint64(locOffset + 8, true));
   const buf = await file.slice(eocd64Offset, eocd64Offset + 56).arrayBuffer();
   const d2 = new DataView(buf);
-  if (u32(d2, 0) !== SIG_EOCD64) throw new Error('ZIP64 目录头损坏');
+  if (u32(d2, 0) !== SIG_EOCD64) throw new Error(tr('zip.err.zip64Header'));
   return {
     entries: Number(d2.getBigUint64(32, true)),
     cdirSize: Number(d2.getBigUint64(40, true)),
@@ -71,7 +72,7 @@ function applyZip64Extra(dv, start, len, out) {
 /** 列出所有条目（不解压） */
 export async function listZipEntries(file) {
   const eocd = await findEocd(file);
-  if (!eocd.cdirSize && !eocd.entries) throw new Error('zip 是空的');
+  if (!eocd.cdirSize && !eocd.entries) throw new Error(tr('zip.err.empty'));
 
   const cbuf = await file.slice(eocd.cdirOffset, eocd.cdirOffset + eocd.cdirSize).arrayBuffer();
   const dv = new DataView(cbuf);
@@ -103,15 +104,15 @@ export async function listZipEntries(file) {
 export async function readZipEntry(file, entry) {
   const head = await file.slice(entry.localOffset, entry.localOffset + 30).arrayBuffer();
   const dv = new DataView(head);
-  if (u32(dv, 0) !== SIG_LOCAL) throw new Error(`条目头损坏：${entry.name}`);
+  if (u32(dv, 0) !== SIG_LOCAL) throw new Error(tr('zip.err.badEntryHeader', { name: entry.name }));
   const nameLen = u16(dv, 26);
   const extraLen = u16(dv, 28);
   const start = entry.localOffset + 30 + nameLen + extraLen;
   const raw = new Uint8Array(await file.slice(start, start + entry.compSize).arrayBuffer());
 
   if (entry.method === 0) return raw;
-  if (entry.method !== 8) throw new Error(`压缩方式不支持（method=${entry.method}）：${entry.name}`);
-  if (typeof DecompressionStream !== 'function') throw new Error('当前浏览器不支持 DecompressionStream，无法解压');
+  if (entry.method !== 8) throw new Error(tr('zip.err.unsupportedMethod', { method: entry.method, name: entry.name }));
+  if (typeof DecompressionStream !== 'function') throw new Error(tr('zip.err.noDecompression'));
 
   const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());

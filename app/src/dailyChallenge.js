@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 每日挑战题面：服务端下发 + 本地校验（内置标准快照 / 分片 sha256 / 覆盖区间）。
 // 不缓存、不回退：连不上服务端或校验失败时每日挑战不可用。
 import { getChunk, kvGet, kvTransaction } from './db.js';
@@ -15,7 +16,7 @@ function toHex(bytes) {
 }
 
 async function defaultDigest(data) {
-  if (!globalThis.crypto?.subtle) throw new Error('当前环境不支持 SHA-256 校验');
+  if (!globalThis.crypto?.subtle) throw new Error(tr('daily.err.noSubtle'));
   const input = data instanceof ArrayBuffer ? data : new Uint8Array(data).buffer;
   return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', input));
 }
@@ -39,17 +40,17 @@ export async function canonicalSnapshotId(manifest, { digestImpl } = {}) {
 }
 
 export async function fetchDailyQuestion({ fetchImpl = globalThis.fetch } = {}) {
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境无法访问认证服务器');
+  if (typeof fetchImpl !== 'function') throw new Error(tr('daily.err.noFetch'));
   let res;
   try {
     res = await fetchImpl(DAILY_QUESTION_API, { cache: 'no-store', headers: { Accept: 'application/json' } });
   } catch {
-    throw new Error('无法连接服务器获取今日题目，请检查网络后重试');
+    throw new Error(tr('daily.err.questionOffline'));
   }
   let data = {};
   try { data = await res.json(); } catch { data = {}; }
   if (!res.ok || !data?.ok || !data.question) {
-    const err = new Error(data?.message || `获取今日题目失败（HTTP ${res.status}）`);
+    const err = new Error(data?.message || tr('daily.err.questionHttp', { status: res.status }));
     err.code = data?.error;
     throw err;
   }
@@ -57,17 +58,17 @@ export async function fetchDailyQuestion({ fetchImpl = globalThis.fetch } = {}) 
 }
 
 export async function fetchDailyStatus({ fetchImpl = globalThis.fetch } = {}) {
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境无法访问认证服务器');
+  if (typeof fetchImpl !== 'function') throw new Error(tr('daily.err.noFetch'));
   let res;
   try {
     res = await fetchImpl(DAILY_STATUS_API, { cache: 'no-store', headers: { Accept: 'application/json' } });
   } catch {
-    throw new Error('无法连接服务器查询今日挑战状态');
+    throw new Error(tr('daily.err.statusOffline'));
   }
   let data = {};
   try { data = await res.json(); } catch { data = {}; }
   if (!res.ok || !data?.ok) {
-    const err = new Error(data?.message || `查询今日挑战状态失败（HTTP ${res.status}）`);
+    const err = new Error(data?.message || tr('daily.err.statusHttp', { status: res.status }));
     err.code = data?.error;
     throw err;
   }
@@ -75,19 +76,19 @@ export async function fetchDailyStatus({ fetchImpl = globalThis.fetch } = {}) {
 }
 
 export async function claimDailyAttempt({ attemptId, issueDay, questionVersion, fetchImpl = globalThis.fetch } = {}) {
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境无法访问认证服务器');
+  if (typeof fetchImpl !== 'function') throw new Error(tr('daily.err.noFetch'));
   let res;
   try {
     res = await fetchImpl(DAILY_START_API, { method: 'POST', cache: 'no-store',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ attemptId, issueDay, questionVersion }) });
   } catch {
-    throw new Error('无法连接服务器开始今日挑战，请检查网络后重试');
+    throw new Error(tr('daily.err.startOffline'));
   }
   let data = {};
   try { data = await res.json(); } catch { data = {}; }
   if (!res.ok || !data?.ok) {
-    const err = new Error(data?.message || `开始今日挑战失败（HTTP ${res.status}）`);
+    const err = new Error(data?.message || tr('daily.err.startHttp', { status: res.status }));
     err.code = data?.error;
     throw err;
   }
@@ -117,7 +118,7 @@ export function saveDailyRun(sid, run) {
 }
 
 export async function acquireDailyRun(sid, issueDay) {
-  if (!navigator.locks?.request) throw new Error('当前浏览器不支持每日挑战所需的会话锁');
+  if (!navigator.locks?.request) throw new Error(tr('daily.err.noLocks'));
   let release;
   const held = new Promise(resolve => { release = resolve; });
   let acquired;
@@ -126,25 +127,25 @@ export async function acquireDailyRun(sid, issueDay) {
     acquired(!!lock);
     if (lock) await held;
   });
-  if (!await Promise.race([ready, request.then(() => false)])) throw new Error('每日挑战正在其他窗口进行');
+  if (!await Promise.race([ready, request.then(() => false)])) throw new Error(tr('daily.err.otherWindow'));
   return () => { release(); return request; };
 }
 
 function assertQuestionShape(q) {
-  if (!q || typeof q !== 'object') throw new Error('服务端题面格式不正确');
-  if (typeof q.symbol !== 'string' || !SNAPSHOT_SYMBOLS.includes(q.symbol)) throw new Error('题面品种不在标准范围内');
-  if (q.profileId !== `${q.symbol}-1m`) throw new Error('题面档案标识不正确');
+  if (!q || typeof q !== 'object') throw new Error(tr('daily.err.badShape'));
+  if (typeof q.symbol !== 'string' || !SNAPSHOT_SYMBOLS.includes(q.symbol)) throw new Error(tr('daily.err.badSymbol'));
+  if (q.profileId !== `${q.symbol}-1m`) throw new Error(tr('daily.err.badProfileId'));
   for (const k of ['startTs', 'endTs']) {
-    if (!Number.isFinite(q[k])) throw new Error('题面时间范围不正确');
+    if (!Number.isFinite(q[k])) throw new Error(tr('daily.err.badRange'));
   }
-  if (!(q.endTs > q.startTs)) throw new Error('题面时间范围不正确');
+  if (!(q.endTs > q.startTs)) throw new Error(tr('daily.err.badRange'));
   if (!Number.isFinite(q.openMin) || !Number.isFinite(q.closeMin) || q.closeMin <= q.openMin) {
-    throw new Error('题面交易时段不正确');
+    throw new Error(tr('daily.err.badSession'));
   }
-  if (typeof q.issueDay !== 'string' || typeof q.tradeDay !== 'string') throw new Error('题面日期不正确');
-  if (typeof q.year !== 'string' || !/^\d{4}$/.test(q.year)) throw new Error('题面年份不正确');
-  if (typeof q.dataSha !== 'string' || !/^[0-9a-f]{64}$/i.test(q.dataSha)) throw new Error('题面数据校验和格式不正确');
-  if (typeof q.snapshotId !== 'string' || !/^[0-9a-f]{64}$/i.test(q.snapshotId)) throw new Error('题面快照标识格式不正确');
+  if (typeof q.issueDay !== 'string' || typeof q.tradeDay !== 'string') throw new Error(tr('daily.err.badDate'));
+  if (typeof q.year !== 'string' || !/^\d{4}$/.test(q.year)) throw new Error(tr('daily.err.badYear'));
+  if (typeof q.dataSha !== 'string' || !/^[0-9a-f]{64}$/i.test(q.dataSha)) throw new Error(tr('daily.err.badDataSha'));
+  if (typeof q.snapshotId !== 'string' || !/^[0-9a-f]{64}$/i.test(q.snapshotId)) throw new Error(tr('daily.err.badSnapshot'));
 }
 
 /**
@@ -155,25 +156,25 @@ export async function validateDailyQuestion(question, {
   manifest, profiles, issueDay = null, getChunkImpl = getChunk, digestImpl,
 } = {}) {
   assertQuestionShape(question);
-  if (issueDay && question.issueDay !== issueDay) throw new Error('服务端题目日期与本地不一致，请检查系统时间');
-  if (!manifest?.profiles?.length) throw new Error('缺少本地内置行情清单（data/manifest.json），无法校验每日题');
+  if (issueDay && question.issueDay !== issueDay) throw new Error(tr('daily.err.dateMismatch'));
+  if (!manifest?.profiles?.length) throw new Error(tr('daily.err.missingManifest'));
   const localSnapshot = await canonicalSnapshotId(manifest, { digestImpl });
   if (localSnapshot !== String(question.snapshotId).toLowerCase()) {
-    throw new Error('本地内置行情快照与服务端不一致，无法参加每日挑战');
+    throw new Error(tr('daily.err.snapshotMismatch'));
   }
   const profile = (profiles || []).find(p => p.id === question.profileId);
-  if (!profile) throw new Error(`本地缺少 ${question.symbol} 标准行情，请先在数据页导入内置行情`);
-  if (profile.symbol !== question.symbol) throw new Error('本地行情品种与服务端题面不一致');
+  if (!profile) throw new Error(tr('daily.err.missingSymbol', { symbol: question.symbol }));
+  if (profile.symbol !== question.symbol) throw new Error(tr('daily.err.symbolMismatch'));
   if (!(profile.first <= question.startTs) || !(profile.last >= question.endTs)) {
-    throw new Error(`本地 ${question.symbol} 行情未覆盖题面时段（${question.tradeDay}）`);
+    throw new Error(tr('daily.err.rangeMissing', { symbol: question.symbol, day: question.tradeDay }));
   }
   const chunk = (profile.chunks || []).find(ch => String(ch.year) === String(question.year));
-  if (!chunk?.key) throw new Error(`本地缺少 ${question.symbol} ${question.year} 年行情分片`);
+  if (!chunk?.key) throw new Error(tr('daily.err.missingChunk', { symbol: question.symbol, year: question.year }));
   const buf = await getChunkImpl(chunk.key);
-  if (!buf) throw new Error(`本地 ${question.symbol} ${question.year} 年行情分片未找到，请重新导入`);
+  if (!buf) throw new Error(tr('daily.err.chunkNotFound', { symbol: question.symbol, year: question.year }));
   const digest = await sha256Hex(new Uint8Array(buf), digestImpl);
   if (digest !== String(question.dataSha).toLowerCase()) {
-    throw new Error(`本地 ${question.symbol} ${question.year} 年行情与服务端题面不一致，无法参加每日挑战`);
+    throw new Error(tr('daily.err.dataMismatch', { symbol: question.symbol, year: question.year }));
   }
   const challenge = {
     day: question.tradeDay,

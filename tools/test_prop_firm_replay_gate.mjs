@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PropFirmController } from '../app/src/propFirmController.js';
 import { PropFirmReplayGate } from '../app/src/propFirmReplayGate.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const t = Date.parse('2026-01-05T15:00:00Z');
 const first = { timestamp: t, open: 2000, high: 2000, low: 2000, close: 2000, volume: 0 };

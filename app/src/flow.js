@@ -99,14 +99,16 @@ function profile(list, from, to, step, hasVolume) {
 
 /* ------------------------------ 1. 成交量 ------------------------------ */
 
+import { t as tr } from './i18n.js';
+
 const VOL = {
   name: 'FLOW_VOL',
-  shortName: '成交量',
+  get shortName() { return tr('flow.short.vol'); },
   series: 'normal',
   precision: 2,
   figures: [
-    { key: 'vu', title: '量▲ ', type: 'bar', baseValue: 0, styles: () => ({ color: BULL }) },
-    { key: 'vd', title: '量▼ ', type: 'bar', baseValue: 0, styles: () => ({ color: BEAR }) }
+    { key: 'vu', get title() { return tr('flow.vol.up'); }, type: 'bar', baseValue: 0, styles: () => ({ color: BULL }) },
+    { key: 'vd', get title() { return tr('flow.vol.down'); }, type: 'bar', baseValue: 0, styles: () => ({ color: BEAR }) }
   ],
   calc: (list) => {
     const hasVolume = list.some(b => (b.volume || 0) > 0);
@@ -119,7 +121,7 @@ const VOL = {
     const p = payloadOf(indicator);
     if (p && !p.hasVolume) {
       // 子面板里 bounding.top 是容器坐标（≈几百），画布只有 100 高 → 必须用画布本地坐标
-      drawTag(ctx, 8, 16, '当前数据源没有成交量（volume=0）：换成加密/有量的数据源才有柱',
+      drawTag(ctx, 8, 16, tr('flow.vol.noVolume'),
         'rgba(190,205,220,.75)', 'left');
     }
     return true;
@@ -130,7 +132,7 @@ const VOL = {
 
 const VP = {
   name: 'FLOW_VP',
-  shortName: '综合VP',
+  get shortName() { return tr('flow.short.vp'); },
   series: 'price',
   precision: 2,
   calcParams: [600],
@@ -180,7 +182,7 @@ const VP = {
 
 const WALL = {
   name: 'FLOW_WALL',
-  shortName: '订单墙',
+  get shortName() { return tr('flow.short.wall'); },
   series: 'price',
   precision: 2,
   calcParams: [4],
@@ -238,7 +240,7 @@ const WALL = {
       const x0 = bounding.width * 0.46;
       const x1 = bounding.width - (hasInd(chart, 'FLOW_VP') ? 126 : hasInd(chart, 'FLOW_DEPTH') ? 100 : 14);
       drawLine(ctx, x0, y, x1, y, color, [2, 2], 1.4);
-      chip(ctx, x0 + 4, y - 8, `WALL ×${w.mult.toFixed(1)}${p.hasVolume ? '' : ' 触及'}`, color, 'left');
+      chip(ctx, x0 + 4, y - 8, `WALL ×${w.mult.toFixed(1)}${p.hasVolume ? '' : tr('flow.wall.touch')}`, color, 'left');
     }
     return true;
   }
@@ -248,7 +250,7 @@ const WALL = {
 
 const DEPTH = {
   name: 'FLOW_DEPTH',
-  shortName: '挂单深度',
+  get shortName() { return tr('flow.short.depth'); },
   series: 'price',
   precision: 2,
   calcParams: [120],
@@ -287,7 +289,7 @@ const DEPTH = {
       drawLine(ctx, xMid - width - 4, yLast, xMid, yLast, WARN, [3, 2], 1);
       chip(ctx, xMid - width - 6, yLast, p.last.toFixed(2), WARN, 'right');
     }
-    chip(ctx, xMid, 14, p.hasVolume ? 'DEPTH·量差' : 'DEPTH·时间差', 'rgba(190,205,220,.85)', 'right');
+    chip(ctx, xMid, 14, p.hasVolume ? tr('flow.depth.vol') : tr('flow.depth.time'), 'rgba(190,205,220,.85)', 'right');
     return true;
   }
 };

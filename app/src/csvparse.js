@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // CSV 解析：表头自动识别 + 常见时间格式 + 分隔符/编码容错
 // 目标：把任意常见行情 CSV（MT4/MT5/交易所导出/TradingView）读成 {ts,o,h,l,c,v}
 
@@ -112,7 +113,7 @@ export function parseCsv(text, { onRow, hasHeader = true, signal } = {}) {
   if (idx.datetime == null && idx.date == null && idx.time != null) idx.datetime = idx.time;
   let rows = 0, skipped = 0;
   while (i < n) {
-    if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
+    if (signal?.aborted) throw new DOMException(tr('csv.err.cancelled'), 'AbortError');
     let j = text.indexOf('\n', i);
     if (j < 0) j = n;
     const line = text.slice(i, j).replace(/\r$/, '');

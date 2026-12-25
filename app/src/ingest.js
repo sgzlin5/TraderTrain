@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 把 CSV（单个文件或 zip 里的多个）吃成 28B/根 的年分片，写进 IndexedDB
 // 两个入口：
 //   importCsvSources  —— 整段导入（替换该品种档案）
@@ -49,22 +50,22 @@ function ymdUTC(ts) { return new Date(ts).getUTCFullYear(); }
  *   first:number,last:number,dupes:number,skipped:number,zeroVol:number}}
  */
 async function buildFromSources(sources, { symbol, onProgress = () => {}, signal, scale = PRICE_SCALE } = {}) {
-  if (!sources.length) throw new Error('没有可导入的 CSV');
+  if (!sources.length) throw new Error(tr('ingest.err.noCsv'));
   const sink = new RowSink(1 << 18);
   const { parseCsv } = await import('./csvparse.js');
 
   let filesDone = 0, skipped = 0;
   for (const src of sources) {
-    if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
+    if (signal?.aborted) throw new DOMException(tr('ingest.err.cancelled'), 'AbortError');
     onProgress({ phase: 'parse', file: src.name, fileIndex: filesDone, fileCount: sources.length, rows: sink.n });
     const text = await src.getText();
     const r = parseCsv(text, { onRow: (b) => sink.push(b.ts, b.o, b.h, b.l, b.c, b.v, scale), signal });
     skipped += r.skipped;
     filesDone++;
-    if (!r.rows) throw new Error(`${src.name} 里没解析出有效的 OHLC 行（表头需含 open/high/low/close）`);
+    if (!r.rows) throw new Error(tr('ingest.err.noRows', { name: src.name }));
   }
   const n = sink.n;
-  if (!n) throw new Error('所有 CSV 都没有有效数据行');
+  if (!n) throw new Error(tr('ingest.err.noData'));
 
   // 排序（多数源本来就有序，先验证一遍，避免白排）
   const idx = new Uint32Array(n);
@@ -98,9 +99,9 @@ async function buildFromSources(sources, { symbol, onProgress = () => {}, signal
     if (d > 0 && d < gapMin) gapMin = d;
   }
   if (bars > 2) {
-    if (gapMin < 60000) throw new Error(`数据里有小于 1 分钟的间隔（最小 ${gapMin / 1000}s），像是 tick/秒级数据，无法作为 1m 基础周期导入`);
+    if (gapMin < 60000) throw new Error(tr('ingest.err.subMinute', { seconds: gapMin / 1000 }));
     const share = gap60 / Math.max(1, gap60 + gapOther);
-    if (share < 0.5) throw new Error(`多数相邻间隔不是 60s（1m 占比 ${(share * 100).toFixed(0)}%），这不是 1 分钟数据；请先导出 1m 再导入`);
+    if (share < 0.5) throw new Error(tr('ingest.err.not1m', { pct: (share * 100).toFixed(0) }));
   }
 
   const years = [...counts.keys()].sort((a, b) => a - b);
@@ -110,7 +111,7 @@ async function buildFromSources(sources, { symbol, onProgress = () => {}, signal
   const yearFirst = new Map(), yearLast = new Map();
   let first = Infinity, last = -Infinity, zeroVol = 0;
   for (let k = 0; k < bars; k++) {
-    if ((k & 0x3ffff) === 0 && signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
+    if ((k & 0x3ffff) === 0 && signal?.aborted) throw new DOMException(tr('ingest.err.cancelled'), 'AbortError');
     const i = kept[k];
     const ts = sink.ts[i];
     const y = ymdUTC(ts);
@@ -229,11 +230,11 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
   const { onProgress = () => {}, signal } = opt;
   const id = `${(opt.symbol || inferSymbol(sources.map(s => s.name))).toUpperCase()}-1m`;
   const prev = await getProfile(id);
-  if (!prev) throw new Error(`没有 ${id} 的档案，先整段导入一次再续传`);
-  if (opt.scale != null && opt.scale !== (prev.priceScale || PRICE_SCALE)) throw new Error('续传数据的价格精度与原档案不一致');
+  if (!prev) throw new Error(tr('ingest.err.noProfile', { id }));
+  if (opt.scale != null && opt.scale !== (prev.priceScale || PRICE_SCALE)) throw new Error(tr('ingest.err.scaleMismatch'));
   const price = opt.price ? String(opt.price).toUpperCase() : null;
   if (price && prev.price && price !== String(prev.price).toUpperCase()) {
-    throw new Error(`续传数据的报价类型 ${price} 与原档案 ${prev.price} 不一致`);
+    throw new Error(tr('ingest.err.priceMismatch', { price, prev: prev.price }));
   }
   const built = await buildFromSources(sources, { ...opt, scale: prev.priceScale || PRICE_SCALE });
   const gate = checkImportBudget(built.bytes);          // 单次上限只算这次新增的字节
@@ -261,12 +262,12 @@ async function appendCsvSourcesUnlocked(sources, opt = {}) {
       key: chunkKey(built.id, y, importId),
       describe: (buf) => chunkMeta(buf),
       write: async () => {
-        if (!newBuf) throw new Error(`${y} 年既没有新数据也没有旧分片`);
+        if (!newBuf) throw new Error(tr('ingest.err.emptyYear', { year: y }));
         if (!oldChunk) return exactBuffer(newBuf);
         const oldKey = await resolveOldKey(oldChunk, y);
-        if (!oldKey) throw new Error(`${y} 年旧分片缺少定位信息，无法安全续传`);
+        if (!oldKey) throw new Error(tr('ingest.err.oldKeyMissing', { year: y }));
         const oldBuf = await getChunk(oldKey);
-        if (!oldBuf) throw new Error(`${y} 年旧分片缺失，无法安全续传（避免覆盖整年历史）`);
+        if (!oldBuf) throw new Error(tr('ingest.err.oldChunkMissing', { year: y }));
         return exactBuffer(mergeYearBuffers(oldBuf, newBuf));
       }
     };

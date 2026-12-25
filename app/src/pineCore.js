@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Pine 纯函数层：主线程与 Worker 共用（预处理 / 输入解析 / 序列化 / 绘图对象抽取）
 import { decimalsFor } from './instruments.js';
 import { PF_CONTRACTS } from './propFirm.js';
@@ -170,18 +171,18 @@ export function preprocessBacktestPine(src) {
 export function scanCompat(src) {
   const ver = (src.match(/^\s*\/\/\s*@version\s*=\s*(\d+)/m) || [])[1] || null;
   const rules = [
-    { re: /\bstrategy\s*\(/, msg: 'strategy() 脚本请通过策略回测运行', level: 'warn' },
-    { re: /\btable\s*\./, msg: 'table.* 表格绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
-    { re: /\blabel\s*\./, msg: 'label.* 标签可上图，样式兼容性请以实际渲染为准', level: 'warn' },
-    { re: /\b(line|box|polyline)\s*\./, msg: 'line/box/polyline 绘图可上图，样式兼容性请以实际渲染为准', level: 'warn' },
-    { re: /\brequest\.security(?:_lower_tf)?\s*\(/, msg: 'request.security 需要对应品种和周期的行情；显式 lookahead_on 可能引用未来数据', level: 'warn' },
-    { re: /\binput\.enum\b|\benum\s+[A-Z]\w*\s*$/m, msg: 'enum / input.enum 解析不稳，建议改用 input.string', level: 'warn' },
-    { re: /\bmethod\s+\w+\s*\(/, msg: 'method 扩展方法支持不完整', level: 'warn' },
-    { re: /\bvarip\b/, msg: 'varip 语义与 Pine 不同（这里等同于 var）', level: 'warn' },
-    { re: /\bmatrix\s*\./, msg: 'matrix.* 未实现', level: 'bad' },
-    { re: /\b(plotshape|plotchar|plotarrow)\s*\(/, msg: 'plotshape/plotchar 只会画数值，不带形状样式', level: 'warn' },
-    { re: /\b(bgcolor|barcolor|fill)\s*\(/, msg: 'bgcolor/barcolor/fill 背景与填充不会绘制', level: 'warn' },
-    { re: /\bstrategy\.(entry|exit|close)\b/, msg: 'strategy.* 交易指令在策略回测中执行', level: 'warn' }
+    { re: /\bstrategy\s*\(/, msg: tr('pineCore.warn.strategy'), level: 'warn' },
+    { re: /\btable\s*\./, msg: tr('pineCore.warn.table'), level: 'warn' },
+    { re: /\blabel\s*\./, msg: tr('pineCore.warn.label'), level: 'warn' },
+    { re: /\b(line|box|polyline)\s*\./, msg: tr('pineCore.warn.line'), level: 'warn' },
+    { re: /\brequest\.security(?:_lower_tf)?\s*\(/, msg: tr('pineCore.warn.security'), level: 'warn' },
+    { re: /\binput\.enum\b|\benum\s+[A-Z]\w*\s*$/m, msg: tr('pineCore.warn.enum'), level: 'warn' },
+    { re: /\bmethod\s+\w+\s*\(/, msg: tr('pineCore.warn.method'), level: 'warn' },
+    { re: /\bvarip\b/, msg: tr('pineCore.warn.varip'), level: 'warn' },
+    { re: /\bmatrix\s*\./, msg: tr('pineCore.warn.matrix'), level: 'bad' },
+    { re: /\b(plotshape|plotchar|plotarrow)\s*\(/, msg: tr('pineCore.warn.plotshape'), level: 'warn' },
+    { re: /\b(bgcolor|barcolor|fill)\s*\(/, msg: tr('pineCore.warn.bgcolor'), level: 'warn' },
+    { re: /\bstrategy\.(entry|exit|close)\b/, msg: tr('pineCore.warn.strategyOrder'), level: 'warn' }
   ];
   const hits = [];
   for (const r of rules) if (r.re.test(src)) hits.push({ msg: r.msg, level: r.level });
@@ -190,8 +191,8 @@ export function scanCompat(src) {
   return {
     version: ver,
     versionNote: ver === '6'
-      ? '脚本声明 v6：常用语法已验证；绘图对象可上图，但具体样式与 strategy 指令仍需逐项验收。'
-      : ver && ver !== '5' ? `脚本声明 v${ver}：按 v5/v6 语法解析，个别新特性可能被忽略` : null,
+      ? tr('pineCore.versionNote.v6')
+      : ver && ver !== '5' ? tr('pineCore.versionNote.other', { ver }) : null,
     hits,
     hasPlot,
     hasDrawings,
@@ -329,7 +330,7 @@ function pineSource(bars, symbol, span, loadMarketData, primaryTimeframe) {
   const resolve = value => {
     if (value === primary || !value) return primary;
     const contract = pineContractSymbol(value);
-    if (!contract) throw new Error(`没有行情：${value}`);
+    if (!contract) throw new Error(tr('pineCore.err.noMarket', { value }));
     return contract;
   };
   return {
@@ -338,7 +339,7 @@ function pineSource(bars, symbol, span, loadMarketData, primaryTimeframe) {
       const requestedSpan = pineTimeframeSpan(timeframe);
       const calendar = pineCalendarTimeframe(timeframe);
       if (!Number.isSafeInteger(requestedSpan) || requestedSpan < 60_000 || (!calendar && requestedSpan > 86_400_000))
-        throw new Error(`行情不支持周期：${timeframe}`);
+        throw new Error(tr('pineCore.err.badTimeframe', { timeframe }));
       if (requested === primary && requestedSpan === span && calendar === pineCalendarTimeframe(primaryTimeframe) && start == null && stop == null) return bars;
       const cutoff = Math.min(stop ?? end, end);
       const key = JSON.stringify([requested, requestedSpan, calendar, limit, start, cutoff]);
@@ -352,18 +353,18 @@ function pineSource(bars, symbol, span, loadMarketData, primaryTimeframe) {
           // within its loaded window. Do not expose a partial first/last bucket.
           data = requestedSpan === span ? bars : aggregate(bars, requestedSpan).filter(b => b.timestamp >= first.openTime);
         } else {
-          throw new Error(`没有 ${requested} / ${timeframe} 的独立行情数据`);
+          throw new Error(tr('pineCore.err.noIndependent', { requested, timeframe }));
         }
         if (data?.traderTrainPacked) {
           if (!data.length || data.at(-1).closeTime > cutoff || (start != null && data[0].openTime < start) ||
               (Number.isSafeInteger(limit) && limit > 0 && data.length > limit))
-            throw new Error('辅助长区间行情边界不一致');
+            throw new Error(tr('pineCore.err.longBounds'));
           return data;
         }
         let result = toPineBars(data, requestedSpan).filter(b => b.closeTime <= cutoff &&
           (start == null || b.openTime >= start));
         if (Number.isSafeInteger(limit) && limit > 0) result = result.slice(-limit);
-        if (!result.length) throw new Error(`${requested} / ${timeframe} 在所选范围没有完整行情`);
+        if (!result.length) throw new Error(tr('pineCore.err.incompleteRange', { requested, timeframe }));
         return result;
       })());
       return cache.get(key);

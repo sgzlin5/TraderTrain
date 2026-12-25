@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Pine 指标：粘贴源码 → 编译 → 注册成 KLineChart 指标（PineTS 运行时，AGPL，仅自用）
 // 计算范围 = 当前窗口的 K 线；窗口变化/回放暂停时重算
 import { kvGet, kvSet, kvTransaction } from './db.js';
@@ -187,7 +188,7 @@ export async function compilePine(src, bars, inputs = null, symbol = null) {
       // 超时绝不能退回主线程重算：那样等于把同一段重活再跑一遍，界面会冻住整个时长
       return {
         ok: false, timeout: true, line: null,
-        error: `指标计算超过 ${Math.round(PINE_WORKER_TIMEOUT_MS / 1000)} 秒，已取消（脚本过重）。请缩小回测区间或简化脚本后重试。`
+        error: tr('pine.err.calcTimeout', { seconds: Math.round(PINE_WORKER_TIMEOUT_MS / 1000) })
       };
     }
     if (r) {
@@ -237,7 +238,7 @@ function btWorker() {
     if (e.data?.longRange && !_btPending.size) { _btWorker?.terminate(); _btWorker = null; }
   };
   _btWorker.onerror = (err) => {
-    for (const [, s] of _btPending) { clearTimeout(s.timer); s.resolve({ ok: false, error: `回测 worker 异常：${err?.message || err}` }); }
+    for (const [, s] of _btPending) { clearTimeout(s.timer); s.resolve({ ok: false, error: tr('pine.err.workerError', { error: err?.message || err }) }); }
     _btPending.clear();
     try { _btWorker.terminate(); } catch {}
     _btWorker = null;
@@ -248,7 +249,7 @@ function btWorker() {
 /** 取消当前回测（terminate worker：正在跑的脚本立即停下，不会有残包） */
 export function cancelBacktest() {
   let n = 0;
-  for (const [, s] of _btPending) { clearTimeout(s.timer); s.resolve({ ok: false, cancelled: true, error: '已取消' }); n++; }
+  for (const [, s] of _btPending) { clearTimeout(s.timer); s.resolve({ ok: false, cancelled: true, error: tr('pine.err.cancelled') }); n++; }
   _btPending.clear();
   if (_btWorker) { try { _btWorker.terminate(); } catch {} _btWorker = null; }
   return n;
@@ -260,13 +261,13 @@ export function backtestBusy() { return _btPending.size > 0; }
 export async function compileBacktest({ src, bars, longRange, inputs = null, symbol = null, spanMs, timeframe, profileId,
   profileSnapshot = null, profilesSnapshot = null, tickSnapshot = null, capital = null,
   pf = false, magnifier = false, tick = false, timeoutMs = longRange ? 60 * 60_000 : BT_TIMEOUT_MS, onPhase } = {}) {
-  if (!longRange && (!bars || !bars.length)) return { ok: false, error: '没有数据' };
+  if (!longRange && (!bars || !bars.length)) return { ok: false, error: tr('pine.err.noData') };
   const pre = preprocessBacktestPine(src);
   const packed = longRange ? null : packPineBars(bars, spanMs);
   const sym = symbol || 'PINE';
   try { onPhase?.('transfer'); } catch {}
   let w;
-  try { w = btWorker(); } catch (e) { return { ok: false, error: `回测 worker 起不来：${e?.message || e}` }; }
+  try { w = btWorker(); } catch (e) { return { ok: false, error: tr('pine.err.workerStart', { error: e?.message || e }) }; }
   const id = ++_btSeq;
   const payload = await new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -277,10 +278,10 @@ export async function compileBacktest({ src, bars, longRange, inputs = null, sym
       try { dead?.terminate(); } catch {}
       for (const [, other] of _btPending) {
         clearTimeout(other.timer);
-        other.resolve({ ok: false, error: `回测超时（${Math.round(timeoutMs / 1000)} s）` });
+        other.resolve({ ok: false, error: tr('pine.err.backtestTimeout', { seconds: Math.round(timeoutMs / 1000) }) });
       }
       _btPending.clear();
-      resolve({ ok: false, error: `回测超时（${Math.round(timeoutMs / 1000)} s）` });
+      resolve({ ok: false, error: tr('pine.err.backtestTimeout', { seconds: Math.round(timeoutMs / 1000) }) });
     }, timeoutMs);
     _btPending.set(id, { resolve, timer, onPhase });
     try {
@@ -289,12 +290,12 @@ export async function compileBacktest({ src, bars, longRange, inputs = null, sym
     } catch (e) {
       clearTimeout(timer);
       _btPending.delete(id);
-      resolve({ ok: false, error: `发送失败：${e?.message || e}` });
+      resolve({ ok: false, error: tr('pine.err.sendFailed', { error: e?.message || e }) });
     }
   });
-  if (payload?.cancelled) return { ok: false, cancelled: true, error: '已取消' };
+  if (payload?.cancelled) return { ok: false, cancelled: true, error: tr('pine.err.cancelled') };
   if (!payload?.ok) {
-    const msg = String(payload?.error || '回测失败');
+    const msg = String(payload?.error || tr('pine.err.failed'));
     return { ok: false, error: msg.slice(0, 400), line: payload?.line ?? null };
   }
   return { ok: true, strategy: payload.strategy || null, exam: payload.exam || null, journal: payload.journal || null, marketData: payload.marketData || [], tickData: payload.tickData || null, sum: payload.sum || null, range: payload.range || null, dataFingerprint: payload.dataFingerprint ?? payload.range?.fingerprint ?? null, minuteVerification: payload.minuteVerification || null, alerts: payload.alerts || [], pineVersion: payload.pineVersion ?? null, engineRevision: payload.engineRevision ?? null, ms: payload.ms ?? null, bars: bars?.length ?? payload.range?.total };

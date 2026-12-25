@@ -3,19 +3,20 @@
 import { kvGet, kvSet } from './db.js';
 import { overlayStyles, fibExtendData } from './drawStyles.js';
 import { isMagnetOn, isSnapActive, isShiftDown, snapPoint } from './magnet.js';
+import { t as tr } from './i18n.js';
 
 export const TOOLS = [
-  { key: 'segment', label: '趋势线', icon: '<svg viewBox="0 0 16 16"><path d="M3.2 12.8L12.8 3.2"/><circle cx="3.2" cy="12.8" r="1.2"/><circle cx="12.8" cy="3.2" r="1.2"/></svg>' },
-  { key: 'polyline', label: '折线（多次点击，双击/右键/回车结束）', icon: '<svg viewBox="0 0 16 16"><path d="M2.6 11.8l3.2-4.6 3 3.2 4.6-6"/><circle cx="2.6" cy="11.8" r="1.15"/><circle cx="5.8" cy="7.2" r="1.15"/><circle cx="8.8" cy="10.4" r="1.15"/><circle cx="13.4" cy="4.4" r="1.15"/></svg>' },
-  { key: 'rayLine', label: '射线', icon: '<svg viewBox="0 0 16 16"><path d="M3 13L12.4 5.2"/><circle cx="3" cy="13" r="1.2"/><path d="M13.2 4.4l-2.6.5M13.2 4.4l-.5 2.6"/></svg>' },
-  { key: 'horizontalStraightLine', label: '水平线', icon: '<svg viewBox="0 0 16 16"><path d="M2.4 8h11.2"/><circle cx="2.6" cy="8" r="1.1"/><circle cx="13.4" cy="8" r="1.1"/></svg>' },
-  { key: 'horizontalRayLine', label: '水平射线', icon: '<svg viewBox="0 0 16 16"><path d="M2.6 8h8.6"/><circle cx="2.6" cy="8" r="1.1"/><path d="M13.4 8l-2.4-1.7M13.4 8l-2.4 1.7"/></svg>' },
-  { key: 'priceLine', label: '价格线', icon: '<svg viewBox="0 0 16 16"><path d="M2.4 8h3.2M7.2 8h1.6M10.4 8h3.2"/><circle cx="8" cy="8" r="0.9"/></svg>' },
-  { key: 'fibonacciLine', label: '斐波那契', icon: '<svg viewBox="0 0 16 16"><path d="M2.4 4h11.2M2.4 7h11.2M2.4 10h11.2M2.4 13h11.2"/></svg>' },
-  { key: 'priceChannelLine', label: '平行通道', icon: '<svg viewBox="0 0 16 16"><path d="M2.4 10.4L10 2.8M5.6 13.6L13.2 6"/></svg>' },
-  { key: 'brush', label: '涂鸦', icon: '<svg viewBox="0 0 16 16"><path d="M3 13l.9-2.9 6.2-6.2 2 2-6.2 6.2z"/><path d="M9.4 4.6l2 2"/></svg>' },
-  { key: 'longPosition', label: '做多仓位（入场→止损→止盈）', icon: '<svg viewBox="0 0 16 16"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><text x="8" y="11.3" font-size="7.5" text-anchor="middle" font-family="monospace" fill="currentColor" stroke="none">L</text></svg>' },
-  { key: 'shortPosition', label: '做空仓位（入场→止损→止盈）', icon: '<svg viewBox="0 0 16 16"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><text x="8" y="11.3" font-size="7.5" text-anchor="middle" font-family="monospace" fill="currentColor" stroke="none">S</text></svg>' }
+  { key: 'segment', get label() { return tr('draw.tool.segment'); }, icon: '<svg viewBox="0 0 16 16"><path d="M3.2 12.8L12.8 3.2"/><circle cx="3.2" cy="12.8" r="1.2"/><circle cx="12.8" cy="3.2" r="1.2"/></svg>' },
+  { key: 'polyline', get label() { return tr('draw.tool.polyline'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.6 11.8l3.2-4.6 3 3.2 4.6-6"/><circle cx="2.6" cy="11.8" r="1.15"/><circle cx="5.8" cy="7.2" r="1.15"/><circle cx="8.8" cy="10.4" r="1.15"/><circle cx="13.4" cy="4.4" r="1.15"/></svg>' },
+  { key: 'rayLine', get label() { return tr('draw.tool.rayLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M3 13L12.4 5.2"/><circle cx="3" cy="13" r="1.2"/><path d="M13.2 4.4l-2.6.5M13.2 4.4l-.5 2.6"/></svg>' },
+  { key: 'horizontalStraightLine', get label() { return tr('draw.tool.horizontalStraightLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.4 8h11.2"/><circle cx="2.6" cy="8" r="1.1"/><circle cx="13.4" cy="8" r="1.1"/></svg>' },
+  { key: 'horizontalRayLine', get label() { return tr('draw.tool.horizontalRayLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.6 8h8.6"/><circle cx="2.6" cy="8" r="1.1"/><path d="M13.4 8l-2.4-1.7M13.4 8l-2.4 1.7"/></svg>' },
+  { key: 'priceLine', get label() { return tr('draw.tool.priceLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.4 8h3.2M7.2 8h1.6M10.4 8h3.2"/><circle cx="8" cy="8" r="0.9"/></svg>' },
+  { key: 'fibonacciLine', get label() { return tr('draw.tool.fibonacciLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.4 4h11.2M2.4 7h11.2M2.4 10h11.2M2.4 13h11.2"/></svg>' },
+  { key: 'priceChannelLine', get label() { return tr('draw.tool.priceChannelLine'); }, icon: '<svg viewBox="0 0 16 16"><path d="M2.4 10.4L10 2.8M5.6 13.6L13.2 6"/></svg>' },
+  { key: 'brush', get label() { return tr('draw.tool.brush'); }, icon: '<svg viewBox="0 0 16 16"><path d="M3 13l.9-2.9 6.2-6.2 2 2-6.2 6.2z"/><path d="M9.4 4.6l2 2"/></svg>' },
+  { key: 'longPosition', get label() { return tr('draw.tool.longPosition'); }, icon: '<svg viewBox="0 0 16 16"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><text x="8" y="11.3" font-size="7.5" text-anchor="middle" font-family="monospace" fill="currentColor" stroke="none">L</text></svg>' },
+  { key: 'shortPosition', get label() { return tr('draw.tool.shortPosition'); }, icon: '<svg viewBox="0 0 16 16"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><text x="8" y="11.3" font-size="7.5" text-anchor="middle" font-family="monospace" fill="currentColor" stroke="none">S</text></svg>' }
 ];
 
 export const TOOL_ACTIONS = {

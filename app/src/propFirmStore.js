@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Each mutation updates the exam and active pointer in one IndexedDB
 // transaction. Revisions reject writes from another tab with stale state.
 import { openDB, kvGet, kvTransaction } from './db.js';
@@ -26,17 +27,17 @@ function validateRecord(record) {
       !['active', 'passed', 'failed'].includes(exam.status) ||
       !Number.isFinite(exam.startTs) || !Number.isFinite(exam.cursor) || exam.cursor < exam.startTs ||
       !Array.isArray(record.account.trades) || !Array.isArray(record.account.orders)) {
-    throw new ExamStoreError('INVALID', '考试记录无效');
+    throw new ExamStoreError('INVALID', tr('examStore.err.invalid'));
   }
 }
 
 export function validateExamUpdate(previous, next, expectedRevision) {
   validateRecord(previous); validateRecord(next);
-  if (previous.revision !== expectedRevision) throw new ExamStoreError('CONFLICT', '考试已在其他窗口更新，请重新加载');
+  if (previous.revision !== expectedRevision) throw new ExamStoreError('CONFLICT', tr('examStore.err.conflict'));
   const a = previous.account.exam, b = next.account.exam;
   if (next.id !== previous.id || a.startTs !== b.startTs || a.mode !== b.mode || a.endTs !== b.endTs || a.riskPolicy !== b.riskPolicy ||
       previous.account.micro !== next.account.micro || b.cursor < a.cursor || a.status !== 'active') {
-    throw new ExamStoreError('INVALID_TRANSITION', '考试状态不能回退或修改');
+    throw new ExamStoreError('INVALID_TRANSITION', tr('examStore.err.stateLocked'));
   }
   // 换考核品种是允许的，但必须留下切换记录：历史不可改写，且只能追加一条、
   // 从旧品种切到新品种。
@@ -50,17 +51,17 @@ export function validateExamUpdate(previous, next, expectedRevision) {
       after[i].ts === x.ts && after[i].from === x.from && after[i].to === x.to) &&
       last && last.from === a.symbol && last.to === b.symbol &&
       Number.isFinite(last.ts) && last.ts <= b.cursor;
-    if (!ok) throw new ExamStoreError('INVALID_TRANSITION', '换品种必须记录切换点');
+    if (!ok) throw new ExamStoreError('INVALID_TRANSITION', tr('examStore.err.switchNeedsPoint'));
   } else if (!same) {
-    throw new ExamStoreError('INVALID_TRANSITION', '换品种记录不能改写');
+    throw new ExamStoreError('INVALID_TRANSITION', tr('examStore.err.switchImmutable'));
   }
 }
 
 function schemaVersion(record) {
-  if (!record || typeof record !== 'object') throw new ExamStoreError('INVALID', '考试记录无效');
+  if (!record || typeof record !== 'object') throw new ExamStoreError('INVALID', tr('examStore.err.invalid'));
   const version = record.schema ?? 1;
   if (!Number.isInteger(version) || version < 1 || version > EXAM_SCHEMA) {
-    throw new ExamStoreError('FUTURE_SCHEMA', `不认识的考试记录版本：${record.schema}`);
+    throw new ExamStoreError('FUTURE_SCHEMA', tr('examStore.err.unknownSchema', { schema: record.schema }));
   }
   return version;
 }
@@ -72,7 +73,7 @@ export function migrateRecord(record) {
   // v1 → v2：补齐归一字段，历史数据一律不改写内容
   if (from < 2) {
     const exam = out.account?.exam;
-    if (!exam || typeof exam !== 'object') throw new ExamStoreError('INVALID', '考试记录缺少 exam');
+    if (!exam || typeof exam !== 'object') throw new ExamStoreError('INVALID', tr('examStore.err.missingExam'));
     exam.switches = Array.isArray(exam.switches) ? exam.switches : [];
     exam.riskPolicy = exam.riskPolicy || 'stop-first-v1';
     out.account.trades = Array.isArray(out.account.trades) ? out.account.trades : [];
@@ -89,7 +90,7 @@ function ledgerInfo(record) {
   if (!info || !Array.isArray(info.slots) || info.slots.length !== record.account?.orders.length ||
       !Number.isInteger(info.deltaCount) || info.deltaCount < 0 || info.deltaCount > MAX_DELTAS ||
       info.slots.some((slot, i) => !Number.isSafeInteger(slot) || slot < 0 || (i && slot <= info.slots[i - 1]))) {
-    throw new ExamStoreError('INVALID', '考试账本索引无效');
+    throw new ExamStoreError('INVALID', tr('examStore.err.badLedger'));
   }
   return info;
 }
@@ -100,7 +101,7 @@ async function readLedger(kv, header) {
     ...Array.from({ length: deltaCount }, (_, i) => kv.get(deltaKeyFor(header.id, i)))]);
   const orders = [], trades = [];
   for (const entry of entries) {
-    if (!Array.isArray(entry?.orders) || !Array.isArray(entry.trades)) throw new ExamStoreError('INVALID', '考试账本缺少历史记录');
+    if (!Array.isArray(entry?.orders) || !Array.isArray(entry.trades)) throw new ExamStoreError('INVALID', tr('examStore.err.badLedgerHistory'));
     for (const order of entry.orders) orders.push(order);
     for (const trade of entry.trades) trades.push(trade);
   }
@@ -114,7 +115,7 @@ async function materialize(kv, header) {
   const orders = history.orders.concat(header.account.orders.map((order, i) => ({ slot: slots[i], order })));
   orders.sort((a, b) => a.slot - b.slot);
   if (orders.some((item, i) => !Number.isSafeInteger(item.slot) || item.slot < 0 || !item.order ||
-      (i && item.slot === orders[i - 1].slot))) throw new ExamStoreError('INVALID', '考试挂单历史无效');
+      (i && item.slot === orders[i - 1].slot))) throw new ExamStoreError('INVALID', tr('examStore.err.badOrdersHistory'));
   const { ledger: _ledger, tradeCount: _tradeCount, ...record } = header;
   return { ...record, account: { ...header.account, trades: history.trades, orders: orders.map(item => item.order) } };
 }
@@ -168,9 +169,9 @@ async function loadAndMigrate(id) {
   if (!loaded || loaded.record) return loaded?.record ?? null;
   return kvTransaction(async kv => {
     const raw = await kv.get(keyFor(id));
-    if (!raw) throw new ExamStoreError('NOT_FOUND', '考试记录不存在');
+    if (!raw) throw new ExamStoreError('NOT_FOUND', tr('examStore.err.notFound'));
     if (!needsMigration(raw)) return materialize(kv, raw);
-    if ((raw.revision ?? 0) !== (loaded.raw.revision ?? 0)) throw new ExamStoreError('CONFLICT', '考试在迁移期间被其他窗口更新，请重新加载');
+    if ((raw.revision ?? 0) !== (loaded.raw.revision ?? 0)) throw new ExamStoreError('CONFLICT', tr('examStore.err.migrationConflict'));
     const next = migrateRecord(raw);
     validateRecord(next);
     next.revision = (raw.revision ?? 0) + 1;
@@ -185,7 +186,7 @@ async function loadAndMigrate(id) {
 export async function restoreExamBackup(id) {
   return kvTransaction(async kv => {
     const backup = await kv.get(v2BackupKeyFor(id)) || await kv.get(backupKeyFor(id));
-    if (!backup) throw new ExamStoreError('NOT_FOUND', '没有可回退的备份');
+    if (!backup) throw new ExamStoreError('NOT_FOUND', tr('examStore.err.noBackup'));
     const current = await kv.get(keyFor(id));
     const record = { ...backup, revision: (current?.revision ?? 0) + 1 };
     await removeDeltas(kv, current);
@@ -199,10 +200,10 @@ export async function createExam(record) {
   const data = structuredClone(record);
   data.schema = EXAM_SCHEMA;
   validateRecord(data);
-  if (data.account.exam.status !== 'active') throw new ExamStoreError('INVALID', '新考试必须处于进行中');
+  if (data.account.exam.status !== 'active') throw new ExamStoreError('INVALID', tr('examStore.err.notActive'));
   return kvTransaction(async kv => {
-    if (await kv.get(ACTIVE)) throw new ExamStoreError('ACTIVE', '已有进行中的考试');
-    if (await kv.get(keyFor(data.id))) throw new ExamStoreError('DUPLICATE', '考试编号已存在');
+    if (await kv.get(ACTIVE)) throw new ExamStoreError('ACTIVE', tr('examStore.err.alreadyActive'));
+    if (await kv.get(keyFor(data.id))) throw new ExamStoreError('DUPLICATE', tr('examStore.err.duplicate'));
     const list = await kv.get(HISTORY);
     data.revision = 1;
     await writeFull(kv, data);
@@ -214,10 +215,10 @@ export async function createExam(record) {
 
 async function checkUpdate(kv, data, expectedRevision) {
   const existing = await kv.get(keyFor(data.id));
-  if (!existing) throw new ExamStoreError('NOT_FOUND', '考试记录不存在');
+  if (!existing) throw new ExamStoreError('NOT_FOUND', tr('examStore.err.notFound'));
   schemaVersion(existing);
   validateExamUpdate(existing, data, expectedRevision);
-  if (await kv.get(ACTIVE) !== data.id) throw new ExamStoreError('CONFLICT', '当前考试已被其他窗口结束');
+  if (await kv.get(ACTIVE) !== data.id) throw new ExamStoreError('CONFLICT', tr('examStore.err.endedElsewhere'));
   return existing;
 }
 
@@ -242,7 +243,7 @@ export async function saveExamCheckpoint(meta, checkpoint, expectedRevision) {
   return kvTransaction(async kv => {
     const existing = await checkUpdate(kv, { id: meta.id, account: update.account }, expectedRevision);
     if (needsMigration(existing) || update.account.exam.cursor <= existing.account.exam.cursor ||
-        update.account.exam.symbol !== existing.account.exam.symbol) throw new ExamStoreError('INVALID_TRANSITION', '考试检查点无效');
+        update.account.exam.symbol !== existing.account.exam.symbol) throw new ExamStoreError('INVALID_TRANSITION', tr('examStore.err.badCheckpoint'));
     const info = ledgerInfo(existing);
     const { pending, completed, retained } = splitCheckpoint(existing.account.orders, update);
     const events = { trades: update.account.trades, orders: completed.map(({ index, order }) => ({ slot: info.slots[index], order })) };
@@ -356,8 +357,8 @@ export async function getActiveExamSummary() {
 
 /** Reuse a freshly materialized active record after checking only its header. */
 export async function verifyActiveExam(record) {
-  if (!record?.id || !Number.isInteger(record.revision)) throw new ExamStoreError('INVALID', '考试记录无效');
-  if (await kvGet(ACTIVE) !== record.id) throw new ExamStoreError('CONFLICT', '当前考试已被其他窗口结束');
+  if (!record?.id || !Number.isInteger(record.revision)) throw new ExamStoreError('INVALID', tr('examStore.err.invalid'));
+  if (await kvGet(ACTIVE) !== record.id) throw new ExamStoreError('CONFLICT', tr('examStore.err.endedElsewhere'));
   const header = await kvGet(keyFor(record.id));
   const matches = header && !needsMigration(header) &&
     header.revision === record.revision &&
@@ -366,6 +367,6 @@ export async function verifyActiveExam(record) {
     Number.isInteger(header.tradeCount) && header.tradeCount >= 0;
   if (matches && pfSymbolSupported(record.account.exam.symbol)) return record;
   const fresh = await getActiveExam();
-  if (!fresh) throw new ExamStoreError('NOT_FOUND', '没有进行中的考试');
+  if (!fresh) throw new ExamStoreError('NOT_FOUND', tr('examStore.err.noActive'));
   return fresh;
 }

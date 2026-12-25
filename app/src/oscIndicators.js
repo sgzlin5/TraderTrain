@@ -6,6 +6,8 @@
 //       MACD 柱 = DIF − DEA（Pine ta.macd 的 hist 口径，非 TV 的 2 倍显示）。
 
 /** 指数均线：alpha = 2/(N+1)，前 N 根用 SMA 做种子 */
+import { t as tr } from './i18n.js';
+
 function emaSeries(src, period) {
   const p = Math.max(1, Math.floor(Number(period) || 1));
   const k = 2 / (p + 1);
@@ -154,9 +156,13 @@ const ATR = {
 export const OSC_INDS = [MACD, RSI, KDJ, ATR];
 
 /** 指标库元信息（cat 走 indicators.js 的分类映射） */
+function localMeta(key) {
+  return { get label() { return tr(`oscInd.${key}.label`); }, cat: '通用', overlay: false, get desc() { return tr(`oscInd.${key}.desc`); } };
+}
+
 export const OSC_META = {
-  MACD: { label: 'MACD', cat: '通用', overlay: false, desc: '快慢 EMA 差与信号线（副图）· Pine ta.macd 口径' },
-  RSI: { label: '相对强弱 RSI', cat: '通用', overlay: false, desc: '怀尔德平滑涨跌幅比，超买超卖与背离（副图）' },
-  KDJ: { label: '随机指标 KDJ', cat: '通用', overlay: false, desc: 'RSV 两级平滑 + J 线，短线超买超卖（副图）' },
-  ATR: { label: '真实波幅 ATR', cat: '通用', overlay: false, desc: '怀尔德平滑真实波幅，止损/仓位用（副图）' }
+  MACD: localMeta('MACD'),
+  RSI: localMeta('RSI'),
+  KDJ: localMeta('KDJ'),
+  ATR: localMeta('ATR')
 };

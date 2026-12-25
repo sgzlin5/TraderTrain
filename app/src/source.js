@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 从 IndexedDB 的年分片里按需读窗口（年块常驻缓存，窗口解码）
 import { getChunk } from './db.js';
 import { createDecoder, asDataView, RECORD_BYTES, FIELD } from './record.js';
@@ -51,10 +52,10 @@ export class BarSource {
   async bufFor(year) {
     if (this.bufCache.has(year)) { this._touch(year); return this.bufCache.get(year); }
     const ch = this.chunks.find(c => String(c.year) === String(year));
-    if (!ch) throw new Error(`缺少 ${year} 年分片`);
+    if (!ch) throw new Error(tr('source.err.missingChunk', { year }));
     const buf = await getChunk(ch.key);
-    if (!buf) throw new Error(`${year} 年分片未找到（可能被删除），请重新导入`);
-    if (buf.byteLength % RECORD_BYTES) throw new Error(`${year} 年行情分片长度不完整，请重新导入`);
+    if (!buf) throw new Error(tr('source.err.chunkNotFound', { year }));
+    if (buf.byteLength % RECORD_BYTES) throw new Error(tr('source.err.chunkIncomplete', { year }));
     const dv = asDataView(buf);
     let excluded = -1;
     for (let o = 0; o < dv.byteLength; o += RECORD_BYTES) {
@@ -68,7 +69,7 @@ export class BarSource {
           excluded = o;
           continue;
         }
-        throw new Error(`${this.profile.symbol} ${year} 年行情存在无效 K 线（时间戳 ${ts}），请核对原始数据并重新导入`);
+        throw new Error(tr('source.err.badBar', { symbol: this.profile.symbol, year, ts }));
       }
     }
     let validated = buf;

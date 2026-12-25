@@ -1,5 +1,6 @@
 // 每个绘图工具的样式（颜色/线型/粗细）+ 斐波那契层级，存 IndexedDB
 import { kvGet, kvSet } from './db.js';
+import { t as tr } from './i18n.js';
 
 const KEY = 'ui:drawStyles';
 const TPL_KEY = 'ui:drawTemplates';
@@ -12,16 +13,16 @@ export const STYLE_TOOLS = [
 ];
 
 export const LINE_STYLE_OPTIONS = [
-  { key: 'solid', label: '实线' },
-  { key: 'dashed', label: '虚线' },
-  { key: 'dotted', label: '点线' }
+  { key: 'solid', get label() { return tr('draw.style.solid'); } },
+  { key: 'dashed', get label() { return tr('draw.style.dashed'); } },
+  { key: 'dotted', get label() { return tr('draw.style.dotted'); } }
 ];
 export const SIZE_OPTIONS = [1, 2, 3, 4];
 export const FIB_DEFAULT_LEVELS = [1, 0.786, 0.618, 0.5, 0.382, 0.236, 0];
 export const FIB_PRESETS = [
-  { label: '标准', levels: [1, 0.786, 0.618, 0.5, 0.382, 0.236, 0] },
-  { label: '扩展', levels: [1.618, 1.272, 1, 0.786, 0.618, 0.5, 0.382, 0.236, 0] },
-  { label: '密集', levels: [1, 0.886, 0.786, 0.705, 0.618, 0.5, 0.382, 0.236, 0.146, 0] }
+  { key: 'standard', get label() { return tr('draw.fib.standard'); }, levels: [1, 0.786, 0.618, 0.5, 0.382, 0.236, 0] },
+  { key: 'extended', get label() { return tr('draw.fib.extended'); }, levels: [1.618, 1.272, 1, 0.786, 0.618, 0.5, 0.382, 0.236, 0] },
+  { key: 'dense', get label() { return tr('draw.fib.dense'); }, levels: [1, 0.886, 0.786, 0.705, 0.618, 0.5, 0.382, 0.236, 0.146, 0] }
 ];
 
 function emptyStyle() { return { color: '', style: 'solid', size: 1 }; }

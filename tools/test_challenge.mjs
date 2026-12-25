@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { pfEasternTime } from '../app/src/propFirm.js';
 import { seedFrom, rngFrom, dailyChallengeClock, makeChallenge, validateChallengeTrades, scoreChallenge, challengeBoundary, challengeTradeGuard } from '../app/src/challenge.js';
 import { TradeSim } from '../app/src/trade.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const first = Date.parse('2026-01-02T00:00:00Z');
 const last = Date.parse('2026-03-31T23:59:00Z');

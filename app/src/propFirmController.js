@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { PropFirmTrade } from './propFirmTrade.js';
 import { PropFirmWriter } from './propFirmWriter.js';
 import { createExam, getActiveExam, saveExam, saveExamCheckpoint, verifyActiveExam } from './propFirmStore.js';
@@ -5,7 +6,7 @@ import { createExam, getActiveExam, saveExam, saveExamCheckpoint, verifyActiveEx
 // Keep a browser-wide exclusive lock for the complete editing session. IndexedDB
 // revisions remain a second line of defense when a stale writer is resumed.
 export async function acquireExamLease(locks = globalThis.navigator?.locks) {
-  if (!locks?.request) throw new Error('考试需要浏览器支持 Web Locks');
+  if (!locks?.request) throw new Error(tr('pfCtrl.err.noLocks'));
   let release;
   const held = new Promise(resolve => { release = resolve; });
   let report;
@@ -16,7 +17,7 @@ export async function acquireExamLease(locks = globalThis.navigator?.locks) {
     await held;
   });
   request.catch(error => report.reject(error));
-  if (!await acquired) throw new Error('考试正在其他窗口进行');
+  if (!await acquired) throw new Error(tr('pfCtrl.err.otherWindow'));
   return async () => { release(); await request; };
 }
 
@@ -40,7 +41,7 @@ export class PropFirmController {
   }
 
   async _withLease(work) {
-    if (this.releaseLease) throw new Error('当前窗口已打开考试');
+    if (this.releaseLease) throw new Error(tr('pfCtrl.err.windowAlreadyOpen'));
     this.releaseLease = await this.acquire();
     try { return await work(); }
     catch (error) { await this._release(); throw error; }
@@ -48,7 +49,7 @@ export class PropFirmController {
 
   async start({ id, symbol = 'GC', startTs, startPrice, micro = false, tag = '', profileId, mode = 'random', endTs = null, coverage = null }) {
     return this._withLease(async () => {
-      if (!Number.isFinite(startPrice) || startPrice <= 0 || !profileId) throw new Error('缺少有效行情或数据档案');
+      if (!Number.isFinite(startPrice) || startPrice <= 0 || !profileId) throw new Error(tr('pfCtrl.err.noData'));
       const sim = new PropFirmTrade({ startTs, startPrice, micro, symbol, mode, endTs });
       const record = await this.store.createExam({ id, profileId, tag, coverage, createdAt: Date.now(), account: sim.accountSnapshot() });
       this._attach(record, sim);
@@ -62,7 +63,7 @@ export class PropFirmController {
         if (typeof this.store.verifyActiveExam === 'function') record = await this.store.verifyActiveExam(record);
         else record = await this.store.getActiveExam();
       } else record = await this.store.getActiveExam();
-      if (!record) throw new Error('没有进行中的考试');
+      if (!record) throw new Error(tr('pfCtrl.err.noActive'));
       const sim = new PropFirmTrade({
         startTs: record.account.exam.startTs,
         micro: record.account.micro,
@@ -78,7 +79,7 @@ export class PropFirmController {
     this.sim = sim;
     this.writer = new PropFirmWriter(record, { save: this.store.saveExam, saveCheckpoint: this.store.saveExamCheckpoint, onError: error => {
       sim.suspended = true;
-      sim.suspendReason = `保存失败：${error.message}`;
+      sim.suspendReason = tr('pfCtrl.err.saveFailed', { error: error.message });
       this.onError(error);
     } });
     let terminalQueued = false;
@@ -99,14 +100,14 @@ export class PropFirmController {
    * confirms that exactly this committed minute has been revealed.
    */
   async prepareBar(bar) {
-    if (!this.sim || !this.writer || this._closing || this.sim.suspended || this._preparing || this._pendingReveal) throw new Error('考试当前不能推进');
+    if (!this.sim || !this.writer || this._closing || this.sim.suspended || this._preparing || this._pendingReveal) throw new Error(tr('pfCtrl.err.cannotAdvance'));
     const next = bar && { timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low,
       close: bar.close, volume: bar.volume ?? 0 };
     if (!next || !Number.isSafeInteger(next.timestamp) || next.timestamp <= this.sim.exam.cursor ||
         !['open', 'high', 'low', 'close'].every(k => Number.isFinite(next[k]) && next[k] > 0) ||
         !Number.isFinite(next.volume) || next.volume < 0 || next.high < Math.max(next.open, next.close) ||
-        next.low > Math.min(next.open, next.close) || next.low > next.high || this.sim.exam.status !== 'active') throw new Error('下一根行情无效');
-    if (this.sim.exam.mode === 'range' && next.timestamp >= this.sim.exam.endTs) throw new Error('不能提交区间截止后的行情');
+        next.low > Math.min(next.open, next.close) || next.low > next.high || this.sim.exam.status !== 'active') throw new Error(tr('pfCtrl.err.invalidBar'));
+    if (this.sim.exam.mode === 'range' && next.timestamp >= this.sim.exam.endTs) throw new Error(tr('pfCtrl.err.pastEnd'));
     const sim = this.sim, writer = this.writer;
     sim.suspended = true;
     const task = (async () => {
@@ -116,10 +117,10 @@ export class PropFirmController {
       preview.restoreAccount(account);
       const orderIndices = new Map(preview.orders.map((order, i) => [order, i]));
       preview.onBar(next);
-      if (preview.exam.cursor !== next.timestamp) throw new Error('考试游标未正确推进');
+      if (preview.exam.cursor !== next.timestamp) throw new Error(tr('pfCtrl.err.cursorNotAdvanced'));
       const checkpoint = { account: preview.accountSnapshot(), orderIndices: preview.orders.map(order => orderIndices.get(order)) };
       const committed = await writer.enqueueCheckpoint(checkpoint);
-      if (this.sim !== sim || this.writer !== writer) throw new Error('考试控制器已变化');
+      if (this.sim !== sim || this.writer !== writer) throw new Error(tr('pfCtrl.err.controllerChanged'));
       this._pendingReveal = { bar: next, terminal: committed.account.exam.status !== 'active' };
       this._applyingCommitted = { tradeChanged: checkpointChangesTrades(account, checkpoint.account) };
       try {
@@ -133,7 +134,7 @@ export class PropFirmController {
     try { return await task; }
     catch (error) {
       sim.suspended = true;
-      sim.suspendReason ||= `考试推进失败：${error.message}`;
+      sim.suspendReason ||= tr('pfCtrl.err.advanceFailed', { error: error.message });
       throw error;
     } finally { this._preparing = null; }
   }
@@ -142,7 +143,7 @@ export class PropFirmController {
   async acknowledgeBar(bar) {
     const pending = this._pendingReveal;
     if (!pending || !bar || !this.sim || ['timestamp', 'open', 'high', 'low', 'close'].some(k => pending.bar[k] !== bar[k]) ||
-        pending.bar.volume !== (bar.volume ?? 0)) throw new Error('已披露行情与已保存行情不一致');
+        pending.bar.volume !== (bar.volume ?? 0)) throw new Error(tr('pfCtrl.err.revealMismatch'));
     this._pendingReveal = null;
     if (pending.terminal) await this._release();
     else this.sim.suspended = false;
@@ -151,7 +152,7 @@ export class PropFirmController {
   /** 换考核品种后更新记录上的档案（下一次写入生效），供“继续考试”找回同一个数据档案。 */
   noteProfile(profileId) {
     if (!this.writer || !profileId) return;
-    if (this._preparing || this._pendingReveal || this.sim?.suspended) throw new Error('考试推进或暂停期间不能切换档案');
+    if (this._preparing || this._pendingReveal || this.sim?.suspended) throw new Error(tr('pfCtrl.err.cannotSwitchProfile'));
     this.writer.record = { ...this.writer.record, profileId };
   }
 

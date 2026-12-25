@@ -55,10 +55,10 @@ export function computeStats(trades, initialCapital = 100000) {
 /* ---------------- 导出 ---------------- */
 
 export function tradesToCsv(trades, unit = 'oz') {
-  const head = ['序号', '方向', `数量(${unit})`, '开仓价', '平仓价', '盈亏', '平仓原因', '开仓时间(UTC)', '平仓时间(UTC)', '持仓分钟'];
+  const head = [tr('session.csv.no'), tr('session.csv.side'), tr('session.csv.qty', { unit }), tr('session.csv.entry'), tr('session.csv.exit'), tr('session.csv.pnl'), tr('session.csv.why'), tr('session.csv.openTime'), tr('session.csv.closeTime'), tr('session.csv.minutes')];
   const iso = (ts) => ts ? new Date(ts).toISOString().replace('T', ' ').slice(0, 19) : '';
   const rows = trades.map((t, i) => [
-    i + 1, t.side === 'long' ? '多' : '空', t.qty, t.entry, t.exit, t.pnl, t.why,
+    i + 1, t.side === 'long' ? tr('session.csv.long') : tr('session.csv.short'), t.qty, t.entry, t.exit, t.pnl, t.why,
     iso(t.openTs), iso(t.closeTs),
     t.openTs && t.closeTs ? Math.round((t.closeTs - t.openTs) / 60000) : ''
   ]);

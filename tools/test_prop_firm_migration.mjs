@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { migrateRecord, needsMigration, EXAM_SCHEMA } from '../app/src/propFirmStore.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const legacy = () => ({
   id: 'e-legacy',
