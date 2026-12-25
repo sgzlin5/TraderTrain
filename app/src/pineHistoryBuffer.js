@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // A Pine historical series only needs recent lookbacks during a forward
 // strategy execution. Retain logical indices and fail explicitly when a
 // script requests history beyond the configured window.
@@ -15,7 +16,7 @@ export function rollingHistory(initial, limit) {
   }
   for (const item of initial) append(item);
   function check(index) {
-    if (index < start) throw new Error(`长区间策略引用了超过 ${limit.toLocaleString()} 根的历史数据`);
+    if (index < start) throw new Error(tr('pineHistory.err.limit', { limit: limit.toLocaleString() }));
   }
   const push = (...values) => { for (const value of values) append(value); return length; };
   const pop = () => {
@@ -48,7 +49,7 @@ export function rollingHistory(initial, limit) {
     set(target, key, value) {
       if (key === 'length') {
         const next = Number(value);
-        if (!Number.isSafeInteger(next) || next < start) throw new RangeError('历史数组无法回退到已释放的数据');
+        if (!Number.isSafeInteger(next) || next < start) throw new RangeError(tr('pineHistory.err.rollback'));
         while (length > next) pop();
         while (length < next) append(undefined);
         return true;
@@ -126,7 +127,7 @@ export function captureHistory() {
       tupleLengths[page][offset] = value.length;
     } else {
       if (extras.size >= MAX_CAPTURE_EXTRAS) {
-        throw new Error(`辅助请求表达式历史超过 ${MAX_CAPTURE_EXTRAS.toLocaleString()} 个非数值结果`);
+        throw new Error(tr('pineHistory.err.tooManyExtras', { max: MAX_CAPTURE_EXTRAS.toLocaleString() }));
       }
       tags[page][offset] = 5;
       extras.set(length, value);

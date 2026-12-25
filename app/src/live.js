@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 实时采集（方案 A′ 的写入端）
 //   · 每 20 s 轮询本地服务 /api/live?symbol=…&limit=3（服务端代理 biquote，绕开 CORS）
 //   · 正在走的那根（open=true）只喂给图表，不落库
@@ -127,7 +128,7 @@ export class LiveFeed {
       if (timer) clearTimeout(timer);
     }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j?.error || `实时接口 ${r.status}`);
+    if (!r.ok) throw new Error(j?.error || tr('live.err.apiFailed', { status: r.status }));
     return (j.bars || []).map(b => ({
       timestamp: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v, forming: !!b.open
     }));

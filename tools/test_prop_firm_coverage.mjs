@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scanPfCoverage } from '../app/src/propFirmCoverage.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 function source(parts) {
   return {

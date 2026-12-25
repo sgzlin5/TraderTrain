@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 实时数据落库（方案 A′）
 //   · 独立 objectStore 'live'：key = `<profileId>|<YYYYMMDD>`，一天一个连续 28 B/根的分片
 //   · 摘要存 kv `live:<profileId>` = { days:[{date,bars,first,last,source}], last, volumeKind }
@@ -79,7 +80,7 @@ async function setLiveMeta(profileId, meta) {
     };
     t.oncomplete = () => res(meta);
     t.onerror = () => rej(t.error);
-    t.onabort = () => rej(t.error || new Error('实时摘要保存失败'));
+    t.onabort = () => rej(t.error || new Error(tr('liveStore.err.summarySaveFailed')));
   });
 }
 
@@ -124,8 +125,8 @@ export function appendLiveBars(profileId, bars, opts = {}) {
       const kv = tx.objectStore('kv');
       let result = null;
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(tx.error || new Error('实时数据保存失败'));
-      tx.onabort = () => reject(tx.error || new Error('实时数据保存中止'));
+      tx.onerror = () => reject(tx.error || new Error(tr('liveStore.err.saveFailed')));
+      tx.onabort = () => reject(tx.error || new Error(tr('liveStore.err.saveAborted')));
       (async () => {
         const meta = (await reqp(kv.get(metaKey(profileId)))) || EMPTY_META();
         const dayMap = new Map((meta.days || []).map(d => [d.date, d]));

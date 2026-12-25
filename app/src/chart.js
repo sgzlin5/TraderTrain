@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 主题与配色：把 CHART_THEME 翻成 Vela 认的 theme 对象（图表、指标、浮层都从这里取色）
 // 历史：这里原本还装着 klinecharts 10.1.0 的 ChartApp 装配（K.init / K.dispose），
 // 迁移到 Vela 后已无人引用，第 7 批收尾时删除；对应实现见 app/src/vela.js。
@@ -84,10 +85,10 @@ export function buildChartTheme(mode = currentThemeKey()) {
         legend: {
           color: isLight ? '#46617a' : '#94a9bb', size: 11, family: MONO, defaultValue: '—',
           template: ({ current }) => (current ? [
-            { title: '开', value: current.open != null ? current.open.toFixed(2) : '—' },
-            { title: '高', value: current.high != null ? current.high.toFixed(2) : '—' },
-            { title: '低', value: current.low != null ? current.low.toFixed(2) : '—' },
-            { title: '收', value: current.close != null ? current.close.toFixed(2) : '—' }
+            { title: tr('chart.tooltip.open'), value: current.open != null ? current.open.toFixed(2) : '—' },
+            { title: tr('chart.tooltip.high'), value: current.high != null ? current.high.toFixed(2) : '—' },
+            { title: tr('chart.tooltip.low'), value: current.low != null ? current.low.toFixed(2) : '—' },
+            { title: tr('chart.tooltip.close'), value: current.close != null ? current.close.toFixed(2) : '—' }
           ] : [])
         }
       },

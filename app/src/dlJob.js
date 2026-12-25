@@ -1,10 +1,11 @@
+import { t as tr } from './i18n.js';
 // /api/job* 的唯一客户端。
 // 补数据的五条路径（首次下载 / 续传 / 中间缺口扫描 / 启动自动补洞 / 断线追赶）
 // 只该说「要哪个标的、哪个区间、哪种数据源」；拼 URL、轮询、取 CSV、取消任务都归这里。
 // 对应 tools/serve.py 的 /api/job、/api/job/<id>、/api/job/<id>/csv。
 
 /** 进度文本里的单位：加密按「月」切，外汇/贵金属按「天」切 */
-export const jobUnitOf = (source) => (source === 'binance' ? '个月' : '天');
+export const jobUnitOf = (source) => (source === 'binance' ? tr('dlJob.unit.months') : tr('dlJob.unit.days'));
 
 /** 建任务 → { id, total, source, ... }，失败抛错（带服务端给的 error） */
 export async function startJob({ symbol, source, tf = 'M1', from, to, price }) {
@@ -30,7 +31,7 @@ export async function pollJob(id) {
 /** 取任务产出的 CSV 文本（任务必须已经 done） */
 export async function fetchJobCsv(id) {
   const res = await fetch(`/api/job/${encodeURIComponent(id)}/csv`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`取 CSV 失败（${res.status}）`);
+  if (!res.ok) throw new Error(tr('dlJob.err.csvFailed', { status: res.status }));
   return res.text();
 }
 

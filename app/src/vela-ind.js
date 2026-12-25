@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 指标层（Vela 版，P4 第一批）：
 // 1) 纯 calc 指标 → registerNativeIndicator 通用适配器（复用 customIndicators.js 的 calc，
 //    figures → SeriesSpec，零重写）；
@@ -151,7 +152,7 @@ export function registerNativeVelaIndicators() {
         multiInstance: false,
         inputsSchema() {
           return (tpl.calcParams || []).map((def, i) => ({
-            key: 'p' + i, title: '参数 ' + (i + 1), type: 'number', default: def
+            key: 'p' + i, title: tr('velaInd.paramTitle', { n: i + 1 }), type: 'number', default: def
           }));
         },
         defaultInputs() {
@@ -350,7 +351,7 @@ function paintTradeMarks(args, cv, chart) {
   if (t.tp != null) line(t.tp, '#5fe3c0');
   if (t.entry != null) {
     const y = Y(t.entry);
-    const text = `${bull ? '▲ 多' : '▼ 空'} ${t.qty ?? ''}`;
+    const text = `${bull ? tr('velaInd.trade.long') : tr('velaInd.trade.short')} ${t.qty ?? ''}`;
     ctx2.font = '10px ui-monospace, Menlo, Consolas, monospace';
     const w = ctx2.measureText(text).width + 8;
     ctx2.fillStyle = 'rgba(6,12,20,.78)'; ctx2.fillRect(W - w - 4, y - 9, w, 14);
@@ -625,7 +626,7 @@ function paintFlow(TYPE, args, cv2, chart) {
       if (!Number.isFinite(y) || y < 0 || y > H) continue;
       const color = w.side > 0 ? FLOW_C.BULL : w.side < 0 ? FLOW_C.BEAR : FLOW_C.WARN;
       line(x0, y, x1, y, color, [2, 2], 1.4);
-      chip(x0 + 4, y - 8, `WALL ×${w.mult.toFixed(1)}${hasVolume ? '' : ' 触及'}`, color, 'left');
+      chip(x0 + 4, y - 8, `WALL ×${w.mult.toFixed(1)}${hasVolume ? '' : tr('velaInd.wall.touch')}`, color, 'left');
     }
   } else if (TYPE === 'TT_FLOW_DEPTH') {
     const { prof, hasVolume, last } = payload;
@@ -649,7 +650,7 @@ function paintFlow(TYPE, args, cv2, chart) {
         chip(xMid - width - 6, yLast, last.toFixed(2), FLOW_C.WARN, 'right');
       }
     }
-    chip(xMid, 14, hasVolume ? 'DEPTH·量差' : 'DEPTH·时间差', 'rgba(190,205,220,.85)', 'right');
+    chip(xMid, 14, hasVolume ? tr('flow.depth.vol') : tr('flow.depth.time'), 'rgba(190,205,220,.85)', 'right');
   }
 }
 function min(sc) { return sc?.min; }
@@ -764,7 +765,7 @@ export function registerSmcVelaIndicators() {
         overlay: tpl.series === 'price',
         multiInstance: false,
         inputsSchema() {
-          return (tpl.calcParams || []).map((def, i) => ({ key: 'p' + i, title: '参数 ' + (i + 1), type: 'number', default: def }));
+          return (tpl.calcParams || []).map((def, i) => ({ key: 'p' + i, title: tr('velaInd.paramTitle', { n: i + 1 }), type: 'number', default: def }));
         },
         defaultInputs() {
           const o = {};
@@ -960,7 +961,7 @@ export class PineManagerV {
 
   /** 编译/上图。entry = {id, name, src, inputs, lineStyles, overlay}，bars 参数兼容旧签名（忽略，Vela 自管数据） */
   async apply(entry) {
-    if (!this.chart) return { ok: false, error: '图表未就绪' };
+    if (!this.chart) return { ok: false, error: tr('velaInd.err.chartNotReady') };
     await this.ensureEngine();
     // 同一个脚本 id 重复 runScript 会被内核拒绝（返回 null）→ 新版成功后再摘掉上一版
     this._resById = this._resById || {};
@@ -976,7 +977,7 @@ export class PineManagerV {
         ...(entry.inputs ? { inputs: entry.inputs } : {})
       });
       if (!res || res.ok === false) {
-        const msg = String((res && (res.error?.message || res.error)) || 'runScript 失败');
+        const msg = String((res && (res.error?.message || res.error)) || tr('velaInd.err.runScriptFailed'));
         return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
       }
       if (prev) {
@@ -993,13 +994,13 @@ export class PineManagerV {
       const kid = run.id || res.id || scriptId;
       const item = {
         id: entry.id || kid,
-        name: entry.name || 'PINE 指标',
+        name: entry.name || tr('velaInd.pineDefaultName'),
         indName: 'PINE_' + kid,
         kernelId: kid,
         names,
         overlay: run.kind !== 'indicator' ? true : (entry.overlay ?? true),
         series: [],
-        title: run.title || entry.name || 'PINE 指标',
+        title: run.title || entry.name || tr('velaInd.pineDefaultName'),
         // 自留一份源码与入参：刷新恢复不依赖指标库（库里被删/被同名覆盖都不影响图上这份）
         src: entry.src || '',
         inputs: entry.inputs || {},
@@ -1031,7 +1032,7 @@ export class PineManagerV {
    *  同一个 chart.runScript，成功后立刻 remove。所以「检查通过」等价于「应用能起」，
    *  不再有 PineTS 说能跑、内核说不能的第二份口径。返回 { ok, names, title, overlay, line, error }。 */
   async check(entry) {
-    if (!this.chart) return { ok: false, error: '图表未就绪' };
+    if (!this.chart) return { ok: false, error: tr('velaInd.err.chartNotReady') };
     await this.ensureEngine();
     const src = preprocessPineV(entry.src);
     // 一次性 id：不占用指标列表、不写 pine:map、不影响已挂的同名脚本
@@ -1042,14 +1043,14 @@ export class PineManagerV {
         ...(entry.inputs ? { inputs: entry.inputs } : {})
       });
       if (!res || res.ok === false) {
-        const msg = String((res && (res.error?.message || res.error)) || 'runScript 失败');
+        const msg = String((res && (res.error?.message || res.error)) || tr('velaInd.err.runScriptFailed'));
         return { ok: false, error: msg.slice(0, 400), line: pineErrLine(msg) };
       }
       const run = res.run || {};
       const out = {
         ok: true,
         names: Object.keys(run.plots || {}),
-        title: run.title || entry.name || 'PINE 指标',
+        title: run.title || entry.name || tr('velaInd.pineDefaultName'),
         kind: run.kind || 'indicator',
         overlay: run.kind !== 'indicator' ? true : (entry.overlay ?? true),
         warnings: Array.isArray(run.warnings) ? run.warnings.slice(0, 5) : []

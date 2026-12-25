@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Vela 0.9.3 装配：数据窗口（自定义 DataProvider）/ 原生回放（replay + setTicks 1m 推桶）/ 查询面。
 // 对 main.js / workspace.js 暴露与旧 ChartApp / Replay 相同的公开面，业务层零改动（D4：本分支只有 Vela）。
 import { PERIODS, periodSpanMs } from './aggregate.js';
@@ -490,7 +491,7 @@ export class VelaChartApp extends ChartCompat {
     const n = this.feed?.length || 0;
     if (n > 0) return Promise.resolve(n);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('加载超时')), timeout);
+      const timer = setTimeout(() => reject(new Error(tr('vela.err.loadTimeout'))), timeout);
       this._waiters.push((count) => { clearTimeout(timer); resolve(count); });
     });
   }
@@ -499,7 +500,7 @@ export class VelaChartApp extends ChartCompat {
   waitInit(timeout = 8000) {
     if (this.feed?.length > 0) return Promise.resolve(this.feed.length);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this._onInit = null; reject(new Error('加载超时')); }, timeout);
+      const timer = setTimeout(() => { this._onInit = null; reject(new Error(tr('vela.err.loadTimeout'))); }, timeout);
       this._onInit = (n) => { clearTimeout(timer); this._onInit = null; resolve(n); };
     });
   }

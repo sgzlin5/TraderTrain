@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 因子搜索：随机生成 / 遗传进化。纯逻辑部分不依赖 Worker，便于单测。
 import { FEATURES, OPERATORS, FEATURE_TOKENS, OPERATOR_TOKENS, MAX_FORMULA_LEN, tokensToName, formatExpr, validateTokens } from './factorVocab.js';
 import { executeTokens } from './factorVm.js';
@@ -48,7 +49,7 @@ function treeTokens(node) {
 
 export function randomTree(rng, features = FEATURE_TOKENS, operators = OPERATOR_TOKENS, budget = MAX_FORMULA_LEN) {
   const leaves = featureNodes(features);
-  if (!leaves.length) throw new Error('没有可用特征');
+  if (!leaves.length) throw new Error(tr('factorSearch.err.noFeatures'));
   const ops = operatorNodes(operators);
   const make = (limit, depth = 0) => {
     const canOp = limit >= 2 && ops.length > 0;
@@ -223,7 +224,7 @@ function better(a, b) {
  * 运行搜索。返回候选数组；yieldControl 用于 Worker 在批次间让出事件循环以接收取消消息。
  */
 export async function runFactorSearch({ featureMatrix, bars, config = {}, onProgress, isCancelled, yieldControl } = {}) {
-  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error('缺少行情或特征数据');
+  if (!featureMatrix?.series || !bars || !(bars.length > 0)) throw new Error(tr('factorSearch.err.noData'));
   const features = Array.isArray(config.features) && config.features.length ? config.features : FEATURE_TOKENS;
   const operators = Array.isArray(config.operators) && config.operators.length ? config.operators : OPERATOR_TOKENS;
   const maxLen = Math.max(2, Math.min(MAX_FORMULA_LEN, Math.floor(Number(config.maxLen) || MAX_FORMULA_LEN)));

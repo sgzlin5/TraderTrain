@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // SMC / ICT 指标：FVG·IFVG、聪明钱概念（BOS/CHoCH/OB/EQH·EQL）、ICT 杀区、波段与中期结构
 // 口径参考 LuxAlgo Smart Money Concepts / ICT Killzones 这一类开源 Pine 脚本，用 K 线 OHLC 自算，
 // 不依赖任何 Pine 运行时。绘制用 indicator 的 draw 回调（实测：模板必须至少有一个 figure，否则 draw 不会被调用）
@@ -300,7 +301,7 @@ const KILLZONES = [
 
 const ICT = {
   name: 'SMC_ICT',
-  shortName: 'ICT 杀区',
+  get shortName() { return tr('smc.short.ict'); },
   series: 'price',
   precision: 2,
   calcParams: [1],
@@ -341,7 +342,7 @@ const ICT = {
 
 const HTF = {
   name: 'SMC_HTF',
-  shortName: '结构波段',
+  get shortName() { return tr('smc.short.htf'); },
   series: 'price',
   precision: 2,
   calcParams: [1],

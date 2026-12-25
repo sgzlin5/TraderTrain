@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 全应用唯一的「28 字节一根」记录格式：
 //   int64 ts + int32×4 定点价（open/high/low/close）+ float32 volume，全部小端。
 // 编码、解码、二分、切片、字段偏移都从这里走 —— 其它模块不再自己数偏移量。
@@ -10,7 +11,7 @@ export const PRICE_SCALE = 1000;
 export function quantizePrice(price, scale = PRICE_SCALE) {
   const value = Math.round(price * scale);
   if (!Number.isFinite(price) || !Number.isFinite(scale) || scale <= 0 || value < -2147483648 || value > 2147483647)
-    throw new RangeError(`价格 ${price} 超出定点格式可表示范围（scale=${scale}）`);
+    throw new RangeError(tr('record.err.priceOutOfRange', { price, scale }));
   return value;
 }
 
@@ -59,7 +60,7 @@ export function encode(bars, scale = PRICE_SCALE) {
     dv.setInt32(o + FIELD.LOW, quantizePrice(b.low, scale), true);
     dv.setInt32(o + FIELD.CLOSE, quantizePrice(b.close, scale), true);
     const volume = b.volume == null ? 0 : Number(b.volume);
-    if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(Math.fround(volume))) throw new RangeError('成交量无效');
+    if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(Math.fround(volume))) throw new RangeError(tr('record.err.invalidVolume'));
     dv.setFloat32(o + FIELD.VOLUME, volume, true);
   });
   return buf;

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 因子实验室参数寻优：参数范围校验、网格/随机组合生成、最大 lookback 计算。
 export const PARAM_LIMITS = Object.freeze({
   lookback: Object.freeze({ min: 5, max: 500, integer: true }),
@@ -25,7 +26,7 @@ function normalizeSpec(key, raw) {
     return { min: fallback.min, max: fallback.max, step: fallback.step };
   }
   if (typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error(`参数 ${key} 的范围配置无效`);
+    throw new Error(tr('factorParams.err.invalidSpec', { key }));
   }
   if (Array.isArray(raw.values)) {
     const values = raw.values
@@ -33,7 +34,7 @@ function normalizeSpec(key, raw) {
       .filter(value => Number.isFinite(value))
       .map(value => roundParam(key, value))
       .filter(value => value >= limit.min && value <= limit.max);
-    if (!values.length) throw new Error(`参数 ${key} 没有可用取值`);
+    if (!values.length) throw new Error(tr('factorParams.err.noValues', { key }));
     return { values: [...new Set(values)] };
   }
   const min = Number(raw.min);
@@ -41,10 +42,10 @@ function normalizeSpec(key, raw) {
   const step = Number(raw.step);
   if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) ||
       step <= 0 || min > max) {
-    throw new Error(`参数 ${key} 的范围无效（需要 min ≤ max 且 step > 0）`);
+    throw new Error(tr('factorParams.err.invalidRange', { key }));
   }
   if (min < limit.min || max > limit.max) {
-    throw new Error(`参数 ${key} 超出允许范围 ${limit.min}–${limit.max}`);
+    throw new Error(tr('factorParams.err.outOfRange', { key, min: limit.min, max: limit.max }));
   }
   return { min: roundParam(key, min), max: roundParam(key, max), step };
 }

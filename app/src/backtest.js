@@ -37,7 +37,7 @@ export function futuresCalendarBounds(timestamp, timeframe) {
     first = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
     last = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0);
     ({ first, last } = weekdays(first, last));
-  } else throw new RangeError(`不支持的日历周期：${timeframe}`);
+  } else throw new RangeError(tr('bt.err.unsupportedCalendar', { timeframe }));
   return { timestamp: pfEasternTimestamp(dateKey(first - DAY), 18 * 60),
     closeTime: pfEasternTimestamp(dateKey(last), 17 * 60) };
 }
@@ -56,7 +56,7 @@ export function periodTimeframe(periodMin) {
  * @returns {{bars:Array, truncated:boolean, spanMs:number, from:number|null, to:number|null, ms:number, total:number}}
  */
 export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBars = BT_MAX_BARS, onProgress, signal } = {}) {
-  if (!profile) throw new Error('没有行情档案');
+  if (!profile) throw new Error(tr('bt.err.noProfile'));
   const end = endTs != null && Number.isFinite(Number(endTs)) ? Number(endTs) : (profile.live?.last || profile.last || Date.now());
   const span = Math.max(MIN, Math.round(Number(spanMs) || MIN));
   // A bucket [bucket, bucket+span) is safe only once its last 1m bar is included.
@@ -77,7 +77,7 @@ export async function fetchRange(profile, { startTs, endTs, spanMs = MIN, maxBar
     if (got >= maxBars) { truncated = true; break; }
     const page = Math.min(PAGE, maxBars - got);
     let rows = [];
-    try { rows = await src.frame(anchor, span, page); } catch (e) { throw new Error(`取数失败：${e?.message || e}`); }
+    try { rows = await src.frame(anchor, span, page); } catch (e) { throw new Error(tr('bt.err.fetchFailed', { error: e?.message || e })); }
     signal?.throwIfAborted();
     if (!rows || !rows.length) break;
     pages.unshift(rows);
@@ -113,7 +113,7 @@ export async function fetchStrategyRange(profile, options = {}) {
   const hour = 60 * MIN;
   const calendar = options.timeframe === '1W' || options.timeframe === '1M';
   if (calendar) {
-    if (!pfSymbolSupported(profile?.symbol)) throw new Error('周线和月线需要期货行情档案');
+    if (!pfSymbolSupported(profile?.symbol)) throw new Error(tr('bt.err.calendarNeedsPf'));
     const daily = await fetchStrategyRange(profile, { ...options, timeframe: '1D', spanMs: DAY, maxBars: BT_MAX_BARS });
     const bars = [];
     for (const row of daily.bars) {

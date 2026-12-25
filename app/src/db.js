@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // IndexedDB 封装：chunks（按 年份分片存 ArrayBuffer）+ kv（清单/设置/统计）
 const DB_NAME = 'trader-train';
 const DB_VERSION = 3;
@@ -10,7 +11,7 @@ export function withProfileWriteLock(task) {
   const run = () => {
     const locks = globalThis.navigator?.locks;
     if (locks?.request) return locks.request('TraderTrain:profile-write', { mode: 'exclusive' }, task);
-    if (typeof window !== 'undefined') throw new Error('行情写入需要浏览器 Web Locks 支持');
+    if (typeof window !== 'undefined') throw new Error(tr('db.err.locksRequired'));
     return task(); // in-memory Node test harness; browsers must coordinate tabs
   };
   const result = profileWriteTail.then(run, run);
@@ -50,7 +51,7 @@ export async function kvTransaction(work, { withBlobs = false } = {}) {
   const blobs = withBlobs ? transaction.objectStore('blobs') : null;
   const committed = new Promise((resolve, reject) => {
     transaction.oncomplete = resolve;
-    transaction.onabort = () => reject(transaction.error || new Error('保存事务已中止'));
+    transaction.onabort = () => reject(transaction.error || new Error(tr('db.err.txAborted')));
   });
   try {
     const [result] = await Promise.all([work({
@@ -133,8 +134,8 @@ export async function reclaimUnreferencedChunks(candidates) {
       }
     };
     t.oncomplete = () => resolve(removed);
-    t.onerror = () => reject(t.error || new Error('分片清理失败'));
-    t.onabort = () => reject(t.error || new Error('分片清理中止'));
+    t.onerror = () => reject(t.error || new Error(tr('db.err.chunkCleanupFailed')));
+    t.onabort = () => reject(t.error || new Error(tr('db.err.chunkCleanupAborted')));
   });
 }
 
@@ -157,10 +158,10 @@ export async function withChunkWrite(plan, { onProgress = () => {}, signal } = {
   try {
     for (let i = 0; i < plan.length; i++) {
       const it = plan[i];
-      if (signal?.aborted) throw new DOMException('用户取消导入', 'AbortError');
+      if (signal?.aborted) throw new DOMException(tr('db.err.cancelled'), 'AbortError');
       if (it.reuse) { chunks.push(it.reuse); continue; }
       const buf = await it.write();
-      if (!buf) throw new Error(`分片 ${it.key} 没有内容（plan 写回空）`);
+      if (!buf) throw new Error(tr('db.err.emptyChunk', { key: it.key }));
       await putChunk(it.key, buf);
       written.push(it.key);
       chunks.push({ year: it.year, key: it.key, bytes: buf.byteLength, ...(it.describe ? it.describe(buf) : {}) });
@@ -217,8 +218,8 @@ export async function saveProfilesBatch(profiles) {
       os.put(all, 'profiles');
     };
     t.oncomplete = () => resolve(all);
-    t.onerror = () => reject(t.error || new Error('档案提交失败'));
-    t.onabort = () => reject(t.error || new Error('档案提交中止'));
+    t.onerror = () => reject(t.error || new Error(tr('db.err.profileCommitFailed')));
+    t.onabort = () => reject(t.error || new Error(tr('db.err.profileCommitAborted')));
   });
 }
 /**
@@ -265,7 +266,7 @@ export async function deleteProfile(id) {
     };
     t.oncomplete = () => res();
     t.onerror = () => rej(t.error);
-    t.onabort = () => rej(t.error || new Error('删除档案失败'));
+    t.onabort = () => rej(t.error || new Error(tr('db.err.profileDeleteFailed')));
   });
 }
 
@@ -317,7 +318,7 @@ export async function storageEstimate() {
 export function checkImportBudget(bytes) {
   if (bytes > MAX_IMPORT_BYTES) {
     return { ok: false, maxMB: MAX_IMPORT_BYTES / 1048576, wantMB: +(bytes / 1048576).toFixed(1),
-             message: `本次导入 ${(bytes / 1048576).toFixed(1)} MB，超过单次上限 ${MAX_IMPORT_BYTES / 1048576} MB，请拆分区间后分批导入` };
+             message: tr('db.err.importTooLarge', { mb: (bytes / 1048576).toFixed(1), limit: MAX_IMPORT_BYTES / 1048576 }) };
   }
   return { ok: true };
 }

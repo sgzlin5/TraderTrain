@@ -1,8 +1,9 @@
+import { t as tr } from './i18n.js';
 // 二次确认弹层的 kit 版本：契约与 main.js 原有 confirmDialog 一致（Promise<boolean>）。
 // 每次调用新建一个 dialog，选完即销毁；关闭（Esc / 背板 / ✕）一律视为取消。
 import { uiEnabled, createDialog, createButton } from './uiKit.js';
 
-export function confirmWithKit({ title = '确认', desc = '', ok = '确定', cancel = '取消', destructive = false } = {}) {
+export function confirmWithKit({ title = tr('confirm.defaultTitle'), desc = '', ok = tr('confirm.defaultOk'), cancel = tr('confirm.defaultCancel'), destructive = false } = {}) {
   if (!uiEnabled) return null;
   return new Promise((resolve) => {
     let settled = false;

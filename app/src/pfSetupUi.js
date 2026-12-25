@@ -302,7 +302,7 @@ export function mountPfSetup(root) {
     $('dbPfRuleSize').textContent = t('pf.maxLots', { n: pfMaxQty(claim.micro) });
     $('dbPfRuleContracts').textContent = PF_TRADABLE.map(symbol => {
       const contract = pfContractFor(symbol, claim.micro);
-      return `${pfContractLabel(symbol, claim.micro)} ${fmtDollars.format(contract.pointValue)} / 点 / 手，单边 ${fmtDollars.format(contract.fee)} / 手`;
+      return t('pfSetup.contractLine', { label: pfContractLabel(symbol, claim.micro), point: fmtDollars.format(contract.pointValue), fee: fmtDollars.format(contract.fee) });
     }).join(' · ');
     ack.checked = false;
     confirm.disabled = true;
@@ -375,16 +375,16 @@ export function mountPfSetup(root) {
     const controller = new PropFirmController();
     try {
       const { sim, record } = await controller.resume(active);
-      if (record.id !== expected.id || record.revision !== expected.revision) throw new Error('考试已在其他窗口更新，请重新选择品种');
+      if (record.id !== expected.id || record.revision !== expected.revision) throw new Error(t('pfSetup.err.examUpdated'));
       const cursor = sim.exam.cursor;
       const bar = await new BarSource(profile).prevBar(cursor + 1);
-      if (bar?.timestamp !== cursor) throw new Error(`${profile.symbol} 缺少考试游标对应的分钟行情，请选择其他品种`);
+      if (bar?.timestamp !== cursor) throw new Error(t('pfSetup.err.missingCursorBar', { symbol: profile.symbol }));
       if (version !== pageVersion) { await controller.close(); return; }
       if (profile.id !== record.profileId) {
         controller.noteProfile(profile.id);
         const switched = sim.setSymbol(profile.symbol, bar);
         if (!switched.ok) throw new Error(switched.reason);
-      } else if (sim.symbol !== profile.symbol) throw new Error('考试记录与本地行情品种不一致');
+      } else if (sim.symbol !== profile.symbol) throw new Error(t('pfSetup.err.symbolMismatch'));
       await controller.close();
       if (version === pageVersion) openChart(record.id, profile.id);
     } catch (error) {

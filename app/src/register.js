@@ -184,7 +184,7 @@ async function postJson(path, body) {
   let data = {};
   try { data = await r.json(); } catch { data = {}; }
   if (!r.ok || !data.ok) {
-    const err = new Error(data.message || `请求失败（HTTP ${r.status}）`);
+    const err = new Error(data.message || t('register.err.requestFailed', { status: r.status }));
     err.code = data.error;
     throw err;
   }
@@ -324,7 +324,7 @@ $('registerForm').addEventListener('submit', async event => {
     $('regEmailCode').value = '';
     stopEmailCodeTimer();
     render(data);
-    setMessage(msg, '注册成功，正在进入控制台…', 'ok');
+    setMessage(msg, t('register.msg.registerSuccess'), 'ok');
     setTimeout(() => location.assign('/app/dashboard.html'), 500);
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
