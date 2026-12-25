@@ -21,7 +21,7 @@ import { confirmWithKit } from './confirmKit.js';
 import { promptUpdateIfAvailable } from './updater.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 import { watchCloudHealth } from './cloudHealth.js';
-import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
+import { initI18n, applyDomI18n, t, t as tr, wireLanguageSelect } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
@@ -102,7 +102,7 @@ function paintInstruments(profiles) {
     const li = document.createElement('li');
     li.innerHTML = '<span class="sym"></span><span class="span"></span>';
     li.querySelector('.sym').textContent = r.symbol;
-    li.querySelector('.span').textContent = `${fmtDay(r.first)} 至 ${fmtDay(r.last)}`;
+    li.querySelector('.span').textContent = tr('dashboard.rangeTo', { first: fmtDay(r.first), last: fmtDay(r.last) });
     return li;
   }));
   if ($('dbNoData')) $('dbNoData').hidden = true;
@@ -245,7 +245,7 @@ function paintMeta(build, offline = false) {
   };
   if (!uiEnabled) {
     box.innerHTML = `<span class="db-badge">${modeText}</span>
-      <button class="db-icon" id="dbTheme" title="切换明暗">☾</button>
+      <button class="db-icon" id="dbTheme" title="${tr('common.themeToggle')}">☾</button>
       <span class="db-build" id="dbBuild">${build}</span>`;
     box.appendChild(createAvatarLink());
     if (showHealth) {
@@ -305,7 +305,7 @@ async function loadDashboard() {
     daily.innerHTML = dailyMarkup().replace('id="dbDailyTagSlot"', 'id="dbDailyTag"');
     $('dbDailyCard').replaceChildren(daily);
     const foot = daily.querySelector('#dbDailyFoot');
-    foot.outerHTML = '<a class="db-cta ghost" id="dbGoChallenge">查看挑战 <span aria-hidden="true">›</span></a>';
+    foot.outerHTML = `<a class="db-cta ghost" id="dbGoChallenge">${tr('dashboard.daily.viewChallenge')} <span aria-hidden="true">›</span></a>`;
     $('dbGoChallenge').href = launchSetup('challenge.html');
   }
   try { licStatus = await fetchLicenseStatus({ force: true }); } catch { licStatus = null; }
@@ -349,9 +349,9 @@ async function clearBacktestSessions(ids, button) {
   if (clearingSessions || !ids.length) return;
   clearingSessions = true;
   try {
-    const title = '清空回测会话？';
-    const desc = `将永久删除当前列表中的 ${ids.length} 个回测会话及其交易记录和截图。删除后无法恢复。`;
-    const confirmed = await (confirmWithKit({ title, desc, ok: '确认清空', destructive: true }) ?? window.confirm(`${title}\n${desc}`));
+    const title = tr('dashboard.sessions.clearTitle');
+    const desc = tr('dashboard.sessions.clearDesc', { n: ids.length });
+    const confirmed = await (confirmWithKit({ title, desc, ok: tr('dashboard.sessions.clearOk'), destructive: true }) ?? window.confirm(`${title}\n${desc}`));
     if (!confirmed) return;
     button.disabled = true;
     showSessionError('');
@@ -400,7 +400,7 @@ function wireReportActions() {
     reportActionStatus();
     try {
       const session = await sessions.get(report.id);
-      if (!session || session.account?.exam) throw new Error('会话不存在');
+      if (!session || session.account?.exam) throw new Error(tr('session.ui.missing'));
       if (activeReport === report) await action(session, report);
     } catch (error) {
       if (activeReport === report) reportActionStatus(error.message, true);
@@ -411,25 +411,25 @@ function wireReportActions() {
 
   $('dbSessionMeta').addEventListener('submit', run(async (session, report) => {
     const name = $('dbSessionName').value.trim();
-    if (!name) throw new Error('请输入会话名称');
+    if (!name) throw new Error(tr('dashboard.sessions.nameRequired'));
     const saved = await sessions.updateMeta(session.id, { name, note: $('dbSessionNote').value });
-    if (!saved) throw new Error('会话已删除');
+    if (!saved) throw new Error(tr('dashboard.sessions.deleted'));
     if (activeReport === report) {
       $('dbReportTitle').textContent = saved.name;
       $('dbSessionName').value = saved.name;
-      reportActionStatus('已保存');
+      reportActionStatus(tr('dashboard.sessions.saved'));
     }
     await refreshOverview();
   }));
   $('dbSessionJson').addEventListener('click', run(session =>
     download(`${session.symbol}-${session.id}.json`, sessionToJson(session))));
   $('dbSessionCsv').addEventListener('click', run(session =>
-    download(`${session.symbol}-${session.id}.csv`, '\ufeff' + tradesToCsv(session.trades || [], session.account?.kind === 'futures' ? '手' : 'oz'), 'text/csv')));
+    download(`${session.symbol}-${session.id}.csv`, '\ufeff' + tradesToCsv(session.trades || [], session.account?.kind === 'futures' ? tr('trade.unit.contracts') : 'oz'), 'text/csv')));
   $('dbSessionPrint').addEventListener('click', run(session => printSessionReport(session, sessions)));
   $('dbSessionDelete').addEventListener('click', run(async (session, report) => {
-    const title = '删除回测会话？';
-    const desc = `将永久删除「${session.name}」及其交易记录和截图。删除后无法恢复。`;
-    const confirmed = await (confirmWithKit({ title, desc, ok: '确认删除', destructive: true }) ?? window.confirm(`${title}\n${desc}`));
+    const title = tr('dashboard.sessions.deleteTitle');
+    const desc = tr('dashboard.sessions.deleteDesc', { name: session.name });
+    const confirmed = await (confirmWithKit({ title, desc, ok: tr('dashboard.sessions.deleteOk'), destructive: true }) ?? window.confirm(`${title}\n${desc}`));
     if (!confirmed || activeReport !== report) return;
     await sessions.remove(session.id);
     await refreshOverview();
@@ -439,23 +439,23 @@ function wireReportActions() {
 
 async function openSessionReport(id, hash) {
   $('dbReportBody').hidden = true;
-  $('dbReportTitle').textContent = '会话报告';
-  $('dbReportStatus').textContent = '正在读取会话…';
+  $('dbReportTitle').textContent = tr('dashboard.report.title');
+  $('dbReportStatus').textContent = tr('dashboard.sessions.loading');
   reportActionStatus();
   activeReport = null;
   cancelReport($);
   try {
     const session = await sessions.get(id);
     if (location.hash !== hash) return;
-    if (!session || session.account?.exam) throw new Error('会话不存在');
+    if (!session || session.account?.exam) throw new Error(tr('session.ui.missing'));
     const { symbol, account } = session;
     const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
     const initial = sessionCapital(session);
     const isFutures = account?.kind === 'futures';
     const contract = isFutures ? pfContractFor(account.symbol || symbol, account.micro) : null;
     activeReport = { id, hash };
-    $('dbReportTitle').textContent = session.name || '会话报告';
-    $('dbReportStatus').textContent = `${symbol} · ${session.period || '1m'} · ${session.endedAt ? '已归档' : '回测报告'}`;
+    $('dbReportTitle').textContent = session.name || tr('dashboard.report.title');
+    $('dbReportStatus').textContent = tr('dashboard.report.status', { symbol, period: session.period || '1m', state: session.endedAt ? tr('main.session.archived') : tr('dashboard.report.backtest') });
     $('dbSessionName').value = session.name || '';
     $('dbSessionNote').value = session.note || '';
     $('dbReportFields').disabled = false;
@@ -496,7 +496,7 @@ async function mountData() {
   });
   wireTransfer();
   await Promise.all([
-    refresh().catch(error => msg(`读取本地存储失败：${error.message}`, true)),
+    refresh().catch(error => msg(tr('dashboard.storage.error', { error: error.message }), true)),
     loadManifest().then(manifest => { data.manifest = manifest; }).catch(() => {}).then(renderAvail)
   ]);
   applyDomI18n($('dbData'));

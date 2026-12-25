@@ -1,5 +1,5 @@
 import { labelFor } from './vela-locale-zh.js';
-import { getLocale } from './i18n.js';
+import { getLocale, t as tr } from './i18n.js';
 import { kick } from './layerBus.js';
 import { makeFloatingPanelDraggable } from './floatingDrag.js';
 // 收藏工具条（官方 drawings API 驱动，原生风格）
@@ -56,7 +56,7 @@ function clearAllController(chart) {
     for (const b of s.btns) {
       b.classList.toggle('empty', n === 0);   // 不用 disabled：disabled 按钮收不到 pointerenter，撤销后状态会卡死
       b.classList.toggle('confirm', armed);
-      b.title = armed ? `再点一次：清空全部 ${n} 个画图（可撤销）` : (n ? `清空所有画图（${n} 个）` : '没有画图');
+      b.title = armed ? tr('flt.clearArmed', { n }) : (n ? tr('flt.clearAllCount', { n }) : tr('flt.noDrawings'));
     }
   };
   const disarm = () => { s.armedAt = 0; paint(); };
@@ -118,11 +118,11 @@ function buildFavoritesFloat() {
   el = document.createElement('div');
   el.id = 'ttFavFloat';
   el.className = 'tt-favbar';
-  el.innerHTML = `<div class="tt-fav-grip" title="拖动收藏工具条" aria-label="拖动收藏工具条">⋮⋮</div>
+  el.innerHTML = `<div class="tt-fav-grip" title="${tr('flt.dragBar')}" aria-label="${tr('flt.dragBar')}">⋮⋮</div>
     <div class="tt-fav-row" id="ttFavRow"></div>
-    <button class="tt-fav-add" id="ttFavAdd" title="添加收藏工具">＋</button>
+    <button class="tt-fav-add" id="ttFavAdd" title="${tr('flt.addFav')}">＋</button>
     <span class="tt-fav-sep"></span>
-    <button class="tt-fav-icon tt-fav-clear" id="ttFavClear" title="清空所有画图">${CLEAR_ICON}</button>
+    <button class="tt-fav-icon tt-fav-clear" id="ttFavClear" title="${tr('flt.clearAll')}">${CLEAR_ICON}</button>
     <div class="tt-fav-picker" id="ttFavPick" hidden></div>`;
   document.getElementById('chart').appendChild(el);
   return el;
@@ -262,15 +262,15 @@ function presetStyles(type, V = {}) {
   const mid = V.NEUTRAL || '#787b86';
   if (PRESET_LINE_TYPES.has(type)) {
     return [
-      { name: '支撑', settings: { style: { lineColor: up, lineWidth: 2, lineStyle: 'solid' } } },
-      { name: '阻力', settings: { style: { lineColor: down, lineWidth: 2, lineStyle: 'solid' } } },
-      { name: '投射', settings: { style: { lineColor: mid, lineWidth: 1, lineStyle: 'dashed' } } },
+      { name: tr('flt.preset.support'), settings: { style: { lineColor: up, lineWidth: 2, lineStyle: 'solid' } } },
+      { name: tr('flt.preset.resistance'), settings: { style: { lineColor: down, lineWidth: 2, lineStyle: 'solid' } } },
+      { name: tr('flt.preset.projection'), settings: { style: { lineColor: mid, lineWidth: 1, lineStyle: 'dashed' } } },
     ];
   }
   if (PRESET_SHAPE_TYPES.has(type)) {
     return [
-      { name: '需求区', settings: { style: { lineColor: up, fillColor: up + '26' } } },
-      { name: '供给区', settings: { style: { lineColor: down, fillColor: down + '26' } } },
+      { name: tr('flt.preset.demand'), settings: { style: { lineColor: up, fillColor: up + '26' } } },
+      { name: tr('flt.preset.supply'), settings: { style: { lineColor: down, fillColor: down + '26' } } },
     ];
   }
   return [];
@@ -298,7 +298,7 @@ function renderTplMenu(menu, chart, doc, onClose) {
 
   const head = document.createElement('li');
   head.className = 'tt-tpl-item tt-tpl-head';
-  head.innerHTML = '<span class="tt-tpl-label">' + labelFor(type, getLocale()) + (String(getLocale()).startsWith('en') ? ' · Styles' : ' · 样式') + '</span>';
+  head.innerHTML = '<span class="tt-tpl-label">' + labelFor(type, getLocale()) + tr('flt.stylesSuffix') + '</span>';
   menu.appendChild(head);
 
   const section = (text) => {
@@ -312,7 +312,7 @@ function renderTplMenu(menu, chart, doc, onClose) {
     const li = document.createElement('li');
     const isActive = matches(settings);
     li.className = 'tt-tpl-item' + (isActive ? ' on' : '');
-    li.title = isActive ? '当前样式就是这个' : '点击套用到当前绘图';
+    li.title = isActive ? tr('flt.activeStyle') : tr('flt.applyStyle');
 
     const dot = document.createElement('span');
     dot.className = 'tt-tpl-dot';
@@ -331,7 +331,7 @@ function renderTplMenu(menu, chart, doc, onClose) {
     if (deletable) {
       const x = document.createElement('span');
       x.className = 'tt-tpl-del';
-      x.title = '删除模板';
+      x.title = tr('main.tools.deleteTemplate');
       x.textContent = '✕';
       x.onclick = (e) => {
         e.stopPropagation();
@@ -355,15 +355,15 @@ function renderTplMenu(menu, chart, doc, onClose) {
   };
 
   if (presets.length) {
-    section('预设');
+    section(tr('flt.presets'));
     for (const p of presets) menu.appendChild(mkRow(p.name, p.settings, false));
   }
 
-  section('我的模板');
+  section(tr('flt.myTemplates'));
   if (!tpls.length) {
     const empty = document.createElement('li');
     empty.className = 'tt-tpl-item tt-tpl-empty';
-    empty.innerHTML = '<span class="tt-tpl-label">暂无模板，先存一个</span>';
+    empty.innerHTML = `<span class="tt-tpl-label">${tr('flt.noTemplates')}</span>`;
     menu.appendChild(empty);
   } else {
     for (const t of tpls) menu.appendChild(mkRow(t.name, t.settings, true));
@@ -377,12 +377,12 @@ function renderTplMenu(menu, chart, doc, onClose) {
   save.className = 'tt-tpl-item tt-tpl-save-row';
   const inp = document.createElement('input');
   inp.className = 'tt-tpl-name';
-  inp.placeholder = '样式名';
+  inp.placeholder = tr('flt.styleName');
   inp.maxLength = 24;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'tt-tpl-save';
-  btn.textContent = '保存当前';
+  btn.textContent = tr('flt.saveCurrent');
   const doSave = () => {
     const name = (inp.value || '').trim();
     if (!name) { inp.focus(); return; }
@@ -402,7 +402,7 @@ function renderTplMenu(menu, chart, doc, onClose) {
 
   const reset = document.createElement('li');
   reset.className = 'tt-tpl-item tt-tpl-reset';
-  reset.textContent = '重置为默认';
+  reset.textContent = tr('flt.resetDefault');
   reset.onclick = () => {
     let def = null;
     try { def = V.getDrawingType?.(type)?.defaultStyle || null; } catch {}
@@ -442,7 +442,7 @@ function wireDpopTemplates(chart, chartEl) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'vela-dpop-btn tt-dpop-tpl-btn';
-    btn.title = '样式：预设 / 我的模板 / 保存当前 / 重置为默认';
+    btn.title = tr('flt.buttonTitle');
     btn.innerHTML = TPL_ICON;
     btn.style.cssText = `width:30px;height:30px;display:flex;align-items:center;justify-content:center;`
       + `cursor:pointer;border:none;border-radius:5px;padding:0;color:inherit;background:transparent;`;
@@ -540,14 +540,14 @@ export function wireDrawingFloatingUI(app) {
     renderedKey = key;
     row.innerHTML = '';
     if (!favs.length) {
-      row.innerHTML = '<span class="tt-hint">点 ＋ 添加收藏工具</span>';
+      row.innerHTML = `<span class="tt-hint">${tr('flt.noFavorites')}</span>`;
       return;
     }
     for (const type of favs) {
       const b = document.createElement('button');
       b.className = 'tt-fav-icon' + (cur === type ? ' active' : '');
       b.dataset.t = type;
-      b.title = labelOf(type) + (String(getLocale()).startsWith('en') ? ' (right-click to unfavorite)' : '（右键取消收藏）');
+      b.title = labelOf(type) + tr('flt.unfavoriteSuffix');
       b.innerHTML = iconOf(type) || labelOf(type);
       b.onclick = () => { try { chart.drawings.setTool(cur === type ? null : type); } catch {} };
       b.oncontextmenu = (e) => { e.preventDefault(); try { chart.drawings.setFavorite(type, false); } catch {} };
