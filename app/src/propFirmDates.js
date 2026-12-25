@@ -1,12 +1,13 @@
 import { pfEasternTime } from './propFirm.js';
 import { scanPfCoverage } from './propFirmCoverage.js';
+import { t as tr } from './i18n.js';
 
 const DAY = 86400000;
 
 function dateNumber(day) {
-  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new RangeError('请输入有效日期');
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new RangeError(tr('pfDates.err.invalidDate'));
   const n = Date.parse(`${day}T00:00:00Z`);
-  if (!Number.isFinite(n) || new Date(n).toISOString().slice(0, 10) !== day) throw new RangeError('请输入有效日期');
+  if (!Number.isFinite(n) || new Date(n).toISOString().slice(0, 10) !== day) throw new RangeError(tr('pfDates.err.invalidDate'));
   return n;
 }
 
@@ -19,19 +20,19 @@ export function pfMidnight(day) {
     const et = pfEasternTime(ts);
     if (et.day === day && et.minutes === 0) return ts;
   }
-  throw new RangeError('无法确定该日期的纽约时间');
+  throw new RangeError(tr('pfDates.err.nyTime'));
 }
 
 export function pfRange(startDay, endDay) {
   const start = dateNumber(startDay), end = dateNumber(endDay);
   const minimum = new Date(start);
   minimum.setUTCFullYear(minimum.getUTCFullYear() + 1);
-  if (end < minimum.getTime()) throw new RangeError('区间至少需要一年');
+  if (end < minimum.getTime()) throw new RangeError(tr('pfDates.err.minRange'));
   return { startTs: pfMidnight(startDay), endTs: pfMidnight(endDay) };
 }
 
 export async function pfChooseRandomStart(source, first, last, random = Math.random) {
-  if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) throw new RangeError('行情范围不足');
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) throw new RangeError(tr('pfDates.err.rangeShort'));
   const firstDate = dateNumber(pfEasternTime(first).day);
   const lastDate = dateNumber(pfEasternTime(last).day);
   const count = Math.floor((lastDate - firstDate) / DAY) + 1;
@@ -47,7 +48,7 @@ export async function pfChooseRandomStart(source, first, last, random = Math.ran
     const [next] = await source.nextBars(bar.timestamp, 1);
     if (next && next.timestamp <= last) return bar;
   }
-  throw new RangeError('未找到可用的随机交易日，请检查行情范围');
+  throw new RangeError(tr('pfDates.err.noRandomDay'));
 }
 
 export async function preparePfStart(source, profile, { mode, startDay, endDay, cursor, onScan } = {}) {
@@ -58,18 +59,18 @@ export async function preparePfStart(source, profile, { mode, startDay, endDay, 
   if (mode === 'range') {
     const { startTs, endTs } = pfRange(startDay, endDay);
     if (startTs < pfMidnight(pfEasternTime(profile.first).day) || endTs > profile.last) {
-      throw new Error('所选区间超出本地行情范围');
+      throw new Error(tr('pfDates.err.outOfRange'));
     }
     const [bar] = await source.nextBars(startTs - 1, 1);
     const [endBar] = await source.nextBars(endTs - 1, 1);
     if (!bar || bar.timestamp >= endTs || !endBar || endBar.timestamp > profile.last) {
-      throw new Error('所选区间缺少起点或结束后的行情');
+      throw new Error(tr('pfDates.err.missingBars'));
     }
     onScan?.();
     const coverage = await scanPfCoverage(source, startTs, endTs);
     return { bar, endTs, coverage };
   }
   const bar = await source.prevBar(cursor + 1);
-  if (!bar || bar.timestamp !== cursor) throw new Error('当前回放位置没有精确的 1 分钟行情');
+  if (!bar || bar.timestamp !== cursor) throw new Error(tr('pfDates.err.noExactBar'));
   return { bar, endTs: null, coverage: null };
 }

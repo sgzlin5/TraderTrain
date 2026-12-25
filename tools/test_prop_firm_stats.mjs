@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterExams, pfCertificate, summarizeExams } from '../app/src/propFirmStats.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const exam = (status, realized, micro, tag, trades = []) => ({ tag, account: { micro, realized, trades, exam: { status } } });
 const data = [exam('passed', 3500, false, '突破', [{}, {}]), exam('failed', -2000, true, '回踩', [{}]), exam('active', 50, true, '突破')];

@@ -2,13 +2,14 @@
 // into the dropdown) while keeping the original #periods buttons as command targets.
 import { uiEnabled } from './uiKit.js';
 import { kvGet, kvSet } from './db.js';
+import { t as tr } from './i18n.js';
 
 const FAV_KEY = 'ui:periodFavs';
 const DEFAULT_FAVS = ['1m', '5m', '15m', '30m', '1h', '4h'];
 const GROUPS = [
-  { title: '分钟', keys: ['1m', '5m', '15m', '30m'] },
-  { title: '小时', keys: ['1h', '4h'] },
-  { title: '日及以上', keys: ['1d'] }
+  { key: 'minutes', keys: ['1m', '5m', '15m', '30m'] },
+  { key: 'hours', keys: ['1h', '4h'] },
+  { key: 'days', keys: ['1d'] }
 ];
 
 let root = null, nav = null, favsEl = null, trigger = null, menu = null;
@@ -43,8 +44,9 @@ function starFor(key) {
     star.textContent = on ? '★' : '☆';
     star.classList.toggle('on', on);
     star.setAttribute('aria-pressed', String(on));
-    star.setAttribute('aria-label', `${on ? '取消收藏' : '收藏'} ${labelOf(key)}`);
-    star.title = on ? '取消收藏' : '收藏（收藏后显示在顶部，不收起）';
+    const action = on ? tr('period.removeFav') : tr('period.addFav');
+    star.setAttribute('aria-label', tr('period.starAria', { action, label: labelOf(key) }));
+    star.title = on ? tr('period.removeFav') : tr('period.addFavTitle');
   };
   paint();
   star.addEventListener('click', (e) => {
@@ -71,7 +73,7 @@ function renderFavorites() {
     b.className = 'tf-fav' + (key === current ? ' active' : '');
     b.dataset.key = key;
     b.textContent = labelOf(key);
-    b.title = `${labelOf(key)}（已收藏）`;
+    b.title = tr('period.favTitle', { label: labelOf(key) });
     b.addEventListener('click', () => activate(key));
     favsEl.appendChild(b);
   }
@@ -88,7 +90,7 @@ function buildMenu() {
     if (!groupKeys.length) continue;
     const title = document.createElement('div');
     title.className = 'tf-group-title';
-    title.textContent = group.title;
+    title.textContent = tr(`period.group.${group.key}`);
     menu.appendChild(title);
     const grid = document.createElement('div');
     grid.className = 'tf-grid';
@@ -156,7 +158,7 @@ export function mountPeriodToggle() {
     trigger.type = 'button';
     trigger.className = 'tf-trigger';
     trigger.dataset.slot = 'select-trigger';
-    trigger.setAttribute('aria-label', '图表周期');
+    trigger.setAttribute('aria-label', tr('period.triggerAria'));
     trigger.setAttribute('aria-haspopup', 'menu');
     trigger.setAttribute('aria-expanded', 'false');
     trigger.innerHTML = '<span class="tf-current-text"></span><svg class="tf-caret" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3.6 5 6.6l3-3"/></svg>';

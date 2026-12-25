@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pfChooseRandomStart, pfMidnight, pfRange } from '../app/src/propFirmDates.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 test('New York midnight accounts for summer and winter offsets', () => {
   assert.equal(new Date(pfMidnight('2026-01-05')).toISOString(), '2026-01-05T05:00:00.000Z');

@@ -111,30 +111,30 @@
     </section>
     <section class="db-section db-help-wide" id="dbFactorGuide" aria-labelledby="dbFactorGuideTitle">
       <h2 id="dbFactorGuideTitle" data-i18n="dashboard.help.factorGuideTitle">因子实验室使用指南</h2>
-      <p class="db-guide-lead">因子实验室用本地行情自动搜索因子公式、回测评分，并可以把候选公式转成 Pine 策略。入口在首页导航的 <a href="factor.html">因子实验室</a>。</p>
+      <p class="db-guide-lead"><span data-i18n="dashboard.guide.lead1">因子实验室用本地行情自动搜索因子公式、回测评分，并可以把候选公式转成 Pine 策略。入口在首页导航的 </span><a href="factor.html" data-i18n="nav.factor">因子实验室</a><span data-i18n="dashboard.guide.lead2">。</span></p>
       <ol class="db-guide">
-        <li><strong>准备本地行情</strong><p>先到<a href="#data">数据</a>页导入 ES / NQ / GC 的本地行情。因子实验室只读取本机已导入的档案，不依赖外网 API。</p></li>
-        <li><strong>设置实验</strong><p>选择品种、回测周期、回测时间（建议先用近 3–6 个月）、账户类型、初始资金、标准/Micro 合约以及手续费和滑点。</p></li>
-        <li><strong>选择特征与算子</strong><p>默认启用 <code>RET</code>、<code>PRESSURE</code>、<code>FOMO</code>、<code>DEV</code>、<code>LOG_VOL</code>；高级特征可按需展开勾选，算子默认全部启用。</p></li>
-        <li><strong>设置搜索参数</strong><p>选择快速随机或遗传进化搜索、单次三段切分或真实滚动验证，设置候选数量（100–1000）、最大公式长度（6/8/12）、随机种子、最小交易次数和训练/验证/测试比例。可开启参数寻优，配置 lookback、阈值、最少交易次数的网格或随机范围；训练段选出最佳参数，验证筛选后随公式一起冻结。共同预热期会同时考虑启用特征、允许算子、最大公式长度和参数最大 lookback，所有候选共享同一时间切分边界。搜索分数只使用训练集，验证集只用于搜索结束后的有限筛选，独立测试集需要冻结后再评估。相同种子可以复现同一轮搜索。</p></li>
-        <li><strong>开始搜索</strong><p>点击「开始搜索」后，Worker 会计算特征、生成并评估公式。运行中会显示进度，也可以取消。页面最多显示排名前 160 个候选，实际评估数量以「候选数量」为准。超过单次容量时会明确提示缩短区间或提高周期，不会静默截断。</p></li>
-        <li><strong>读懂排行榜</strong><p>表格展示公式、训练搜索分、训练收益/回撤/交易次数、验证集收益、独立测试收益和冻结状态。训练+验证通过后可查看详情，点击「冻结并测试」后才会读取独立测试段。可用右上角排序和「全部候选 / 仅训练+验证通过」筛选。</p></li>
-        <li><strong>查看详情与对比</strong><p>点击一行查看公式、训练/验证/独立测试指标、已实现与浮动盈亏、期末权益、分段时间范围、权益曲线、最近 20 根信号和成交明细。勾选两个公式的「对比」可以并排查看指标和两条权益曲线。</p></li>
-        <li><strong>转成 Pine 策略与 PF 复核</strong><p>在公式详情点「转成 Pine 策略」，会打开策略回测页面并自动填入源码与配置；参数寻优候选会把冻结参数带入 Pine。生成的策略固定 1 手、关闭名义保证金检查；可以配置 ATR 或固定点数止损模板。普通候选冻结后可点击「1m 精细复核」或「Tick 精确复核」，对比快速评分与精确撮合的净收益、交易数和差异；缺少 Tick 数据时会明确提示。PF 账户下点击「精确 PF 复核」会用真实 PF 规则验证，区分资金近似初筛与 PF 考试结果，无有效止损的候选无法通过 PF 开仓规则；长区间复核会校验实际读取行情的内容指纹，数据内容不一致时中止。</p></li>
-        <li><strong>滚动验证</strong><p>选择「真实滚动验证」后，每个窗口独立搜索、验证筛选并冻结公式，再在后续独立测试窗评估；窗口边界按最后一根收盘平仓。默认只冻结并测试训练与验证均通过的候选，无合格候选的窗口记为跳过，不混入样本外表现。可配置训练窗口、测试窗口、滚动步长和预热期，步长必须不小于测试窗口，避免样本外区间重叠。窗口明细超过保存上限时会分别展示完整回测汇总与已保留窗口明细统计。</p></li>
-        <li><strong>研究验证（IC / 跨品种 / 相关性 / 稳健性）</strong><p>公式详情新增四类研究报告：<code>IC / Rank IC</code> 统计因子对多 horizon 前向收益的时间序列预测相关性（重叠 horizon 使用 Newey-West 修正，并给出 BH-FDR 多重检验提示）；<code>跨品种验证</code> 仅在候选冻结后按 UTC 测试区间验证 ES / NQ / GC，各品种使用自己的合约点值、手续费与 tickSize；<code>相关性去重</code> 默认只基于训练+验证候选池计算因子值/排名/信号/收益代理相关性，并用 complete-link 聚类标记冗余候选（不删除原候选、不改分，可在筛选器选择「隐藏冗余候选」）；<code>稳健性测试</code> 提供 stationary/block/iid bootstrap、手续费×滑点网格和一次扰动一个冻结参数的参数平台报告。所有分析只作研究验证，不进入搜索适应度；未冻结分析只读取训练/验证可见边界，冻结后才包含独立测试，并在数据、配置或版本变化后标记过期。</p></li>
-        <li><strong>历史实验</strong><p>每次搜索结果会保存在本机历史实验里，记录行情快照指纹、实际区间与末根完成边界、引擎版本、公式执行配置、时间切分边界、冻结快照与研究分析摘要，可以查看结果、恢复配置、重跑新实验或删除；最多保留 30 条。恢复详情和启动 Pine 时会按末根已验证 K 线的完成边界取数，旧版快照按原始请求边界迁移，避免丢失最后一根已收盘 K 线。异常旧记录会跳过并提示；行情或引擎版本变化后会提示快照不一致，旧结果仍保留；旧实验不能继续冻结或精确复核，请恢复配置或使用「重跑新实验」生成独立记录。</p></li>
+        <li><strong data-i18n="dashboard.guide.1.t">准备本地行情</strong><p><span data-i18n="dashboard.guide.1.a">先到</span><a href="#data" data-i18n="nav.data">数据</a><span data-i18n="dashboard.guide.1.b">页导入 ES / NQ / GC 的本地行情。因子实验室只读取本机已导入的档案，不依赖外网 API。</span></p></li>
+        <li><strong data-i18n="dashboard.guide.2.t">设置实验</strong><p data-i18n="dashboard.guide.2.p">选择品种、回测周期、回测时间（建议先用近 3–6 个月）、账户类型、初始资金、标准/Micro 合约以及手续费和滑点。</p></li>
+        <li><strong data-i18n="dashboard.guide.3.t">选择特征与算子</strong><p><span data-i18n="dashboard.guide.3.a">默认启用 </span><code>RET</code><span data-i18n="dashboard.guide.3.sep">、</span><code>PRESSURE</code><span data-i18n="dashboard.guide.3.sep2">、</span><code>FOMO</code><span data-i18n="dashboard.guide.3.sep3">、</span><code>DEV</code><span data-i18n="dashboard.guide.3.sep4">、</span><code>LOG_VOL</code><span data-i18n="dashboard.guide.3.b">；高级特征可按需展开勾选，算子默认全部启用。</span></p></li>
+        <li><strong data-i18n="dashboard.guide.4.t">设置搜索参数</strong><p data-i18n="dashboard.guide.4.p">选择快速随机或遗传进化搜索、单次三段切分或真实滚动验证，设置候选数量（100–1000）、最大公式长度（6/8/12）、随机种子、最小交易次数和训练/验证/测试比例。可开启参数寻优，配置 lookback、阈值、最少交易次数的网格或随机范围；训练段选出最佳参数，验证筛选后随公式一起冻结。共同预热期会同时考虑启用特征、允许算子、最大公式长度和参数最大 lookback，所有候选共享同一时间切分边界。搜索分数只使用训练集，验证集只用于搜索结束后的有限筛选，独立测试集需要冻结后再评估。相同种子可以复现同一轮搜索。</p></li>
+        <li><strong data-i18n="dashboard.guide.5.t">开始搜索</strong><p data-i18n="dashboard.guide.5.p">点击「开始搜索」后，Worker 会计算特征、生成并评估公式。运行中会显示进度，也可以取消。页面最多显示排名前 160 个候选，实际评估数量以「候选数量」为准。超过单次容量时会明确提示缩短区间或提高周期，不会静默截断。</p></li>
+        <li><strong data-i18n="dashboard.guide.6.t">读懂排行榜</strong><p data-i18n="dashboard.guide.6.p">表格展示公式、训练搜索分、训练收益/回撤/交易次数、验证集收益、独立测试收益和冻结状态。训练+验证通过后可查看详情，点击「冻结并测试」后才会读取独立测试段。可用右上角排序和「全部候选 / 仅训练+验证通过」筛选。</p></li>
+        <li><strong data-i18n="dashboard.guide.7.t">查看详情与对比</strong><p data-i18n="dashboard.guide.7.p">点击一行查看公式、训练/验证/独立测试指标、已实现与浮动盈亏、期末权益、分段时间范围、权益曲线、最近 20 根信号和成交明细。勾选两个公式的「对比」可以并排查看指标和两条权益曲线。</p></li>
+        <li><strong data-i18n="dashboard.guide.8.t">转成 Pine 策略与 PF 复核</strong><p data-i18n="dashboard.guide.8.p">在公式详情点「转成 Pine 策略」，会打开策略回测页面并自动填入源码与配置；参数寻优候选会把冻结参数带入 Pine。生成的策略固定 1 手、关闭名义保证金检查；可以配置 ATR 或固定点数止损模板。普通候选冻结后可点击「1m 精细复核」或「Tick 精确复核」，对比快速评分与精确撮合的净收益、交易数和差异；缺少 Tick 数据时会明确提示。PF 账户下点击「精确 PF 复核」会用真实 PF 规则验证，区分资金近似初筛与 PF 考试结果，无有效止损的候选无法通过 PF 开仓规则；长区间复核会校验实际读取行情的内容指纹，数据内容不一致时中止。</p></li>
+        <li><strong data-i18n="dashboard.guide.9.t">滚动验证</strong><p data-i18n="dashboard.guide.9.p">选择「真实滚动验证」后，每个窗口独立搜索、验证筛选并冻结公式，再在后续独立测试窗评估；窗口边界按最后一根收盘平仓。默认只冻结并测试训练与验证均通过的候选，无合格候选的窗口记为跳过，不混入样本外表现。可配置训练窗口、测试窗口、滚动步长和预热期，步长必须不小于测试窗口，避免样本外区间重叠。窗口明细超过保存上限时会分别展示完整回测汇总与已保留窗口明细统计。</p></li>
+        <li><strong data-i18n="dashboard.guide.10.t">研究验证（IC / 跨品种 / 相关性 / 稳健性）</strong><p><span data-i18n="dashboard.guide.10.a">公式详情新增四类研究报告：</span><code>IC / Rank IC</code><span data-i18n="dashboard.guide.10.b">统计因子对多 horizon 前向收益的时间序列预测相关性（重叠 horizon 使用 Newey-West 修正，并给出 BH-FDR 多重检验提示）；</span><code data-i18n="dashboard.guide.10.codeCross">跨品种验证</code><span data-i18n="dashboard.guide.10.c">仅在候选冻结后按 UTC 测试区间验证 ES / NQ / GC，各品种使用自己的合约点值、手续费与 tickSize；</span><code data-i18n="dashboard.guide.10.codeCorr">相关性去重</code><span data-i18n="dashboard.guide.10.d">默认只基于训练+验证候选池计算因子值/排名/信号/收益代理相关性，并用 complete-link 聚类标记冗余候选（不删除原候选、不改分，可在筛选器选择「隐藏冗余候选」）；</span><code data-i18n="dashboard.guide.10.codeRobust">稳健性测试</code><span data-i18n="dashboard.guide.10.e">提供 stationary/block/iid bootstrap、手续费×滑点网格和一次扰动一个冻结参数的参数平台报告。所有分析只作研究验证，不进入搜索适应度；未冻结分析只读取训练/验证可见边界，冻结后才包含独立测试，并在数据、配置或版本变化后标记过期。</span></p></li>
+        <li><strong data-i18n="dashboard.guide.11.t">历史实验</strong><p data-i18n="dashboard.guide.11.p">每次搜索结果会保存在本机历史实验里，记录行情快照指纹、实际区间与末根完成边界、引擎版本、公式执行配置、时间切分边界、冻结快照与研究分析摘要，可以查看结果、恢复配置、重跑新实验或删除；最多保留 30 条。恢复详情和启动 Pine 时会按末根已验证 K 线的完成边界取数，旧版快照按原始请求边界迁移，避免丢失最后一根已收盘 K 线。异常旧记录会跳过并提示；行情或引擎版本变化后会提示快照不一致，旧结果仍保留；旧实验不能继续冻结或精确复核，请恢复配置或使用「重跑新实验」生成独立记录。</p></li>
       </ol>
-      <h3>使用建议与限制</h3>
+      <h3 data-i18n="dashboard.guide.notesTitle">使用建议与限制</h3>
       <ul class="db-guide-notes">
-        <li>先跑近 3–6 个月、100–300 个候选、最大长度 6–8；有方向后再用遗传搜索扩大。</li>
-        <li>优先选择公式较短、交易次数适中、训练集与验证集都为正、冻结后的独立测试仍为正、滚动验证多数窗口盈利的候选，不要只看单一收益指标。</li>
-        <li>交易次数多时手续费和滑点会影响很大；查看权益曲线，避免只靠少数极端交易拉高收益。</li>
-        <li>因子搜索使用历史数据，结果可能过拟合，只是研究候选，不构成投资建议。</li>
-        <li>信号按所选周期收盘计算、下一根开盘成交并按合约 tick 取整；期末不强制平仓，已实现盈亏、浮动盈亏和最终权益分开统计。1m 区间超过 75 万根时会自动走 Worker 长区间管线（最多 1,200 万根），详情、冻结、Pine 与 PF 复核使用同一实际行情范围；Tick 精细撮合暂未接入因子快速评分。</li>
-        <li>「PF 50K 资金近似」只按 50K 初始资金近似评分，不执行 PF 规则；「精确 PF 复核」才按真实 PF 规则验证，需要设置有效止损模板。</li>
-        <li>因子特征、算子与 Pine 导出使用同一套定义，快速评分和 Pine 回测会对成交事件逐笔测试；1m/Tick 及真实 PF 复核仍可能与快速评分存在路径差异。</li>
-        <li>IC、跨品种、相关性去重和稳健性报告只是研究筛选辅助：单一正 IC、单一品种盈利或一次 bootstrap 结果都不等于真实期望为正，仍需独立样本外、成本压力、模拟盘和多重检验综合判断。</li>
+        <li data-i18n="dashboard.guide.note1">先跑近 3–6 个月、100–300 个候选、最大长度 6–8；有方向后再用遗传搜索扩大。</li>
+        <li data-i18n="dashboard.guide.note2">优先选择公式较短、交易次数适中、训练集与验证集都为正、冻结后的独立测试仍为正、滚动验证多数窗口盈利的候选，不要只看单一收益指标。</li>
+        <li data-i18n="dashboard.guide.note3">交易次数多时手续费和滑点会影响很大；查看权益曲线，避免只靠少数极端交易拉高收益。</li>
+        <li data-i18n="dashboard.guide.note4">因子搜索使用历史数据，结果可能过拟合，只是研究候选，不构成投资建议。</li>
+        <li data-i18n="dashboard.guide.note5">信号按所选周期收盘计算、下一根开盘成交并按合约 tick 取整；期末不强制平仓，已实现盈亏、浮动盈亏和最终权益分开统计。1m 区间超过 75 万根时会自动走 Worker 长区间管线（最多 1,200 万根），详情、冻结、Pine 与 PF 复核使用同一实际行情范围；Tick 精细撮合暂未接入因子快速评分。</li>
+        <li data-i18n="dashboard.guide.note6">「PF 50K 资金近似」只按 50K 初始资金近似评分，不执行 PF 规则；「精确 PF 复核」才按真实 PF 规则验证，需要设置有效止损模板。</li>
+        <li data-i18n="dashboard.guide.note7">因子特征、算子与 Pine 导出使用同一套定义，快速评分和 Pine 回测会对成交事件逐笔测试；1m/Tick 及真实 PF 复核仍可能与快速评分存在路径差异。</li>
+        <li data-i18n="dashboard.guide.note8">IC、跨品种、相关性去重和稳健性报告只是研究筛选辅助：单一正 IC、单一品种盈利或一次 bootstrap 结果都不等于真实期望为正，仍需独立样本外、成本压力、模拟盘和多重检验综合判断。</li>
       </ul>
     </section>
   </div>

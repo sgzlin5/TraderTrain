@@ -3,27 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>原生图表 · TraderTrain</title>
+  <title data-i18n="page.native.title">原生图表 · TraderTrain</title>
   <link rel="icon" href="assets/icon.ico">
   <link rel="stylesheet" href="native-workspace.css">
 </head>
 <body>
   <header class="tt-native-header">
-    <a href="index.html">← 返回交易台</a>
-    <strong>TraderTrain · 原生图表预览</strong>
-    <span>本地行情回放；交易与 PF 考试请在交易台使用</span>
+    <a href="index.html" data-i18n="native.back">← 返回交易台</a>
+    <strong data-i18n="native.title">TraderTrain · 原生图表预览</strong>
+    <span data-i18n="native.sub">本地行情回放；交易与 PF 考试请在交易台使用</span>
   </header>
-  <section class="controls" aria-label="本地行情与回放控制">
-    <label>本地数据 <select id="profile" disabled></select></label>
-    <label>回放起点（电脑本地时间） <input id="start" type="datetime-local" step="60" disabled></label>
-    <button id="startReplay" disabled>开始回放</button>
-    <button id="backtestStep" disabled>前进一根</button>
-    <button id="play" disabled>播放</button>
-    <button id="pause" disabled>暂停</button>
-    <button id="stop" disabled>退出回放</button>
+  <section class="controls" aria-label="本地行情与回放控制" data-i18n-aria-label="native.controlsAria">
+    <label><span data-i18n="native.profileLabel">本地数据</span> <select id="profile" disabled></select></label>
+    <label><span data-i18n="native.startLabel">回放起点（电脑本地时间）</span> <input id="start" type="datetime-local" step="60" disabled></label>
+    <button id="startReplay" disabled data-i18n="native.startReplay">开始回放</button>
+    <button id="backtestStep" disabled data-i18n="native.step">前进一根</button>
+    <button id="play" disabled data-i18n="native.play">播放</button>
+    <button id="pause" disabled data-i18n="native.pause">暂停</button>
+    <button id="stop" disabled data-i18n="native.stop">退出回放</button>
   </section>
-  <p id="status" role="status" aria-live="polite">正在读取本地行情…</p>
-  <main id="nativeChart" aria-label="原生行情图表"></main>
+  <p id="status" role="status" aria-live="polite" data-i18n="native.statusLoading">正在读取本地行情…</p>
+  <main id="nativeChart" aria-label="原生行情图表" data-i18n-aria-label="native.chartAria"></main>
   <script src="vendor/vela/vela-workspace.bundle.js"></script>
   <script type="module" src="src/nativeWorkspace.js"></script>
 </body>

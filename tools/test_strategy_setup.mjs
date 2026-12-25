@@ -6,6 +6,8 @@ import {
   SAMPLE_STRATEGY, STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY, hasStrategyDeclaration, parseUtcLocal, strategyRangeFor,
 } from '../app/src/strategyLaunch.js';
 import { validateStrategyDraft } from '../app/src/strategyEditor.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -54,7 +56,7 @@ test('tick matching options are disabled and greyed when local tick data is miss
   assert.match(setup, /tickEl\.disabled = false/);
   assert.match(setup, /tickEl\.checked = false/);
   assert.match(setup, /tick: tickEl\.checked && tickAvailable && !tickEl\.disabled/);
-  assert.match(setup, /当前品种没有本地 Tick 数据/);
+  assert.match(setup, /t\('strategy\.tickOff'\)/);
   assert.match(read('app/setup.css'), /label\.db-strategy-check\.unavailable/);
   const btUi = read('app/src/btUi.js');
   assert.match(btUi, /async function syncTickAvailability/);

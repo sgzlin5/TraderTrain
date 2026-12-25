@@ -2,6 +2,8 @@
 // Values are USD per point and per side, respectively.
 // GC/MGC 对应 100 oz 黄金：数据源里的 QGC#C 连续合约也是 100 oz，规格与 GC 相同（已与用户核实）。
 // tickSize is the minimum exchange price increment used by the Pine broker.
+import { t as tr } from './i18n.js';
+
 export const PF_CONTRACTS = Object.freeze({
   ES: Object.freeze({ pointValue: 50, fee: 1.75, tickSize: 0.25 }),
   NQ: Object.freeze({ pointValue: 20, fee: 1.75, tickSize: 0.25 }),
@@ -29,7 +31,7 @@ export const pfSymbolSupported = symbol => PF_TRADABLE.includes(String(symbol ||
 // Keep the legacy contract mapping for saved reports and balances.
 export function pfContractFor(symbol, micro = false) {
   const spec = PF_SPECS[String(symbol || '').toUpperCase()];
-  if (!spec) throw new RangeError(`不支持的考试品种：${symbol}`);
+  if (!spec) throw new RangeError(tr('pf.err.unsupportedSymbol', { symbol }));
   return PF_CONTRACTS[micro ? spec.micro : spec.standard];
 }
 
@@ -285,7 +287,7 @@ export function pfEasternTimestamp(day, minutes) {
     if (!delta) return utc;
     utc += delta;
   }
-  throw new RangeError('无法确定纽约交易时段边界');
+  throw new RangeError(tr('pf.err.nyBoundary'));
 }
 let eveningDay = null, eveningNext = null;
 export function pfTradingDayFromEastern({ day, minutes }) {

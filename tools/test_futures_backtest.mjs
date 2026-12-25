@@ -5,6 +5,8 @@ import { journalReportSpec, journalReconcile } from '../app/src/report.js';
 import { PineTS } from '../app/vendor/pinets.min.browser.es.js';
 import { runInThread, toPineBars } from '../app/src/pineCore.js';
 import { analyze } from '../app/src/backtest.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const bar = (ts, price) => ({ timestamp: ts, open: price, high: price + 1, low: price - 1, close: price, volume: 0 });
 

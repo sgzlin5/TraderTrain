@@ -1,6 +1,7 @@
 // Local exam summaries use booked P&L only. Open-position price fluctuations
 // are intentionally excluded because a historical snapshot may be stale.
 import { pfDailyProfits, pfEasternTime, pfTradingDay } from './propFirm.js';
+import { t as tr } from './i18n.js';
 
 const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -8,9 +9,9 @@ const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-
 export const pfAccountCode = id => `PF-${id.replace(/^PF-/i, '').slice(0, 8).toUpperCase()}`;
 
 export function pfPassDate(record) {
-  if (Number.isFinite(record.completedAt)) return { date: localDate.format(record.completedAt), dateLabel: '通过日期' };
+  if (Number.isFinite(record.completedAt)) return { date: localDate.format(record.completedAt), dateLabel: tr('pfStats.passDateLabel') };
   const { finishedAt, cursor } = record.account.exam;
-  return { date: pfEasternTime(finishedAt ?? cursor).day, dateLabel: '回放通过日期（ET）' };
+  return { date: pfEasternTime(finishedAt ?? cursor).day, dateLabel: tr('pfStats.passDateFallbackLabel') };
 }
 
 export function pfTradeDays(trades, pos) {

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pfTradePnl, pfClosingFloor, pfTarget, pfResult, pfTradingAllowed, pfExamResult, invalidatePfExamCache,
   pfContractFor, pfContractLabel, pfMaxQty, pfSymbolSupported, PF_TRADABLE } from '../app/src/propFirm.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const cents = n => Math.round((n + Number.EPSILON) * 100) / 100;
 function referenceExamResult(exam, balance) {

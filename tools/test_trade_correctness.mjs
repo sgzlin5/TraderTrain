@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TradeSim } from '../app/src/trade.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const bar = (timestamp, open, high, low, close = open) => ({ timestamp, open, high, low, close });
 

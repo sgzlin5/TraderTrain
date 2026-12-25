@@ -1,8 +1,9 @@
 import { SAMPLE_STRATEGY, hasStrategyDeclaration } from './strategyLaunch.js';
+import { t as tr } from './i18n.js';
 
 export function validateStrategyDraft(src) {
-  if (!String(src || '').trim()) return '请粘贴 Pine 策略源码';
-  if (!hasStrategyDeclaration(src)) return '策略源码需要包含 strategy() 声明';
+  if (!String(src || '').trim()) return tr('strategy.err.empty');
+  if (!hasStrategyDeclaration(src)) return tr('strategy.err.declaration');
   return '';
 }
 
@@ -42,7 +43,7 @@ export function createStrategyEditor({ $, confirmDialog, isBusy = () => false, o
     const dirty = isDirty();
     if (dirtyEl) dirtyEl.hidden = !dirty;
     if (msgEl) {
-      msgEl.textContent = error || '源码包含 strategy()，可以运行回测';
+      msgEl.textContent = error || tr('strategy.msg.ready');
       msgEl.classList.toggle('bad', !!error);
     }
     if (saveRunBtn) saveRunBtn.disabled = !!error || isBusy();
@@ -72,10 +73,10 @@ export function createStrategyEditor({ $, confirmDialog, isBusy = () => false, o
     confirming = true;
     try {
       const discard = await confirmDialog({
-        title: '放弃未保存的策略修改？',
-        desc: '当前编辑内容尚未保存，关闭后将丢失。',
-        ok: '放弃修改',
-        cancel: '继续编辑',
+        title: tr('strategy.confirm.discardTitle'),
+        desc: tr('strategy.confirm.discardDesc'),
+        ok: tr('strategy.confirm.discardOk'),
+        cancel: tr('strategy.confirm.discardCancel'),
       });
       if (discard) close();
     } finally {
@@ -111,10 +112,10 @@ export function createStrategyEditor({ $, confirmDialog, isBusy = () => false, o
       return false;
     }
     if (mode === 'run' && isBusy()) {
-      setMessage('已有回测在运行，请先等待或取消当前回测', true);
+      setMessage(tr('strategy.busy'), true);
       return false;
     }
-    const nextName = nameEl.value.trim() || '策略';
+    const nextName = nameEl.value.trim() || tr('strategy.defaultName');
     const nextSrc = srcEl.value;
     nameEl.value = nextName;
     onSave?.({ name: nextName, src: nextSrc });

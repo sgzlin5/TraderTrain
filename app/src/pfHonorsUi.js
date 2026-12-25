@@ -1,11 +1,12 @@
 import { kvGet, kvSet } from './db.js';
 import { pfAccountCode, pfCertificate, pfPassDate } from './propFirmStats.js';
 import { getExam } from './propFirmStore.js';
+import { t as tr, getLocale } from './i18n.js';
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const signedDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
-const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
-const defaultName = '本地交易员';
+const percent = () => new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 1 });
+const defaultName = () => tr('pfHonors.localTrader');
 const nameKey = id => `pf:certificate:name:${id}`;
 
 function makeCertificate(details) {
@@ -13,28 +14,28 @@ function makeCertificate(details) {
   paper.className = 'pf-certificate';
   paper.innerHTML = `
     <header class="pf-certificate-head">
-      <div><strong>TraderTrain</strong><span>本地模拟考核</span></div>
-      <div><span>证书编号</span><b data-cert="serial"></b></div>
+      <div><strong>TraderTrain</strong><span>${tr('pfHonors.certSub')}</span></div>
+      <div><span>${tr('pfHonors.certSerial')}</span><b data-cert="serial"></b></div>
     </header>
     <div class="pf-certificate-title">
-      <p>PROP FIRM EVALUATION</p><h3>PF 考核通过证书</h3>
-      <strong data-cert="name"></strong><p>已按 TraderTrain PF 考试规则完成 50K 模拟考核。</p>
+      <p>PROP FIRM EVALUATION</p><h3>${tr('pfHonors.certTitle')}</h3>
+      <strong data-cert="name"></strong><p>${tr('pfHonors.certBody')}</p>
     </div>
     <dl class="pf-certificate-stats">
-      <div><dt>净盈亏</dt><dd data-cert="pnl"></dd></div>
-      <div><dt>最终余额</dt><dd data-cert="balance"></dd></div>
-      <div><dt>交易天数</dt><dd data-cert="days"></dd></div>
-      <div><dt>最大单日盈利占比</dt><dd data-cert="share"></dd></div>
+      <div><dt>${tr('pfHonors.netPnl')}</dt><dd data-cert="pnl"></dd></div>
+      <div><dt>${tr('pfHonors.finalBalance')}</dt><dd data-cert="balance"></dd></div>
+      <div><dt>${tr('pfHonors.tradingDays')}</dt><dd data-cert="days"></dd></div>
+      <div><dt>${tr('pfHonors.bestDayShare')}</dt><dd data-cert="share"></dd></div>
     </dl>
     <footer class="pf-certificate-foot">
-      <div><span>考试账户</span><b data-cert="account"></b></div>
+      <div><span>${tr('pfHonors.account')}</span><b data-cert="account"></b></div>
       <div><span data-cert="dateLabel"></span><time data-cert="date"></time></div>
-      <strong class="pf-certificate-seal">通过</strong>
+      <strong class="pf-certificate-seal">${tr('pfHonors.passed')}</strong>
     </footer>`;
   const values = {
-    serial: details.serial, name: defaultName, account: details.accountCode,
-    pnl: signedDollars.format(details.realized), balance: dollars.format(details.balance), days: `${details.tradingDays} 天`,
-    share: details.bestDayShare == null ? '—' : percent.format(details.bestDayShare),
+    serial: details.serial, name: defaultName(), account: details.accountCode,
+    pnl: signedDollars.format(details.realized), balance: dollars.format(details.balance), days: tr('pfHonors.days', { n: details.tradingDays }),
+    share: details.bestDayShare == null ? '—' : percent().format(details.bestDayShare),
     date: details.date, dateLabel: details.dateLabel
   };
   for (const [key, value] of Object.entries(values)) paper.querySelector(`[data-cert="${key}"]`).textContent = value;
@@ -60,18 +61,18 @@ function printCertificate(paper) {
 
 export function mountPfHonors(section) {
   section.innerHTML = `
-    <header class="db-pf-honors-head"><h2 id="dbPfHonorsTitle">荣誉墙</h2><span data-honor="count"></span></header>
+    <header class="db-pf-honors-head"><h2 id="dbPfHonorsTitle">${tr('pfHonors.honorsTitle')}</h2><span data-honor="count"></span></header>
     <ul class="db-pf-honors-list" data-honor="list"></ul>
     <dialog class="db-new-dialog db-pf-dialog pf-certificate-dialog" aria-labelledby="dbPfCertificateTitle" data-honor="dialog">
-      <header class="db-new-head"><h2 id="dbPfCertificateTitle">PF 考试证书</h2>
-        <button class="db-new-close" type="button" aria-label="关闭" data-honor="close" autofocus>×</button></header>
+      <header class="db-new-head"><h2 id="dbPfCertificateTitle">${tr('pfHonors.dialogTitle')}</h2>
+        <button class="db-new-close" type="button" aria-label="${tr('common.close')}" data-honor="close" autofocus>×</button></header>
       <div class="db-pf-dialog-body">
         <div data-honor="preview"></div>
-        <div class="db-new-fields pf-certificate-edit"><label>证书姓名（选填）
-          <input maxlength="40" placeholder="${defaultName}" data-honor="name"></label>
+        <div class="db-new-fields pf-certificate-edit"><label>${tr('pfHonors.certName')}
+          <input maxlength="40" placeholder="${defaultName()}" data-honor="name"></label>
           <p class="db-new-error" role="status" data-honor="status"></p></div>
       </div>
-      <footer class="db-new-actions"><button class="db-pf-primary" type="button" data-honor="print">打印 / 保存 PDF</button></footer>
+      <footer class="db-new-actions"><button class="db-pf-primary" type="button" data-honor="print">${tr('pfHonors.print')}</button></footer>
     </dialog>`;
   const select = key => section.querySelector(`[data-honor="${key}"]`);
   const dialog = select('dialog'), preview = select('preview'), name = select('name');
@@ -80,7 +81,7 @@ export function mountPfHonors(section) {
   let linkedId = new URLSearchParams(location.search).get('certificate');
 
   function fillName() {
-    current.paper.querySelector('[data-cert="name"]').textContent = name.value.trim() || defaultName;
+    current.paper.querySelector('[data-cert="name"]').textContent = name.value.trim() || defaultName();
   }
 
   async function saveName() {
@@ -94,7 +95,7 @@ export function mountPfHonors(section) {
     } catch {
       if (current === entry && entry.name === value) {
         entry.name = previous;
-        status.textContent = '姓名未能保存到本地。';
+        status.textContent = tr('pfHonors.saveFailed');
       }
     }
   }
@@ -121,7 +122,7 @@ export function mountPfHonors(section) {
       name.value = entry.name;
       fillName();
     } catch {
-      if (current === entry) status.textContent = '暂时无法读取已保存的姓名。';
+      if (current === entry) status.textContent = tr('pfHonors.readFailed');
     } finally {
       if (current === entry) name.disabled = print.disabled = false;
     }
@@ -137,20 +138,20 @@ export function mountPfHonors(section) {
   });
   print.addEventListener('click', () => {
     saveName();
-    try { printCertificate(current.paper); } catch { status.textContent = '无法打开打印窗口，请重试。'; }
+    try { printCertificate(current.paper); } catch { status.textContent = tr('pfHonors.printFailed'); }
   });
 
   return {
     render(records) {
       const passed = records.filter(record => record.account.exam.status === 'passed');
       section.hidden = passed.length === 0;
-      select('count').textContent = `${passed.length} 张证书`;
+      select('count').textContent = tr('pfHonors.certCount', { n: passed.length });
       list.replaceChildren(...passed.map(record => {
         const item = document.createElement('li');
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'db-pf-honor';
-        button.innerHTML = `<span class="db-pf-honor-art"><span>TraderTrain</span><strong>PF 考核通过证书</strong></span>
+        button.innerHTML = `<span class="db-pf-honor-art"><span>TraderTrain</span><strong>${tr('pfHonors.certTitle')}</strong></span>
           <span class="db-pf-honor-meta"><b></b><time></time></span>`;
         const code = pfAccountCode(record.id);
         const { date, dateLabel } = pfPassDate(record);
@@ -158,7 +159,7 @@ export function mountPfHonors(section) {
         const time = button.querySelector('time');
         time.dateTime = time.textContent = date;
         time.title = dateLabel;
-        button.setAttribute('aria-label', `查看 ${code} 的证书，${dateLabel} ${date}`);
+        button.setAttribute('aria-label', tr('pfHonors.viewAria', { code, dateLabel, date }));
         button.addEventListener('click', () => openCertificate(record));
         item.append(button);
         return item;

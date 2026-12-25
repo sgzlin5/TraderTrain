@@ -1,6 +1,7 @@
 // 场次（session）+ 统计 + 截图 + 导出
 import { kvGet, kvTransaction, getBlob, listBlobKeys, blobBytes } from './db.js';
 import { csvCell } from './csv.js';
+import { t as tr } from './i18n.js';
 
 const SESSIONS_KEY = 'sessions';
 const ACTIVE_KEY = 'session:active';
@@ -271,7 +272,7 @@ export class SessionStore {
   async create({ symbol, name, period = null, startTs = null }) {
     const id = `S${crypto.randomUUID()}`;
     const s = {
-      id, symbol, name: name || `场次 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`,
+      id, symbol, name: name || tr('session.ui.defaultName', { time: new Date().toISOString().slice(5, 16).replace('T', ' ') }),
       note: '', createdAt: Date.now(), endedAt: null, trades: [], shots: [],
       period, startTs, tags: [], rating: 0, conclusion: ''
     };

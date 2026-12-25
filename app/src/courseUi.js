@@ -194,7 +194,7 @@ function renderCatalog() {
     const total = (course.lessons || []).length;
     return `<section class="course-group">
       <h2 class="course-group-title">${escapeHtml(course.title)}</h2>
-      <p class="course-group-meta">${escapeHtml(course.category || '')}${course.level ? ` · ${escapeHtml(course.level)}` : ''} · ${lessons.length} / ${total} 节</p>
+      <p class="course-group-meta">${escapeHtml(course.category || '')}${course.level ? ` · ${escapeHtml(course.level)}` : ''} · ${escapeHtml(t('course.lessonsCount', { shown: lessons.length, total }))}</p>
       <p class="course-group-desc">${escapeHtml(course.description || '')}</p>
       ${lessons.map(lessonRowHtml).join('')}
     </section>`;

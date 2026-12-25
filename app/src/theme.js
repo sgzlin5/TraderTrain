@@ -3,6 +3,7 @@
 import { buildVelaTheme } from './chart.js';
 import { kvGet, kvSet } from './db.js';
 import { setUiTheme } from './uiKit.js';
+import { t as tr } from './i18n.js';
 
 const KEY = 'layout:chart';
 const THEME_KEY = 'ui:theme';
@@ -10,28 +11,28 @@ const THEME_KEY = 'ui:theme';
 /** 主题表：key 写进 <html data-theme>，mode 决定字色/控件亮暗 */
 export const THEMES = [
   {
-    key: 'dark', label: '墨蓝', mode: 'dark',
-    desc: '近黑深蓝 · 冰青涨珊瑚跌',
+    key: 'dark', get label() { return tr('theme.dark.label'); }, mode: 'dark',
+    get desc() { return tr('theme.dark.desc'); },
     swatch: { bg: '#03070d', up: '#5fe3c0', down: '#ff6f85', line: 'rgba(255,255,255,.10)' }
   },
   {
-    key: 'light', label: '雾白', mode: 'light',
-    desc: '浅灰白 · 墨绿涨砖红跌',
+    key: 'light', get label() { return tr('theme.light.label'); }, mode: 'light',
+    get desc() { return tr('theme.light.desc'); },
     swatch: { bg: '#ffffff', up: '#12a37c', down: '#e0505f', line: 'rgba(15,35,60,.14)' }
   },
   {
-    key: 'sky', label: '晴空', mode: 'light',
-    desc: '浅天蓝 · 青蓝涨珊瑚跌',
+    key: 'sky', get label() { return tr('theme.sky.label'); }, mode: 'light',
+    get desc() { return tr('theme.sky.desc'); },
     swatch: { bg: '#eaf5fd', up: '#0f8bc4', down: '#e2665f', line: 'rgba(12,70,110,.16)' }
   },
   {
-    key: 'amber', label: '暖砂', mode: 'light',
-    desc: '浅橙 · 琥珀涨黛蓝跌',
+    key: 'amber', get label() { return tr('theme.amber.label'); }, mode: 'light',
+    get desc() { return tr('theme.amber.desc'); },
     swatch: { bg: '#fdf4e8', up: '#e08a2b', down: '#2f6f9e', line: 'rgba(120,70,20,.16)' }
   },
   {
-    key: 'cb', label: '色盲友好', mode: 'dark',
-    desc: '墨蓝底 · 蓝涨橙跌（红绿色觉障碍可分）',
+    key: 'cb', get label() { return tr('theme.cb.label'); }, mode: 'dark',
+    get desc() { return tr('theme.cb.desc'); },
     swatch: { bg: '#03070d', up: '#4fa3ff', down: '#ffa14a', line: 'rgba(255,255,255,.10)' }
   }
 ];
@@ -75,9 +76,9 @@ export const DEFAULT_LAYOUT = {
 };
 
 export const PRESET_LAYOUTS = [
-  { key: 'theme', label: '默认皮肤', layout: {} },
-  { key: 'classic', label: '经典红绿', layout: { up: '#26a69a', down: '#ef5350', upBorder: '#26a69a', downBorder: '#ef5350' } },
-  { key: 'hollow', label: '空心涨', layout: { up: '#0b1220', down: '#ff6f85', borderAuto: false, upBorder: '#5fe3c0', downBorder: '#ff6f85' } }
+  { key: 'theme', get label() { return tr('prefs.preset.theme'); }, layout: {} },
+  { key: 'classic', get label() { return tr('prefs.preset.classic'); }, layout: { up: '#26a69a', down: '#ef5350', upBorder: '#26a69a', downBorder: '#ef5350' } },
+  { key: 'hollow', get label() { return tr('prefs.preset.hollow'); }, layout: { up: '#0b1220', down: '#ff6f85', borderAuto: false, upBorder: '#5fe3c0', downBorder: '#ff6f85' } }
 ];
 
 /** 两套主题的默认涨跌色：切主题时若用户没改过，就跟着换 */

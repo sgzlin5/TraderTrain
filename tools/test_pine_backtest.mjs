@@ -11,6 +11,8 @@ import { parseTickFile } from '../app/src/tickStore.js';
 import { captureHistory } from '../app/src/pineHistoryBuffer.js';
 import { saveBtArchive, readBtArchive, renameBtArchive, deleteBtArchive, clearBtArchives, BT_KV,
   BT_ARCHIVE_SCHEMA_VERSION, validateArchiveRecord, validateArchiveDetail, archiveExecutionRange } from '../app/src/btArchive.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const MIN = 60_000;
 const origin = Date.UTC(2020, 0, 2, 14, 30);

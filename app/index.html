@@ -641,7 +641,7 @@
     </div>
     <div class="dl-row">
       <button id="dlStart" class="btn" data-i18n="ws.data.downloadImport">下载并导入</button>
-      <button aria-label="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-aria-label="ws.data.appendAria" id="dlAppend" class="btn ghost" title="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-title="ws.data.appendTitle">补到昨天</button>
+      <button aria-label="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-aria-label="ws.data.appendAria" id="dlAppend" class="btn ghost" title="把已有档案续到今天之前（UTC 昨天），只补缺失部分" data-i18n-title="ws.data.appendTitle" data-i18n="ws.data.append">补到昨天</button>
       <label class="chk-inline" title="启动时若“历史尾部 → UTC 昨天”之间有缺口，自动跑一次 Dukascopy 补齐（默认关；biquote 只留 5 小时，停机造成的空洞只能这么补）" data-i18n-title="ws.data.autoGapTitle">
         <input type="checkbox" id="dlAutoGap" checked> <span data-i18n="ws.data.autoGap">启动自动补缺口</span>
       </label>
@@ -662,7 +662,7 @@
 
 <nav id="layoutMenu" class="ctx-menu layout-menu" hidden role="menu" aria-label="布局" data-i18n-aria-label="ws.layout.menuAria">
   <div class="mi-head mi-head-btn"><span data-i18n="ws.layout.split">分屏（多图 · 各格可独立周期）</span>
-    <button aria-label="关闭（Esc）" id="closeLayout" class="mi-x" title="关闭（Esc）" data-i18n-title="ws.layout.closeEsc">✕</button></div>
+    <button aria-label="关闭（Esc）" data-i18n-aria-label="ws.layout.closeEsc" id="closeLayout" class="mi-x" title="关闭（Esc）" data-i18n-title="ws.layout.closeEsc">✕</button></div>
   <div id="splitRows"></div>
   <div class="mi-head" style="margin-top:6px" data-i18n="ws.layout.panes">副图（当前图）</div>
   <div id="paneRows" class="pane-rows"></div>
@@ -731,7 +731,7 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="M10.4 10.4 L14 14"></path></svg>
             <input id="indSearch" placeholder="搜索 Vela / 本地指标，如 RSI、均线、VWAP" data-i18n-placeholder="ws.indLib.searchPlaceholder">
           </label>
-          <button aria-label="刷新指标列表" data-i18n-aria-label="ws.indLib.refresh" id="indRefresh" class="ind-btn" title="刷新指标列表" data-i18n-title="ws.indLib.refresh">刷新</button>
+          <button aria-label="刷新指标列表" data-i18n-aria-label="ws.indLib.refresh" id="indRefresh" class="ind-btn" title="刷新指标列表" data-i18n-title="ws.indLib.refresh" data-i18n="ws.indLib.refreshShort">刷新</button>
         </div>
         <div class="ind-meta">
           <span class="ind-meta-txt"><span data-i18n="ws.indLib.currentCategory">当前分类</span> · <b id="indTotal">0</b> <span data-i18n="ws.indLib.indicatorCount">个指标</span></span>

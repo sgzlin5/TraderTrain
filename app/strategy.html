@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>策略回测 · TraderTrain</title>
+<title data-i18n="page.strategy.title">策略回测 · TraderTrain</title>
 <link rel="icon" href="assets/icon.ico">
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="setup.css">
@@ -12,8 +12,8 @@
 <body data-setup="strategy">
 <header id="setupNav" class="db-top"></header>
 <main id="setupPage" class="db-main db-setup db-strategy" aria-labelledby="dbStrategyTitle">
-  <h1 id="dbStrategyTitle">策略回测</h1>
-  <p class="db-sub">先选择品种、回测时间与账户规模，编辑 Pine 策略后再开始回测。</p>
+  <h1 id="dbStrategyTitle" data-i18n="nav.strategy">策略回测</h1>
+  <p class="db-sub" data-i18n="page.strategy.sub">先选择品种、回测时间与账户规模，编辑 Pine 策略后再开始回测。</p>
   <div id="setupContent"></div>
 </main>
 
@@ -23,28 +23,28 @@
       <div class="strat-editor-title">
         <span class="no">STRATEGY EDITOR</span>
         <div class="strat-editor-title-row">
-          <h2 id="stratEditorTitle">编辑策略源码</h2>
-          <span id="stratEditorDirty" class="strat-editor-dirty" hidden>● 未保存</span>
+          <h2 id="stratEditorTitle" data-i18n="ws.editor.title">编辑策略源码</h2>
+          <span id="stratEditorDirty" class="strat-editor-dirty" data-i18n="ws.editor.dirty" hidden>● 未保存</span>
         </div>
-        <p id="stratEditorHint" class="strat-editor-hint">Pine v5/v6 · 需要包含 strategy() 声明</p>
+        <p id="stratEditorHint" class="strat-editor-hint" data-i18n="ws.editor.hint">Pine v5/v6 · 需要包含 strategy() 声明</p>
       </div>
-      <button type="button" id="stratEditorClose" class="icon" aria-label="关闭编辑器" title="关闭">✕</button>
+      <button type="button" id="stratEditorClose" class="icon" aria-label="关闭编辑器" data-i18n-aria-label="ws.editor.closeAria" title="关闭" data-i18n-title="common.close">✕</button>
     </header>
     <div class="strat-editor-toolbar">
-      <label class="strat-editor-name-field"><span>策略名称</span><input id="stratEditorName" maxlength="80" placeholder="例如：SMA Cross" autocomplete="off"></label>
-      <button type="button" id="stratEditorSample" class="btn ghost">填入示例</button>
+      <label class="strat-editor-name-field"><span data-i18n="ws.editor.name">策略名称</span><input id="stratEditorName" maxlength="80" placeholder="例如：SMA Cross" data-i18n-placeholder="ws.editor.namePlaceholder" autocomplete="off"></label>
+      <button type="button" id="stratEditorSample" class="btn ghost" data-i18n="ws.editor.sample">填入示例</button>
     </div>
     <div class="strat-editor-code">
       <pre id="stratEditorGutter" class="strat-editor-gutter" aria-hidden="true"></pre>
-      <textarea id="stratEditorSrc" spellcheck="false" wrap="off" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）"></textarea>
+      <textarea id="stratEditorSrc" spellcheck="false" wrap="off" placeholder="粘贴 Pine 策略源码（v5/v6，需包含 strategy()）" data-i18n-placeholder="ws.editor.srcPlaceholder"></textarea>
     </div>
     <p id="stratEditorMsg" class="strat-editor-msg" role="status"></p>
     <footer class="strat-editor-foot">
-      <span class="strat-editor-shortcut">Ctrl / Cmd + Enter 保存并运行</span>
+      <span class="strat-editor-shortcut" data-i18n="ws.editor.shortcut">Ctrl / Cmd + Enter 保存并运行</span>
       <div class="strat-editor-actions">
-        <button type="button" id="stratEditorCancel" class="btn ghost">取消</button>
-        <button type="button" id="stratEditorSave" class="btn">保存</button>
-        <button type="button" id="stratEditorSaveRun" class="btn primary">保存并运行</button>
+        <button type="button" id="stratEditorCancel" class="btn ghost" data-i18n="common.cancel">取消</button>
+        <button type="button" id="stratEditorSave" class="btn" data-i18n="common.save">保存</button>
+        <button type="button" id="stratEditorSaveRun" class="btn primary" data-i18n="ws.editor.saveRun">保存并运行</button>
       </div>
     </footer>
   </div>

@@ -1,5 +1,7 @@
 // Regression: a partial server result must not be silently imported, including gap-fill runs.
 import assert from 'node:assert/strict';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const elements = new Map();
 function element(id) {

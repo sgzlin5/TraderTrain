@@ -2,6 +2,7 @@
 import { kvGet } from './db.js';
 import { LocalVelaProvider } from './localVelaProvider.js';
 import { pfSymbolSupported } from './propFirm.js';
+import { initI18n, applyDomI18n, t as tr, getLocale } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const buttons = ['startReplay', 'backtestStep', 'play', 'pause', 'stop'];
@@ -39,10 +40,11 @@ async function selectProfile(id) {
     });
     await workspace.chart.ready();
     $('start').value = localInput(profile.first);
-    status(`${profile.symbol} · ${profile.id} · 数据时间 ${new Date(profile.first).toLocaleString()} 至 ${new Date(profile.last).toLocaleString()}`);
+    const fmt = ts => new Date(ts).toLocaleString(getLocale());
+    status(tr('native.statusRange', { symbol: profile.symbol, id: profile.id, first: fmt(profile.first), last: fmt(profile.last) }));
   } catch (error) {
     workspace?.destroy(); workspace = null;
-    status(`图表加载失败：${error.message}`, true);
+    status(tr('native.loadFailed', { error: error.message }), true);
   } finally { setBusy(false); }
 }
 
@@ -51,20 +53,23 @@ async function startReplay() {
   const ts = new Date($('start').value).getTime();
   const profile = profiles.find(p => p.id === $('profile').value);
   if (!Number.isFinite(ts) || !profile || ts < profile.first || ts >= profile.last) {
-    status('请选择数据范围内且早于最后一根的起点。', true); return;
+    status(tr('native.invalidStart'), true); return;
   }
   setBusy(true);
   try {
     await workspace.replay.start({ from: ts });
-    if (!workspace.replay.state.active) throw new Error('该位置之后没有可回放行情');
-    status(`回放已开始：${new Date(workspace.replay.state.cursorTime).toLocaleString()}`);
-  } catch (error) { status(`无法开始回放：${error.message}`, true); }
+    if (!workspace.replay.state.active) throw new Error(tr('native.noReplayData'));
+    status(tr('native.replayStarted', { time: new Date(workspace.replay.state.cursorTime).toLocaleString(getLocale()) }));
+  } catch (error) { status(tr('native.replayStartFailed', { error: error.message }), true); }
   finally { setBusy(false); }
 }
 
 async function boot() {
+  await initI18n();
+  applyDomI18n(document);
+  document.title = tr('page.native.title');
   try {
-    if (!window.TraderTrainNativeVela?.VelaWorkspace) throw new Error('原生图表组件未加载');
+    if (!window.TraderTrainNativeVela?.VelaWorkspace) throw new Error(tr('native.workspaceNotLoaded'));
     const saved = await kvGet('profiles');
     profiles = (Array.isArray(saved) ? saved : []).filter(p => p?.id && pfSymbolSupported(p.symbol) && Number.isFinite(p.first) && Number.isFinite(p.last));
     const select = $('profile');
@@ -75,15 +80,15 @@ async function boot() {
     select.onchange = () => selectProfile(select.value);
     $('startReplay').onclick = startReplay;
     $('backtestStep').onclick = () => {
-      if (!workspace?.replay.step()) status('请先开始回放，或已到数据末尾。');
-      else status(`回放进度：${new Date(workspace.replay.state.cursorTime).toLocaleString()}`);
+      if (!workspace?.replay.step()) status(tr('native.stepHint'));
+      else status(tr('native.replayProgress', { time: new Date(workspace.replay.state.cursorTime).toLocaleString(getLocale()) }));
     };
-    $('play').onclick = () => { if (workspace?.replay.state.active) workspace.replay.play(500); else status('请先开始回放。'); };
+    $('play').onclick = () => { if (workspace?.replay.state.active) workspace.replay.play(500); else status(tr('native.playHint')); };
     $('pause').onclick = () => workspace?.replay.pause();
-    $('stop').onclick = () => { workspace?.replay.stop(); status('已退出回放。'); };
-    if (!profiles.length) { status('没有本地行情。请先返回交易台导入数据。'); return; }
+    $('stop').onclick = () => { workspace?.replay.stop(); status(tr('native.replayStopped')); };
+    if (!profiles.length) { status(tr('native.noProfiles')); return; }
     await selectProfile(profiles[0].id);
-  } catch (error) { status(`读取本地数据失败：${error.message}`, true); }
+  } catch (error) { status(tr('native.readFailed', { error: error.message }), true); }
 }
 
 window.addEventListener('beforeunload', () => workspace?.destroy());

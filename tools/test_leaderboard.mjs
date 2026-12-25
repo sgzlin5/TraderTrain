@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitDailyScore, fetchLeaderboard } from '../app/src/leaderboard.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 test('submitDailyScore posts score payload and parses response', async () => {
   let seen = null;
