@@ -1,13 +1,17 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { watchCloudHealth } from './cloudHealth.js';
+import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 
 // 登录/注册页：账号注册、登录、租约状态展示、退出登录。
 // 所有请求走本地 serve.py（/api/auth/*），再由 Python 代理到 ECS；密码不在本地保存。
 const $ = id => document.getElementById(id);
 
 async function initPageShell() {
+  await initI18n();
   applyThemeMode(await loadTheme());
+  applyDomI18n(document);
+  wireLanguageSelect($('langSelect'));
   if (uiEnabled) initUiKit(document.body);
   document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
   const btn = $('pageTheme');
@@ -22,7 +26,7 @@ async function initPageShell() {
   }
 }
 
-void initPageShell();
+await initPageShell();
 
 
 function setMessage(el, text, tone = '') {
@@ -60,17 +64,13 @@ $('tabOffline').addEventListener('click', () => showTab('offline'));
 $('toRegister').addEventListener('click', () => showTab('register'));
 
 function reasonText(status) {
-  const map = {
-    expired: '授权已过期，请重新登录或重新激活离线模式。',
-    missing: '请先登录、注册账号，或激活纯离线本地模式。',
-    device: '本机授权与设备不匹配，请重新登录或重新激活离线模式。',
-    signature: '本机登录/离线授权信息无效，请重新登录或重新激活离线模式。',
-  };
-  return map[status.reason] || (status.message && status.reason ? `当前状态：${status.message}` : '');
+  const key = `register.reason.${status.reason}`;
+  if (['expired', 'missing', 'device', 'signature'].includes(status.reason)) return t(key);
+  return status.message && status.reason ? status.message : '';
 }
 
 function render(status) {
-  $('regDeviceCode').textContent = status.deviceCode || '—';
+  $('regDeviceCode').textContent = status.deviceCode || t('common.unknown');
   const licensed = !!status.licensed;
   const enforced = !!status.enforced;
   const banner = $('regBanner');
@@ -85,10 +85,10 @@ function render(status) {
     $('regAuth').hidden = true;
     $('regOfflineLogged').hidden = false;
     const license = status.license || {};
-    $('regOffSid').textContent = license.sid || '—';
-    $('regOffName').textContent = license.name || '—';
-    $('regOffExp').textContent = license.exp ? fmtExp(license.exp) : '永久';
-    $('regOffDevice').textContent = status.deviceCode || '—';
+    $('regOffSid').textContent = license.sid || t('common.unknown');
+    $('regOffName').textContent = license.name || t('common.unknown');
+    $('regOffExp').textContent = license.exp ? fmtExp(license.exp) : t('common.permanent');
+    $('regOffDevice').textContent = status.deviceCode || t('common.unknown');
     banner.hidden = true;
     setMessage($('loginMessage'), '');
     setMessage($('registerMessage'), '');
@@ -102,12 +102,12 @@ function render(status) {
     const license = status.license || {};
     const user = status.user || {};
     const nick = user.nickname || license.nick || '';
-    $('regName').textContent = user.username || license.name || '—';
-    $('regNick').textContent = nick || '未设置';
+    $('regName').textContent = user.username || license.name || t('common.unknown');
+    $('regNick').textContent = nick || t('register.nicknameUnset');
     $('regNickInput').value = nick;
-    $('regSid').textContent = user.sid || license.sid || '—';
+    $('regSid').textContent = user.sid || license.sid || t('common.unknown');
     const aexp = user.accountExpiresAt || license.aexp;
-    $('regAccountExp').textContent = (user.permanent || aexp >= 253402300799) ? '永久' : fmtExp(aexp);
+    $('regAccountExp').textContent = (user.permanent || aexp >= 253402300799) ? t('common.permanent') : fmtExp(aexp);
     $('regLeaseExp').textContent = fmtExp(license.exp);
     banner.hidden = true;
     setMessage($('loginMessage'), '');
@@ -118,15 +118,15 @@ function render(status) {
   if (!enforced) {
     banner.hidden = false;
     banner.className = 'reg-banner warn';
-    banner.textContent = '当前为开发模式：登录门控未启用，可直接进入控制台。';
+    banner.textContent = t('register.banner.devMode');
   } else if (status.reason && status.reason !== 'missing') {
     banner.hidden = false;
     banner.className = status.renewalPossible ? 'reg-banner warn' : 'reg-banner error';
-    banner.textContent = status.renewalPossible ? '本机租约已到期，正在后台尝试续期，也可重新登录。' : reasonText(status);
+    banner.textContent = status.renewalPossible ? t('register.banner.renewal') : reasonText(status);
   } else if (status.cloudConfigured === false) {
     banner.hidden = false;
     banner.className = 'reg-banner error';
-    banner.textContent = '本机尚未配置认证服务器（cloud.json），无法登录/注册。';
+    banner.textContent = t('register.banner.cloudMissing');
   } else {
     banner.hidden = true;
   }
@@ -166,11 +166,11 @@ async function loadStatus() {
     clearTimeout(renewalPoll);
     if (data.renewalPossible) watchExpiredLease();
   } catch (e) {
-    $('regDeviceCode').textContent = '读取失败';
+    $('regDeviceCode').textContent = t('register.deviceCodeFailed');
     const banner = $('regBanner');
     banner.hidden = false;
     banner.className = 'reg-banner error';
-    banner.textContent = `读取登录状态失败：${e.message || e}`;
+    banner.textContent = t('register.readStatusFailed', { error: e.message || e });
   }
 }
 
@@ -207,7 +207,7 @@ async function copyDeviceCode() {
   }
   const btn = $('regCopy');
   const old = btn.textContent;
-  btn.textContent = '已复制';
+  btn.textContent = t('register.copied');
   setTimeout(() => { btn.textContent = old; }, 1200);
 }
 
@@ -220,16 +220,16 @@ $('loginForm').addEventListener('submit', async event => {
   const username = $('loginUser').value.trim();
   const password = $('loginPass').value;
   if (!username || !password) {
-    setMessage(msg, '请填写邮箱和密码。', 'error');
+    setMessage(msg, t('register.loginNeedFields'), 'error');
     return;
   }
   btn.disabled = true;
-  setMessage(msg, '正在登录…');
+  setMessage(msg, t('register.loggingIn'));
   try {
     const data = await postJson('/api/auth/login', { username, password });
     $('loginPass').value = '';
     render(data);
-    setMessage(msg, '登录成功，正在进入控制台…', 'ok');
+    setMessage(msg, t('register.loginSuccess'), 'ok');
     setTimeout(() => location.assign('/app/dashboard.html'), 500);
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
@@ -253,11 +253,11 @@ function startEmailCodeCooldown(seconds) {
     if (emailCodeCooldown <= 0) {
       stopEmailCodeTimer();
       btn.disabled = false;
-      btn.textContent = '获取验证码';
+      btn.textContent = t('register.sendCode');
       return;
     }
     btn.disabled = true;
-    btn.textContent = `重新获取（${emailCodeCooldown}s）`;
+    btn.textContent = t('register.resendCode', { s: emailCodeCooldown });
     emailCodeCooldown -= 1;
   };
   tick();
@@ -269,15 +269,15 @@ $('regSendCode').addEventListener('click', async () => {
   const hint = $('regCodeHint');
   const email = $('regUser').value.trim();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    setMessage(hint, '请先填写有效的邮箱地址。', 'error');
+    setMessage(hint, t('register.emailInvalid'), 'error');
     $('regUser').focus();
     return;
   }
   btn.disabled = true;
-  setMessage(hint, '正在发送验证码…');
+  setMessage(hint, t('register.sendingCode'));
   try {
     const data = await postJson('/api/auth/email/send-code', { email });
-    setMessage(hint, '验证码已发送，请查收邮箱（包括垃圾邮件箱），10 分钟内有效。', 'ok');
+    setMessage(hint, t('register.codeSent'), 'ok');
     startEmailCodeCooldown(data.cooldown || 60);
     $('regEmailCode').focus();
   } catch (e) {
@@ -302,20 +302,20 @@ $('registerForm').addEventListener('submit', async event => {
   const nickname = $('regNickname').value.trim();
   const emailCode = $('regEmailCode').value.trim();
   if (!username || !password) {
-    setMessage(msg, '请填写邮箱和密码。', 'error');
+    setMessage(msg, t('register.loginNeedFields'), 'error');
     return;
   }
   if (!/^\d{6}$/.test(emailCode)) {
-    setMessage(msg, '请输入邮件中的 6 位验证码。', 'error');
+    setMessage(msg, t('register.codeRequired'), 'error');
     $('regEmailCode').focus();
     return;
   }
   if (password !== password2) {
-    setMessage(msg, '两次输入的密码不一致。', 'error');
+    setMessage(msg, t('register.passwordMismatch'), 'error');
     return;
   }
   btn.disabled = true;
-  setMessage(msg, '正在注册…');
+  setMessage(msg, t('register.registering'));
   try {
     const data = await postJson('/api/auth/register', { username, password, inviteCode, nickname, emailCode });
     $('regPass').value = '';
@@ -338,15 +338,15 @@ $('nickForm').addEventListener('submit', async event => {
   const msg = $('regNickMessage');
   const nickname = $('regNickInput').value.trim();
   if (!nickname) {
-    setMessage(msg, '请输入昵称。', 'error');
+    setMessage(msg, t('profile.nicknameRequired'), 'error');
     return;
   }
   btn.disabled = true;
-  setMessage(msg, '正在保存…');
+  setMessage(msg, t('register.saving'));
   try {
     const data = await postJson('/api/auth/nickname', { nickname });
     render(data);
-    setMessage(msg, '昵称已保存。', 'ok');
+    setMessage(msg, t('register.nicknameSaved'), 'ok');
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
   } finally {
@@ -361,7 +361,7 @@ $('regLogout').addEventListener('click', async () => {
     const banner = $('regBanner');
     banner.hidden = false;
     banner.className = 'reg-banner error';
-    banner.textContent = `退出登录失败：${e.message || e}`;
+    banner.textContent = t('register.logoutFailed', { error: e.message || e });
     return;
   }
   showTab('login');
@@ -375,7 +375,7 @@ $('regOffLogout').addEventListener('click', async () => {
     const banner = $('regBanner');
     banner.hidden = false;
     banner.className = 'reg-banner error';
-    banner.textContent = `退出离线授权失败：${e.message || e}`;
+    banner.textContent = t('register.logoutOfflineFailed', { error: e.message || e });
     return;
   }
   $('offlineCode').value = '';
@@ -389,17 +389,17 @@ $('offlineForm').addEventListener('submit', async event => {
   const msg = $('offlineMessage');
   const code = $('offlineCode').value.trim();
   if (!code) {
-    setMessage(msg, '请填写发码机生成的离线注册码。', 'error');
+    setMessage(msg, t('register.offlineNeedCode'), 'error');
     $('offlineCode').focus();
     return;
   }
   btn.disabled = true;
-  setMessage(msg, '正在校验离线注册码…');
+  setMessage(msg, t('register.offlineActivating'));
   try {
     const data = await postJson('/api/license/apply', { code });
     $('offlineCode').value = '';
     render(data);
-    setMessage(msg, '离线模式已激活，正在进入控制台…', 'ok');
+    setMessage(msg, t('register.offlineActivated'), 'ok');
     setTimeout(() => location.assign('/app/dashboard.html'), 500);
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');

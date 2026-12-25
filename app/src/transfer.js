@@ -82,6 +82,10 @@ function validateConfigValue(key, value) {
     if (value !== null && typeof value !== 'string') throw new Error(`配置文件中的 ${key} 无效`);
     return value;
   }
+  if (key === 'ui:language') {
+    if (value !== null && value !== 'zh-CN' && value !== 'en-US') throw new Error('配置文件中的 ui:language 无效');
+    return value;
+  }
   return value;
 }
 

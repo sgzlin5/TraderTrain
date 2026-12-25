@@ -71,6 +71,7 @@ import {
 } from './indicators.js';
 import { setBtTrades } from './layerBus.js';
 import { registerBeforeUpdate, promptUpdateIfAvailable } from './updater.js';
+import { initI18n, applyDomI18n, wireLanguageSelect } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 // Stored/user-supplied strings are text even when surrounding UI uses HTML templates.
@@ -3102,6 +3103,9 @@ registerBeforeUpdate(prepareForUpdate);
 
 async function boot() {
   window.__BOOT_STAGE__ = 'boot:start';
+  await initI18n();
+  applyDomI18n(document);
+  wireLanguageSelect($('langSelect'));
   const query = new URLSearchParams(location.search);
   const examId = query.get('exam');
   const launchChallenge = !examId && query.get('launch') === 'challenge';
@@ -3118,6 +3122,7 @@ async function boot() {
     location.replace(url);
   };
   $('drawer').insertAdjacentHTML('beforeend', dataSections);
+  applyDomI18n($('drawer'));
   $('chartShortcuts').innerHTML = shortcutRows;
   $('wsHome').addEventListener('click', event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

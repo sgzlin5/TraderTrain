@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>登录 · TraderTrain</title>
+<title data-i18n="page.register.title">登录 · TraderTrain</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
 <link rel="icon" href="assets/icon.ico">
@@ -15,82 +15,83 @@
   <a class="db-brand" href="dashboard.html"><span class="db-mark">◧</span> TraderTrain</a>
   <div class="db-meta">
     <span id="cloudHealth" class="db-badge" role="status">服务器检测中</span>
-    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗">☾</button>
+    <select id="langSelect" class="db-lang" aria-label="Language"></select>
+    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗" data-i18n-aria-label="common.themeToggle" data-i18n-title="common.themeToggle">☾</button>
   </div>
 </header>
 
 <main class="reg-main">
   <header class="reg-head">
-    <h1 id="regTitle">登录 · TraderTrain</h1>
-    <p class="reg-sub">登录或注册账号以使用本应用；离线机器可用发码机注册码激活纯离线本地模式。</p>
+    <h1 id="regTitle" data-i18n="page.register.title">登录 · TraderTrain</h1>
+    <p class="reg-sub" data-i18n="register.sub">登录或注册账号以使用本应用；离线机器可用发码机注册码激活纯离线本地模式。</p>
   </header>
 
   <p id="regBanner" class="reg-banner" role="status" hidden></p>
 
   <section id="regLogged" class="reg-card reg-ok" hidden>
     <div class="reg-row-head">
-      <h2>已登录</h2>
-      <button id="regLogout" type="button" class="reg-btn ghost sm">退出登录</button>
+      <h2 data-i18n="register.loggedIn">已登录</h2>
+      <button id="regLogout" type="button" class="reg-btn ghost sm" data-i18n="register.logout">退出登录</button>
     </div>
     <dl class="reg-meta">
-      <div><dt>用户名</dt><dd id="regName">—</dd></div>
-      <div><dt>昵称</dt><dd id="regNick">未设置</dd></div>
-      <div><dt>用户编号</dt><dd id="regSid">—</dd></div>
-      <div><dt>账号有效期至</dt><dd id="regAccountExp">—</dd></div>
-      <div><dt>本机租约有效期至</dt><dd id="regLeaseExp">—</dd></div>
+      <div><dt data-i18n="register.username">用户名</dt><dd id="regName">—</dd></div>
+      <div><dt data-i18n="register.nickname">昵称</dt><dd id="regNick" data-i18n="register.nicknameUnset">未设置</dd></div>
+      <div><dt data-i18n="register.userId">用户编号</dt><dd id="regSid">—</dd></div>
+      <div><dt data-i18n="register.accountExpires">账号有效期至</dt><dd id="regAccountExp">—</dd></div>
+      <div><dt data-i18n="register.leaseExpires">本机租约有效期至</dt><dd id="regLeaseExp">—</dd></div>
     </dl>
     <form id="nickForm" class="reg-form" autocomplete="off">
       <div class="reg-field">
-        <label for="regNickInput">昵称（1–24 个字符，可随时修改）</label>
-        <input id="regNickInput" class="reg-input" maxlength="24" placeholder="设置显示昵称">
+        <label for="regNickInput" data-i18n="register.nicknameLabel">昵称（1–24 个字符，可随时修改）</label>
+        <input id="regNickInput" class="reg-input" maxlength="24" placeholder="设置显示昵称" data-i18n-placeholder="register.nicknamePlaceholder">
       </div>
       <div class="reg-actions">
-        <button id="regNickSave" type="submit" class="reg-btn sm">保存昵称</button>
+        <button id="regNickSave" type="submit" class="reg-btn sm" data-i18n="register.saveNickname">保存昵称</button>
       </div>
       <p id="regNickMessage" class="reg-message" role="status" hidden></p>
     </form>
     <div class="reg-actions">
-      <a id="regEnter" class="reg-btn primary" href="/app/dashboard.html">进入控制台</a>
-      <a class="reg-btn" href="/app/profile.html">个人信息 / 头像</a>
+      <a id="regEnter" class="reg-btn primary" href="/app/dashboard.html" data-i18n="register.enterDashboard">进入控制台</a>
+      <a class="reg-btn" href="/app/profile.html" data-i18n="register.profileAvatar">个人信息 / 头像</a>
     </div>
-    <p class="reg-hint">租约会在联网时自动续期；账号到期后需管理员延长有效期。</p>
+    <p class="reg-hint" data-i18n="register.leaseHint">租约会在联网时自动续期；账号到期后需管理员延长有效期。</p>
   </section>
 
   <section id="regOfflineLogged" class="reg-card reg-ok reg-offline" hidden>
     <div class="reg-row-head">
-      <h2>纯离线本地模式</h2>
-      <button id="regOffLogout" type="button" class="reg-btn ghost sm">退出离线授权</button>
+      <h2 data-i18n="register.offlineTitle">纯离线本地模式</h2>
+      <button id="regOffLogout" type="button" class="reg-btn ghost sm" data-i18n="register.logoutOffline">退出离线授权</button>
     </div>
     <dl class="reg-meta">
-      <div><dt>授权编号</dt><dd id="regOffSid">—</dd></div>
-      <div><dt>授权名称</dt><dd id="regOffName">—</dd></div>
-      <div><dt>授权有效期至</dt><dd id="regOffExp">—</dd></div>
-      <div><dt>本机申请码</dt><dd id="regOffDevice">—</dd></div>
+      <div><dt data-i18n="register.licenseId">授权编号</dt><dd id="regOffSid">—</dd></div>
+      <div><dt data-i18n="register.licenseName">授权名称</dt><dd id="regOffName">—</dd></div>
+      <div><dt data-i18n="register.expires">授权有效期至</dt><dd id="regOffExp">—</dd></div>
+      <div><dt data-i18n="register.deviceCode">本机申请码</dt><dd id="regOffDevice">—</dd></div>
     </dl>
-    <p class="reg-hint">离线授权仅在本机有效：每日一题与每日排行榜不可用；回放、回测、PF 考试及其他本地功能正常使用。</p>
+    <p class="reg-hint" data-i18n="register.offlineHint">离线授权仅在本机有效：每日一题与每日排行榜不可用；回放、回测、PF 考试及其他本地功能正常使用。</p>
     <div class="reg-actions">
-      <a id="regOffEnter" class="reg-btn primary" href="/app/dashboard.html">进入控制台</a>
+      <a id="regOffEnter" class="reg-btn primary" href="/app/dashboard.html" data-i18n="register.enterDashboard">进入控制台</a>
     </div>
   </section>
 
   <section id="regAuth" class="reg-card">
-    <div class="reg-tabs" role="tablist" aria-label="登录、注册或离线激活">
-      <button type="button" id="tabLogin" class="reg-tab active" role="tab" aria-selected="true">登录</button>
-      <button type="button" id="tabRegister" class="reg-tab" role="tab" aria-selected="false">注册</button>
-      <button type="button" id="tabOffline" class="reg-tab" role="tab" aria-selected="false">离线模式</button>
+    <div class="reg-tabs" role="tablist" aria-label="登录、注册或离线激活" data-i18n-aria-label="register.tabsAria">
+      <button type="button" id="tabLogin" class="reg-tab active" role="tab" aria-selected="true" data-i18n="register.tab.login">登录</button>
+      <button type="button" id="tabRegister" class="reg-tab" role="tab" aria-selected="false" data-i18n="register.tab.register">注册</button>
+      <button type="button" id="tabOffline" class="reg-tab" role="tab" aria-selected="false" data-i18n="register.tab.offline">离线模式</button>
     </div>
 
     <form id="loginForm" class="reg-form" autocomplete="on">
       <div class="reg-field">
-        <label for="loginUser">邮箱</label>
+        <label for="loginUser" data-i18n="register.email">邮箱</label>
         <input id="loginUser" name="username" type="email" class="reg-input" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
       </div>
       <div class="reg-field">
-        <label for="loginPass">密码</label>
+        <label for="loginPass" data-i18n="register.password">密码</label>
         <input id="loginPass" name="password" type="password" class="reg-input" autocomplete="current-password" maxlength="128" required>
       </div>
       <div class="reg-actions">
-        <button id="loginSubmit" type="submit" class="reg-btn primary">登录</button>
+        <button id="loginSubmit" type="submit" class="reg-btn primary" data-i18n="register.login">登录</button>
       </div>
       <p id="loginMessage" class="reg-message" role="status" hidden></p>
       <p class="reg-hint">没有账号？<button type="button" class="reg-link" id="toRegister">去注册</button></p>
@@ -98,47 +99,47 @@
 
     <form id="registerForm" class="reg-form" autocomplete="off" hidden>
       <div class="reg-field">
-        <label for="regUser">邮箱（用于登录）</label>
+        <label for="regUser" data-i18n="register.emailLogin">邮箱（用于登录）</label>
         <input id="regUser" name="username" type="email" class="reg-input" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
       </div>
       <div class="reg-field">
-        <label for="regEmailCode">邮箱验证码（用于验证邮箱归属）</label>
+        <label for="regEmailCode" data-i18n="register.emailCode">邮箱验证码（用于验证邮箱归属）</label>
         <div class="reg-code-input">
-          <input id="regEmailCode" name="emailCode" class="reg-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位验证码" required>
-          <button id="regSendCode" type="button" class="reg-btn sm">获取验证码</button>
+          <input id="regEmailCode" name="emailCode" class="reg-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位验证码" data-i18n-placeholder="register.emailCodePlaceholder" required>
+          <button id="regSendCode" type="button" class="reg-btn sm" data-i18n="register.sendCode">获取验证码</button>
         </div>
         <p id="regCodeHint" class="reg-hint" role="status" hidden></p>
       </div>
       <div class="reg-field">
-        <label for="regNickname">昵称（选填，1–24 个字符，注册后可修改）</label>
-        <input id="regNickname" name="nickname" class="reg-input" maxlength="24" placeholder="显示昵称">
+        <label for="regNickname" data-i18n="register.nicknameOptional">昵称（选填，1–24 个字符，注册后可修改）</label>
+        <input id="regNickname" name="nickname" class="reg-input" maxlength="24" placeholder="显示昵称" data-i18n-placeholder="register.nicknamePlaceholderShort">
       </div>
       <div class="reg-field">
-        <label for="regPass">密码（至少 8 位）</label>
+        <label for="regPass" data-i18n="register.passwordHint">密码（至少 8 位）</label>
         <input id="regPass" name="password" type="password" class="reg-input" autocomplete="new-password" maxlength="128" required>
       </div>
       <div class="reg-field">
-        <label for="regPass2">确认密码</label>
+        <label for="regPass2" data-i18n="register.passwordConfirm">确认密码</label>
         <input id="regPass2" name="password2" type="password" class="reg-input" autocomplete="new-password" maxlength="128" required>
       </div>
       <div class="reg-field">
-        <label for="regInvite">邀请码（选填；不填默认 30 天）</label>
-        <input id="regInvite" name="inviteCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="如 ABCD-EFGH">
+        <label for="regInvite" data-i18n="register.inviteOptional">邀请码（选填；不填默认 30 天）</label>
+        <input id="regInvite" name="inviteCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="如 ABCD-EFGH" data-i18n-placeholder="register.invitePlaceholder">
       </div>
       <div class="reg-actions">
-        <button id="registerSubmit" type="submit" class="reg-btn primary">注册并登录</button>
+        <button id="registerSubmit" type="submit" class="reg-btn primary" data-i18n="register.registerSubmit">注册并登录</button>
       </div>
       <p id="registerMessage" class="reg-message" role="status" hidden></p>
     </form>
 
     <form id="offlineForm" class="reg-form" autocomplete="off" hidden>
-      <p class="reg-hint reg-offline-intro">纯离线本地模式：无需联网登录。复制本机申请码发给发码机，将生成的注册码粘贴到下方即可激活本机。</p>
+      <p class="reg-hint reg-offline-intro" data-i18n="register.offlineLead">纯离线本地模式：无需联网登录。复制本机申请码发给发码机，将生成的注册码粘贴到下方即可激活本机。</p>
       <div class="reg-field">
-        <label for="offlineCode">离线注册码</label>
-        <input id="offlineCode" name="offlineCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="TT1.…">
+        <label for="offlineCode" data-i18n="register.offlineCodeLabel">离线注册码</label>
+        <input id="offlineCode" name="offlineCode" class="reg-input" autocomplete="off" spellcheck="false" placeholder="TT1.…" data-i18n-placeholder="register.offlineCodePlaceholder">
       </div>
       <div class="reg-actions">
-        <button id="offlineSubmit" type="submit" class="reg-btn primary">激活离线模式</button>
+        <button id="offlineSubmit" type="submit" class="reg-btn primary" data-i18n="register.offlineSubmit">激活离线模式</button>
       </div>
       <p id="offlineMessage" class="reg-message" role="status" hidden></p>
       <p class="reg-hint">离线授权绑定本机申请码，只能在发码机验证过的这台电脑上使用。</p>
@@ -147,9 +148,9 @@
 
   <section class="reg-card reg-device">
     <div class="reg-code-row">
-      <span class="reg-device-label">本机申请码（注册/登录时自动附带）</span>
+      <span class="reg-device-label" data-i18n="register.deviceCodeTitle">本机申请码（注册/登录时自动附带）</span>
       <code id="regDeviceCode" class="reg-device-code" aria-live="polite">读取中…</code>
-      <button id="regCopy" type="button" class="reg-btn ghost sm">复制</button>
+      <button id="regCopy" type="button" class="reg-btn ghost sm" data-i18n="register.copy">复制</button>
     </div>
   </section>
 </main>

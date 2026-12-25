@@ -8,6 +8,7 @@ import { fmtDay } from './fmt.js';
 import { pfSymbolSupported } from './propFirm.js';
 import { escapeHtml } from './html.js';
 import { importTickFile, tickArchives, removeTickArchive } from './tickStore.js';
+import { t, applyDomI18n } from './i18n.js';
 
 let state = null;
 let $ = null;
@@ -27,7 +28,7 @@ async function renderProfiles() {
   const ul = $('profileList');
   const profiles = await getProfiles();
   ul.innerHTML = '';
-  if (!profiles.length) { ul.innerHTML = '<li class="muted">（空）先导入数据</li>'; return; }
+  if (!profiles.length) { ul.innerHTML = `<li class="muted">${escapeHtml(t('data.empty'))}</li>`; return; }
   for (const p of profiles) {
     const li = document.createElement('li');
     li.innerHTML = `<span><strong></strong> <span class="tag">1m</span>
@@ -66,7 +67,7 @@ async function renderAvail() {
   const ul = $('availList');
   ul.innerHTML = '';
   const profiles = (state.manifest?.profiles || []).filter(p => pfSymbolSupported(p.symbol));
-  if (!profiles.length) { ul.innerHTML = '<li class="muted">没有随程序提供的行情，可导入本地文件。</li>'; return; }
+  if (!profiles.length) { ul.innerHTML = `<li class="muted">${escapeHtml(t('data.noProvided'))}</li>`; return; }
   for (const p of profiles) {
     const li = document.createElement('li');
     const tooBig = p.bytes > MAX_IMPORT_BYTES;
@@ -75,7 +76,7 @@ async function renderAvail() {
       ${p.zeroVolume ? ' · volume 全 0' : ''}</div></span>`;
     li.querySelector('strong').textContent = p.symbol;
     const btn = document.createElement('button');
-    btn.textContent = tooBig ? '超 1 GB' : '导入';
+    btn.textContent = tooBig ? t('data.over1gb') : t('data.import');
     btn.className = 'btn db-btn db-btn-primary db-btn-sm';
     btn.disabled = tooBig;
     btn.onclick = () => doImport(p);
@@ -101,7 +102,7 @@ async function doImport(profile) {
   state.importing = ac;
   $('progWrap').hidden = false;
   $('cancel').onclick = () => ac.abort();
-  msg(`准备导入 ${profile.symbol} …`);
+  msg(t('data.importing', { symbol: profile.symbol }));
   const t0 = performance.now();
   try {
     const saved = await importProfile(profile, {
@@ -111,12 +112,12 @@ async function doImport(profile) {
         $('progText').textContent = `${phase === 'fetch' ? '读取' : '写入'} ${file} (${fileIndex + 1}/${fileCount}) · ${MB(doneBytes)}/${MB(totalBytes)} MB`;
       }
     });
-    msg(`导入完成：${saved.bars.toLocaleString()} 根 · ${MB(saved.importedBytes)} MB · 用时 ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    msg(t('data.importDone', { bars: saved.bars.toLocaleString(), mb: MB(saved.importedBytes), seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
     await refresh();
     await loadProfile?.(saved);
   } catch (err) {
-    if (err.name === 'AbortError') msg('已取消导入，本次写入的分片已回滚');
-    else msg(`导入失败：${err.message}（本次写入已回滚）`, true);
+    if (err.name === 'AbortError') msg(t('data.importCancelled'));
+    else msg(t('data.importFailed', { message: err.message }), true);
   } finally {
     state.importing = null;
     $('progWrap').hidden = true;
@@ -192,14 +193,12 @@ async function doCsvImport(fileList) {
     });
     $('csvProg').value = 100;
     $('csvText').textContent = '完成';
-    csvMsg(`导入完成：${saved.symbol} · ${saved.bars.toLocaleString()} 根 · ${MB(saved.bytes)} MB · ${fmtDay(saved.first)} → ${fmtDay(saved.last)} · 用时 ${((performance.now() - t0) / 1000).toFixed(1)} s`
-      + (saved.dupeTimestamps ? ` · 去重 ${saved.dupeTimestamps} 行` : '')
-      + (saved.skipped ? ` · 跳过 ${saved.skipped} 行` : ''));
+    csvMsg(t('data.csvImporting', { symbol: saved.symbol, bars: saved.bars.toLocaleString(), mb: MB(saved.bytes), first: fmtDay(saved.first), last: fmtDay(saved.last), seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
     await refresh();
     await loadProfile?.(saved);
   } catch (err) {
-    if (err.name === 'AbortError') csvMsg('已取消，本次写入的分片已回滚');
-    else csvMsg(`导入失败：${err.message}`, true);
+    if (err.name === 'AbortError') csvMsg(t('data.csvCancel'));
+    else csvMsg(t('data.csvFailed', { message: err.message }), true);
   } finally {
     state.csvImporting = null;
     setTimeout(() => { $('csvProgWrap').hidden = true; }, 1200);
@@ -236,7 +235,7 @@ function wireCsvImport() {
 
   $('csvGo').onclick = () => {
     const files = pending && pending.length ? pending : [...input.files];
-    if (!files.length) { csvMsg('先选一个 .zip 或 .csv', true); return; }
+    if (!files.length) { csvMsg(t('data.csvPickFirst'), true); return; }
     doCsvImport(files).then(() => setPending([]));
   };
 }
@@ -328,13 +327,14 @@ function wireDataSources(onManifest) {
     status.textContent = text || '';
     status.classList.toggle('bad', !!error);
   };
+  applyDomI18n(list.parentElement || list);
   const paint = (data) => {
     list.replaceChildren();
     const dirs = Array.isArray(data.dirs) ? data.dirs : [];
     if (!dirs.length) {
       const li = document.createElement('li');
       li.className = 'muted';
-      li.textContent = '尚未保存额外数据目录';
+      li.textContent = t('data.dataDirNone');
       list.append(li);
     }
     for (const dir of dirs) {
@@ -344,13 +344,13 @@ function wireDataSources(onManifest) {
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'btn ghost db-btn db-btn-ghost db-btn-sm db-btn-danger';
-      del.textContent = '移除';
+      del.textContent = t('data.dataDirRemove');
       del.onclick = async () => {
         del.disabled = true;
         try {
           const next = await dataSourcesRequest('POST', { action: 'remove', path: dir });
           paint(next);
-          setMsg('已移除数据目录并刷新清单');
+          setMsg(t('data.dataDirRemoved'));
           await onManifest?.(next.manifest);
         } catch (e) {
           setMsg(e.message || String(e), true);
@@ -365,7 +365,7 @@ function wireDataSources(onManifest) {
     try {
       const data = await dataSourcesRequest('GET');
       paint(data);
-      if (data.activeBin) setMsg(`当前生效行情目录：${data.activeBin}`);
+      if (data.activeBin) setMsg(t('data.dataDirActive', { path: data.activeBin }));
     } catch (e) {
       // 源码直接运行且未启用桌面更新接口时保持静默
       if (e.message && !/HTTP 404/.test(e.message)) setMsg(e.message, true);
@@ -373,13 +373,13 @@ function wireDataSources(onManifest) {
   };
   add.onclick = async () => {
     const path = input.value.trim();
-    if (!path) { setMsg('请填写数据目录路径', true); return; }
+    if (!path) { setMsg(t('data.dataDirRequired'), true); return; }
     add.disabled = true;
     try {
       const data = await dataSourcesRequest('POST', { action: 'add', path });
       input.value = '';
       paint(data);
-      setMsg(data.activeBin ? `已保存，当前生效：${data.activeBin}` : '已保存目录，但未在其中找到 data/bin 行情');
+      setMsg(data.activeBin ? t('data.dataDirSaved', { path: data.activeBin }) : t('data.dataDirSavedNoBin'));
       await onManifest?.(data.manifest);
     } catch (e) {
       setMsg(e.message || String(e), true);

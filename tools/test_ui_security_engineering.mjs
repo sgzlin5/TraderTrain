@@ -78,7 +78,7 @@ test('backtest panel renders trade fields and monthly labels as escaped text', a
 
 test('dashboard navigation exposes strategy backtest setup next to PF exam', () => {
   const html = read('app/dashboard.html');
-  assert.match(html, /href="propfirm\.html">PF 考试<\/a>\s*<a[^>]*href="strategy\.html"[^>]*data-strategy-backtest>策略回测<\/a>/);
+  assert.match(html, /href="propfirm\.html"[^>]*>PF 考试<\/a>\s*<a[^>]*href="strategy\.html"[^>]*data-strategy-backtest[^>]*>策略回测<\/a>/);
   assert.doesNotMatch(html, /href="index\.html\?panel=strat"/);
   assert.match(read('app/src/dashboard.js'), /data-strategy-backtest/);
   assert.match(read('app/src/dashboard.js'), /launchSetup\('strategy\.html'\)/);

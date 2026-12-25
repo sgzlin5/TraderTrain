@@ -21,6 +21,7 @@ import { confirmWithKit } from './confirmKit.js';
 import { promptUpdateIfAvailable } from './updater.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
 import { watchCloudHealth } from './cloudHealth.js';
+import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
@@ -42,14 +43,14 @@ const money = v => {
 /* ---------------- 内容 ---------------- */
 
 const startMarkup = () => `
-  <div class="db-start-copy db-section"><h2>开始第一场回测</h2>
-    <p class="db-sub">选好合约与起点，即可回放历史行情并模拟下单。</p>
-    <p class="db-warn" id="dbNoData" hidden>请先到<a href="#data">数据</a>页导入行情。</p>
+  <div class="db-start-copy db-section"><h2>${t('dashboard.startFirstTitle')}</h2>
+    <p class="db-sub">${t('dashboard.startFirstDesc')}</p>
+    <p class="db-warn" id="dbNoData" hidden>${t('dashboard.needData')}</p>
   </div>`;
 
 const dailyMarkup = () => `
-  <div class="db-daily-head"><span>🎯 每日一题</span><span id="dbDailyTagSlot"></span></div>
-  <div id="dbDailyBody" class="db-daily-body"><p class="db-empty">今天还没有开始挑战。</p></div>
+  <div class="db-daily-head"><span>${t('dashboard.daily.title')}</span><span id="dbDailyTagSlot"></span></div>
+  <div id="dbDailyBody" class="db-daily-body"><p class="db-empty">${t('dashboard.daily.empty')}</p></div>
   <div class="db-scaleline" id="dbScale">
     <span>09:30 ET</span><div class="db-scale"><i></i></div><span>16:00 ET</span>
   </div>
@@ -68,7 +69,7 @@ function buildDailyCard() {
   const card = createCard({ variant: 'default', content: holder });
   $('dbDailyCard').replaceChildren(card.el);
   const go = createButton({
-    text: '查看挑战 ›', variant: 'outline',
+    text: t('dashboard.daily.go'), variant: 'outline',
     onClick: () => { location.assign(launchSetup('challenge.html')); }
   });
   go.el.id = 'dbGoChallenge';
@@ -83,13 +84,16 @@ function paintInstruments(profiles) {
   const box = $('dbInstruments');
   if (!rows.length) {
     if (uiEnabled) {
-      const empty = createEmpty({ title: '还没有本地行情', description: '到「数据」页导入 CSV / ZIP / bin 后再回来。' });
+      const empty = createEmpty({ title: t('dashboard.instruments.emptyTitle'), description: t('dashboard.instruments.emptyDesc') });
       const li = document.createElement('li');
       li.className = 'db-empty-block';
       li.appendChild(empty.el);
       box.replaceChildren(li);
     } else {
-      box.innerHTML = '<li class="db-empty">还没有本地行情。到「数据」页导入 CSV / ZIP / bin。</li>';
+      const li = document.createElement('li');
+      li.className = 'db-empty';
+      li.textContent = t('dashboard.instruments.empty');
+      box.replaceChildren(li);
     }
     if ($('dbNoData')) $('dbNoData').hidden = false;
     return;
@@ -121,8 +125,8 @@ function paintDaily(history, offline = false) {
   const go = $('dbGoChallenge');
   const scale = $('dbScale');
   if (offline) {
-    setTag('离线不可用', false);
-    body.innerHTML = '<p class="db-empty">纯离线本地模式不提供每日一题，联网登录账号后可用。</p>';
+    setTag(t('dashboard.daily.offlineTag'), false);
+    body.innerHTML = `<p class="db-empty">${t('dashboard.daily.offlineBody')}</p>`;
     if (scale) { scale.style.display = 'none'; scale.style.opacity = '0'; }
     if (go) { go.hidden = true; go.style.display = 'none'; }
     return;
@@ -130,27 +134,30 @@ function paintDaily(history, offline = false) {
   if (scale) scale.style.display = '';
   if (go) { go.hidden = false; go.style.display = ''; }
   if (card.today) {
-    setTag('已结算', true);
+    setTag(t('dashboard.daily.doneTag'), true);
     const result = document.createElement('p');
     result.className = 'db-daily-r';
     result.style.color = card.today.net >= 0 ? 'var(--up)' : 'var(--down)';
-    result.textContent = `今天这局 ${fmtR(card.today.r)}`;
+    result.textContent = t('dashboard.daily.todayResult', { r: fmtR(card.today.r) });
     const meta = document.createElement('p');
     meta.className = 'db-daily-meta';
-    meta.textContent = `${card.today.symbol || '—'} · ${card.today.day} · 成交 ${card.today.count ?? 0} 笔 · ${money(card.today.net)}`;
+    meta.textContent = t('dashboard.daily.meta', {
+      symbol: card.today.symbol || '—', day: card.today.day,
+      count: card.today.count ?? 0, net: money(card.today.net),
+    });
     body.replaceChildren(result, meta);
     $('dbScale').style.opacity = '1';
   } else {
-    setTag('未开始', false);
-    body.innerHTML = '<p class="db-empty">今天还没有开始挑战，每日北京时间 00:00 换题。</p>';
+    setTag(t('dashboard.daily.notStartedTag'), false);
+    body.innerHTML = `<p class="db-empty">${t('dashboard.daily.notStartedBody')}</p>`;
     $('dbScale').style.opacity = '.55';
   }
   const stats = document.createElement('div');
   stats.className = 'db-daily-stats';
   stats.innerHTML = `
-    <div><b>${fmtR(card.cumulativeR)}</b><span>累计 R</span></div>
-    <div><b>${card.avgR == null ? '—' : fmtR(card.avgR)}</b><span>场均</span></div>
-    <div><b>${card.record.wins} / ${card.record.total}</b><span>战绩</span></div>`;
+    <div><b>${fmtR(card.cumulativeR)}</b><span>${t('dashboard.daily.cumulativeR')}</span></div>
+    <div><b>${card.avgR == null ? '—' : fmtR(card.avgR)}</b><span>${t('dashboard.daily.avgR')}</span></div>
+    <div><b>${card.record.wins} / ${card.record.total}</b><span>${t('dashboard.daily.record')}</span></div>`;
   body.appendChild(stats);
 }
 
@@ -176,8 +183,8 @@ function createAvatarLink() {
   a.className = 'db-avatar';
   a.id = 'dbAvatar';
   a.href = 'profile.html';
-  a.title = '个人信息';
-  a.setAttribute('aria-label', '个人信息');
+  a.title = t('nav.profile');
+  a.setAttribute('aria-label', t('nav.profile'));
   a.hidden = true;
   const img = document.createElement('img');
   img.alt = '';
@@ -200,8 +207,8 @@ async function paintAvatar(statusArg) {
     }
     const user = status.user;
     const label = user.nickname || user.username || '?';
-    link.title = `${label} · 个人信息`;
-    link.setAttribute('aria-label', `${label} 的个人信息`);
+    link.title = t('dashboard.meta.profileTitle', { name: label });
+    link.setAttribute('aria-label', t('dashboard.meta.profileAria', { name: label }));
     const img = link.querySelector('img');
     const fallback = link.querySelector('.db-avatar-fallback');
     if (user.avatar) {
@@ -224,11 +231,11 @@ async function paintAvatar(statusArg) {
 function paintMeta(build, offline = false) {
   const box = $('dbMeta');
   if (!box) return;
-  const modeText = offline ? '离线模式' : '本地模式';
+  const modeText = offline ? t('common.offlineMode') : t('common.localMode');
   const health = document.createElement('span');
   health.className = 'db-badge';
   health.setAttribute('role', 'status');
-  health.textContent = '服务器检测中';
+  health.textContent = t('common.loading');
   const showHealth = licStatus?.mode === 'online';
   const toggleTheme = async button => {
     const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
@@ -252,7 +259,7 @@ function paintMeta(build, offline = false) {
     return;
   }
   const mode = createBadge({ text: modeText, variant: 'outline' });
-  const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: '切换明暗' });
+  const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: t('common.themeToggle') });
   const kbd = build ? createKbd({ text: build }) : null;
   box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []), createAvatarLink());
   if (showHealth) {
@@ -279,11 +286,11 @@ async function loadDashboard() {
     newRun ??= createBacktestDialog(data.profiles);
     newRun.show();
   };
-  const primary = uiEnabled ? createButton({ text: '＋ 新建回测', onClick: openBacktest }).el : document.createElement('button');
+  const primary = uiEnabled ? createButton({ text: `＋ ${t('dashboard.newBacktest')}`, onClick: openBacktest }).el : document.createElement('button');
   if (!uiEnabled) {
     primary.className = 'db-session-button primary';
     primary.type = 'button';
-    primary.textContent = '＋ 新建回测';
+    primary.textContent = `＋ ${t('dashboard.newBacktest')}`;
     primary.addEventListener('click', openBacktest);
   }
   primary.id = 'dbNewRun';
@@ -319,7 +326,7 @@ async function refreshOverview() {
       if (row) dataRows.push(row);
     }
   } catch (error) {
-    if (request === overviewRequest) showSessionError(`读取回测会话失败：${error.message}`);
+    if (request === overviewRequest) showSessionError(t('dashboard.sessions.error', { error: error.message }));
     return;
   }
   if (request !== overviewRequest) return;
@@ -328,8 +335,8 @@ async function refreshOverview() {
   latestReviewId = latest?.id ?? null;
   $('dbQuickReview').disabled = false;
   const last = latest?.activityAt;
-  $('dbSub').textContent = overview.sessions.length ? `${overview.sessions.length} 个回测会话${Number.isFinite(last)
-    ? ` · 最近复盘 ${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(last)}` : ''}` : '还没有回测会话';
+  $('dbSub').textContent = overview.sessions.length ? t('dashboard.sessions.count', { n: overview.sessions.length }) + (Number.isFinite(last)
+    ? t('dashboard.sessions.lastReview', { time: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(last) }) : '') : t('dashboard.sessions.none');
   renderDashboardSessions(overview, {
     onNew: () => $('dbNewRun').click(),
     onResume: id => location.assign(sessionChartUrl(id)),
@@ -352,7 +359,7 @@ async function clearBacktestSessions(ids, button) {
     await refreshOverview();
     $('dbNewRunBottom')?.focus();
   } catch (error) {
-    showSessionError(`清空回测会话失败：${error.message}`);
+    showSessionError(t('dashboard.sessions.errorClear', { error: error.message }));
   } finally {
     clearingSessions = false;
     button.disabled = false;
@@ -459,7 +466,7 @@ async function openSessionReport(id, hash) {
     if (location.hash === hash) {
       activeReport = null;
       $('dbReportBody').hidden = true;
-      $('dbReportStatus').textContent = `读取报告失败：${error.message}`;
+      $('dbReportStatus').textContent = t('dashboard.report.error', { error: error.message });
     }
   }
 }
@@ -478,6 +485,7 @@ async function mountData() {
     if ($('dbNewRun')) await refreshOverview();
     await renderProfiles();
     await renderUsage();
+    applyDomI18n($('dbData'));
   };
   initDataUi({ state: data, $, MB: value => +((Number(value) || 0) / 1048576).toFixed(1), msg, store: new SessionStore(), refresh });
   wireCsvImport();
@@ -491,16 +499,23 @@ async function mountData() {
     refresh().catch(error => msg(`读取本地存储失败：${error.message}`, true)),
     loadManifest().then(manifest => { data.manifest = manifest; }).catch(() => {}).then(renderAvail)
   ]);
+  applyDomI18n($('dbData'));
 }
 
 async function boot() {
+  await initI18n();
+  applyDomI18n(document);
+  wireLanguageSelect($('langSelect'));
   applyThemeMode(await loadTheme());
   if (uiEnabled) initUiKit(document.body);
   wireQuickNav();
   wireReportActions();
   $('dbShortcuts').innerHTML = shortcutRows;
   let view = 'home', dataReady = null;
-  const titles = { home: '控制台', data: '数据', help: '教程', report: '会话报告' };
+  const titles = {
+    home: t('dashboard.heading'), data: t('dashboard.data.title'),
+    help: t('dashboard.help.title'), report: t('dashboard.report.title'),
+  };
   const setupPages = { pf: 'propfirm.html', challenge: 'challenge.html', factor: 'factor.html' };
   const showView = (focus = false) => {
     const section = location.hash.slice(1);
@@ -518,7 +533,7 @@ async function boot() {
     if (view === 'data') dataReady ??= mountData();
     if (reportId) {
       try { openSessionReport(decodeURIComponent(reportId), location.hash); }
-      catch { $('dbReportStatus').textContent = '会话地址无效'; }
+      catch { $('dbReportStatus').textContent = t('dashboard.report.invalid'); }
     } else { activeReport = null; cancelReport($); }
     if (focus) document.querySelector(`main[data-view="${view}"] h1`).focus();
   };

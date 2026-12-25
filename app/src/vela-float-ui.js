@@ -1,4 +1,5 @@
-import { labelZh } from './vela-locale-zh.js';
+import { labelFor } from './vela-locale-zh.js';
+import { getLocale } from './i18n.js';
 import { kick } from './layerBus.js';
 import { makeFloatingPanelDraggable } from './floatingDrag.js';
 // 收藏工具条（官方 drawings API 驱动，原生风格）
@@ -297,7 +298,7 @@ function renderTplMenu(menu, chart, doc, onClose) {
 
   const head = document.createElement('li');
   head.className = 'tt-tpl-item tt-tpl-head';
-  head.innerHTML = '<span class="tt-tpl-label">' + labelZh(type) + ' · 样式</span>';
+  head.innerHTML = '<span class="tt-tpl-label">' + labelFor(type, getLocale()) + (String(getLocale()).startsWith('en') ? ' · Styles' : ' · 样式') + '</span>';
   menu.appendChild(head);
 
   const section = (text) => {
@@ -506,7 +507,7 @@ export function wireDrawingFloatingUI(app) {
   chart.__ttFloatWired = true;
   const V = window.VelaSDK || {};
   const chartEl = document.getElementById('chart');
-  const labelOf = (type) => labelZh(type);   // zh-Hans 包查表（i18n descriptor 用法绕开）
+  const labelOf = (type) => labelFor(type, getLocale());   // 按当前界面语言取绘图类型名称
 
   let favBox = null;
   try { favBox = buildFavoritesFloat(); } catch (e) { console.warn('[tt-fav:build]', e?.message); }
@@ -546,7 +547,7 @@ export function wireDrawingFloatingUI(app) {
       const b = document.createElement('button');
       b.className = 'tt-fav-icon' + (cur === type ? ' active' : '');
       b.dataset.t = type;
-      b.title = labelOf(type) + '（右键取消收藏）';
+      b.title = labelOf(type) + (String(getLocale()).startsWith('en') ? ' (right-click to unfavorite)' : '（右键取消收藏）');
       b.innerHTML = iconOf(type) || labelOf(type);
       b.onclick = () => { try { chart.drawings.setTool(cur === type ? null : type); } catch {} };
       b.oncontextmenu = (e) => { e.preventDefault(); try { chart.drawings.setFavorite(type, false); } catch {} };

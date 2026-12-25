@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>控制台 · TraderTrain</title>
+<title data-i18n="page.dashboard.title">控制台 · TraderTrain</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
 <link rel="icon" href="assets/icon.ico">
@@ -14,25 +14,26 @@
 <body>
 <header class="db-top">
   <a class="db-brand" href="#home"><span class="db-mark">◧</span> TraderTrain</a>
-  <nav class="db-nav" aria-label="主导航">
-    <a class="on" href="#home" aria-current="page">控制台</a>
-    <a href="challenge.html">挑战</a>
-    <a href="propfirm.html">PF 考试</a>
-    <a href="strategy.html" data-strategy-backtest>策略回测</a>
-    <a href="factor.html">因子实验室</a>
-    <a href="course.html">课程</a>
-    <a href="#data">数据</a>
-    <a href="#help">教程</a>
+  <nav class="db-nav" aria-label="主导航" data-i18n-aria-label="nav.aria">
+    <a class="on" href="#home" aria-current="page" data-i18n="nav.dashboard">控制台</a>
+    <a href="challenge.html" data-i18n="nav.challenge">挑战</a>
+    <a href="propfirm.html" data-i18n="nav.pf">PF 考试</a>
+    <a href="strategy.html" data-strategy-backtest data-i18n="nav.strategy">策略回测</a>
+    <a href="factor.html" data-i18n="nav.factor">因子实验室</a>
+    <a href="course.html" data-i18n="nav.course">课程</a>
+    <a href="#data" data-i18n="nav.data">数据</a>
+    <a href="#help" data-i18n="nav.help">教程</a>
   </nav>
+  <select id="langSelect" class="db-lang" aria-label="Language"></select>
   <div class="db-meta" id="dbMeta"></div>
 </header>
 
 <main class="db-main" data-view="home">
   <header class="db-page-head">
-    <div><h1 tabindex="-1">控制台</h1><p class="db-sub" id="dbSub">正在读取本地会话…</p></div>
+    <div><h1 tabindex="-1" data-i18n="dashboard.heading">控制台</h1><p class="db-sub" id="dbSub" data-i18n="dashboard.subLoading">正在读取本地会话…</p></div>
     <div class="db-head-actions">
-      <nav class="db-quick-nav" aria-label="复盘入口">
-        <button type="button" class="db-quick-btn" id="dbQuickReview" title="打开最近一场会话报告" disabled>复盘</button>
+      <nav class="db-quick-nav" aria-label="复盘入口" data-i18n-aria-label="dashboard.overviewAria">
+        <button type="button" class="db-quick-btn" id="dbQuickReview" title="打开最近一场会话报告" data-i18n-title="dashboard.reviewTitle" data-i18n="dashboard.review" disabled>复盘</button>
       </nav>
       <div id="dbNewRunSlot"></div>
     </div>
@@ -43,41 +44,41 @@
     <aside id="dbDailyCard" class="db-slot"></aside>
   </div>
 
-  <section id="dbPortfolio" class="db-overview-section" aria-label="累计回测统计"></section>
-  <section id="dbSessions" class="db-overview-section" aria-label="回测会话"></section>
+  <section id="dbPortfolio" class="db-overview-section" aria-label="累计回测统计" data-i18n-aria-label="dashboard.portfolioAria"></section>
+  <section id="dbSessions" class="db-overview-section" aria-label="回测会话" data-i18n-aria-label="dashboard.sessionsAria"></section>
   <p id="dbSessionError" role="alert" class="db-new-error" hidden></p>
   <section class="db-instruments db-overview-section">
-    <h2>可回放的历史行情</h2>
-    <ul id="dbInstruments"><li class="db-empty">正在读取本地行情…</li></ul>
+    <h2 data-i18n="dashboard.instruments.title">可回放的历史行情</h2>
+    <ul id="dbInstruments"><li class="db-empty" data-i18n="dashboard.instruments.loading">正在读取本地行情…</li></ul>
   </section>
-  <p class="db-foot">本地模式 · 回测、绘图与交易记录只保存在这台电脑</p>
+  <p class="db-foot" data-i18n="dashboard.footer">本地模式 · 回测、绘图与交易记录只保存在这台电脑</p>
 </main>
 
 <main class="db-main db-report" data-view="report" hidden>
-  <a class="db-report-back" href="#home">〈 返回控制台</a>
-  <h1 id="dbReportTitle" tabindex="-1">会话报告</h1>
+  <a class="db-report-back" href="#home" data-i18n="dashboard.report.back">〈 返回控制台</a>
+  <h1 id="dbReportTitle" tabindex="-1" data-i18n="dashboard.report.title">会话报告</h1>
   <p class="db-sub" id="dbReportStatus" role="status"></p>
   <div id="dbReportBody" hidden>
     <section class="db-section">
       <div id="reportStats" class="db-report-stats"></div>
-      <h2>会话权益曲线</h2>
-      <canvas id="reportEquity" aria-label="会话权益曲线"></canvas>
+      <h2 data-i18n="dashboard.report.equity">会话权益曲线</h2>
+      <canvas id="reportEquity" aria-label="会话权益曲线" data-i18n-aria-label="dashboard.report.equity"></canvas>
       <p id="reportHint" class="db-sub"></p>
     </section>
-    <section class="db-section"><h2>交易日历</h2><div id="reportCal" class="db-report-cal"></div></section>
-    <section class="db-section"><h2>逐笔成交 <small id="reportCount"></small></h2><div id="reportTrades" class="db-report-trades"></div></section>
+    <section class="db-section"><h2 data-i18n="dashboard.report.calendar">交易日历</h2><div id="reportCal" class="db-report-cal"></div></section>
+    <section class="db-section"><h2><span data-i18n="dashboard.report.trades">逐笔成交</span> <small id="reportCount"></small></h2><div id="reportTrades" class="db-report-trades"></div></section>
     <section class="db-section">
       <form id="dbSessionMeta">
         <fieldset id="dbReportFields" class="db-report-fields">
-          <legend>会话管理</legend>
-          <label>名称<input id="dbSessionName" maxlength="80" required></label>
-          <label>复盘备注<textarea id="dbSessionNote" rows="3"></textarea></label>
+          <legend data-i18n="dashboard.report.sessionMgmt">会话管理</legend>
+          <label><span data-i18n="dashboard.report.name">名称</span><input id="dbSessionName" maxlength="80" required></label>
+          <label><span data-i18n="dashboard.report.note">复盘备注</span><textarea id="dbSessionNote" rows="3"></textarea></label>
           <div class="db-report-actions">
-            <button type="submit" class="db-quick-btn">保存</button>
-            <button type="button" class="db-quick-btn" id="dbSessionJson">导出 JSON</button>
-            <button type="button" class="db-quick-btn" id="dbSessionCsv">导出 CSV</button>
-            <button type="button" class="db-quick-btn" id="dbSessionPrint">打印 / PDF</button>
-            <button type="button" class="db-quick-btn db-report-delete" id="dbSessionDelete">删除此会话</button>
+            <button type="submit" class="db-quick-btn" data-i18n="common.save">保存</button>
+            <button type="button" class="db-quick-btn" id="dbSessionJson" data-i18n="dashboard.report.exportJson">导出 JSON</button>
+            <button type="button" class="db-quick-btn" id="dbSessionCsv" data-i18n="dashboard.report.exportCsv">导出 CSV</button>
+            <button type="button" class="db-quick-btn" id="dbSessionPrint" data-i18n="dashboard.report.print">打印 / PDF</button>
+            <button type="button" class="db-quick-btn db-report-delete" id="dbSessionDelete" data-i18n="dashboard.report.delete">删除此会话</button>
           </div>
         </fieldset>
         <p id="dbReportActionStatus" role="status" class="db-sub" hidden></p>
@@ -87,29 +88,29 @@
 </main>
 
 <main class="db-main" data-view="data" hidden>
-  <h1 tabindex="-1">数据</h1>
-  <p class="db-sub">导入和管理用于回测的本地行情。</p>
+  <h1 tabindex="-1" data-i18n="dashboard.data.title">数据</h1>
+  <p class="db-sub" data-i18n="dashboard.data.sub">导入和管理用于回测的本地行情。</p>
   <div class="db-data-grid" id="dbData"></div>
 </main>
 
 <main class="db-main" data-view="help" hidden>
-  <h1 tabindex="-1">教程</h1>
-  <p class="db-sub">从导入行情到完成一轮回测。</p>
+  <h1 tabindex="-1" data-i18n="dashboard.help.title">教程</h1>
+  <p class="db-sub" data-i18n="dashboard.help.sub">从导入行情到完成一轮回测。</p>
   <div class="db-help-grid">
     <section class="db-section" aria-labelledby="dbGuideTitle">
-      <h2 id="dbGuideTitle">开始回测</h2>
+      <h2 id="dbGuideTitle" data-i18n="dashboard.help.startTitle">开始回测</h2>
       <ol class="db-guide">
-        <li><strong>准备行情</strong><p>在<a href="#data">数据</a>页选择内置行情导入，也可上传自己的 1 分钟 CSV 或 ZIP。</p></li>
-        <li><strong>建立会话</strong><p>在<a href="#home">控制台</a>点「新建回测」，选择合约、回放方式和起点，再设置初始资金与手续费。</p></li>
-        <li><strong>回放与复盘</strong><p>进入图表后逐根推进、模拟下单。结束后可在报告查看逐笔成交与权益曲线。</p></li>
+        <li><strong data-i18n="dashboard.help.prepareTitle">准备行情</strong><p data-i18n="dashboard.help.prepareDesc">在<a href="#data">数据</a>页选择内置行情导入，也可上传自己的 1 分钟 CSV 或 ZIP。</p></li>
+        <li><strong data-i18n="dashboard.help.createTitle">建立会话</strong><p data-i18n="dashboard.help.createDesc">在<a href="#home">控制台</a>点「新建回测」，选择合约、回放方式和起点，再设置初始资金与手续费。</p></li>
+        <li><strong data-i18n="dashboard.help.replayTitle">回放与复盘</strong><p data-i18n="dashboard.help.replayDesc">进入图表后逐根推进、模拟下单。结束后可在报告查看逐笔成交与权益曲线。</p></li>
       </ol>
     </section>
     <section class="db-section" aria-labelledby="dbShortcutsTitle">
-      <h2 id="dbShortcutsTitle">图表快捷键</h2>
+      <h2 id="dbShortcutsTitle" data-i18n="dashboard.help.shortcutsTitle">图表快捷键</h2>
       <table class="db-shortcuts"><tbody id="dbShortcuts"></tbody></table>
     </section>
     <section class="db-section db-help-wide" id="dbFactorGuide" aria-labelledby="dbFactorGuideTitle">
-      <h2 id="dbFactorGuideTitle">因子实验室使用指南</h2>
+      <h2 id="dbFactorGuideTitle" data-i18n="dashboard.help.factorGuideTitle">因子实验室使用指南</h2>
       <p class="db-guide-lead">因子实验室用本地行情自动搜索因子公式、回测评分，并可以把候选公式转成 Pine 策略。入口在首页导航的 <a href="factor.html">因子实验室</a>。</p>
       <ol class="db-guide">
         <li><strong>准备本地行情</strong><p>先到<a href="#data">数据</a>页导入 ES / NQ / GC 的本地行情。因子实验室只读取本机已导入的档案，不依赖外网 API。</p></li>

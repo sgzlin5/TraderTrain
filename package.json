@@ -15,6 +15,7 @@
     "test:course": "node --test tools/test_course.mjs",
     "test:event-calendar": "node --test tools/test_event_calendar.mjs",
     "test:factor-lab": "node --test tools/test_factor_lab.mjs",
+    "test:i18n": "node --test tools/test_i18n.mjs",
     "build:pine-backtest": "node tools/build_pinets_backtest.mjs",
     "build:vela": "esbuild tools/vela-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela.bundle.js",
     "build:native-workspace": "esbuild tools/vela-workspace-entry.mjs --bundle --format=iife --minify --outfile=app/vendor/vela/vela-workspace.bundle.js",

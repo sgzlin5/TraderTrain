@@ -2,12 +2,16 @@ import { initUiKit, uiEnabled } from './uiKit.js';
 import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { promptUpdateIfAvailable, getUpdateStatus, recoverUpdate } from './updater.js';
 import { watchCloudHealth } from './cloudHealth.js';
+import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 
 // 个人信息页：展示账号信息、修改昵称与头像（经本地 serve.py 代理到 ECS）。
 const $ = id => document.getElementById(id);
 
 async function initPageShell() {
+  await initI18n();
   applyThemeMode(await loadTheme());
+  applyDomI18n(document);
+  wireLanguageSelect($('langSelect'));
   if (uiEnabled) initUiKit(document.body);
   document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
   const btn = $('pageTheme');
@@ -22,7 +26,7 @@ async function initPageShell() {
   }
 }
 
-void initPageShell();
+await initPageShell();
 
 const PERMANENT_EXP = 253402300799;
 
@@ -33,7 +37,7 @@ function setMessage(el, text, tone = '') {
 }
 
 function fmtExp(epoch) {
-  if (!epoch) return '—';
+  if (!epoch) return t('common.unknown');
   const d = new Date(epoch * 1000);
   const z = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
@@ -72,11 +76,11 @@ function render(status) {
     banner.hidden = true;
     card.hidden = true;
     offCard.hidden = false;
-    $('profSub').textContent = '纯离线本地模式已激活。';
-    $('profOffSid').textContent = license.sid || '—';
-    $('profOffName').textContent = license.name || '—';
-    $('profOffExp').textContent = license.exp ? fmtExp(license.exp) : '永久';
-    $('profOffDevice').textContent = status.deviceCode || '—';
+    $('profSub').textContent = t('profile.sub.offline');
+    $('profOffSid').textContent = license.sid || t('common.unknown');
+    $('profOffName').textContent = license.name || t('common.unknown');
+    $('profOffExp').textContent = license.exp ? fmtExp(license.exp) : t('common.permanent');
+    $('profOffDevice').textContent = status.deviceCode || t('common.unknown');
     return;
   }
   offCard.hidden = true;
@@ -84,19 +88,19 @@ function render(status) {
     card.hidden = true;
     banner.hidden = false;
     banner.className = 'prof-banner error';
-    banner.innerHTML = '当前未登录账号。<a href="register.html">去登录 / 注册</a>';
-    $('profSub').textContent = '登录后可修改昵称与头像。';
+    banner.innerHTML = t('profile.notLoggedIn');
+    $('profSub').textContent = t('profile.sub.login');
     return;
   }
   const user = status.user;
   const license = status.license || {};
   banner.hidden = true;
   card.hidden = false;
-  $('profSub').textContent = '管理昵称、头像与账号信息。';
-  $('profEmail').textContent = user.username || '—';
-  $('profSid').textContent = user.sid || '—';
+  $('profSub').textContent = t('profile.sub.manage');
+  $('profEmail').textContent = user.username || t('common.unknown');
+  $('profSid').textContent = user.sid || t('common.unknown');
   const aexp = user.accountExpiresAt || license.aexp;
-  $('profAccountExp').textContent = (user.permanent || aexp >= PERMANENT_EXP) ? '永久' : fmtExp(aexp);
+  $('profAccountExp').textContent = (user.permanent || aexp >= PERMANENT_EXP) ? t('common.permanent') : fmtExp(aexp);
   $('profLeaseExp').textContent = fmtExp(license.exp);
   const nick = user.nickname || license.nick || '';
   if ($('profNickInput').value.trim() !== nick) $('profNickInput').value = nick;
@@ -112,7 +116,7 @@ async function loadStatus() {
   } catch (e) {
     $('profBanner').hidden = false;
     $('profBanner').className = 'prof-banner error';
-    $('profBanner').textContent = `读取账号状态失败：${e.message || e}`;
+    $('profBanner').textContent = t('profile.readStatusFailed', { error: e.message || e });
   }
 }
 
@@ -172,19 +176,19 @@ async function uploadAvatarFile(file) {
   const msg = $('profAvatarMessage');
   if (!file) return;
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-    setMessage(msg, '仅支持 PNG / JPEG / WebP 图片。', 'error');
+    setMessage(msg, t('profile.avatarTypeError'), 'error');
     return;
   }
   if (file.size > 5 * 1024 * 1024) {
-    setMessage(msg, '图片过大（上限 5MB）。', 'error');
+    setMessage(msg, t('profile.avatarTooLarge'), 'error');
     return;
   }
-  setMessage(msg, '正在上传头像…');
+  setMessage(msg, t('profile.avatarUploading'));
   try {
     const avatar = await resizeImage(file);
     const data = await postJson('/api/auth/avatar', { avatar });
     render(data);
-    setMessage(msg, '头像已更新。', 'ok');
+    setMessage(msg, t('profile.avatarUpdated'), 'ok');
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
   } finally {
@@ -200,11 +204,11 @@ $('profAvatarFile').addEventListener('change', event => {
 
 $('profAvatarClear').addEventListener('click', async () => {
   const msg = $('profAvatarMessage');
-  setMessage(msg, '正在移除头像…');
+  setMessage(msg, t('profile.avatarRemoving'));
   try {
     const data = await postJson('/api/auth/avatar', { avatar: '' });
     render(data);
-    setMessage(msg, '头像已移除。', 'ok');
+    setMessage(msg, t('profile.avatarRemoved'), 'ok');
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
   }
@@ -216,15 +220,15 @@ $('profNickForm').addEventListener('submit', async event => {
   const msg = $('profNickMessage');
   const nickname = $('profNickInput').value.trim();
   if (!nickname) {
-    setMessage(msg, '请输入昵称。', 'error');
+    setMessage(msg, t('profile.nicknameRequired'), 'error');
     return;
   }
   btn.disabled = true;
-  setMessage(msg, '正在保存…');
+  setMessage(msg, t('profile.saving'));
   try {
     const data = await postJson('/api/auth/nickname', { nickname });
     render(data);
-    setMessage(msg, '昵称已保存。', 'ok');
+    setMessage(msg, t('profile.nicknameSaved'), 'ok');
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
   } finally {
@@ -236,15 +240,15 @@ async function checkForUpdatesInteractive() {
   const btn = $('profCheckUpdate');
   const msg = $('profUpdateMsg');
   btn.disabled = true;
-  setMessage(msg, '正在检查更新…');
+  setMessage(msg, t('profile.updateChecking'));
   try {
     const info = await promptUpdateIfAvailable({ interactive: true });
     if (!info.supported) {
-      setMessage(msg, info.message || '当前环境不支持在线更新。');
+      setMessage(msg, info.message || t('profile.updateUnsupported'));
     } else if (!info.updateAvailable) {
-      setMessage(msg, `当前已是最新版本（${info.currentVersion} · ${info.currentBuild}）。`, 'ok');
+      setMessage(msg, t('profile.updateLatest', { version: info.currentVersion || '', build: info.currentBuild || '' }), 'ok');
     } else {
-      setMessage(msg, `发现新版本 ${info.latest?.version || ''}，请在弹窗中确认是否更新。`, 'ok');
+      setMessage(msg, t('profile.updateAvailable', { version: info.latest?.version || '' }), 'ok');
     }
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
@@ -269,16 +273,16 @@ function renderUpdateState(st) {
   if (last.message) bits.push(last.message);
   else if (last.error) bits.push(last.error);
   else if (st?.status?.message) bits.push(st.status.message);
-  else bits.push('更新未完成，可重试或恢复上一版本。');
-  if (last.target?.build) bits.push(`目标版本：${last.target.version || ''} · ${last.target.build}`);
-  if (last.setupExitCode != null) bits.push(`Setup 退出码：${last.setupExitCode}`);
-  if (last.logPath) bits.push(`安装日志：${last.logPath}`);
+  else bits.push(t('profile.updateRecoveryDefault'));
+  if (last.target?.build) bits.push(t('profile.updateTarget', { version: last.target.version || '', build: last.target.build }));
+  if (last.setupExitCode != null) bits.push(t('profile.setupExit', { code: last.setupExitCode }));
+  if (last.logPath) bits.push(t('profile.installLog', { path: last.logPath }));
   if (last.rollbackBlockedReason) bits.push(last.rollbackBlockedReason);
-  $('profUpdateLast').textContent = bits.join('；');
+  $('profUpdateLast').textContent = bits.join('; ');
   const rollback = $('profUpdateRollback');
   rollback.disabled = !last.canRollback;
-  if (!last.canRollback) rollback.title = last.rollbackBlockedReason || '没有可恢复的上一版本备份';
-  else rollback.title = '恢复上一已验证版本并重启';
+  if (!last.canRollback) rollback.title = last.rollbackBlockedReason || t('profile.rollbackTitleDisabled');
+  else rollback.title = t('profile.rollbackTitle');
 }
 
 async function refreshUpdateState() {
@@ -291,12 +295,12 @@ $('profUpdateRetry')?.addEventListener('click', () => { void checkForUpdatesInte
 $('profUpdateRollback')?.addEventListener('click', async () => {
   const msg = $('profUpdateRecoveryMsg');
   const btn = $('profUpdateRollback');
-  if (!globalThis.confirm('确认恢复上一已验证版本并重启应用？')) return;
+  if (!globalThis.confirm(t('profile.rollbackConfirm'))) return;
   btn.disabled = true;
-  setMessage(msg, '正在恢复上一版本并重启…');
+  setMessage(msg, t('profile.rollingBack'));
   try {
     await recoverUpdate('rollback');
-    setMessage(msg, '正在恢复上一版本，请稍候…', 'ok');
+    setMessage(msg, t('profile.rollingBackWait'), 'ok');
   } catch (e) {
     setMessage(msg, e.message || String(e), 'error');
     btn.disabled = false;

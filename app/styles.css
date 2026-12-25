@@ -1855,3 +1855,6 @@ body.desk .replay-only{padding-top:2px;padding-bottom:2px}
 #stratPanel .strat-strategy-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
 #stratPanel .strat-strategy-actions .btn{height:32px;padding:0 12px;border-radius:7px;font-size:var(--fs-xs)}
 #stratPanel .strat-strategy-actions .btn.primary{min-width:112px}
+
+/* language selector */
+.ws-lang{height:26px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font:12px/1 system-ui,sans-serif;padding:0 5px}

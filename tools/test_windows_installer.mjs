@@ -134,12 +134,12 @@ test('updater UI shows kind/size/progress and pauses replay before restart', () 
   assert.match(updater, /installUpdate\(latest\.build/);
   assert.match(updater, /expectedBuild/);
   assert.match(updater, /updateMode === 'setup-manual'/);
-  assert.match(updater, /安装版 Setup/);
-  assert.match(updater, /更新包大小/);
-  assert.match(updater, /正在下载更新/);
+  assert.match(updater, /updater\.kind\.setup/);
+  assert.match(updater, /updater\.size/);
+  assert.match(updater, /updater\.downloadingProgress/);
   assert.match(updater, /STATUS_API/);
   assert.match(updater, /RECOVER_API/);
-  assert.match(updater, /下载 Setup/);
+  assert.match(updater, /updater\.downloadSetup/);
   const main = read('app/src/main.js');
   assert.match(main, /promptUpdateIfAvailable\(\{ interactive: false \}\)/);
   assert.match(main, /registerBeforeUpdate\(prepareForUpdate\)/);

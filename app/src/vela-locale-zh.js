@@ -1,6 +1,31 @@
 // Vela zh-Hans 语言包：覆盖绘图工作流可见文本（工具名 / 设置弹窗字段 / 悬浮条 / 对话框按钮）。
 // 未覆盖的键自动回退英文；补键直接往 PACK 里加即可。
 // 用法（vela-ind.js 已接）：registerLocale('zh-Hans', PACK) —— setLocale('zh-Hans') 时生效。
+import { getLocale } from './i18n.js';
+
+const EN_LABELS = {
+  trendline: 'Trend Line', hline: 'Horizontal Line', ray: 'Ray', extendedline: 'Extended Line',
+  vline: 'Vertical Line', hray: 'Horizontal Ray', crossline: 'Cross Line', infoline: 'Info Line',
+  trendangle: 'Trend Angle', box: 'Rectangle', text: 'Text', note: 'Note', comment: 'Comment',
+  pricenote: 'Price Note', pricelabel: 'Price Label', signpost: 'Signpost',
+  parallelchannel: 'Parallel Channel', disjointchannel: 'Disjoint Channel', flattopbottom: 'Flat Top/Bottom',
+  regressionchannel: 'Regression Channel', anchoredvwap: 'Anchored VWAP', fixedrangevp: 'Fixed Range Volume Profile',
+  pitchfork: 'Pitchfork', schiffpitchfork: 'Schiff Pitchfork', modifiedschiffpitchfork: 'Modified Schiff Pitchfork',
+  insidepitchfork: 'Inside Pitchfork', arrow: 'Arrow', callout: 'Callout', ellipse: 'Ellipse',
+  triangle: 'Triangle', polyline: 'Polyline', freehand: 'Brush', highlighter: 'Highlighter', circle: 'Circle',
+  rotatedrect: 'Rotated Rectangle', path: 'Path', arc: 'Arc', curve: 'Curve', arrowmarkup: 'Arrow Mark Up',
+  arrowmarkdown: 'Arrow Mark Down', flagmark: 'Flag Mark', iconstamp: 'Icon Stamp',
+  fibretracement: 'Fib Retracement', fibextension: 'Fib Extension', fibextensiontrend: 'Trend-Based Fib Extension',
+  fibfan: 'Fib Fan', fibtimezones: 'Fib Time Zone', fibchannel: 'Fib Channel', fibspeedfan: 'Fib Speed Fan',
+  trendfibtime: 'Trend-Based Fib Time', fibcircles: 'Fib Circles', fibarcs: 'Fib Arcs', fibwedge: 'Fib Wedge',
+  fibspiral: 'Fib Spiral', gannfan: 'Gann Fan', gannbox: 'Gann Box', gannsquare: 'Gann Square',
+  datepricerange: 'Date Price Range', position: 'Position', magnifier: 'Magnifier',
+  xabcd: 'XABCD Pattern', abcd: 'ABCD Pattern', elliottimpulse: 'Elliott Impulse Wave',
+  elliottcorrection: 'Elliott Corrective Wave', headshoulders: 'Head and Shoulders', gartley: 'Gartley',
+  bat: 'Bat', butterfly: 'Butterfly', crab: 'Crab', shark: 'Shark', cypher: 'Cypher',
+  fairvaluegap: 'Fair Value Gap', orderblock: 'Order Block', liquidity: 'Liquidity',
+};
+
 const PACK = {
   // —— 对话框按钮 / 页签（指标与绘图设置共用） ——
   'chart.indicatorSettings.cancel': '取消',
@@ -157,6 +182,11 @@ const PACK = {
 export function labelZh(type) {
   const zh = PACK['drawing.' + type + '.label'];
   return typeof zh === 'string' ? zh : type;
+}
+
+export function labelFor(type, locale = getLocale()) {
+  if (String(locale || '').toLowerCase().startsWith('en')) return EN_LABELS[type] || type;
+  return labelZh(type);
 }
 
 export function registerVelaZhHans(V) {

@@ -5,6 +5,7 @@ import { BarSource } from './source.js';
 import { TTFeed, windowDepthFor } from './vela-data.js';
 import { decimalsFor } from './instruments.js';
 import { registerVelaZhHans } from './vela-locale-zh.js';
+import { getLocale, velaLocaleFor } from './i18n.js';
 import { buildVelaTheme, currentThemeMode } from './chart.js';
 import { ChartCompat } from './vela-compat.js';
 import { beginChartLoad, endChartLoad, flashIndicatorLoading as pulseIndicatorLoading } from './loadingUi.js';
@@ -181,11 +182,12 @@ export class VelaChartApp extends ChartCompat {
   async mount() {
     const { Vela } = VELA();
     registerVelaZhHans(VELA());       // [P5] zh-Hans 语言包（绘图工作流可见文本，未覆盖键回退英文）
+    const locale = velaLocaleFor(getLocale());
     this.feed = new TTFeed(this, this.source);
     beginChartLoad({ symbol: this.profile?.symbol, timeframe: this.periodKey }, this);
     this.chart = new Vela(this.container, {
       theme: velaTheme(),
-      locale: 'zh-Hans',
+      locale,
       animations: { zoom: 35, pan: true, intro: false, liveBar: false },
       drawings: { toolbar: true },   // [P5] 官方原生绘图工具栏（工具全集 + 设置弹窗 + 撤销重做）
       live: true,                       // [R15] Pine 首跑依赖 feed 的合成首 tick

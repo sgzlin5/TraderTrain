@@ -1,5 +1,7 @@
 // 在线升级：登录后检查 ECS 更新清单（服务端已验签），用户确认后下载、校验并重启安装。
 // 便携版继续替换便携 EXE；安装版下载并运行同目录 Setup，安装后核对构建号，失败可按数据兼容性回退。
+import { t } from './i18n.js';
+
 const CHECK_API = '/api/update/check';
 const DOWNLOAD_API = '/api/update/download';
 const INSTALL_API = '/api/update/install';
@@ -14,7 +16,7 @@ async function requestJson(path, options = {}) {
   let data = {};
   try { data = JSON.parse(await res.text()); } catch { data = {}; }
   if (!res.ok || !data.ok) {
-    const err = new Error(data.message || `请求失败（HTTP ${res.status}）`);
+    const err = new Error(data.message || t('updater.requestFailed', { status: res.status }));
     err.code = data.error;
     err.status = res.status;
     throw err;
@@ -84,7 +86,7 @@ function escapeHtml(text) {
 function kindLabel(latest, info) {
   const kind = latest.kind || info.currentKind || 'portable';
   const arch = latest.arch || info.currentArch || 'x64';
-  return `${kind === 'setup' ? '安装版 Setup' : '便携版 EXE'} · ${arch}`;
+  return `${t(kind === 'setup' ? 'updater.kind.setup' : 'updater.kind.portable')} · ${arch}`;
 }
 
 function statusText(status) {
@@ -93,11 +95,11 @@ function statusText(status) {
     const total = Number(status.total) || 0;
     const done = Number(status.downloaded) || 0;
     const pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
-    return `正在下载更新 ${pct}%（${formatSize(done)} / ${formatSize(total)}）…`;
+    return t('updater.downloadingProgress', { pct, done: formatSize(done), total: formatSize(total) });
   }
-  if (status.phase === 'ready' || status.phase === 'staged') return '下载完成，正在校验安装包…';
-  if (status.phase === 'installing') return '正在安装更新并等待新版本启动…';
-  if (status.phase === 'rolling_back') return '正在恢复上一版本…';
+  if (status.phase === 'ready' || status.phase === 'staged') return t('updater.stage.ready');
+  if (status.phase === 'installing') return t('updater.stage.installing');
+  if (status.phase === 'rolling_back') return t('updater.stage.rolling_back');
   return '';
 }
 
@@ -109,17 +111,17 @@ function showUpdateDialog(info) {
   dlg.className = 'upd-dialog';
   dlg.innerHTML = `
     <div class="upd-body">
-      <h2>发现新版本</h2>
-      <p class="upd-version">当前：${escapeHtml(info.currentVersion || '')} · ${escapeHtml(info.currentBuild || '')}
-        → 新版本：${escapeHtml(latest.version || '')} · ${escapeHtml(latest.build || '')}</p>
-      <p class="upd-meta">类型：${escapeHtml(kindLabel(latest, info))} · 更新包大小：${formatSize(latest.size)}${latest.publishedAt ? ` · 发布时间：${escapeHtml(latest.publishedAt)}` : ''}</p>
+      <h2>${escapeHtml(t('updater.title'))}</h2>
+      <p class="upd-version">${escapeHtml(t('updater.current', { version: info.currentVersion || '', build: info.currentBuild || '' }))}
+        → ${escapeHtml(t('updater.next', { version: latest.version || '', build: latest.build || '' }))}</p>
+      <p class="upd-meta">${escapeHtml(t('updater.type', { type: kindLabel(latest, info) }))} · ${escapeHtml(t('updater.size', { size: formatSize(latest.size) }))}${latest.publishedAt ? escapeHtml(t('updater.published', { time: latest.publishedAt })) : ''}</p>
       ${notesMarkup(latest.notes)}
-      ${manual ? '<p class="upd-meta">安装版请下载 Setup 安装包并手动运行覆盖升级。</p>' : ''}
-      ${latest.kind === 'setup' && latest.downloadUrl ? `<p class="upd-meta"><a href="${escapeHtml(latest.downloadUrl)}" target="_blank" rel="noopener">也可手动下载 Setup 安装包</a></p>` : ''}
+      ${manual ? `<p class="upd-meta">${escapeHtml(t('updater.manual'))}</p>` : ''}
+      ${latest.kind === 'setup' && latest.downloadUrl ? `<p class="upd-meta"><a href="${escapeHtml(latest.downloadUrl)}" target="_blank" rel="noopener">${escapeHtml(t('updater.manualLink'))}</a></p>` : ''}
       <p class="upd-status" role="status" hidden></p>
       <div class="upd-actions">
-        <button type="button" class="upd-btn ghost" data-act="later">稍后</button>
-        <button type="button" class="upd-btn primary" data-act="now">${manual ? '下载 Setup' : '立即更新'}</button>
+        <button type="button" class="upd-btn ghost" data-act="later">${escapeHtml(t('updater.later'))}</button>
+        <button type="button" class="upd-btn primary" data-act="now">${escapeHtml(manual ? t('updater.downloadSetup') : t('updater.updateNow'))}</button>
       </div>
     </div>`;
   document.body.appendChild(dlg);
@@ -152,16 +154,16 @@ function showUpdateDialog(info) {
     const stopPolling = () => { if (timer) { clearInterval(timer); timer = null; } };
     try {
       if (manual) {
-        setStatus(`正在下载 Setup 安装包（${formatSize(latest.size)}）…`);
+        setStatus(t('updater.downloadingSetup', { size: formatSize(latest.size) }));
         const res = await downloadUpdate(latest.build || '');
-        setStatus(`安装包已下载到：${res.path || res.file}。请关闭应用后运行该 Setup 覆盖升级。`, 'ok');
+        setStatus(t('updater.downloadedSetup', { path: res.path || res.file }), 'ok');
         laterBtn.disabled = false;
         nowBtn.disabled = false;
         return;
       }
-      setStatus('正在暂停回放并保存当前进度…');
+      setStatus(t('updater.pausing'));
       await runBeforeUpdate();
-      setStatus(`正在下载更新（${formatSize(latest.size)}）…`);
+      setStatus(t('updater.downloading', { size: formatSize(latest.size) }));
       timer = setInterval(async () => {
         try {
           const st = await getUpdateStatus();
@@ -171,16 +173,22 @@ function showUpdateDialog(info) {
       }, 450);
       await downloadUpdate(latest.build || '');
       stopPolling();
-      setStatus('下载完成，正在校验并安装更新…');
+      setStatus(t('updater.verifying'));
       await installUpdate(latest.build || '');
-      setStatus('正在重启应用并核对新版本，请稍候…', 'ok');
+      setStatus(t('updater.installing'), 'ok');
     } catch (e) {
       stopPolling();
       let message = e.message || String(e);
       try {
         const st = await getUpdateStatus();
         const last = st.lastUpdate || {};
-        if (last.message && last.message !== message) message += `（${last.message}${last.logPath ? `；日志：${last.logPath}` : ''}）`;
+        if (last.message && last.message !== message) {
+          message = t('updater.errorWithLog', {
+            message,
+            last: last.message,
+            log: last.logPath ? t('updater.errorLog', { path: last.logPath }) : '',
+          });
+        }
       } catch { /* 忽略状态补充 */ }
       setStatus(message, 'error');
       laterBtn.disabled = false;
