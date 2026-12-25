@@ -1,6 +1,8 @@
 // 历史数据下载：Dukascopy → 本地服务的 /api/duka/* → 走同一套 CSV 导入管线
 // 服务端负责 LZMA 解压、按天缓存、重试退避；浏览器只负责进度与导入
 import { startJob, pollJob, fetchJobCsv, cancelJob, jobUnitOf } from './dlJob.js';
+import { t as tr } from './i18n.js';
+import { escapeHtml } from './html.js';
 
 const DL = {
   instruments: null,
@@ -46,7 +48,7 @@ async function dlApiReady() {
 function dlRenderResults(list) {
   const box = document.getElementById('dlResults');
   if (!box) return;
-  if (!list.length) { box.innerHTML = '<div class="dl-empty">没有匹配的标的</div>'; box.hidden = false; return; }
+  if (!list.length) { box.innerHTML = `<div class="dl-empty">${escapeHtml(tr('down.noMatch'))}</div>`; box.hidden = false; return; }
   box.innerHTML = list.map(s => `<button class="dl-opt" data-code="${s.code}">
       <b>${s.code}</b><span>${s.name}</span><em>${s.category} · ${s.source === 'binance' ? 'BINANCE' : 'DUKA'}</em>
     </button>`).join('');
@@ -57,10 +59,10 @@ function dlRenderResults(list) {
       DL.picked = s;
       document.getElementById('dlSymbol').textContent = s.code;
       document.getElementById('dlName').textContent =
-        `${s.name} · ${s.category} · ${s.source === 'binance' ? 'Binance 归档' : 'Dukascopy'}`;
+        tr('down.selectedInfo', { name: s.name, category: s.category, source: s.source === 'binance' ? tr('down.binanceArchive') : 'Dukascopy' });
       const priceSel = document.getElementById('dlPrice');
       priceSel.disabled = s.source === 'binance';
-      priceSel.title = s.source === 'binance' ? 'Binance 归档只有成交价' : '';
+      priceSel.title = s.source === 'binance' ? tr('down.binanceOnlyTradePrice') : '';
       box.hidden = true;
       document.getElementById('dlSearch').value = s.code;
       dlMsg('');
@@ -78,10 +80,10 @@ async function dlSearch(term) {
     if (seq !== _dlSeq) return;
     dlRenderResults(mod.searchInstruments(term));
     const ok = await dlApiReady();
-    if (!ok) dlMsg('搜索可用；下载需要本地服务：请用 start.bat 重启（当前是 python -m http.server）', true);
+    if (!ok) dlMsg(tr('down.serviceRequired'), true);
     else dlMsg('');
   } catch (err) {
-    dlMsg(`搜索失败：${err.message}`, true);
+    dlMsg(tr('down.searchFailed', { error: err.message }), true);
   }
 }
 
@@ -117,33 +119,33 @@ async function dlSyncAppendBtn() {
   const btn = document.getElementById('dlAppend');
   if (!btn) return;
   const code = DL.picked?.code;
-  if (!code) { btn.disabled = true; btn.title = '先选一个标的'; return; }
+  if (!code) { btn.disabled = true; btn.title = tr('down.pickSymbolFirst'); return; }
   const { getProfile } = await import('./db.js');
   const prev = await getProfile(`${code}-1m`);
-  if (!prev) { btn.disabled = true; btn.title = `${code} 还没有档案，先用「下载并导入」整段导入一次`; return; }
+  if (!prev) { btn.disabled = true; btn.title = tr('down.noProfileYet', { code }); return; }
   const lastDay = utcDay(new Date(prev.last));
   const y = yesterdayUTC();
   btn.disabled = lastDay >= y;
   btn.title = lastDay >= y
-    ? `已是最新：最后一天 ${isoDay(lastDay)}`
-    : `${isoDay(lastDay)} → ${isoDay(y)}（已有 ${prev.bars.toLocaleString()} 根）`;
+    ? tr('down.upToDateDay', { day: isoDay(lastDay) })
+    : tr('down.appendRangeTitle', { from: isoDay(lastDay), to: isoDay(y), bars: prev.bars.toLocaleString() });
 }
 
 async function dlAppend(opts = {}) {
   if (DL.jobId) return;
   const code = DL.picked?.code;
-  if (!code) { dlMsg('先搜索并选择一个标的', true); return; }
+  if (!code) { dlMsg(tr('down.searchPickFirst'), true); return; }
   const { getProfile } = await import('./db.js');
   const prev = await getProfile(`${code}-1m`);
-  if (!prev) { dlMsg(`${code} 还没有档案，先用「下载并导入」整段导入一次`, true); return; }
+  if (!prev) { dlMsg(tr('down.noProfileYet', { code }), true); return; }
   if (!(await dlApiReady())) {
-    dlMsg('下载接口不可用：请用 start.bat 重启（会启用 tools/serve.py）', true);
+    dlMsg(tr('down.apiUnavailable'), true);
     return;
   }
   const fromDay = opts.from ? utcDay(new Date(opts.from)) : utcDay(new Date(prev.last));  // 含最后一天（边界 K 线可能不完整）
   const toDay = opts.to ? utcDay(new Date(opts.to)) : yesterdayUTC();
   // 用 > 而不是 >=：单日缺口（缺口首尾落在同一天）必须能补；服务端也只拒 d1<d0
-  if (fromDay > toDay) { dlMsg(`已是最新：最后一天 ${isoDay(fromDay)}`, false); return; }
+  if (fromDay > toDay) { dlMsg(tr('down.upToDateDay', { day: isoDay(fromDay) }), false); return; }
 
   DL.appendMode = true;
   DL.prevBars = prev.bars;
@@ -152,7 +154,7 @@ async function dlAppend(opts = {}) {
   DL.jobPrice = prev.price || document.getElementById('dlPrice')?.value || 'BID';   // 价格类型跟档案走，别把 ASK 混进 BID 历史
   DL.jobFrom = isoDay(fromDay); DL.jobTo = isoDay(toDay);
   dlMsg('');
-  dlSetProgress(0, `续传 ${isoDay(fromDay)} → ${isoDay(toDay)} …`);
+  dlSetProgress(0, tr('down.appendProgress', { from: isoDay(fromDay), to: isoDay(toDay) }));
   document.getElementById('dlCancel').hidden = false;
   try {
     const source = DL.picked.source || await dlSourceOf(code);
@@ -166,7 +168,7 @@ async function dlAppend(opts = {}) {
   } catch (err) {
     DL.appendMode = false;
     DL.failed = err.message || String(err);
-    dlMsg(`续传失败：${err.message}`, true);
+    dlMsg(tr('down.appendFailed', { error: err.message }), true);
     dlStop();
     document.getElementById('dlProgWrap').hidden = true;
   }
@@ -190,15 +192,15 @@ function dlStop() {
 
 async function dlStart() {
   if (DL.jobId) return;
-  if (!DL.picked) { dlMsg('先搜索并选择一个标的', true); return; }
+  if (!DL.picked) { dlMsg(tr('down.searchPickFirst'), true); return; }
   const from = document.getElementById('dlFrom').value;
   const to = document.getElementById('dlTo').value;
-  if (!from || !to) { dlMsg('选一下起止日期', true); return; }
+  if (!from || !to) { dlMsg(tr('down.pickDates'), true); return; }
   const price = document.getElementById('dlPrice').value || 'BID';
   const tf = document.getElementById('dlTf').value || 'M1';
 
   if (!(await dlApiReady())) {
-    dlMsg('下载接口不可用：请用 start.bat 重启（会启用 tools/serve.py）', true);
+    dlMsg(tr('down.apiUnavailable'), true);
     return;
   }
   dlMsg('');
@@ -207,7 +209,7 @@ async function dlStart() {
   DL.failed = null;
   DL.jobPrice = price;
   DL.jobFrom = from; DL.jobTo = to;
-  dlSetProgress(0, '创建任务…');
+  dlSetProgress(0, tr('down.creatingJob'));
   document.getElementById('dlCancel').hidden = false;
   try {
     const source = DL.picked.source || await dlSourceOf(DL.picked.code);
@@ -216,7 +218,7 @@ async function dlStart() {
     DL.unit = jobUnitOf(data.source);
     dlPoll(data.total);
   } catch (err) {
-    dlMsg(`下载失败：${err.message}`, true);
+    dlMsg(tr('down.downloadFailedWith', { error: err.message }), true);
     dlStop();
     document.getElementById('dlProgWrap').hidden = true;
   }
@@ -232,10 +234,10 @@ function dlPoll(total) {
       const j = await pollJob(jobId);
       if (DL.jobId !== jobId) return;
       const pct = j.total ? (j.done / j.total) * 100 : 0;
-      dlSetProgress(pct * 0.85, `下载 ${j.done}/${j.total} ${DL.unit || '天'} · ${j.bars.toLocaleString()} 根`);
+      dlSetProgress(pct * 0.85, tr('down.progressDetail', { done: j.done, total: j.total, unit: DL.unit || tr('down.unitDays'), bars: j.bars.toLocaleString() }));
       // 旧服务可能把部分日期失败标为 done；防御性地拒绝导入任何不完整任务。
       if (j.state === 'done' && (j.failedDays > 0 || j.done < j.total)) {
-        DL.failed = `下载不完整：${j.failedDays || j.total - j.done} ${DL.unit || '天'}失败，请重试`;
+        DL.failed = tr('down.incomplete', { n: j.failedDays || j.total - j.done, unit: DL.unit || tr('down.unitDays') });
         DL.jobId = null;
         DL.appendMode = false;
         document.getElementById('dlProgWrap').hidden = true;
@@ -248,18 +250,18 @@ function dlPoll(total) {
       } else if (j.state === 'error' || j.state === 'cancelled') {
         // 失败/取消必须把 jobId 释放掉，否则 dlStart/dlAppend 会被永久挡住，补洞流程也会死等
         const failed = j.state === 'error';
-        DL.failed = failed ? (j.error || `下载失败${j.failedDays ? `（${j.failedDays} ${DL.unit || '天'}失败）` : ''}`) : null;
+        DL.failed = failed ? (j.error || tr('down.downloadFailed') + (j.failedDays ? tr('down.failedDaysSuffix', { n: j.failedDays, unit: DL.unit || tr('down.unitDays') }) : '')) : null;
         DL.jobId = null;
         DL.appendMode = false;
         document.getElementById('dlProgWrap').hidden = true;
         dlStop();
-        dlMsg(failed ? `下载失败：${DL.failed}` : '已取消', failed);
+        dlMsg(failed ? tr('down.downloadFailedWith', { error: DL.failed }) : tr('down.cancelled'), failed);
         DL.notify = null;
         dlSyncAppendBtn();
       }
     } catch (err) {
       if (DL.jobId !== jobId) return;
-      DL.failed = `进度获取失败：${err.message}`;
+      DL.failed = tr('down.progressFetchFailed', { error: err.message });
       DL.jobId = null;
       DL.appendMode = false;
       document.getElementById('dlProgWrap').hidden = true;
@@ -280,26 +282,26 @@ async function dlFinish(job, jobId = DL.jobId) {
   // 区间以任务实际参数为准（补洞时 UI 日期框可能还是别的区间）
   const from = DL.jobFrom || document.getElementById('dlFrom').value;
   const to = DL.jobTo || document.getElementById('dlTo').value;
-  dlSetProgress(88, '读取 CSV…');
+  dlSetProgress(88, tr('down.readingCsv'));
   try {
     const text = await fetchJobCsv(jobId);
-    dlSetProgress(92, appendMode ? '合并入库…' : '解析并入库…');
+    dlSetProgress(92, appendMode ? tr('down.mergingStore') : tr('down.parsingStore'));
     const ing = await import('./ingest.js');
     const src = [{ name: `${sym}_${from}_${to}.csv`, getText: async () => text }];
     const opt = { symbol: sym, source: DL.picked?.source || null, price: DL.jobPrice || null };   // 记进档案，下次补洞沿用同一数据源/价格类型
     const saved = appendMode
       ? await ing.appendCsvSources(src, opt)
       : await ing.importCsvSources(src, opt);
-    dlSetProgress(100, '完成');
+    dlSetProgress(100, tr('down.done'));
     if (appendMode) {
       const delta = saved.bars - (DL.prevBars || 0);
-      dlMsg(`已续传 ${saved.symbol}：新增 ${delta.toLocaleString()} 根（下载 ${(job.bars || 0).toLocaleString()} 根，重叠部分已去重）· 现共 ${saved.bars.toLocaleString()} 根 · 到 ${isoDay(new Date(saved.last))}`);
+      dlMsg(tr('down.appendImported', { symbol: saved.symbol, delta: delta.toLocaleString(), downloaded: (job.bars || 0).toLocaleString(), total: saved.bars.toLocaleString(), last: isoDay(new Date(saved.last)) }));
     } else {
-      dlMsg(`已导入 ${saved.symbol} · ${saved.bars.toLocaleString()} 根 · ${(saved.bytes / 1048576).toFixed(1)} MB · ${job.skipped ? `跳过 ${job.skipped} 天空档 · ` : ''}${from} → ${to}`);
+      dlMsg(tr('down.imported', { symbol: saved.symbol, bars: saved.bars.toLocaleString(), mb: (saved.bytes / 1048576).toFixed(1), skipped: job.skipped ? tr('down.skippedDays', { n: job.skipped }) : '', from, to }));
     }
     await window.__TT_AFTER_IMPORT__?.(saved);
   } catch (err) {
-    DL.failed = `导入失败：${err.message}`;
+    DL.failed = tr('down.importFailed', { error: err.message });
     dlMsg(DL.failed, true);
   } finally {
     await cancelJob(jobId);
@@ -374,7 +376,7 @@ export async function scanInteriorGaps(code) {
 
 /** 顺序补齐候选缺口：每段走一次「补到昨天」同款管线（下载 → 去重合并入库 → 刷新）。 */
 export async function fillGaps(code, gaps, onStatus = () => {}) {
-  if (DL.jobId) { onStatus('下载队列忙，稍后再试', true); return false; }
+  if (DL.jobId) { onStatus(tr('down.queueBusy'), true); return false; }
   DL.picked = { code, source: await dlSourceOf(code) };     // 加密走 Binance，别一律按 Dukascopy 拉
   DL.cancelled = false;
   DL.failed = null;
@@ -382,34 +384,34 @@ export async function fillGaps(code, gaps, onStatus = () => {}) {
   const WAIT_MS = 20 * 60 * 1000;                          // 单段兜底超时，别让界面永远转圈
   let done = 0;
   for (let i = 0; i < gaps.length; i++) {
-    if (DL.cancelled) { onStatus(`已取消：完成 ${done}/${gaps.length} 段`); return false; }
-    if (DL.failed) { onStatus(`下载失败：${DL.failed}（已中止剩余 ${gaps.length - done} 段）`, true); return false; }
+    if (DL.cancelled) { onStatus(tr('down.cancelledDone', { done, total: gaps.length })); return false; }
+    if (DL.failed) { onStatus(tr('down.failedAbort', { error: DL.failed, n: gaps.length - done }), true); return false; }
     const g = gaps[i];
-    onStatus(`[${i + 1}/${gaps.length}] 补 ${g.startDay} → ${g.endDay} …`);
+    onStatus(tr('down.fillProgress', { index: i + 1, total: gaps.length, from: g.startDay, to: g.endDay }));
     const before = (await getProfile(`${code}-1m`))?.bars ?? 0;
     await dlAppend({ from: g.startDay, to: g.endDay });
-    if (DL.failed) { onStatus(`下载失败：${DL.failed}（已中止剩余 ${gaps.length - i} 段）`, true); return false; }
-    if (!DL.jobId) { onStatus(`跳过 ${g.startDay}（接口不可用或区间为空）`); continue; }
+    if (DL.failed) { onStatus(tr('down.failedAbort', { error: DL.failed, n: gaps.length - i }), true); return false; }
+    if (!DL.jobId) { onStatus(tr('down.skipGap', { day: g.startDay })); continue; }
     // 等 dlPoll 完成（成功/失败/取消都会清 jobId），带超时
     const t0 = Date.now();
     while (DL.jobId && !DL.cancelled && !DL.failed && Date.now() - t0 < WAIT_MS) {
       await new Promise(r => setTimeout(r, 500));
     }
-    if (DL.cancelled) { onStatus(`已取消：完成 ${done}/${gaps.length} 段`); return false; }
-    if (DL.failed) { onStatus(`下载失败：${DL.failed}（已中止剩余 ${gaps.length - i} 段）`, true); return false; }
+    if (DL.cancelled) { onStatus(tr('down.cancelledDone', { done, total: gaps.length })); return false; }
+    if (DL.failed) { onStatus(tr('down.failedAbort', { error: DL.failed, n: gaps.length - i }), true); return false; }
     if (DL.jobId) {                                            // 超时：清掉任务，别把队列卡死
       await cancelJob(DL.jobId);
       DL.jobId = null;
-      onStatus(`[${i + 1}/${gaps.length}] ${g.startDay} → ${g.endDay}：等待超时，已中止`, true);
+      onStatus(tr('down.waitTimeout', { index: i + 1, total: gaps.length, from: g.startDay, to: g.endDay }), true);
       dlStop();
       return false;
     }
     await new Promise(r => setTimeout(r, 300));
     const after = (await getProfile(`${code}-1m`))?.bars ?? 0;
     done++;
-    onStatus(`[${i + 1}/${gaps.length}] ${g.startDay} → ${g.endDay}：新增 ${(after - before).toLocaleString()} 根${after - before === 0 ? '（可能是休市日，上游也无数据）' : ''}`);
+    onStatus(tr('down.gapResult', { index: i + 1, total: gaps.length, from: g.startDay, to: g.endDay, n: (after - before).toLocaleString(), note: after - before === 0 ? tr('down.maybeHoliday') : '' }));
   }
-  onStatus(`补齐完成：处理 ${done} 段`);
+  onStatus(tr('down.fillDone', { done }));
   return true;
 }
 
@@ -477,31 +479,31 @@ export function wireDownload() {
       const code = window.__APP__?.profile?.id?.replace(/-1m$/, '');
       const info = document.getElementById('gapScanInfo');
       const list = document.getElementById('gapList');
-      if (!code) { if (info) info.textContent = '先导入一个档案'; return; }
+      if (!code) { if (info) info.textContent = tr('down.importProfileFirst'); return; }
       gapScanBtn.disabled = true;
-      if (info) { info.hidden = false; info.textContent = '扫描中…（全档时间戳遍历，约 2 秒）'; }
+      if (info) { info.hidden = false; info.textContent = tr('down.scanning'); }
       try {
         const { scanInteriorGaps } = await import('./download.js');
         const { gaps, bars } = await scanInteriorGaps(code);
         if (list) {
           list.hidden = false;
           if (!gaps.length) {
-            list.innerHTML = `<div class="gap-row">扫描完成：${bars.toLocaleString()} 根中未发现可补的中间缺口（每日维护与周末已排除）</div>`;
+            list.innerHTML = `<div class="gap-row">${escapeHtml(tr('down.scanNoGaps', { bars: bars.toLocaleString() }))}</div>`;
           } else {
             // 分级：大缺口（≥10 根）逐条列出；零星（<10 根）计数 + 按天合并补齐
             const big = gaps.filter(g => g.bars >= 10);
             const tiny = gaps.filter(g => g.bars < 10);
             const tinyBars = tiny.reduce((s2, g) => s2 + g.bars, 0);
-            let html = `<div class="gap-row">扫描完成：${bars.toLocaleString()} 根 · 候选缺口 ${gaps.length} 段
-              <button id="gapFillAll" class="btn">补齐以下全部</button></div>`;
-            html += big.map((g, i) => `<div class="gap-row">▸ ${g.startDay} → ${g.endDay} · 缺 ${g.bars.toLocaleString()} 根
-              <button class="btn ghost" data-gap-i="${gaps.indexOf(g)}">补</button></div>`).join('');
+            let html = `<div class="gap-row">${escapeHtml(tr('down.scanResult', { bars: bars.toLocaleString(), n: gaps.length }))}
+              <button id="gapFillAll" class="btn">${escapeHtml(tr('down.fillAll'))}</button></div>`;
+            html += big.map((g) => `<div class="gap-row">▸ ${g.startDay} → ${g.endDay} · ${escapeHtml(tr('down.missingBars', { n: g.bars.toLocaleString() }))}
+              <button class="btn ghost" data-gap-i="${gaps.indexOf(g)}">${escapeHtml(tr('down.fill'))}</button></div>`).join('');
             if (tiny.length) {
-              html += `<div class="gap-row">▸ 另有 ${tiny.length} 段零星缺失（共 ${tinyBars.toLocaleString()} 根，单段 1-9 根）
-                <button id="gapFillTiny" class="btn ghost">按天合并补齐</button></div>
-                <div class="gap-row muted">零星缺失多为上游数据源本身没有的根；合并补齐按天下载，已有根自动去重。若受影响日期超过 60 天会拒绝执行。</div>`;
+              html += `<div class="gap-row">▸ ${escapeHtml(tr('down.tinyGaps', { n: tiny.length, bars: tinyBars.toLocaleString() }))}
+                <button id="gapFillTiny" class="btn ghost">${escapeHtml(tr('down.fillTiny'))}</button></div>
+                <div class="gap-row muted">${escapeHtml(tr('down.tinyNote'))}</div>`;
             }
-            if (!big.length && !tiny.length) html += `<div class="gap-row">无候选缺口</div>`;
+            if (!big.length && !tiny.length) html += `<div class="gap-row">${escapeHtml(tr('down.noCandidateGaps'))}</div>`;
             list.innerHTML = html;
             list.querySelectorAll('[data-gap-i]').forEach(b => {
               b.onclick = () => runGapFill(code, [gaps[Number(b.dataset.gapI)]]);
@@ -514,7 +516,7 @@ export function wireDownload() {
               // 上限按「天」算：段数≤2 天间隔合并后段数远小于天数，只判段数会放过超大区间
               const days = ranges.reduce((s2, r) => s2 + Math.round((new Date(r.endDay) - new Date(r.startDay)) / 86400000) + 1, 0);
               if (days > 60 || ranges.length > 60) {
-                if (info) info.textContent = `零星缺失分布在 ${ranges.length} 段 / 约 ${days} 天，超过 60 上限，请分年处理`;
+                if (info) info.textContent = tr('down.tinyTooWide', { n: ranges.length, days });
                 return;
               }
               runGapFill(code, ranges.map(r => ({ startDay: r.startDay, endDay: r.endDay, bars: 0 })));
@@ -522,7 +524,7 @@ export function wireDownload() {
           }
         }
       } catch (e) {
-        if (info) { info.hidden = false; info.textContent = `扫描失败：${e.message}`; }
+        if (info) { info.hidden = false; info.textContent = tr('down.scanFailed', { error: e.message }); }
       } finally { gapScanBtn.disabled = false; }
     };
   }
@@ -536,7 +538,7 @@ export function wireDownload() {
     dlStop();
     DL.jobId = null;
     DL.appendMode = false;
-    dlMsg('已取消');
+    dlMsg(tr('down.cancelled'));
   };
 }
 
@@ -568,8 +570,8 @@ async function runGapFill(code, gaps) {
     const r = await scanInteriorGaps(code);
     if (list) {
       list.innerHTML = r.gaps.length
-        ? `<div class="gap-row">剩余 ${r.gaps.length} 段</div>` + r.gaps.map((g, i) => `<div class="gap-row">${g.startDay} → ${g.endDay} · 缺 ${g.bars.toLocaleString()} 根 <button class="btn ghost" data-gap-i="${i}">补</button></div>`).join('')
-        : `<div class="gap-row">扫描完成：未发现可补的中间缺口</div>`;
+        ? `<div class="gap-row">${escapeHtml(tr('down.remainingSegments', { n: r.gaps.length }))}</div>` + r.gaps.map((g, i) => `<div class="gap-row">${g.startDay} → ${g.endDay} · ${escapeHtml(tr('down.missingBars', { n: g.bars.toLocaleString() }))} <button class="btn ghost" data-gap-i="${i}">${escapeHtml(tr('down.fill'))}</button></div>`).join('')
+        : `<div class="gap-row">${escapeHtml(tr('down.scanDoneNoGaps'))}</div>`;
       list.querySelectorAll('[data-gap-i]').forEach(b => {
         b.onclick = () => runGapFill(code, [r.gaps[Number(b.dataset.gapI)]]);
       });
