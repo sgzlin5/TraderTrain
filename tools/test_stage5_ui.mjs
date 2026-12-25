@@ -5,6 +5,8 @@ import { tradesToCsv } from '../app/src/session.js';
 import { btCsvText } from '../app/src/btUi.js';
 import { initDataUi, wireCsvImport } from '../app/src/dataUi.js';
 import { BT_KV } from '../app/src/btArchive.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const stores = { chunks: new Map(), kv: new Map(), live: new Map(), blobs: new Map() };
 const gates = new Map();
