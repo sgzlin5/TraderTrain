@@ -120,3 +120,11 @@ Build commands for the charting, UI, standalone preview, and Journal bundles are
 - See the [user manual](docs/MANUAL.md) for operating instructions, data formats, and migration procedures. Some screenshots and runtime notes from older versions are retained as historical references.
 - See the [Vela migration notes](docs/VELA-REMAINING.md) and [Pine porting notes](docs/PINE-LUXALGO-PORT.md) for compatibility details.
 - The project is licensed under Apache 2.0. Third-party components and sample scripts include their respective licenses and attributions. [LICENSE](LICENSE) · [NOTICE](NOTICE.md) · [Vela NOTICE](Vela-NOTICE.txt)
+
+## Community and Contributing
+
+- Contribution guide and local development/testing instructions: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Code of Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Security vulnerability reporting: [SECURITY.md](SECURITY.md)
+- Accessibility statement and feedback: [ACCESSIBILITY.md](ACCESSIBILITY.md)
+- Bug reports and feature requests: use the repository's GitHub Issue templates

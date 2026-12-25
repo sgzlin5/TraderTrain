@@ -120,3 +120,11 @@ python tools/test_native_workspace_browser.py --ui
 - 操作步骤、数据格式和迁移说明见 [使用手册](docs/MANUAL.md)。部分旧版界面截图与运行时说明作为历史资料保留。
 - Vela 与 Pine 迁移期间的兼容性记录见 [Vela 迁移记录](docs/VELA-REMAINING.md) 和 [Pine 移植记录](docs/PINE-LUXALGO-PORT.md)。
 - 项目代码采用 Apache 2.0 许可。第三方组件和示例脚本附带各自的许可与署名。 [LICENSE](LICENSE) · [NOTICE](NOTICE.md) · [Vela NOTICE](Vela-NOTICE.txt)
+
+## 社区与贡献
+
+- 贡献指南与开发测试说明：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 安全漏洞报告流程：[SECURITY.md](SECURITY.md)
+- 无障碍声明与反馈方式：[ACCESSIBILITY.md](ACCESSIBILITY.md)
+- 问题反馈与功能建议：使用仓库的 GitHub Issue 模板
