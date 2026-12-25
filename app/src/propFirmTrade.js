@@ -4,6 +4,7 @@ import { TradeSim } from './trade.js';
 import { splitCheckpoint } from './propFirmCheckpoint.js';
 import { planPfBar } from './pfRules.js';
 import { pfContractFor, pfMaxQty, pfSymbolSupported, pfClosingFloor, pfExamResult, pfRiskMark, pfTradingAllowed, pfTradingDay, pfEasternTime, pfTradingDayFromEastern, pfTradingAllowedFromEastern } from './propFirm.js';
+import { t as tr } from './i18n.js';
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const validPrice = n => Number.isFinite(n) && n > 0;
@@ -37,22 +38,22 @@ export class PropFirmTrade extends TradeSim {
   // The transactional preview simulator has no UI listener. It still saves
   // every minute through accountSnapshot(), without constructing discarded UI snapshots.
   emit() { if (!this._batch && this.onChange) super.emit(); }
-  setEquity() { return { ok: false, reason: '考试资金不可修改' }; }
+  setEquity() { return { ok: false, reason: tr('pfTrade.err.equityLocked') }; }
   resetAccount() {
-    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
-    return { ok: false, reason: '考试账户不可重置' };
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
+    return { ok: false, reason: tr('pfTrade.err.resetDisabled') };
   }
   markPrice(price) {
-    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
     super.markPrice(price);
     return { ok: true };
   }
   setQty(q) { return this.setQtyMode('contracts', q); }
   setQtyMode(mode, value) {
-    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
-    if (mode !== 'contracts') return { ok: false, reason: '考试数量单位为手' };
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
+    if (mode !== 'contracts') return { ok: false, reason: tr('pfTrade.err.qtyUnitContracts') };
     const q = Number(value);
-    if (!Number.isInteger(q) || q < 1 || q > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
+    if (!Number.isInteger(q) || q < 1 || q > pfMaxQty(this.micro)) return { ok: false, reason: tr('pfTrade.err.qtyLimit') };
     this.qty = q; this.emit(); return { ok: true };
   }
   sizeFor() { return this.qty; }
@@ -61,13 +62,13 @@ export class PropFirmTrade extends TradeSim {
    * 余额/已实现/日终账本原样延续，只有点数价值与手续费换成本品种的。
    */
   setSymbol(symbol, bar = null) {
-    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: '考试已结束或暂停' };
-    if (this.pos) return { ok: false, reason: '有持仓时不能换品种' };
-    if (this.pendingOrders().length) return { ok: false, reason: '有挂单时不能换品种' };
+    if (this.suspended || this.exam?.status !== 'active') return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
+    if (this.pos) return { ok: false, reason: tr('pfTrade.err.switchWithPosition') };
+    if (this.pendingOrders().length) return { ok: false, reason: tr('pfTrade.err.switchWithOrders') };
     const sym = String(symbol || '').toUpperCase();
-    if (!pfSymbolSupported(sym)) return { ok: false, reason: `不支持的考试品种：${symbol}` };
-    if (bar && (bar.timestamp !== this.exam.cursor || !validPrice(bar.close))) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
-    if (sym !== this.symbol && !bar) return { ok: false, reason: '新品种缺少考试游标对应的行情' };
+    if (!pfSymbolSupported(sym)) return { ok: false, reason: tr('pfTrade.err.unsupportedSymbol', { symbol }) };
+    if (bar && (bar.timestamp !== this.exam.cursor || !validPrice(bar.close))) return { ok: false, reason: tr('pfTrade.err.newSymbolNoCursorBar') };
+    if (sym !== this.symbol && !bar) return { ok: false, reason: tr('pfTrade.err.newSymbolNoCursorBar') };
     if (bar) {
       this._lastPrice = bar.close;
       this.exam.lastBar = { timestamp: bar.timestamp, close: bar.close };
@@ -85,12 +86,12 @@ export class PropFirmTrade extends TradeSim {
     return { ok: true, from, to: sym, contract: this.contract };
   }
   setStop(price) {
-    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: '考试已结束或暂停' };
-    return validOptionalPrice(price) ? super.setStop(price) : { ok: false, reason: '止损价格无效' };
+    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
+    return validOptionalPrice(price) ? super.setStop(price) : { ok: false, reason: tr('pfTrade.err.invalidStop') };
   }
   setTarget(price) {
-    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: '考试已结束或暂停' };
-    return validOptionalPrice(price) ? super.setTarget(price) : { ok: false, reason: '止盈价格无效' };
+    if (this.exam.status !== 'active' || this.suspended) return { ok: false, reason: tr('pfTrade.err.endedOrSuspended') };
+    return validOptionalPrice(price) ? super.setTarget(price) : { ok: false, reason: tr('pfTrade.err.invalidTp') };
   }
   cancelOrder(id) { if (this.exam.status === 'active' && !this.suspended) super.cancelOrder(id); }
   cancelOrders() { if (this.exam.status === 'active' && !this.suspended) super.cancelOrders(); }
@@ -154,19 +155,19 @@ export class PropFirmTrade extends TradeSim {
     return pfExamResult(this.exam, this.equity + this.realized);
   }
   _canTrade(bar) {
-    if (this.suspended) return '考试已暂停，请重新载入';
-    if (this.exam.status !== 'active') return '考试已结束';
-    if (!bar || !Number.isFinite(bar.timestamp) || bar.timestamp !== this.exam.cursor) return '考试游标与行情不一致';
-    if (!pfTradingAllowed(bar.timestamp)) return '当前为考试休市时间';
+    if (this.suspended) return tr('pfTrade.err.suspendedReload');
+    if (this.exam.status !== 'active') return tr('pfTrade.err.examEnded');
+    if (!bar || !Number.isFinite(bar.timestamp) || bar.timestamp !== this.exam.cursor) return tr('pfTrade.err.cursorMismatch');
+    if (!pfTradingAllowed(bar.timestamp)) return tr('pfTrade.err.marketClosed');
     return null;
   }
   openMarket(side, price, bar, options = {}) {
     const reason = this._canTrade(bar);
     if (reason) return { ok: false, reason };
     if (!['long', 'short'].includes(side) || !validPrice(price) ||
-        !validOptionalPrice(options?.sl) || !validOptionalPrice(options?.tp)) return { ok: false, reason: '方向或价格无效' };
+        !validOptionalPrice(options?.sl) || !validOptionalPrice(options?.tp)) return { ok: false, reason: tr('pfTrade.err.sidePriceInvalid') };
     const qty = options.qty == null ? this.qty : Number(options.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
+    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: tr('pfTrade.err.qtyLimit') };
     this._batch++;
     let result;
     try {
@@ -180,9 +181,9 @@ export class PropFirmTrade extends TradeSim {
     const reason = this._canTrade(bar);
     if (reason) return { ok: false, reason };
     if (!['long', 'short'].includes(side) || !['limit', 'stop', 'stopLimit'].includes(type) || !validPrice(options.price) ||
-        !validOptionalPrice(options.sl) || !validOptionalPrice(options.tp)) return { ok: false, reason: '方向或价格无效' };
+        !validOptionalPrice(options.sl) || !validOptionalPrice(options.tp)) return { ok: false, reason: tr('pfTrade.err.sidePriceInvalid') };
     const qty = options.qty == null ? this.qty : Number(options.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: '手数超出考试限制' };
+    if (!Number.isInteger(qty) || qty < 1 || qty > pfMaxQty(this.micro)) return { ok: false, reason: tr('pfTrade.err.qtyLimit') };
     return super.placeOrder(side, type, bar, { ...options, qty });
   }
   onLimitFill(order, bar) {
@@ -275,7 +276,7 @@ export class PropFirmTrade extends TradeSim {
     if (this.suspended || this.exam.status !== 'active' || this.exam.mode !== 'range') return false;
     const price = this.exam.lastBar?.close ?? this._lastPrice;
     if (this.pos && !validPrice(price)) {
-      this.suspended = true; this.suspendReason = '缺少区间结束前的有效价格';
+      this.suspended = true; this.suspendReason = tr('pfTrade.err.noFinalPrice');
       return false;
     }
     this._batch++;

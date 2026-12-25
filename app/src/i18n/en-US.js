@@ -2887,6 +2887,23 @@ const messages = {
   'factorCross.noteSummary': 'Stability report over a small ES/NQ/GC set; no significance guarantee; does not affect original symbol search, parameter selection or frozen scores',
   'factorCross.stability.neutral': 'Neutral',
   'factorCross.stability.unstable': 'Unstable',
+  'pfTrade.err.equityLocked': 'Exam equity cannot be modified',
+  'pfTrade.err.endedOrSuspended': 'Exam has ended or is suspended',
+  'pfTrade.err.resetDisabled': 'Exam account cannot be reset',
+  'pfTrade.err.qtyUnitContracts': 'Exam quantity unit is contracts',
+  'pfTrade.err.qtyLimit': 'Quantity exceeds exam limit',
+  'pfTrade.err.switchWithPosition': 'Cannot switch symbol with an open position',
+  'pfTrade.err.switchWithOrders': 'Cannot switch symbol with pending orders',
+  'pfTrade.err.unsupportedSymbol': 'Unsupported exam symbol: {symbol}',
+  'pfTrade.err.newSymbolNoCursorBar': 'New symbol has no bar at the exam cursor',
+  'pfTrade.err.invalidStop': 'Invalid stop-loss price',
+  'pfTrade.err.invalidTp': 'Invalid take-profit price',
+  'pfTrade.err.suspendedReload': 'Exam paused; please reload',
+  'pfTrade.err.examEnded': 'Exam has ended',
+  'pfTrade.err.cursorMismatch': 'Exam cursor and market data are out of sync',
+  'pfTrade.err.marketClosed': 'Current time is outside exam trading hours',
+  'pfTrade.err.sidePriceInvalid': 'Invalid side or price',
+  'pfTrade.err.noFinalPrice': 'Missing valid price before range end',
 };
 
 export default messages;

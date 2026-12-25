@@ -2887,6 +2887,23 @@ const messages = {
   'factorCross.noteSummary': '仅 ES/NQ/GC 少量品种的稳定性报告，不做显著性保证；不参与原品种搜索、参数选择或冻结成绩',
   'factorCross.stability.neutral': '中性',
   'factorCross.stability.unstable': '不稳定',
+  'pfTrade.err.equityLocked': '考试资金不可修改',
+  'pfTrade.err.endedOrSuspended': '考试已结束或暂停',
+  'pfTrade.err.resetDisabled': '考试账户不可重置',
+  'pfTrade.err.qtyUnitContracts': '考试数量单位为手',
+  'pfTrade.err.qtyLimit': '手数超出考试限制',
+  'pfTrade.err.switchWithPosition': '有持仓时不能换品种',
+  'pfTrade.err.switchWithOrders': '有挂单时不能换品种',
+  'pfTrade.err.unsupportedSymbol': '不支持的考试品种：{symbol}',
+  'pfTrade.err.newSymbolNoCursorBar': '新品种缺少考试游标对应的行情',
+  'pfTrade.err.invalidStop': '止损价格无效',
+  'pfTrade.err.invalidTp': '止盈价格无效',
+  'pfTrade.err.suspendedReload': '考试已暂停，请重新载入',
+  'pfTrade.err.examEnded': '考试已结束',
+  'pfTrade.err.cursorMismatch': '考试游标与行情不一致',
+  'pfTrade.err.marketClosed': '当前为考试休市时间',
+  'pfTrade.err.sidePriceInvalid': '方向或价格无效',
+  'pfTrade.err.noFinalPrice': '缺少区间结束前的有效价格',
 };
 
 export default messages;

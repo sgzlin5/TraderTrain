@@ -6,6 +6,8 @@ import { initSessionUi, activateAccount } from '../app/src/sessionUi.js';
 import { MultiReplay } from '../app/src/workspace.js';
 import { ReplayV } from '../app/src/replayV.js';
 import { pfDailyProfits, pfResult, pfEasternTime, pfTradingDay, pfTradingAllowed } from '../app/src/propFirm.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 const ts = s => Date.parse(s);
 const bar = (s, open = 2000, high = open, low = open, close = open) =>
