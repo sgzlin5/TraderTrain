@@ -250,8 +250,15 @@ def client_identity(exe_path=None):
 
 
 def setup_in_app_enabled():
-    value = str(os.environ.get("TT_SETUP_IN_APP_UPDATE", "1")).strip().lower()
-    return value not in ("0", "false", "no", "manual", "off")
+    """安装版应用内更新默认关闭：先走下载 Setup 手动覆盖升级。
+
+    只有在安装版与便携版的端到端验收都通过后，才显式设置
+    TT_SETUP_IN_APP_UPDATE=1（或在后续发布中把默认值改为开启）。
+    """
+    raw = os.environ.get("TT_SETUP_IN_APP_UPDATE")
+    if raw is None:
+        return False
+    return str(raw).strip().lower() in ("1", "true", "yes", "on", "enabled")
 
 
 def fetch_manifest(cfg=None, kind=None, arch=None):
@@ -380,7 +387,8 @@ def status_path(home):
 
 def _read_json(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        # PowerShell 5.1 Set-Content -Encoding UTF8 writes a BOM; accept both.
+        with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else None
     except Exception:
@@ -546,8 +554,9 @@ def _safe_name(text):
 def _ps_detached():
     flags = 0
     if os.name == "nt":
-        flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        # 注意：PowerShell 在 DETACHED_PROCESS 下会立即以 0 退出而不执行脚本；
+        # 使用独立进程组 + 隐藏窗口，父进程退出后子进程继续运行。
+        flags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                  | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return flags
 
@@ -567,11 +576,12 @@ PORTABLE_UPDATE_SCRIPT = r"""param(
   [Parameter(Mandatory=$true)][string]$Staged,
   [Parameter(Mandatory=$true)][string]$Target,
   [string]$Backup = "",
-  [string]$Home = "",
+  [string]$HomeDir = "",
   [string]$ExpectedBuild = "",
   [int]$OldPid = 0,
   [string]$Result = "",
-  [int]$PreviousDbVersion = 0
+  [int]$PreviousDbVersion = 0,
+  [int]$RetryCount = 120
 )
 $ErrorActionPreference = 'Continue'
 function Write-UpdateResult([hashtable]$fields) {
@@ -586,9 +596,9 @@ function Write-UpdateResult([hashtable]$fields) {
   } catch {}
 }
 function Write-UpdateState([string]$phase, [string]$message = "") {
-  if (-not $Home) { return }
+  if (-not $HomeDir) { return }
   try {
-    $sp = Join-Path (Join-Path $Home 'updates') 'state.json'
+    $sp = Join-Path (Join-Path $HomeDir 'updates') 'state.json'
     if (Test-Path -LiteralPath $sp) {
       $st = Get-Content -LiteralPath $sp -Raw -Encoding UTF8 | ConvertFrom-Json
       $st.phase = $phase
@@ -599,9 +609,9 @@ function Write-UpdateState([string]$phase, [string]$message = "") {
   } catch {}
 }
 function Test-DataSchemaCompatible() {
-  if (-not $Home -or $PreviousDbVersion -le 0) { return $true }
+  if (-not $HomeDir -or $PreviousDbVersion -le 0) { return $true }
   try {
-    $ds = Join-Path $Home 'data-schema.json'
+    $ds = Join-Path $HomeDir 'data-schema.json'
     if (-not (Test-Path -LiteralPath $ds)) { return $true }
     $cur = Get-Content -LiteralPath $ds -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($null -ne $cur.dbVersion -and [int]$cur.dbVersion -gt $PreviousDbVersion) { return $false }
@@ -623,7 +633,8 @@ if ($OldPid -gt 0) {
   }
 }
 $replaced = $false
-for ($attempt = 0; $attempt -lt 120; $attempt++) {
+if ($RetryCount -lt 1) { $RetryCount = 1 }
+for ($attempt = 0; $attempt -lt $RetryCount; $attempt++) {
   try {
     [System.IO.File]::Replace($Staged, $Target, [NullString]::Value)
     $replaced = $true
@@ -648,8 +659,8 @@ if ($newProc -ne $null) {
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline) {
     if ($newProc.HasExited) { break }
-    if ($Home -and $ExpectedBuild) {
-      $marker = Join-Path (Join-Path $Home 'updates') 'last-start.json'
+    if ($HomeDir -and $ExpectedBuild) {
+      $marker = Join-Path (Join-Path $HomeDir 'updates') 'last-start.json'
       if (Test-Path -LiteralPath $marker) {
         try {
           $m = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -703,7 +714,7 @@ SETUP_UPDATE_SCRIPT = r"""param(
   [string]$Exe = "",
   [string]$Log = "",
   [string]$Result = "",
-  [string]$Home = "",
+  [string]$HomeDir = "",
   [string]$ExpectedBuild = "",
   [string]$ExpectedSha256 = "",
   [string]$Backup = "",
@@ -723,9 +734,9 @@ function Write-UpdateResult([hashtable]$fields) {
   } catch {}
 }
 function Write-UpdateState([string]$phase, [string]$message = "", [int]$exitCode = -999) {
-  if (-not $Home) { return }
+  if (-not $HomeDir) { return }
   try {
-    $sp = Join-Path (Join-Path $Home 'updates') 'state.json'
+    $sp = Join-Path (Join-Path $HomeDir 'updates') 'state.json'
     if (Test-Path -LiteralPath $sp) {
       $st = Get-Content -LiteralPath $sp -Raw -Encoding UTF8 | ConvertFrom-Json
       $st.phase = $phase
@@ -737,9 +748,9 @@ function Write-UpdateState([string]$phase, [string]$message = "", [int]$exitCode
   } catch {}
 }
 function Test-DataSchemaCompatible() {
-  if (-not $Home -or $PreviousDbVersion -le 0) { return $true }
+  if (-not $HomeDir -or $PreviousDbVersion -le 0) { return $true }
   try {
-    $ds = Join-Path $Home 'data-schema.json'
+    $ds = Join-Path $HomeDir 'data-schema.json'
     if (-not (Test-Path -LiteralPath $ds)) { return $true }
     $cur = Get-Content -LiteralPath $ds -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($null -ne $cur.dbVersion -and [int]$cur.dbVersion -gt $PreviousDbVersion) { return $false }
@@ -803,7 +814,7 @@ if ($newProc -ne $null) {
   $deadline = (Get-Date).AddSeconds(60)
   while ((Get-Date) -lt $deadline) {
     if ($newProc.HasExited) { break }
-    $marker = Join-Path (Join-Path $Home 'updates') 'last-start.json'
+    $marker = Join-Path (Join-Path $HomeDir 'updates') 'last-start.json'
     if (Test-Path -LiteralPath $marker) {
       try {
         $m = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1022,7 +1033,7 @@ def install_update(home, root, exit_delay=1.5, expected_build=None):
             "-Staged", target_info.get("stagedPath") or (target + ".new"),
             "-Target", target,
             "-Backup", previous.get("backupPath") or "",
-            "-Home", home,
+            "-HomeDir", home,
             "-ExpectedBuild", manifest["build"],
             "-OldPid", str(os.getpid()),
             "-Result", result_path,
@@ -1036,7 +1047,7 @@ def install_update(home, root, exit_delay=1.5, expected_build=None):
             "-Exe", target,
             "-Log", target_info.get("logPath") or "",
             "-Result", result_path,
-            "-Home", home,
+            "-HomeDir", home,
             "-ExpectedBuild", manifest["build"],
             "-ExpectedSha256", manifest["sha256"].lower(),
             "-Backup", previous.get("backupPath") or "",

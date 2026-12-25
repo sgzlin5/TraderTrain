@@ -49,10 +49,11 @@ TraderTrain v0.3.20 —— Windows 桌面版（便携版 / x64 安装版）
 
 五、在线更新
    · 便携版继续使用应用内更新：下载便携 EXE，退出后替换并重启，旧版备份在 updates\。
-   · 安装版：检查更新时按已安装客户端的二进制架构（如 ARM64 设备上模拟运行的 x64 客户端仍匹配 x64）
-     获取已签名的 Setup 清单 kind=setup、arch=x64；用户确认后暂停回放、等待待写记录保存，
-     下载并校验 Size/SHA-256，退出客户端后静默运行同一安装目录的 Setup（记录退出码与安装日志），
-     新版本启动后核对预期构建号。
+   · 安装版默认：检查更新时按已安装客户端的二进制架构（如 ARM64 设备上模拟运行的 x64 客户端仍匹配 x64）
+     获取已签名的 Setup 清单 kind=setup、arch=x64，提示下载 Setup 安装包并手动运行覆盖升级。
+     只有在安装版/便携版端到端验收都通过后，才通过 TT_SETUP_IN_APP_UPDATE=1（或后续发布代码默认值）
+     显式启用安装版应用内更新：用户确认后暂停回放、等待待写记录保存，下载并校验 Size/SHA-256，
+     退出客户端后静默运行同一安装目录的 Setup（记录退出码与安装日志），新版本启动后核对预期构建号。
    · 更新失败（下载中断/校验失败/安装取消/文件占用/启动失败）：界面与 %LOCALAPPDATA%\TraderTrain\updates\
      状态文件会说明失败阶段；旧版仍可继续运行或重试。启动失败时自动回退前会检查数据结构兼容性
      （data-schema.json），若新版本已升级数据结构则停止自动回退并提示。
@@ -87,6 +88,14 @@ TraderTrain v0.3.20 —— Windows 桌面版（便携版 / x64 安装版）
    指定 Inno Setup 编译器：ISCC=/path/to/ISCC.exe bash packaging/build.sh
    Authenticode 代码签名：配置 TT_SIGN_PFX / TT_SIGN_PASS 或 TT_SIGN_THUMBPRINT，
    并可用 TT_REQUIRE_SIGNING=1 强制使用 SignTool 签名与验证。
+   自签名证书（仅限可控环境）：
+     py -3.12 tools/make_self_signed_cert.py
+     按输出设置 TT_SIGN_THUMBPRINT；离线/未导入根证书的构建机可加 TT_SIGN_TIMESTAMP=none
+     和 TT_SIGN_ALLOW_UNTRUSTED_ROOT=1 再做 TT_REQUIRE_SIGNING=1 构建。
+     目标机器需手动把导出的 TraderTrain-CodeSigning.cer 导入
+     “受信任的根证书颁发机构”，之后 SignTool verify /pa 才会以受信任根通过。
+   端到端安装/迁移/更新验收（隔离临时用户目录，不上传）：
+     py -3.12 tools/acceptance_windows_installer.py
    注意：清单由 exe 启动时按扫到的 data\bin 自动生成（写到 %LOCALAPPDATA%\TraderTrain\data\manifest.json），
    不用手工维护；改了 app/ 里的代码必须重新打包，exe 内嵌的是打包那一刻的副本。
 

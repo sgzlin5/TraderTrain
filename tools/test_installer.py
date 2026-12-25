@@ -238,6 +238,28 @@ class ReleaseManifestTests(unittest.TestCase):
             update_gate.UPDATE_PUBLIC_KEYS = old
 
 
+class UpdateScriptRuntimeRegressionTests(unittest.TestCase):
+    def test_scripts_avoid_readonly_home_variable_and_bom_state(self):
+        for name in ("PORTABLE_UPDATE_SCRIPT", "SETUP_UPDATE_SCRIPT"):
+            text = getattr(update_gate, name)
+            self.assertIn("$HomeDir", text, name)
+            self.assertNotRegex(text, r"\[string\]\$Home\s*=", name)
+        # PowerShell Set-Content -Encoding UTF8 写出 BOM；状态/结果读取必须兼容
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            with open(path, "w", encoding="utf-8-sig") as f:
+                f.write('{"phase":"succeeded"}')
+            self.assertEqual(update_gate._read_json(path)["phase"], "succeeded")
+
+    def test_powershell_detach_flags_do_not_use_detached_process(self):
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        flags = update_gate._ps_detached()
+        detached = getattr(subprocess, "DETACHED_PROCESS", 0)
+        self.assertEqual(flags & detached, 0)
+        self.assertTrue(flags & getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
 class PowerShellScriptSyntaxTests(unittest.TestCase):
     def test_update_scripts_parse(self):
         ps = shutil.which("powershell") or shutil.which("powershell.exe")
