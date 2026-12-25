@@ -19,6 +19,7 @@ import {
 import { libList, libSave, parseInputs, SAMPLE_PINE } from './pine.js';
 import { SMC_PRESET_BY_ID, loadSmcPreset } from './smcPreset.js';
 import { fmtDay } from './fmt.js';
+import { t as tr } from './i18n.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -151,14 +152,14 @@ function renderLegend() {
       <span class="lg-name">${escapeHtml(indLabel(ind.name))}${cp}</span>
       ${vals}
       <span class="lg-act">
-        <button class="lg-btn" data-eye="${safeName}" title="${off ? '显示' : '隐藏'}">${off ? '◌' : '◉'}</button>
-        <button class="lg-btn" data-cfg="${safeName}" title="参数与颜色">⚙</button>
-        <button class="lg-btn" data-rm="${safeName}" title="移除">✕</button>
+        <button class="lg-btn" data-eye="${safeName}" title="${off ? tr('ind.show') : tr('ind.hide')}">${off ? '◌' : '◉'}</button>
+        <button class="lg-btn" data-cfg="${safeName}" title="${tr('ind.paramsColors')}">⚙</button>
+        <button class="lg-btn" data-rm="${safeName}" title="${tr('ind.remove')}">✕</button>
       </span>
     </div>`;
   }).join('');
 
-  box.innerHTML = `<button class="lg-head" title="展开/收起指标列表">${open ? '⌄' : '›'} 指标 <b>${list.length}</b></button>
+  box.innerHTML = `<button class="lg-head" title="${tr('ind.legendToggle')}">${open ? '⌄' : '›'} ${tr('ind.indicators')} <b>${list.length}</b></button>
     <div class="lg-body" ${open ? '' : 'hidden'}>${rows}</div>`;
 
   box.querySelector('.lg-head').onclick = (e) => {
@@ -211,7 +212,7 @@ function renderNativeSettings(entry, ind) {
   const schema = Array.isArray(entry.inputsSchema) ? entry.inputsSchema : [];
   const box = $('indSetInputs');
   if (!schema.length) {
-    box.innerHTML = '<p class="ind-set-hint">这个 Vela 原生指标没有可调参数。</p>';
+    box.innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.nativeNoParams'))}</p>`;
   } else {
     box.innerHTML = schema.map((d, i) => {
       const key = d.id || d.key || `p${i}`;
@@ -238,7 +239,7 @@ function renderNativeSettings(entry, ind) {
       return `<div class="ind-set-in"><span title="${title}">${title}</span>${ctl}</div>`;
     }).join('');
   }
-  $('indSetLines').innerHTML = '<p class="ind-set-hint">Vela 原生指标的线条与显示由指标自带样式控制。</p>';
+  $('indSetLines').innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.nativeStyleNote'))}</p>`;
 }
 
 async function applyNativeSettings(name) {
@@ -250,12 +251,12 @@ async function applyNativeSettings(name) {
   const inputs = { ...base, ...readPineInputs() };
   const visible = $('indSetVisible').checked;
   try { chart.overrideIndicator({ name, inputs, visible }); } catch (e) {
-    updateStatus(`指标 ${name} 更新失败：${e?.message || e}`, true);
+    updateStatus(tr('ind.updateFailedWith', { name, error: e?.message || e }), true);
     return false;
   }
   await new Promise(resolve => setTimeout(resolve, 80));
   const after = indEntry(name);
-  if (!after) { updateStatus(`指标 ${name} 更新失败`, true); return false; }
+  if (!after) { updateStatus(tr('ind.updateFailed', { name }), true); return false; }
   let actual = {};
   try { actual = typeof after.raw?.inputValues === 'function' ? (after.raw.inputValues() || {}) : {}; } catch {}
   const bad = Object.entries(inputs).filter(([k, v]) => {
@@ -265,12 +266,12 @@ async function applyNativeSettings(name) {
     return String(av) !== String(v);
   });
   if (bad.length) {
-    updateStatus(`指标 ${name} 参数未生效：${bad.map(([k]) => k).join(', ')}`, true);
+    updateStatus(tr('ind.paramsNotApplied', { name, keys: bad.map(([k]) => k).join(', ') }), true);
     return false;
   }
   state.indPrefs = { ...(state.indPrefs || {}), [name]: { inputs, visible } };
   await saveIndPrefs(state.indPrefs);
-  updateStatus(`指标 ${indLabel(name)} 已更新 · ${Object.keys(inputs).length} 个参数`);
+  updateStatus(tr('ind.updatedCount', { name: indLabel(name), n: Object.keys(inputs).length }));
   refreshLegend();
   renderIndicatorPanel();
   closeIndSettings();
@@ -291,8 +292,8 @@ async function openIndSettings(name) {
   const native = nativeMeta(name);
   if (native) {
     _indSetPineId = null;
-    if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = '原生参数';
-    if ($('indSetInputsHint')) $('indSetInputsHint').textContent = '来自 Vela 原生指标自带的 inputsSchema；改完点「应用」重算。';
+    if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = tr('ind.nativeParams');
+    if ($('indSetInputsHint')) $('indSetInputsHint').textContent = tr('ind.nativeInputsHint');
     $('indSetPineSrc').textContent = `(${native.title || native.name})`;
     $('indSetPineBox').hidden = false;
     $('indSetParamsRow').hidden = true;
@@ -312,7 +313,7 @@ async function openIndSettings(name) {
     if (m || figs.length) {
       pineRec = {
         id: m?.id || null,
-        name: m?.name || 'Pine 指标',
+        name: m?.name || tr('ind.pineIndicator'),
         indName: name,
         names: figs,
         lineStyles: (ind.styles?.lines || []).map(l => ({ color: l.color, size: l.size, style: l.style }))
@@ -365,16 +366,16 @@ async function openPineSettings(rec, ind) {
   const cur = entry?.inputs || {};
   const colorConstants = Object.fromEntries([...src.matchAll(/^\s*([A-Za-z_]\w*)\s*=\s*(#[0-9a-fA-F]{6})\b/gm)]
     .map(([, key, hex]) => [key, hex]));
-  if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = '脚本参数';
-  if ($('indSetInputsHint')) $('indSetInputsHint').innerHTML = '来自脚本里的 <code>input.*</code> 声明；改完点「应用」重算。留空表示用脚本默认值。';
+  if ($('indSetInputsTitle')) $('indSetInputsTitle').textContent = tr('ind.scriptParams');
+  if ($('indSetInputsHint')) $('indSetInputsHint').textContent = tr('ind.scriptInputsHint');
   $('indSetPineSrc').textContent = entry ? `(${entry.name})` : '';
 
   const SOURCES = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'];
   const box = $('indSetInputs');
   if (!entry) {
-    box.innerHTML = '<p class="ind-set-hint">找不到对应的脚本条目（可能已从脚本库删除），无法改参数。</p>';
+    box.innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.scriptMissing'))}</p>`;
   } else if (!declared.length) {
-    box.innerHTML = '<p class="ind-set-hint">这个脚本没有 input.* 声明，参数写死在源码里。</p>';
+    box.innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.noInputs'))}</p>`;
   } else {
     box.innerHTML = declared.map((d, i) => {
       const v = cur[d.name] ?? d.def;
@@ -400,7 +401,7 @@ async function openPineSettings(rec, ind) {
         ctl = `<select data-piname="${nameAttr}" data-pitype="source" id="${id}">${[...new Set(opts)]
           .map(o => `<option ${o === v ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>`;
       } else if (d.type === 'timeframe') {
-        ctl = `<input type="text" data-piname="${nameAttr}" data-pitype="timeframe" id="${id}" value="${escapeHtml(v ?? '')}" placeholder="如 5 / 15 / 60 / 240 / D（留空=当前周期）">`;
+        ctl = `<input type="text" data-piname="${nameAttr}" data-pitype="timeframe" id="${id}" value="${escapeHtml(v ?? '')}" placeholder="${escapeHtml(tr('ind.timeframePlaceholder'))}">`;
       } else if (d.type === 'color') {
         ctl = `<input type="color" data-piname="${nameAttr}" data-pitype="color" id="${id}" value="${escapeHtml(toHex(colorConstants[String(v)] || String(v || '#aceaff')))}">`;
       } else {
@@ -426,7 +427,7 @@ async function openPineSettings(rec, ind) {
     hidden: transparentColor(saved[i]?.color)
   }));
   if (!names.length) {
-    $('indSetLines').innerHTML = '<p class="ind-set-hint">这个脚本没有 plot()：内容都是绘图对象（表格/线/标签），直接画在图上，没有可调配的数值线。</p>';
+    $('indSetLines').innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.noPlot'))}</p>`;
   } else {
     renderIndSetLines(lines, names);
   }
@@ -461,31 +462,31 @@ async function applyPineSettings() {
   const lineStyles = readLines();
   const stored = entryId ? (await libList()).find(e => e.id === entryId) : null;
   const entry = current?.src ? { ...stored, id: current.id, name: current.name, src: current.src, overlay: current.overlay } : stored;
-  if (!entry) { updateStatus('找不到这个 Pine 脚本（可能已被删除）', true); return false; }
+  if (!entry) { updateStatus(tr('ind.pineScriptMissing'), true); return false; }
 
   entry.inputs = inputs;
   entry.lineStyles = lineStyles;
 
   const r = await pine.apply(entry);
-  if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return false; }
+  if (!r.ok) { updateStatus(tr('ind.pineRecalcFailed', { error: r.error }), true); return false; }
   if (stored) await libSave({ ...stored, inputs, lineStyles });
   await (await import('./pineUi.js')).persistApplied(pine);
   updateIndBadge();
   refreshLegend();
   renderIndicatorPanel();
   renderAlerts(r.alerts || [], entry.name);
-  updateStatus(`Pine「${entry.name}」已更新 · ${Object.keys(inputs).length} 个参数`);
+  updateStatus(tr('ind.pineUpdated', { name: entry.name, n: Object.keys(inputs).length }));
   closeIndSettings();
   return true;
 }
 
 function renderIndSetLines(lines, params) {
   const box = $('indSetLines');
-  if (!lines.length) { box.innerHTML = '<p class="ind-set-hint">这个指标没有可调线条样式。</p>'; return; }
-  const styles = [['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线']];
+  if (!lines.length) { box.innerHTML = `<p class="ind-set-hint">${escapeHtml(tr('ind.noLineStyle'))}</p>`; return; }
+  const styles = [['solid', tr('ws.ov.solid')], ['dashed', tr('ws.ov.dashed')], ['dotted', tr('ws.ov.dotted')]];
   box.innerHTML = lines.map((l, i) => `
     <div class="ind-set-line" data-i="${i}">
-      <button class="eye ${l.hidden ? 'off' : ''}" title="显示/隐藏这条线">${l.hidden ? '◌' : '◉'}</button>
+      <button class="eye ${l.hidden ? 'off' : ''}" title="${tr('ind.toggleLine')}">${l.hidden ? '◌' : '◉'}</button>
       <input type="color" value="${toHex(l.color)}">
       <input type="number" min="0.5" max="6" step="0.5" value="${l.size ?? 1}">
       <select>${styles.map(([v, t]) => `<option value="${v}" ${l.style === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -532,11 +533,11 @@ async function applyIndSettings() {
 
   const after = indEntry(name);
   const ok = !!after && (!patch.calcParams || patch.calcParams.join(',') === (after.calcParams || []).join(','));
-  if (!ok) { updateStatus(`指标 ${name} 更新失败（参数不合法？）`, true); return false; }
+  if (!ok) { updateStatus(tr('ind.updateFailedInvalid', { name }), true); return false; }
 
   state.indPrefs = { ...(state.indPrefs || {}), [name]: { calcParams, lines, visible } };
   await saveIndPrefs(state.indPrefs);
-  updateStatus(`指标 ${name} 已更新 · ${calcParams.join(',') || '-'}${visible ? '' : ' · 已隐藏'}`);
+  updateStatus(tr('ind.updatedState', { name: indLabel(name), params: calcParams.join(',') || '-', hidden: visible ? '' : tr('ind.hiddenSuffix') }));
   refreshLegend();
   renderIndicatorPanel();
   closeIndSettings();
@@ -564,7 +565,7 @@ function wireIndSettings() {
       try { chart.removeIndicator({ name }); } catch {}
       toggleNativeIndicator(chart, name, null);
       updateIndBadge(); renderIndicatorPanel(); refreshLegend(); closeIndSettings();
-      updateStatus(`指标 ${indLabel(name)} 已恢复默认`);
+      updateStatus(tr('ind.resetDone', { name: indLabel(name) }));
       return;
     }
     // Pine：恢复 = 清掉保存的 inputs / 线条，回到脚本默认值
@@ -576,7 +577,7 @@ function wireIndSettings() {
       if (m || figs.length) {
         pineRec = {
           id: m?.id || null,
-          name: m?.name || 'Pine 指标',
+          name: m?.name || tr('ind.pineIndicator'),
           indName: name,
           names: figs,
           lineStyles: (ind?.styles?.lines || []).map(l => ({ color: l.color, size: l.size, style: l.style }))
@@ -586,14 +587,14 @@ function wireIndSettings() {
     if (pineRec && pine) {
       const stored = (await libList()).find(e => e.id === pineRec.id);
       const entry = pineRec.src ? { ...stored, id: pineRec.id, name: pineRec.name, src: pineRec.src, overlay: pineRec.overlay } : stored;
-      if (!entry) { updateStatus('找不到这个 Pine 脚本', true); return; }
+      if (!entry) { updateStatus(tr('ind.pineScriptNotFound'), true); return; }
       const reset = { inputs: {}, lineStyles: [] };
       const r = await pine.apply({ ...entry, ...reset });
-      if (!r.ok) { updateStatus(`Pine 重算失败：${r.error}`, true); return; }
+      if (!r.ok) { updateStatus(tr('ind.pineRecalcFailed', { error: r.error }), true); return; }
       if (stored) await libSave({ ...stored, ...reset });
       await (await import('./pineUi.js')).persistApplied(pine);
       updateIndBadge(); refreshLegend(); renderIndicatorPanel(); closeIndSettings();
-      updateStatus('Pine 指标已恢复脚本默认值');
+      updateStatus(tr('ind.pineResetDone'));
       return;
     }
     if (state.indPrefs) { delete state.indPrefs[name]; await saveIndPrefs(state.indPrefs); }
@@ -602,7 +603,7 @@ function wireIndSettings() {
     toggleBuiltin(chart, name, OVERLAY_INDS.has(name), null);
     renderIndicatorPanel();
     refreshLegend();
-    updateStatus(`指标 ${name} 已恢复默认`);
+    updateStatus(tr('ind.resetDone', { name }));
     closeIndSettings();
   };
 }
@@ -618,7 +619,7 @@ function indLabel(name) {
     const rec = state.pine?.findByIndName?.(name);
     if (rec?.name) return rec.name;
     const m = state.pineMap?.[name];
-    return m?.name || 'Pine 指标';
+    return m?.name || tr('ind.pineIndicator');
   }
   return name;
 }
@@ -637,32 +638,32 @@ async function removeChartIndicator(chart, name) {
 
 async function toggleSmcPreset(preset, button) {
   const pine = state.pine;
-  if (!state.app || !pine) { updateStatus('先加载行情数据'); return; }
-  if (!preset) { updateStatus('未知的 SMC 指标', true); return; }
+  if (!state.app || !pine) { updateStatus(tr('ind.loadDataFirst')); return; }
+  if (!preset) { updateStatus(tr('ind.unknownSmc'), true); return; }
   button.disabled = true;
   try {
     const { persistApplied, removeAppliedPine } = await import('./pineUi.js');
     const mounted = pine.list().some(item => item.id === preset.id);
     if (mounted) {
-      if (!await removeAppliedPine(preset.id, pine)) throw new Error('指标移除失败');
-      updateStatus(`已移除 ${preset.label}`);
+      if (!await removeAppliedPine(preset.id, pine)) throw new Error(tr('ind.removeFailed'));
+      updateStatus(tr('ind.removedLabel', { label: preset.label }));
     } else {
-      button.textContent = '加载中…';
-      updateStatus(`正在加载 ${preset.label}（首次可能较慢）`);
+      button.textContent = tr('common.loading');
+      updateStatus(tr('ind.loadingPreset', { label: preset.label }));
       // Paint the busy state before the Pine engine starts heavy synchronous work.
       await new Promise(resolve => requestAnimationFrame(resolve));
       const entry = await loadSmcPreset(preset.id);
       const result = await pine.apply(entry);
-      if (!result.ok) throw new Error(result.error || '脚本执行失败');
+      if (!result.ok) throw new Error(result.error || tr('ind.scriptExecFailed'));
       await persistApplied(pine);
       state.app?.flashIndicatorLoading?.(320);
-      updateStatus(`已添加 ${preset.label}`);
+      updateStatus(tr('ind.addedLabel', { label: preset.label }));
     }
     renderPineApplied();
     updateIndBadge();
     refreshLegend();
   } catch (err) {
-    updateStatus(`${preset.label} 失败：${err?.message || err}`, true);
+    updateStatus(tr('ind.presetFailed', { label: preset.label, error: err?.message || err }), true);
   } finally {
     button.disabled = false;
     renderIndicatorPanel();
@@ -688,14 +689,14 @@ async function renderIndicatorPanel() {
   const active = activeNames(chart);
 
   // 已上图
-  $('indCount').textContent = active.length ? `${active.length} 个` : '空';
+  $('indCount').textContent = active.length ? tr('ind.countItems', { n: active.length }) : tr('ind.emptyShort');
   $('indActive').innerHTML = active.length
     ? active.map(name => {
       const key = escapeHtml(name);
       return `<div class="t"><span>${escapeHtml(indLabel(name))} <span class="muted">${key}</span></span>
-        <span class="act"><button class="ghost" data-cfg="${key}" title="参数与颜色">⚙</button><button class="ghost" data-rm="${key}">移除</button></span></div>`;
+        <span class="act"><button class="ghost" data-cfg="${key}" title="${tr('ind.paramsColors')}">⚙</button><button class="ghost" data-rm="${key}">${tr('ind.remove')}</button></span></div>`;
     }).join('')
-    : '<div class="muted">还没有指标</div>';
+    : `<div class="muted">${escapeHtml(tr('ind.emptyApplied'))}</div>`;
   $('indActive').querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = async () => {
       await removeChartIndicator(chart, b.dataset.rm);
@@ -749,8 +750,8 @@ async function renderIndicatorPanel() {
   if (info) {
     const p = state.profile;
     info.textContent = p
-      ? `${p.symbol} 当前窗口读取 ${p.first ? fmtDay(p.first) : '—'} → ${p.last ? fmtDay(p.last) : '—'} 的 1 分钟历史，支持切换周期分析与复盘。`
-      : '导入数据后可以在这里管理 Pine 脚本。';
+      ? tr('ind.coverageNote', { symbol: p.symbol, first: p.first ? fmtDay(p.first) : '—', last: p.last ? fmtDay(p.last) : '—' })
+      : tr('ind.managePineHint');
   }
 
   const box = $('indList');
@@ -758,11 +759,11 @@ async function renderIndicatorPanel() {
   $('indNewPine').hidden = cat !== 'pine' || !!q;
   $('indPineFoot').hidden = cat !== 'pine' || !!q;
   $('indSaveCombo').hidden = cat === 'pine';
-  if (cat === 'pine') $('indSearch').placeholder = '搜索名称或账号';
-  else if (String(cat).startsWith('vela')) $('indSearch').placeholder = '搜索 Vela 指标，如 RSI、均线、VWAP';
-  else $('indSearch').placeholder = '搜索全部指标，如 EMA、均线、VWAP';
+  if (cat === 'pine') $('indSearch').placeholder = tr('ind.searchNameAccount');
+  else if (String(cat).startsWith('vela')) $('indSearch').placeholder = tr('ind.searchVelaPlaceholder');
+  else $('indSearch').placeholder = tr('ind.searchAllPlaceholder');
 
-  const setMeta = (label, n, unit = '个指标') => {
+  const setMeta = (label, n, unit = tr('ind.indicatorCount')) => {
     $('indTotal2').textContent = label;
     $('indTotal')?.remove?.();
     const meta = document.querySelector('.ind-meta-txt');
@@ -775,12 +776,12 @@ async function renderIndicatorPanel() {
     $('indNewPine').hidden = false;
     $('indPineFoot').hidden = false;
     $('indSaveCombo').hidden = true;
-    $('indSearch').placeholder = '搜索名称或账号';
-    setMeta('我的指标', lib.length, '个');
+    $('indSearch').placeholder = tr('ind.searchNameAccount');
+    setMeta(tr('ind.myIndicators'), lib.length, tr('ind.countItems', { n: lib.length }).replace(String(lib.length), '').trim());
     if (!lib.length) {
       box.innerHTML = `<div class="ind-empty-card">
-        <b>编译一次，随时取用</b>
-        <p>Pine 编译成功后自动保存到本机指标库，下次打开直接添加，不用重新粘贴。</p>
+        <b>${escapeHtml(tr('ind.pineLibTitle'))}</b>
+        <p>${escapeHtml(tr('ind.pineLibDesc'))}</p>
       </div>`;
       return;
     }
@@ -789,10 +790,10 @@ async function renderIndicatorPanel() {
       const row = document.createElement('div');
       row.className = 'ind-item ind-pine-row' + (on ? ' on' : '');
       row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${IND_CAT_ICONS.pine}</span><span class="ind-tag">PINE</span><span class="rate">★★★★<span class="off">☆</span></span></div>
-        <span class="nm"><b>${escapeHtml(e.name)}</b><small>${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符${e.savedAt ? ' · ' + new Date(e.savedAt).toLocaleDateString('zh-CN') : ''}</small></span>
+        <span class="nm"><b>${escapeHtml(e.name)}</b><small>${e.overlay ? tr('ind.overlay') : tr('ind.subpane')} · ${tr('ind.charsCount', { n: (e.src || '').length })}${e.savedAt ? ' · ' + new Date(e.savedAt).toLocaleDateString(tr('ind.dateLocale')) : ''}</small></span>
         <span class="act">
-          <button class="star" data-edit="${escapeHtml(e.id)}" title="在编辑器里打开">✎</button>
-          <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(e.id)}">${on ? '已添加' : '+ 添加'}</button>
+          <button class="star" data-edit="${escapeHtml(e.id)}" title="${tr('ind.openInEditor')}">✎</button>
+          <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(e.id)}">${on ? tr('ind.added') : tr('ind.add')}</button>
         </span>`;
       row.querySelector('[data-add]').onclick = async () => {
         const pine = state.pine;
@@ -801,7 +802,7 @@ async function renderIndicatorPanel() {
         if (on) await removeAppliedPine(e.id, pine);
         else {
           const r = await pine.apply({ ...e });
-          if (!r.ok) updateStatus(`Pine 失败：${r.error}`);
+          if (!r.ok) updateStatus(tr('ind.pineFailedSimple', { error: r.error }));
           else await persistApplied(pine);
         }
         renderPineApplied();
@@ -826,9 +827,9 @@ async function renderIndicatorPanel() {
   // 组合模板分类
   if (!q && cat === 'combos') {
     const combos = state.indCombos || [];
-    setMeta('组合模板', combos.length);
+    setMeta(tr('ind.comboTemplates'), combos.length);
     if (!combos.length) {
-      box.innerHTML = '<div class="ind-empty-card"><b>还没有组合</b><p>调好一套指标后点上面「保存当前组合」，以后可以一键应用。</p></div>';
+      box.innerHTML = `<div class="ind-empty-card"><b>${escapeHtml(tr('ind.noCombos'))}</b><p>${escapeHtml(tr('ind.noCombosDesc'))}</p></div>`;
       return;
     }
     for (const c of combos) {
@@ -836,12 +837,12 @@ async function renderIndicatorPanel() {
       row.className = 'ind-item combo-row';
       row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">▤</span><span class="ind-tag">COMBO</span><span class="rate">★★★★<span class="off">☆</span></span></div>
         <span class="nm"><b>${escapeHtml(c.name)}</b><small>${escapeHtml((c.items || []).map(indLabel).join(' · '))}</small></span>
-        <span class="act"><button class="add" data-use="${escapeHtml(c.id)}">应用</button>
-        <button class="add" data-del="${escapeHtml(c.id)}">删除</button></span>`;
+        <span class="act"><button class="add" data-use="${escapeHtml(c.id)}">${tr('ws.indSet.apply')}</button>
+        <button class="add" data-del="${escapeHtml(c.id)}">${tr('common.delete')}</button></span>`;
       row.querySelector('[data-use]').onclick = () => applyIndicatorCombo(chart, c);
       let armed = false;
       row.querySelector('[data-del]').onclick = async (e) => {
-        if (!armed) { armed = true; e.target.textContent = '再点一次'; setTimeout(() => { armed = false; e.target.textContent = '删除'; }, 3000); return; }
+        if (!armed) { armed = true; e.target.textContent = tr('archive.confirmDelete'); setTimeout(() => { armed = false; e.target.textContent = tr('common.delete'); }, 3000); return; }
         state.indCombos = await removeCombo(c.id);
         renderIndicatorPanel();
       };
@@ -857,14 +858,14 @@ async function renderIndicatorPanel() {
   else if (cat === 'vela-all') items = nativeItems;
   else items = allItems.filter(i => i.cat === cat);
 
-  const catLabel = IND_CATS.find(c => c.key === cat)?.label || '当前分类';
-  setMeta(q ? `搜索「${q}」` : catLabel, items.length);
+  const catLabel = IND_CATS.find(c => c.key === cat)?.label || tr('ws.indLib.currentCategory');
+  setMeta(q ? tr('ind.searchQuery', { q }) : catLabel, items.length);
 
   if (!items.length) {
-    const emptyText = q ? '没有匹配的指标'
-      : cat === 'fav' ? '还没有收藏，点指标卡片上的 ☆ 收藏。'
-      : cat === 'flow' ? '订单流指标需要逐笔/成交量数据；当前数据源 volume 为 0，暂不可用。'
-      : '这一分类还没有指标';
+    const emptyText = q ? tr('ind.emptySearch')
+      : cat === 'fav' ? tr('ind.emptyFav')
+      : cat === 'flow' ? tr('ind.emptyFlow')
+      : tr('ind.emptyCategory');
     box.innerHTML = `<div class="ind-empty">${escapeHtml(emptyText)}</div>`;
     return;
   }
@@ -875,15 +876,15 @@ async function renderIndicatorPanel() {
       : (active.includes(it.name) || active.includes('TT_' + it.name));
     const fav = (state.indFavs || []).includes(it.name);
     const full = Math.floor(it.rate ?? 3.5);
-    const tag = it.native ? 'VELA 原生' : it.pine ? 'LUXALGO' : it.custom ? '本地' : '内置';
+    const tag = it.native ? tr('ind.tagVela') : it.pine ? 'LUXALGO' : it.custom ? tr('ind.tagLocal') : tr('ind.tagBuiltin');
     const icon = it.native ? (IND_CAT_ICONS[it.cat] || '◈') : it.pine ? (IND_CAT_ICONS.smc || '◆') : (IND_CAT_ICONS[it.cat] || '•');
     const row = document.createElement('div');
     row.className = 'ind-item' + (on ? ' on' : '') + (it.native ? ' ind-native' : '');
     row.innerHTML = `<div class="ind-card-head"><span class="ind-ico">${escapeHtml(icon)}</span><span class="ind-tag">${escapeHtml(tag)}</span><span class="rate">${'★'.repeat(full)}<span class="off">${'☆'.repeat(5 - full)}</span></span></div>
       <span class="nm"><b>${escapeHtml(it.label)}</b><small>${escapeHtml(it.desc || it.name)}</small></span>
       <span class="act">
-        <button class="star ${fav ? 'on' : ''}" data-fav="${escapeHtml(it.name)}" title="${fav ? '取消收藏' : '收藏'}">${fav ? '★' : '☆'}</button>
-        <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(it.name)}" title="${on ? '点击移除' : '添加到图上'}">${on ? '已添加' : '+ 添加'}</button>
+        <button class="star ${fav ? 'on' : ''}" data-fav="${escapeHtml(it.name)}" title="${fav ? tr('course.removeBookmark') : tr('course.bookmark')}">${fav ? '★' : '☆'}</button>
+        <button class="add ${on ? 'on' : ''}" data-add="${escapeHtml(it.name)}" title="${on ? tr('ind.clickRemove') : tr('ind.addToChart')}">${on ? tr('ind.added') : tr('ind.add')}</button>
       </span>`;
     row.querySelector('[data-fav]').onclick = async (e) => {
       e.stopPropagation();
@@ -919,11 +920,11 @@ async function applyIndicatorCombo(chart, combo) {
     const { persistApplied } = await import('./pineUi.js');
     const { applied, failed } = await applyCombo(chart, combo, pine);
     await persistApplied(pine);
-    const missing = failed.length ? ` · 未恢复 ${failed.map(indLabel).join('、')}` : '';
-    updateStatus(`已应用组合「${combo.name}」· ${applied} 个指标${missing}`, !!failed.length);
+    const missing = failed.length ? tr('ind.notRestored', { list: failed.map(indLabel).join(tr('ind.listSep')) }) : '';
+    updateStatus(tr('ind.comboApplied', { name: combo.name, n: applied, missing }), !!failed.length);
     renderPineApplied(); updateIndBadge(); refreshLegend(); renderIndicatorPanel();
   } catch (error) {
-    updateStatus(`应用组合失败：${error.message}`, true);
+    updateStatus(tr('ind.comboApplyFailed', { error: error.message }), true);
   } finally {
     applyingCombo = false;
   }
@@ -951,7 +952,7 @@ function wireIndicatorPanel() {
   $('indRefresh').onclick = async () => {
     state.manifest = null;
     await renderIndicatorPanel();
-    updateStatus('指标库已刷新');
+    updateStatus(tr('ind.libraryRefreshed'));
   };
   $('indNewPine').onclick = async () => {
     state.indCat = 'pine';
@@ -980,8 +981,8 @@ function wireIndicatorPanel() {
       $('indComboForm').hidden = true;
       state.indCat = 'combos';
       renderIndicatorPanel();
-      updateStatus(`已保存组合「${c.name}」· ${c.items.length} 个指标`);
-    } catch (e) { updateStatus(`保存组合失败：${e.message}`, true); }
+      updateStatus(tr('ind.comboSaved', { name: c.name, n: c.items.length }));
+    } catch (e) { updateStatus(tr('ind.comboSaveFailed', { error: e.message }), true); }
   };
   $('indComboOk').onclick = doSaveCombo;
   $('indComboName').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSaveCombo(); });
