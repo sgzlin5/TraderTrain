@@ -6,68 +6,97 @@ import { OSC_META } from './oscIndicators.js';
 import { supportedNames, forget, setCalcLen, setStyles, figureKeys, styles } from './indState.js';
 import { dropLayer, kick } from './layerBus.js';
 export { CUSTOM_META, OSC_META };
+import { t as tr, getLocale } from './i18n.js';
+
+function localizedMap(prefix, source) {
+  const out = {};
+  for (const key of Object.keys(source)) {
+    Object.defineProperty(out, key, { enumerable: true, get() { return tr(`${prefix}.${key}`); } });
+  }
+  return out;
+}
+
 
 // 指标库：klinecharts 内置指标 + 本地 Pine 自编
 // 只做“有没有上图”的开关与面板数量控制，指标本身的算法全交给内核 / PineTS
 export const OVERLAY_INDS = new Set(['MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI',
   ...Object.keys(CUSTOM_META)]);                 // 自建指标都是主图叠加
 
-export const LABELS = {
-  MA: '均线 MA', EMA: '指数均线 EMA', SMA: '简单均线 SMA', BOLL: '布林带 BOLL',
-  SAR: '抛物线 SAR', BBI: '多空指数 BBI',
-  MACD: 'MACD', RSI: '相对强弱 RSI', KDJ: '随机指标 KDJ', CCI: '顺势 CCI',
-  WR: '威廉指标 WR', BIAS: '乖离率 BIAS', DMI: '趋向指标 DMI', CR: '能量指标 CR',
-  PSY: '心理线 PSY', ROC: '变动率 ROC', MTM: '动量 MTM', TRIX: '三重指数 TRIX',
-  OBV: '能量潮 OBV', VR: '量比 VR', DMA: '平均差 DMA',
-  AVP: '均价 AVP', AO: '动量 AO', EMV: '简易波动 EMV', PVT: '价量 PVT', VOL: '成交量 VOL'
-};
+export const LABELS = localizedMap('indicator.labels', {
+  MA: true,
+  EMA: true,
+  SMA: true,
+  BOLL: true,
+  SAR: true,
+  BBI: true,
+  MACD: true,
+  RSI: true,
+  KDJ: true,
+  CCI: true,
+  WR: true,
+  BIAS: true,
+  DMI: true,
+  CR: true,
+  PSY: true,
+  ROC: true,
+  MTM: true,
+  TRIX: true,
+  OBV: true,
+  VR: true,
+  DMA: true,
+  AVP: true,
+  AO: true,
+  EMV: true,
+  PVT: true,
+  VOL: true
+});
 
 /** 一句话说明（指标库里展示） */
-const DESCS = {
-  MA: '多条简单移动平均，判断趋势方向与排列',
-  EMA: '指数加权均线，比 MA 更贴近最近价格',
-  SMA: '简单移动平均',
-  BOLL: '均线 ±N 倍标准差，看波动区间与挤压缩放',
-  SAR: '抛物线转向，跟踪止损/趋势翻转',
-  BBI: '多空指数：多条均线再平均，过滤假突破',
-  MACD: '快慢 EMA 差与信号线，动量与背离',
-  RSI: '相对强弱，超买超卖与背离',
-  KDJ: '随机指标，短线超买超卖',
-  CCI: '顺势指标，判断异常波动',
-  WR: '威廉指标，超买超卖',
-  BIAS: '乖离率：价格偏离均线的百分比',
-  DMI: '趋向指标：+DI/-DI/ADX，衡量趋势强度',
-  CR: '能量指标，量价配合',
-  PSY: '心理线：上涨天数占比',
-  ROC: '变动率：N 根涨跌幅',
-  MTM: '动量：当前价与 N 根前的差',
-  TRIX: '三重指数平滑，过滤噪音',
-  OBV: '能量潮：按涨跌累计成交量',
-  VR: '量比：涨跌成交量比值',
-  DMA: '平均差：快慢均线之差',
-  AVP: '均价线',
-  AO: '动量震荡：中值均线差',
-  EMV: '简易波动：量价综合的波动强度',
-  PVT: '价量趋势：按涨跌幅累计成交量',
-  VOL: '成交量柱'
-};
+const DESCS = localizedMap('indicator.descs', {
+  MA: true,
+  EMA: true,
+  SMA: true,
+  BOLL: true,
+  SAR: true,
+  BBI: true,
+  MACD: true,
+  RSI: true,
+  KDJ: true,
+  CCI: true,
+  WR: true,
+  BIAS: true,
+  DMI: true,
+  CR: true,
+  PSY: true,
+  ROC: true,
+  MTM: true,
+  TRIX: true,
+  OBV: true,
+  VR: true,
+  DMA: true,
+  AVP: true,
+  AO: true,
+  EMV: true,
+  PVT: true,
+  VOL: true
+});
 
 /** 指标库分类（顺序即面板里的顺序） */
 export const IND_CATS = [
-  { key: 'fav', label: '我的收藏', group: '我的' },
-  { key: 'combos', label: '组合模板', group: '我的' },
-  { key: 'pine', label: 'Pine / 自编', group: '我的' },
-  { key: 'vela-all', label: '全部 Vela 指标', group: 'VELA 内置' },
-  { key: 'vela-trend', label: '趋势与均线', group: 'VELA 内置' },
-  { key: 'vela-momentum', label: '摆动震荡', group: 'VELA 内置' },
-  { key: 'vela-volatility', label: '波动与通道', group: 'VELA 内置' },
-  { key: 'vela-volume', label: '成交量与资金流', group: 'VELA 内置' },
-  { key: 'vela-structure', label: '结构与关键位', group: 'VELA 内置' },
-  { key: 'smc', label: 'SMC / ICT', group: 'LUXALGO' },
-  { key: 'key', label: '关键位', group: '本地扩展' },
-  { key: 'flow', label: '订单流', group: '本地扩展' },
-  { key: 'ma', label: '均线', group: '本地扩展' },
-  { key: 'general', label: '通用', group: '本地扩展' }
+  { key: 'fav', get label() { return tr('indicator.cats.fav.label'); }, get group() { return tr('indicator.groups.my'); } },
+  { key: 'combos', get label() { return tr('indicator.cats.combos.label'); }, get group() { return tr('indicator.groups.my'); } },
+  { key: 'pine', get label() { return tr('indicator.cats.pine.label'); }, get group() { return tr('indicator.groups.my'); } },
+  { key: 'vela-all', get label() { return tr('indicator.cats.vela-all.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'vela-trend', get label() { return tr('indicator.cats.vela-trend.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'vela-momentum', get label() { return tr('indicator.cats.vela-momentum.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'vela-volatility', get label() { return tr('indicator.cats.vela-volatility.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'vela-volume', get label() { return tr('indicator.cats.vela-volume.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'vela-structure', get label() { return tr('indicator.cats.vela-structure.label'); }, get group() { return tr('indicator.groups.vela'); } },
+  { key: 'smc', get label() { return tr('indicator.cats.smc.label'); }, get group() { return tr('indicator.groups.luxalgo'); } },
+  { key: 'key', get label() { return tr('indicator.cats.key.label'); }, get group() { return tr('indicator.groups.local'); } },
+  { key: 'flow', get label() { return tr('indicator.cats.flow.label'); }, get group() { return tr('indicator.groups.local'); } },
+  { key: 'ma', get label() { return tr('indicator.cats.ma.label'); }, get group() { return tr('indicator.groups.local'); } },
+  { key: 'general', get label() { return tr('indicator.cats.general.label'); }, get group() { return tr('indicator.groups.local'); } }
 ];
 
 /* ---------------- Vela 原生指标目录 ---------------- */
@@ -95,66 +124,139 @@ const VELA_VOLUME = new Set(['volume', 'vpvr', 'on-balance-volume', 'net-volume'
 const VELA_STRUCTURE = new Set(['pivot-points', '52-week-high-low', 'zigzag', 'williams-fractal',
   'median-price', 'typical-price', 'average-price', 'vwap', 'compare']);
 
-const NATIVE_LABELS = {
-  sma: '简单均线 SMA', ema: '指数均线 EMA', 'moving-average': '均线 MA', rma: '怀尔德平滑 RMA',
-  zlema: '零延迟均线 ZLEMA', vidya: '可变指数动态均线 VIDYA', 'ma-envelope': '均线包络 MA Env',
-  lsma: '最小二乘均线 LSMA', 'linear-regression-slope': '线性回归斜率 LRS', 'ma-cross': '均线交叉 MA Cross',
-  'ema-cross': 'EMA 交叉 EMA Cross', 'ma-with-ema-cross': 'MA / EMA 交叉', 'moving-average-double': '双均线 MA Double',
-  'moving-average-triple': '三均线 MA Triple', 'moving-average-multiple': '多均线 MA Multiple',
-  'guppy-multiple-moving-average': '顾比复合均线 GMMA', supertrend: 'SuperTrend 趋势跟踪',
-  'chandelier-exit': '吊灯止损 Chandelier Exit', 'chande-kroll-stop': 'Chande Kroll 止损',
-  'williams-alligator': '威廉鳄鱼线 Alligator', 'ichimoku-cloud': '一目均衡表 Ichimoku',
-  'parabolic-sar': '抛物线转向 SAR', rsi: '相对强弱 RSI', 'stochastic': '随机指标 Stoch',
-  'stochastic-rsi': 'Stoch RSI', macd: 'MACD', ppo: '百分比价格振荡 PPO',
-  'awesome-oscillator': '动量振荡 AO', 'accelerator-oscillator': '加速振荡 AC',
-  'commodity-channel-index': '顺势指标 CCI', 'williams-percent-r': '威廉指标 %R',
-  'chande-momentum-oscillator': '动量振荡 CMO', 'connors-rsi': 'Connors RSI',
-  'fisher-transform': '费舍尔转换 Fisher', trix: '三重指数 TRIX', 'true-strength-index': '真实强度 TSI',
-  'smi-ergodic': 'SMI Ergodic', 'schaff-trend-cycle': '沙夫趋势周期 STC', 'know-sure-thing': 'KST 指标',
-  'coppock-curve': 'Coppock 曲线', 'detrended-price-oscillator': '去趋势价格 DPO',
-  'rate-of-change': '变动率 ROC', momentum: '动量 Momentum', 'ultimate-oscillator': '终极振荡 UO',
-  'relative-vigor-index': '相对活力 RVGI', 'relative-volatility-index': '相对波动率 RVI',
-  'balance-of-power': '买卖力量 BOP', 'elder-ray': 'Elder Ray', 'accumulative-swing-index': '摆动指数 ASI',
-  'rank-correlation-index': '秩相关 RCI', 'majority-rule': '多数规则 Majority Rule',
-  aroon: '阿隆指标 Aroon', 'average-directional-index': '趋向指标 ADX', 'vortex-indicator': '涡流指标 VI',
-  'trend-strength-index': '趋势强度 TSI', 'chop-zone': '震荡区 Chop Zone',
-  'bollinger-bands': '布林带 BOLL', 'percent-b': '%B 布林位置', bandwidth: '布林带宽 BandWidth',
-  'keltner-channels': '凯特纳通道 KC', 'donchian-channels': '唐奇安通道 DC',
-  'moving-average-channel': '均线通道 MAC', 'standard-error-bands': '标准误差带 SEB',
-  'volatility-index': '波动率指数 Vol Index', 'average-true-range': '平均真实波幅 ATR',
-  'historical-volatility': '历史波动率 HV', 'volatility-close-to-close': '收盘波动率 Vol Close',
-  'volatility-ohlc': 'OHLC 波动率 Vol OHLC', 'volatility-zero-trend': '零趋势波动率',
-  'chaikin-volatility': '蔡金波动率 CHV', 'mass-index': '质量指数 MI', 'standard-deviation': '标准差 StdDev',
-  'standard-error': '标准误差 StdErr', 'ulcer-index': '溃疡指数 Ulcer', 'choppiness-index': '震荡指数 CHOP',
-  'gator-oscillator': '鳄鱼振荡 Gator', 'ttm-squeeze': 'TTM Squeeze',
-  volume: '成交量 Volume', vpvr: '可见范围量价 VRVP', 'on-balance-volume': '能量潮 OBV',
-  'net-volume': '净成交量 Net Volume', 'accumulation-distribution': '累积派发 A/D',
-  'chaikin-money-flow': '蔡金资金流 CMF', 'chaikin-oscillator': '蔡金振荡 Chaikin Osc',
-  'ease-of-movement': '简易波动 EOM', 'force-index': '力度指数 FI', 'klinger-oscillator': '克林格振荡 KVO',
-  'money-flow-index': '资金流量 MFI', 'negative-volume-index': '负成交量 NVI',
-  'positive-volume-index': '正成交量 PVI', 'price-volume-trend': '价量趋势 PVT',
-  'volume-oscillator': '成交量振荡 Vol Osc', pvo: '成交量百分比振荡 PVO',
-  'volume-flow-indicator': '量流指标 VFI', 'intraday-intensity': '日内强度 Intraday Int',
-  'advance-decline': '涨跌线 A/D',
-  'pivot-points': '枢轴点 Pivot Points', '52-week-high-low': '52 周高低点', zigzag: 'ZigZag 转向',
-  'williams-fractal': '威廉分形 Fractals', 'median-price': '中位价 Median Price',
-  'typical-price': '典型价 Typical Price', 'average-price': '平均价 Average Price',
-  vwap: '成交量加权均价 VWAP', compare: '品种对比 Compare'
-};
+const NATIVE_LABELS = localizedMap('indicator.native.labels', {
+  sma: true,
+  ema: true,
+  'moving-average': true,
+  rma: true,
+  zlema: true,
+  vidya: true,
+  'ma-envelope': true,
+  lsma: true,
+  'linear-regression-slope': true,
+  'ma-cross': true,
+  'ema-cross': true,
+  'ma-with-ema-cross': true,
+  'moving-average-double': true,
+  'moving-average-triple': true,
+  'moving-average-multiple': true,
+  'guppy-multiple-moving-average': true,
+  supertrend: true,
+  'chandelier-exit': true,
+  'chande-kroll-stop': true,
+  'williams-alligator': true,
+  'ichimoku-cloud': true,
+  'parabolic-sar': true,
+  rsi: true,
+  stochastic: true,
+  'stochastic-rsi': true,
+  macd: true,
+  ppo: true,
+  'awesome-oscillator': true,
+  'accelerator-oscillator': true,
+  'commodity-channel-index': true,
+  'williams-percent-r': true,
+  'chande-momentum-oscillator': true,
+  'connors-rsi': true,
+  'fisher-transform': true,
+  trix: true,
+  'true-strength-index': true,
+  'smi-ergodic': true,
+  'schaff-trend-cycle': true,
+  'know-sure-thing': true,
+  'coppock-curve': true,
+  'detrended-price-oscillator': true,
+  'rate-of-change': true,
+  momentum: true,
+  'ultimate-oscillator': true,
+  'relative-vigor-index': true,
+  'relative-volatility-index': true,
+  'balance-of-power': true,
+  'elder-ray': true,
+  'accumulative-swing-index': true,
+  'rank-correlation-index': true,
+  'majority-rule': true,
+  aroon: true,
+  'average-directional-index': true,
+  'vortex-indicator': true,
+  'trend-strength-index': true,
+  'chop-zone': true,
+  'bollinger-bands': true,
+  'percent-b': true,
+  bandwidth: true,
+  'keltner-channels': true,
+  'donchian-channels': true,
+  'moving-average-channel': true,
+  'standard-error-bands': true,
+  'volatility-index': true,
+  'average-true-range': true,
+  'historical-volatility': true,
+  'volatility-close-to-close': true,
+  'volatility-ohlc': true,
+  'volatility-zero-trend': true,
+  'chaikin-volatility': true,
+  'mass-index': true,
+  'standard-deviation': true,
+  'standard-error': true,
+  'ulcer-index': true,
+  'choppiness-index': true,
+  'gator-oscillator': true,
+  'ttm-squeeze': true,
+  volume: true,
+  vpvr: true,
+  'on-balance-volume': true,
+  'net-volume': true,
+  'accumulation-distribution': true,
+  'chaikin-money-flow': true,
+  'chaikin-oscillator': true,
+  'ease-of-movement': true,
+  'force-index': true,
+  'klinger-oscillator': true,
+  'money-flow-index': true,
+  'negative-volume-index': true,
+  'positive-volume-index': true,
+  'price-volume-trend': true,
+  'volume-oscillator': true,
+  pvo: true,
+  'volume-flow-indicator': true,
+  'intraday-intensity': true,
+  'advance-decline': true,
+  'pivot-points': true,
+  '52-week-high-low': true,
+  zigzag: true,
+  'williams-fractal': true,
+  'median-price': true,
+  'typical-price': true,
+  'average-price': true,
+  vwap: true,
+  compare: true
+});
 
-const NATIVE_DESCS = {
-  rsi: '相对强弱 · 超买超卖与背离', macd: '快慢均线差与信号线', 'moving-average': '多条移动平均线与交叉判断',
-  ema: '指数加权移动平均线', sma: '简单移动平均线', 'bollinger-bands': '均线 ± N 倍标准差，看波动区间',
-  supertrend: 'ATR 趋势跟踪与翻转止损', 'ichimoku-cloud': '一目均衡表 · 转换/基准/云层',
-  vwap: '按成交量加权的均价与锚定区间', 'parabolic-sar': '抛物线转向跟踪止损',
-  stochastic: '随机指标 · 超买超卖', 'average-true-range': '平均真实波幅 · 仓位与止损参考',
-  volume: '成交量柱', vpvr: '可见范围量价分布 POC / 价值区', 'pivot-points': '枢轴点与支撑阻力',
-  zigzag: '摆动高低点连线', 'williams-fractal': '局部顶底分形标记',
-  'ma-cross': '快慢均线交叉信号', 'ema-cross': '快慢 EMA 交叉信号',
-  'keltner-channels': 'EMA ± ATR 通道', 'donchian-channels': 'N 周期高低点通道'
-};
+const NATIVE_DESCS = localizedMap('indicator.native.descs', {
+  rsi: true,
+  macd: true,
+  'moving-average': true,
+  ema: true,
+  sma: true,
+  'bollinger-bands': true,
+  supertrend: true,
+  'ichimoku-cloud': true,
+  vwap: true,
+  'parabolic-sar': true,
+  stochastic: true,
+  'average-true-range': true,
+  volume: true,
+  vpvr: true,
+  'pivot-points': true,
+  zigzag: true,
+  'williams-fractal': true,
+  'ma-cross': true,
+  'ema-cross': true,
+  'keltner-channels': true,
+  'donchian-channels': true
+});
 
-const VELA_NATIVE_CATS = { key: 'vela-all', label: '全部 Vela 指标', desc: '来自 Vela 内核的原生内置指标' };
+const VELA_NATIVE_CATS = { key: 'vela-all', get label() { return tr('indicator.cats.vela-all.label'); }, get desc() { return tr('indicator.velaNativeCatDesc'); } };
 let _nativeCatalog = null;
 let _nativeSignature = '';
 
@@ -187,7 +289,7 @@ function buildNativeCatalog() {
       overlay: d.overlay !== false && d.paneHint === 'price',
       paneHint: d.paneHint || (d.overlay ? 'price' : 'new'),
       cat: nativeCatOf(type),
-      desc: NATIVE_DESCS[type] || `Vela 原生内置 · ${d.overlay ? '主图叠加' : '副图'} · ${d.title || type}`,
+      desc: NATIVE_DESCS[type] || tr('indicator.velaNativeDesc', { pane: d.overlay ? tr('indicator.pane.overlay') : tr('indicator.pane.sub'), title: d.title || type }),
       native: true,
       rate: NATIVE_LABELS[type] ? 4.5 : 4,
       title: d.title || type,
@@ -206,7 +308,7 @@ export function nativeCatalog() {
   try {
     raw = V ? (typeof V.nativeIndicatorDescriptors === 'function' ? V.nativeIndicatorDescriptors() : V.nativeIndicatorDescriptors) : [];
   } catch { raw = []; }
-  const sig = Array.isArray(raw) ? `${raw.length}:${raw[0]?.type || ''}:${raw[raw.length - 1]?.type || ''}` : 'none';
+  const sig = (Array.isArray(raw) ? `${raw.length}:${raw[0]?.type || ''}:${raw[raw.length - 1]?.type || ''}` : 'none') + '|' + getLocale();
   if (!_nativeCatalog || sig !== _nativeSignature) {
     _nativeCatalog = buildNativeCatalog();
     _nativeSignature = sig;
@@ -253,7 +355,7 @@ export function builtinList() {
     label: LABELS[name] || name,
     overlay: OVERLAY_INDS.has(name),
     cat: 'general',
-    desc: DESCS[name] || (OVERLAY_INDS.has(name) ? '主图叠加指标' : '副图指标'),
+    desc: DESCS[name] || (OVERLAY_INDS.has(name) ? tr('indicator.desc.overlay') : tr('indicator.desc.sub')),
     rate: RATE[name] ?? 3.5
   }));
   const nativeTypes = new Set(nativeCatalog().map(x => x.name));
@@ -262,7 +364,7 @@ export function builtinList() {
     if (m.cat === 'SMC') continue; // 旧 SMC 类型保留兼容存档，但不再列为新建项
     const catMap = { SMC: 'smc', '订单流': 'flow', '关键位': 'key', '均线': 'ma', '通用': 'general' };
     const dup = nativeEquiv[name] && nativeTypes.has(nativeEquiv[name]);
-    list.push({ name, label: dup ? `${m.label}（本地）` : m.label, overlay: m.overlay !== false, cat: catMap[m.cat] || 'key',
+    list.push({ name, label: dup ? tr('indicator.localSuffix', { name: m.label }) : m.label, overlay: m.overlay !== false, cat: catMap[m.cat] || 'key',
       desc: m.desc, custom: true, rate: RATE[name] ?? 4 });
   }
   for (const preset of SMC_PRESETS) {
@@ -290,11 +392,11 @@ export async function saveCombos(list) { try { await kvSet(COMBO_KEY, list || []
 /** 把当前图上的指标存成一个组合 */
 export async function saveComboFromChart(chart, name, prefs, pine) {
   const items = (chart.getIndicators?.() || []).map(i => i.name);
-  if (!items.length) throw new Error('当前图上一个指标都没有');
+  if (!items.length) throw new Error(tr('indicator.err.noActive'));
   const combos = await loadCombos();
   const combo = {
     id: `C${Date.now().toString(36)}`,
-    name: (name || '').trim().slice(0, 20) || `组合 ${combos.length + 1}`,
+    name: (name || '').trim().slice(0, 20) || tr('indicator.defaultComboName', { n: combos.length + 1 }),
     items,
     prefs: Object.fromEntries(items.map(n => [n, prefs?.[n] || null])),
     pine: Object.fromEntries((pine?.appliedRecords() || []).map(script => [`PINE_${script.id}`, script])
@@ -468,10 +570,10 @@ export function toggleBuiltin(chart, name, overlay, prefs = null) {
 }
 
 export const PANE_LAYOUTS = [
-  { key: 1, label: '单图' },
-  { key: 2, label: '双图' },
-  { key: 3, label: '三图' },
-  { key: 4, label: '四图' }
+  { key: 1, get label() { return tr('indicator.paneLayout.1'); } },
+  { key: 2, get label() { return tr('indicator.paneLayout.2'); } },
+  { key: 3, get label() { return tr('indicator.paneLayout.3'); } },
+  { key: 4, get label() { return tr('indicator.paneLayout.4'); } }
 ];
 
 const SUB_FILL = ['MACD', 'RSI', 'KDJ'];
