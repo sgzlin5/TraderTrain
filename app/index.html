@@ -41,70 +41,70 @@
 <div id="reportRoot" aria-hidden="true"></div>
 
 <div id="buildBar" hidden>
-  <span>发现新版本，当前窗口还在跑旧代码</span>
-  <button id="buildReload">立即刷新</button>
-  <button id="buildLater" class="ghost">稍后</button>
+  <span data-i18n="ws.build.newVersion">发现新版本，当前窗口还在跑旧代码</span>
+  <button id="buildReload" data-i18n="ws.build.reload">立即刷新</button>
+  <button id="buildLater" class="ghost" data-i18n="ws.build.later">稍后</button>
 </div>
 
 <header id="top">
   <div class="ws-brand">
     <img class="logo" src="assets/logo.png" alt="TraderTrain" title="TraderTrain">
-    <b>TraderTrain</b><em>回测台</em>
+    <b>TraderTrain</b><em data-i18n="ws.brand.backtest">回测台</em>
   </div>
-  <a class="ws-home" id="wsHome" href="dashboard.html" aria-label="返回首页" title="返回首页">
+  <a class="ws-home" id="wsHome" href="dashboard.html" aria-label="返回首页" data-i18n-aria-label="ws.top.home" title="返回首页" data-i18n-title="ws.top.home">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5M5.75 8H13"/></svg>
-    <span>首页</span>
+    <span data-i18n="ws.top.homeLabel">首页</span>
   </a>
   <div class="ws-tab" id="wsTab">
     <b id="symbol">—</b>
     <span class="tag">1M</span>
     <span id="volTag" class="tag" hidden></span>
-    <span class="ws-tab-x" id="wsTabX" title="关闭当前图表">✕</span>
+    <span class="ws-tab-x" id="wsTabX" title="关闭当前图表" data-i18n-title="ws.top.closeChart">✕</span>
   </div>
-  <button class="ws-plus" id="wsPlus" title="新增图表（新 TAB）" aria-label="新增图表"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
+  <button class="ws-plus" id="wsPlus" title="新增图表（新 TAB）" data-i18n-title="ws.top.newChartTab" aria-label="新增图表" data-i18n-aria-label="ws.top.newChart"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
   <span class="spacer"></span>
-  <button class="ws-ghost" id="wsHelp" title="快捷键（?）">？快捷键</button>
-  <span class="ws-avatar" title="本地账户">L</span>
+  <button class="ws-ghost" id="wsHelp" title="快捷键（?）" data-i18n-title="ws.top.helpTitle"><span data-i18n="ws.top.helpLabel">？快捷键</span></button>
+  <span class="ws-avatar" title="本地账户" data-i18n-title="ws.top.localAccount">L</span>
 </header>
 
 <aside id="pfPreview" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">PF / LOCAL</span><strong>PF 考核</strong></div>
-    <button id="closePfPreview" class="icon" aria-label="关闭">✕</button>
+    <div><span class="no">PF / LOCAL</span><strong data-i18n="ws.pf.title">PF 考核</strong></div>
+    <button id="closePfPreview" class="icon" aria-label="关闭" data-i18n-aria-label="common.close">✕</button>
   </header>
   <section>
-    <p>用本地 ES / NQ / GC 行情练习；普通回放/每日挑战与 PF 考试统一采用 CR FLEX 50K 账户规则。</p>
-    <p>参考规则：初始资金 $50,000，盈利目标 $3,000，日终移动回撤 $2,000，盈利一致性 40%。</p>
-    <p>标准：ES $50/点、NQ $20/点、GC $100/点，最多 4 手；Micro：MES $5、MNQ $2、MGC $10，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
-    <label>考核方式
-      <select id="pfMode"><option value="random">随机交易日</option><option value="range">指定区间</option><option value="current">当前位置练习</option></select>
+    <p data-i18n="ws.pf.intro1">用本地 ES / NQ / GC 行情练习；普通回放/每日挑战与 PF 考试统一采用 CR FLEX 50K 账户规则。</p>
+    <p data-i18n="ws.pf.intro2">参考规则：初始资金 $50,000，盈利目标 $3,000，日终移动回撤 $2,000，盈利一致性 40%。</p>
+    <p data-i18n="ws.pf.intro3">标准：ES $50/点、NQ $20/点、GC $100/点，最多 4 手；Micro：MES $5、MNQ $2、MGC $10，最多 40 手。模拟双边手续费，美东 16:45 强平。</p>
+    <label><span data-i18n="ws.pf.mode">考核方式</span>
+      <select id="pfMode"><option value="random" data-i18n="ws.pf.mode.random">随机交易日</option><option value="range" data-i18n="ws.pf.mode.range">指定区间</option><option value="current" data-i18n="ws.pf.mode.current">当前位置练习</option></select>
     </label>
     <div id="pfRange" hidden>
-      <label>开始日期（纽约时间） <input type="date" id="pfStartDate"></label>
-      <label>结束日期（纽约时间） <input type="date" id="pfEndDate"></label>
-      <p>区间至少一年，结束日期的 00:00 为截止时刻。领取时扫描超过 2 小时的间断；结果包含正常休市，需要自行核查。</p>
+      <label><span data-i18n="ws.pf.startDate">开始日期（纽约时间）</span> <input type="date" id="pfStartDate"></label>
+      <label><span data-i18n="ws.pf.endDate">结束日期（纽约时间）</span> <input type="date" id="pfEndDate"></label>
+      <p data-i18n="ws.pf.rangeNote">区间至少一年，结束日期的 00:00 为截止时刻。领取时扫描超过 2 小时的间断；结果包含正常休市，需要自行核查。</p>
     </div>
-    <label><input type="checkbox" id="pfMicro"> Micro 微型合约</label>
-    <label>换品种（空仓时可用）
-      <select id="pfSwitchSymbol" disabled><option value="">未在考试中</option></select>
+    <label><input type="checkbox" id="pfMicro"> <span data-i18n="ws.pf.micro">Micro 微型合约</span></label>
+    <label><span data-i18n="ws.pf.switchLabel">换品种（空仓时可用）</span>
+      <select id="pfSwitchSymbol" disabled><option value="" data-i18n="ws.pf.notInExam">未在考试中</option></select>
     </label>
-    <p>同一个考试号可以在 ES / NQ / GC 之间换标的继续做：余额、已实现盈亏与日终账本延续，只有点数价值和手续费换成新品种的。有持仓或挂单时不能换。</p>
-    <label>策略标签 <input type="text" id="pfTag" maxlength="80" placeholder="选填"></label>
+    <p data-i18n="ws.pf.switchNote">同一个考试号可以在 ES / NQ / GC 之间换标的继续做：余额、已实现盈亏与日终账本延续，只有点数价值和手续费换成新品种的。有持仓或挂单时不能换。</p>
+    <label><span data-i18n="ws.pf.tag">策略标签</span> <input type="text" id="pfTag" maxlength="80" placeholder="选填" data-i18n-placeholder="ws.pf.tagPlaceholder"></label>
     <p id="pfPreviewStatus" role="status"></p>
     <div class="row">
-      <button id="pfPreviewCreate" class="btn">领取考试</button>
-      <button id="pfResume" class="btn">继续考试</button>
-      <button id="pfLeave" class="btn" hidden>退出考试画面</button>
+      <button id="pfPreviewCreate" class="btn" data-i18n="ws.pf.create">领取考试</button>
+      <button id="pfResume" class="btn" data-i18n="ws.pf.resume">继续考试</button>
+      <button id="pfLeave" class="btn" hidden data-i18n="main.pf.exitExam">退出考试画面</button>
     </div>
-    <p>请先选择考试品种（ES / NQ / GC），使用单图 1 分钟周期打开回放并设置起点。数据缺少 16:45 行情时按最后已知收盘价强平；分钟线内按不利方向优先判断风险。</p>
-    <h3>本地考试成绩</h3>
+    <p data-i18n="ws.pf.chartNote">请先选择考试品种（ES / NQ / GC），使用单图 1 分钟周期打开回放并设置起点。数据缺少 16:45 行情时按最后已知收盘价强平；分钟线内按不利方向优先判断风险。</p>
+    <h3 data-i18n="ws.pf.localHistory">本地考试成绩</h3>
     <div class="row pf-filters">
-      <label>状态 <select id="pfFilterStatus"><option value="all">全部</option><option value="active">进行中</option><option value="passed">通过</option><option value="failed">失败</option></select></label>
-      <label>合约 <select id="pfFilterContract"><option value="all">全部</option><option value="standard">标准</option><option value="micro">Micro</option></select></label>
-      <label>策略 <input id="pfFilterTag" type="search" placeholder="筛选标签"></label>
+      <label><span data-i18n="ws.pf.filterStatus">状态</span> <select id="pfFilterStatus"><option value="all" data-i18n="archive.state.all">全部</option><option value="active" data-i18n="archive.state.open">进行中</option><option value="passed" data-i18n="main.pf.status.passed">通过</option><option value="failed" data-i18n="main.pf.status.failed">失败</option></select></label>
+      <label><span data-i18n="ws.pf.filterContract">合约</span> <select id="pfFilterContract"><option value="all" data-i18n="archive.state.all">全部</option><option value="standard" data-i18n="ws.contract.standard">标准</option><option value="micro" data-i18n="ws.contract.micro">Micro</option></select></label>
+      <label><span data-i18n="ws.pf.filterTag">策略</span> <input id="pfFilterTag" type="search" placeholder="筛选标签" data-i18n-placeholder="ws.pf.filterTagPlaceholder"></label>
     </div>
     <p id="pfStats"></p>
-    <p class="muted">汇总仅计已结束考试的已记账盈亏，不包含进行中考试的浮动盈亏。</p>
+    <p class="muted" data-i18n="ws.pf.summaryNote">汇总仅计已结束考试的已记账盈亏，不包含进行中考试的浮动盈亏。</p>
     <div id="pfHistory" class="pf-history"></div>
     <div id="pfDetails" class="pf-details" hidden></div>
   </section>
@@ -143,136 +143,136 @@
 
 
 <div id="topbar2" class="topbar2">
-  <button type="button" class="ws-search" id="wsSearch" title="切换品种（打开数据面板）" aria-label="切换品种">
+  <button type="button" class="ws-search" id="wsSearch" title="切换品种（打开数据面板）" data-i18n-title="ws.top.symbolSearchTitle" aria-label="切换品种" data-i18n-aria-label="ws.top.symbolSearchAria">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><b id="wsSearchName">—</b><span class="caret" aria-hidden="true">▾</span>
   </button>
-  <nav id="periods" aria-label="周期"></nav>
+  <nav id="periods" aria-label="周期" data-i18n-aria-label="ws.top.periodsAria"></nav>
   <span class="ws-sep"></span>
-  <nav class="nav tb2-acts" aria-label="图表操作">
-    <button aria-label="回放模式开关" id="btnReplay" class="icon-btn replay-btn" title="回放模式：打开后显示起点 / 播放 / 步进 / 速度" aria-pressed="false">
-      <span class="rp-ico" aria-hidden="true">⟲</span><span class="rp-txt">回放</span>
+  <nav class="nav tb2-acts" aria-label="图表操作" data-i18n-aria-label="ws.top.chartActionsAria">
+    <button aria-label="回放模式开关" data-i18n-aria-label="ws.top.replayAria" id="btnReplay" class="icon-btn replay-btn" title="回放模式：打开后显示起点 / 播放 / 步进 / 速度" data-i18n-title="ws.top.replayTitle" aria-pressed="false">
+      <span class="rp-ico" aria-hidden="true">⟲</span><span class="rp-txt" data-i18n="ws.top.replay">回放</span>
     </button>
-    <button aria-label="跳到最新 K 线" id="btnLatest" class="icon-btn latest-btn" title="跳到最新 K 线：退出回放、回到数据边缘">
+    <button aria-label="跳到最新 K 线" data-i18n-aria-label="ws.top.latestAria" id="btnLatest" class="icon-btn latest-btn" title="跳到最新 K 线：退出回放、回到数据边缘" data-i18n-title="ws.top.latestTitle">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
         <path d="M2.2 3.4l4.6 4.6-4.6 4.6"/><path d="M7.6 3.4l4.6 4.6-4.6 4.6"/><path d="M14 3v10"/>
       </svg>
-      <span class="lt-txt">最新</span>
+      <span class="lt-txt" data-i18n="ws.top.latest">最新</span>
     </button>
-    <button aria-label="保存配置到本地（Ctrl+S）" id="btnSave" class="icon-btn save-btn" title="保存配置到本地（Ctrl+S）">
+    <button aria-label="保存配置到本地（Ctrl+S）" data-i18n-aria-label="ws.top.save" id="btnSave" class="icon-btn save-btn" title="保存配置到本地（Ctrl+S）" data-i18n-title="ws.top.save">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2">
         <path d="M2.6 2.6h8.2l2.6 2.6v8.2H2.6z"/><path d="M5.2 2.6h5v3.6h-5z"/><path d="M4.6 9.4h6.8v3.9H4.6z"/>
       </svg>
     </button>
-    <button aria-label="布局设置" id="btnLayout" class="icon-btn" title="布局设置" aria-haspopup="true" aria-expanded="false">
+    <button aria-label="布局设置" data-i18n-aria-label="ws.top.layout" id="btnLayout" class="icon-btn" title="布局设置" data-i18n-title="ws.top.layout" aria-haspopup="true" aria-expanded="false">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2">
         <rect x="1.6" y="2.6" width="12.8" height="10.8" rx="1.2"/><path d="M1.6 8.6h12.8"/>
       </svg>
     </button>
-    <button aria-label="指标库" id="btnIndicator" class="icon-btn" title="指标库">
+    <button aria-label="指标库" data-i18n-aria-label="ws.top.indicators" id="btnIndicator" class="icon-btn" title="指标库" data-i18n-title="ws.top.indicators">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2">
         <path d="M1.5 11.5l3.6-4.2 2.6 2.4 3-4.6 3.8 3.2"/>
       </svg>
-      指标<span id="indBadge" class="badge" hidden>0</span>
+      <span data-i18n="ws.top.indicatorsShort">指标</span><span id="indBadge" class="badge" hidden>0</span>
     </button>
     <select id="langSelect" class="ws-lang" aria-label="Language"></select>
     <button aria-label="切换主题" id="btnTheme" class="icon-btn theme-btn" title="切换主题" data-i18n-aria-label="common.themeToggle" data-i18n-title="common.themeToggle"><span id="themeIcon">☀</span></button>
     <span class="ws-sep"></span>
-    <label class="ws-locate" title="定位到日期（UTC）">
-      <input type="date" id="date"><button id="goto" class="ws-mini">跳转</button>
+    <label class="ws-locate" title="定位到日期（UTC）" data-i18n-title="ws.top.locateTitle">
+      <input type="date" id="date"><button id="goto" class="ws-mini" data-i18n="ws.top.goto">跳转</button>
     </label>
   </nav>
   <span class="spacer"></span>
-  <nav class="nav ws-menu" aria-label="功能">
-    <button id="btnSession" class="ws-chip" title="场次与统计"><i>01</i>场次</button>
-    <button id="btnArchive" class="ws-chip" title="复盘档案"><i>02</i>复盘</button>
-    <button id="btnPfPreview" class="ws-chip" title="PF 模拟考试">PF</button>
-    <button id="btnData" class="ws-chip" title="数据与导入"><i>04</i>数据</button>
+  <nav class="nav ws-menu" aria-label="功能" data-i18n-aria-label="ws.top.menuAria">
+    <button id="btnSession" class="ws-chip" title="场次与统计" data-i18n-title="ws.menu.sessionTitle"><i>01</i><span data-i18n="ws.menu.session">场次</span></button>
+    <button id="btnArchive" class="ws-chip" title="复盘档案" data-i18n-title="ws.menu.archiveTitle"><i>02</i><span data-i18n="ws.menu.archive">复盘</span></button>
+    <button id="btnPfPreview" class="ws-chip" title="PF 模拟考试" data-i18n-title="ws.menu.pfTitle">PF</button>
+    <button id="btnData" class="ws-chip" title="数据与导入" data-i18n-title="ws.menu.dataTitle"><i>04</i><span data-i18n="ws.menu.data">数据</span></button>
   </nav>
-  <button type="button" id="wsEndSession" class="ws-chip" title="结束并归档当前连续回放" hidden>结束场次</button>
-  <button id="wsReport" class="ws-chip" title="考试报告：权益曲线 / 日历 / MAE-MFE">考试统计</button>
-  <button id="wsChallenge" class="ws-chip" title="每日挑战：09:30 开局、16:00 结算、必须带止损">挑战</button>
-  <button id="wsJump" class="ws-chip" title="跳转时刻（纽约时间）">跳转</button>
+  <button type="button" id="wsEndSession" class="ws-chip" title="结束并归档当前连续回放" data-i18n-title="ws.menu.endSessionTitle" hidden><span data-i18n="ws.menu.endSession">结束场次</span></button>
+  <button id="wsReport" class="ws-chip" title="考试报告：权益曲线 / 日历 / MAE-MFE" data-i18n-title="ws.menu.reportTitle"><span data-i18n="ws.menu.report">考试统计</span></button>
+  <button id="wsChallenge" class="ws-chip" title="每日挑战：09:30 开局、16:00 结算、必须带止损" data-i18n-title="ws.menu.challengeTitle"><span data-i18n="ws.menu.challenge">挑战</span></button>
+  <button id="wsJump" class="ws-chip" title="跳转时刻（纽约时间）" data-i18n-title="ws.menu.jumpTitle"><span data-i18n="ws.top.goto">跳转</span></button>
   <div id="jumpPop" class="jump-pop" hidden>
-    <div class="jp-h"><b>跳转时刻</b><span class="muted">纽约时间</span></div>
+    <div class="jp-h"><b data-i18n="ws.jump.title">跳转时刻</b><span class="muted" data-i18n="ws.jump.nyTime">纽约时间</span></div>
     <div class="jp-row">
       <input type="time" id="jpTime" step="60" value="09:30">
-      <button id="jpGo" class="btn">跳转</button>
+      <button id="jpGo" class="btn" data-i18n="ws.top.goto">跳转</button>
     </div>
     <div id="jpRecent" class="jp-recent"></div>
-    <p class="muted">有持仓或挂单时不能跳。</p>
+    <p class="muted" data-i18n="ws.jump.blockedNote">有持仓或挂单时不能跳。</p>
   </div>
-  <button id="btnTrade" class="ws-chip ws-primary" title="下单面板"><i>03</i>下单面板</button>
+  <button id="btnTrade" class="ws-chip ws-primary" title="下单面板" data-i18n-title="ws.menu.tradeTitle"><i>03</i><span data-i18n="ws.menu.trade">下单面板</span></button>
 </div>
 
 <div id="tabBar">
   <div id="tabList" class="tab-list" role="tablist"></div>
-  <button aria-label="新增图表（新 TAB）" id="tabNew" class="tab-new" title="新增图表（新 TAB）"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
+  <button aria-label="新增图表（新 TAB）" data-i18n-aria-label="ws.top.newChartTab" id="tabNew" class="tab-new" title="新增图表（新 TAB）" data-i18n-title="ws.top.newChartTab"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
 </div>
 
 <div id="tabPark" hidden aria-hidden="true"></div>
 
-<section id="replayDayBar" aria-label="单日回放进度" hidden>
+<section id="replayDayBar" aria-label="单日回放进度" data-i18n-aria-label="ws.replayDay.progressAria" hidden>
   <div class="replay-day-label"><strong id="replayDayMode"></strong><span id="replayDayHours"></span></div>
-  <progress id="replayDayProgress" max="1" value="0" aria-label="当日交易时段进度"></progress>
+  <progress id="replayDayProgress" max="1" value="0" aria-label="当日交易时段进度" data-i18n-aria-label="ws.replayDay.sessionProgressAria"></progress>
   <div class="replay-day-actions"><span id="replayDayRemaining"></span><span id="replayDayPnl"></span><span id="replayDayR" hidden></span>
-    <button type="button" id="replayDayFinish" class="ws-chip">收工结算</button></div>
+    <button type="button" id="replayDayFinish" class="ws-chip" data-i18n="ws.replayDay.finish">收工结算</button></div>
 </section>
 
 <div id="main">
-  <aside id="tools" class="toolbar" aria-label="绘图工具"></aside>
+  <aside id="tools" class="toolbar" aria-label="绘图工具" data-i18n-aria-label="ws.tools.aria"></aside>
     <main id="chart">
       <div id="chartLoading" class="chart-loading" role="status" aria-live="polite" aria-busy="true">
         <div class="cl-stage">
           <div class="cl-orb" aria-hidden="true">
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
-          <div class="cl-text">加载中<span id="chartLoadingMeta"></span></div>
+          <div class="cl-text"><span data-i18n="common.loading">加载中</span><span id="chartLoadingMeta"></span></div>
         </div>
       </div>
     </main>
     <div id="chartEmpty" hidden>
       <div class="ce-card">
-        <b>还没有行情数据</b>
+        <b data-i18n="ws.empty.title">还没有行情数据</b>
         <p>这个窗口的数据空间是空的。去「04 数据」导入本地 CSV / ZIP，或把 datain 放到程序旁边（会自动出现在「可导入」列表）。</p>
-        <button id="ceGoData" class="btn-primary">打开数据面板</button>
+        <button id="ceGoData" class="btn-primary" data-i18n="ws.empty.openData">打开数据面板</button>
       </div>
     </div>
   <div id="chartLegend" class="chart-legend"></div>
 
   <aside id="tradePanel" class="panel" hidden>
     <div class="panel-head">
-      <div><span class="no">03 / ORDER</span><strong>模拟交易</strong></div>
+      <div><span class="no">03 / ORDER</span><strong data-i18n="ws.trade.title">模拟交易</strong></div>
       <button aria-label="关闭" id="closeTrade" class="icon" title="关闭">✕</button>
     </div>
     <section class="trade-account">
-      <div class="ta-badge"><span class="ta-tag">模拟</span><span>模拟账户，非真实资金</span></div>
+      <div class="ta-badge"><span class="ta-tag" data-i18n="ws.trade.sim">模拟</span><span data-i18n="ws.trade.simAccount">模拟账户，非真实资金</span></div>
       <div class="ta-grid">
-        <div class="ta-stat"><span>余额</span><b id="tpBalance">US$0.00</b></div>
-        <div class="ta-stat"><span>权益</span><b id="tpEquity">US$0.00</b></div>
-        <div class="ta-stat ta-wide"><span>浮动盈亏</span><b id="tpFloat">US$0.00</b></div>
+        <div class="ta-stat"><span data-i18n="ws.trade.balance">余额</span><b id="tpBalance">US$0.00</b></div>
+        <div class="ta-stat"><span data-i18n="ws.trade.equity">权益</span><b id="tpEquity">US$0.00</b></div>
+        <div class="ta-stat ta-wide"><span data-i18n="ws.trade.floating">浮动盈亏</span><b id="tpFloat">US$0.00</b></div>
       </div>
     </section>
     <div id="nativeTradeTicket" hidden></div>
     <section id="legacyTradeActions" class="trade-actions">
-      <div class="row"><label class="fld trade-qty-fld"><span id="tradeQtyLabel">数量 (手)</span><input id="qty" type="number" value="1" min="1" step="1"></label></div>
+      <div class="row"><label class="fld trade-qty-fld"><span id="tradeQtyLabel" data-i18n="ws.trade.qtyHands">数量 (手)</span><input id="qty" type="number" value="1" min="1" step="1"></label></div>
       <div class="row">
-        <button id="buy" class="btn ok">市价买</button>
-        <button id="sell" class="btn bad">市价卖</button>
+        <button id="buy" class="btn ok" data-i18n="ws.trade.buy">市价买</button>
+        <button id="sell" class="btn bad" data-i18n="ws.trade.sell">市价卖</button>
       </div>
       <div class="row">
-        <button id="limitBuy" class="btn">限价买</button>
-        <button id="limitSell" class="btn">限价卖</button>
+        <button id="limitBuy" class="btn" data-i18n="ws.trade.limitBuy">限价买</button>
+        <button id="limitSell" class="btn" data-i18n="ws.trade.limitSell">限价卖</button>
       </div>
       <div class="row">
-        <button id="flat" class="btn">平仓</button>
-        <button id="cancelOrders" class="btn ghost">撤单</button>
+        <button id="flat" class="btn" data-i18n="ws.trade.flat">平仓</button>
+        <button id="cancelOrders" class="btn ghost" data-i18n="ws.trade.cancelOrder">撤单</button>
       </div>
-      <p class="muted">点击后在图上拖动入场、止损、止盈线，再点「确定」。</p>
+      <p class="muted" data-i18n="ws.trade.dragHint">点击后在图上拖动入场、止损、止盈线，再点「确定」。</p>
     </section>
     <div hidden>
       <input id="sl" type="number" step="0.01">
       <input id="tp" type="number" step="0.01">
-      <select id="ordKind"><option value="limit">限价</option><option value="stop">止损</option><option value="stopLimit">止损限价</option></select>
+      <select id="ordKind"><option value="limit" data-i18n="trade.ticket.type.limit">限价</option><option value="stop" data-i18n="trade.ticket.type.stop">止损</option><option value="stopLimit" data-i18n="trade.ticket.type.stopLimit">止损限价</option></select>
       <input id="limitPrice" type="number" step="0.01">
       <input id="ordLimit" type="number" step="0.01">
       <div id="posBox"></div>
@@ -284,26 +284,26 @@
 
 <div id="replayBar" class="replay-only" data-on="0">
   <div class="group" id="replayStartControls">
-    <span class="lbl">起点</span>
-    <input type="datetime-local" id="startAt" step="60" title="回放起点（UTC）">
-    <button id="setStart" class="btn">设为起点</button>
-    <button aria-label="在数据范围内随机取一个回放起点" id="randomStart" class="btn" title="在数据范围内随机取一个回放起点">🎲 随机时间</button>
+    <span class="lbl" data-i18n="ws.replay.start">起点</span>
+    <input type="datetime-local" id="startAt" step="60" title="回放起点（UTC）" data-i18n-title="ws.replay.startTitle">
+    <button id="setStart" class="btn" data-i18n="ws.replay.setStart">设为起点</button>
+    <button aria-label="在数据范围内随机取一个回放起点" data-i18n-aria-label="ws.replay.randomTitle" id="randomStart" class="btn" title="在数据范围内随机取一个回放起点" data-i18n-title="ws.replay.randomTitle">🎲 <span data-i18n="ws.replay.random">随机时间</span></button>
   </div>
   <span class="vline"></span>
   <span class="vline"></span>
   <div class="group">
-    <span class="lbl">方式</span>
-    <select id="rpMode" class="sel" title="回放方式。切换方式时新建回测会话。">
-      <option value="continuous">连续</option>
-      <option value="session">固定时段</option>
-      <option value="random">随机日</option>
+    <span class="lbl" data-i18n="ws.replay.mode">方式</span>
+    <select id="rpMode" class="sel" title="回放方式。切换方式时新建回测会话。" data-i18n-title="ws.replay.modeTitle">
+      <option value="continuous" data-i18n="ws.replay.mode.continuous">连续</option>
+      <option value="session" data-i18n="ws.replay.mode.session">固定时段</option>
+      <option value="random" data-i18n="ws.replay.mode.random">随机日</option>
     </select>
   </div>
   <div class="group">
-    <button aria-label="回退一根（←）" id="back" class="icon" title="回退一根（←）">◀</button>
-    <button aria-label="播放/暂停（空格）" id="play" class="btn primary" title="播放/暂停（空格）">播放</button>
-    <button aria-label="前进一根（→）" id="fwd" class="icon" title="前进一根（→）">▶</button>
-    <select id="speed" class="sel" title="速度">
+    <button aria-label="回退一根（←）" data-i18n-aria-label="ws.replay.back" id="back" class="icon" title="回退一根（←）" data-i18n-title="ws.replay.back">◀</button>
+    <button aria-label="播放/暂停（空格）" data-i18n-aria-label="ws.replay.playPause" id="play" class="btn primary" title="播放/暂停（空格）" data-i18n-title="ws.replay.playPause" data-i18n="main.replay.play">播放</button>
+    <button aria-label="前进一根（→）" data-i18n-aria-label="ws.replay.forward" id="fwd" class="icon" title="前进一根（→）" data-i18n-title="ws.replay.forward">▶</button>
+    <select id="speed" class="sel" title="速度" data-i18n-title="ws.replay.speed">
       <option value="0.25">0.25×</option>
       <option value="0.5">0.5×</option>
       <option value="1" selected>1×</option>
@@ -320,12 +320,12 @@
 </div>
 
 <div id="helpPanel" class="help-panel" hidden>
-  <header><b>快捷键</b><button aria-label="关闭" id="helpClose" class="icon" title="关闭">✕</button></header>
+  <header><b data-i18n="ws.help.title">快捷键</b><button aria-label="关闭" data-i18n-aria-label="common.close" id="helpClose" class="icon" title="关闭" data-i18n-title="common.close">✕</button></header>
   <table><tbody id="chartShortcuts"></tbody></table>
 </div>
 
 <div id="wsBar">
-  <div class="ws-ranges" id="wsRanges" aria-label="显示区间">
+  <div class="ws-ranges" id="wsRanges" aria-label="显示区间" data-i18n-aria-label="ws.ranges.aria">
     <button data-days="1">1D</button>
     <button data-days="7">7D</button>
     <button data-days="30">1M</button>
@@ -333,7 +333,7 @@
     <button data-days="182">6M</button>
     <button data-days="365">1Y</button>
     <button data-days="1826">5Y</button>
-    <button data-days="0" class="on">全部</button>
+    <button data-days="0" class="on" data-i18n="ws.ranges.all">全部</button>
   </div>
   <span class="spacer"></span>
   <span class="ws-clock" id="wsClock">--:--:--</span>
@@ -343,42 +343,42 @@
 
 <aside id="challengePanel" class="panel drawer challenge" hidden>
   <header class="panel-head">
-    <div><span class="no">CHALLENGE / DAILY</span><strong>每日挑战</strong></div>
+    <div><span class="no">CHALLENGE / DAILY</span><strong data-i18n="ws.challenge.title">每日挑战</strong></div>
     <button id="closeChallenge" class="icon" aria-label="关闭">✕</button>
   </header>
   <section>
-    <p class="muted">CR FLEX 50K 账户：本金 $50,000，ES / NQ / GC 合约手数（最多 4 手）；美东 09:30 开局、16:00 自动平仓结算；每笔必须带止损，单笔风险不超过权益；R = 净盈亏 ÷ 各笔风险之和。</p>
+    <p class="muted" data-i18n="ws.challenge.note">CR FLEX 50K 账户：本金 $50,000，ES / NQ / GC 合约手数（最多 4 手）；美东 09:30 开局、16:00 自动平仓结算；每笔必须带止损，单笔风险不超过权益；R = 净盈亏 ÷ 各笔风险之和。</p>
     <div class="row">
-      <button id="chStart" class="btn">开始今日挑战</button>
-      <button id="chRandom" class="btn ghost">随机一题</button>
-      <button id="chFinish" class="btn ghost" hidden>结束并计分</button>
+      <button id="chStart" class="btn" data-i18n="ws.challenge.start">开始今日挑战</button>
+      <button id="chRandom" class="btn ghost" data-i18n="ws.challenge.random">随机一题</button>
+      <button id="chFinish" class="btn ghost" hidden data-i18n="ws.challenge.finish">结束并计分</button>
     </div>
     <p id="chStatus" role="status"></p>
     <div id="chScore" class="rep-stats"></div>
   </section>
   <section>
-    <h3>成绩 <small>本地保存</small></h3>
+    <h3><span data-i18n="ws.challenge.results">成绩</span> <small data-i18n="ws.challenge.localSaved">本地保存</small></h3>
     <div id="chHistory" class="rep-trades"></div>
   </section>
 </aside>
 
 <aside id="reportPanel" class="panel drawer wide report" hidden>
   <header class="panel-head">
-    <div><span class="no">REPORT / SESSION</span><strong>会话报告</strong></div>
+    <div><span class="no">REPORT / SESSION</span><strong data-i18n="ws.report.title">会话报告</strong></div>
     <button id="closeReport" class="icon" aria-label="关闭">✕</button>
   </header>
   <section>
     <div id="reportStats" class="rep-stats"></div>
     <canvas id="reportEquity" class="rep-eq"></canvas>
-    <p class="muted" id="reportHint">曲线按平仓时间排序；基准线是初始资金。</p>
-    <button id="reportPfAccount" type="button" class="btn ghost" hidden>考试账户</button>
+    <p class="muted" id="reportHint" data-i18n="report.hint.default">曲线按平仓时间排序；基准线是初始资金。</p>
+    <button id="reportPfAccount" type="button" class="btn ghost" hidden data-i18n="ws.report.pfAccount">考试账户</button>
   </section>
   <section>
-    <h3>交易日历 <small>按纽约时区</small></h3>
+    <h3><span data-i18n="ws.report.calendar">交易日历</span> <small data-i18n="ws.report.nyZone">按纽约时区</small></h3>
     <div id="reportCal" class="rep-cal"></div>
   </section>
   <section>
-    <h3>逐笔明细 <small id="reportCount"></small></h3>
+    <h3><span data-i18n="ws.report.trades">逐笔明细</span> <small id="reportCount"></small></h3>
     <div id="reportTrades" class="rep-trades"></div>
   </section>
 </aside>
@@ -387,10 +387,10 @@
   <span id="stPeriod">-</span><i>·</i>
   <span id="stLoaded">-</span><i>·</i>
   <span id="stTrade">-</span><i>·</i>
-  <span id="stAsOf" title="当前品种 1 分钟数据的最后一根（UTC）">数据截至 -</span>
+  <span id="stAsOf" title="当前品种 1 分钟数据的最后一根（UTC）" data-i18n-title="ws.status.asOfTitle" data-i18n="trade.asOfUnknown">数据截至 -</span>
   <span class="spacer"></span>
   <span id="stMsg"></span>
-  <button id="btnShot" class="st-shot" title="截屏当前窗口并复制到剪贴板" aria-label="截屏当前窗口并复制到剪贴板">
+  <button id="btnShot" class="st-shot" title="截屏当前窗口并复制到剪贴板" data-i18n-title="ws.status.shot" aria-label="截屏当前窗口并复制到剪贴板" data-i18n-aria-label="ws.status.shot">
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M2 5.2h2.3l1-1.6h5.4l1 1.6H14v7.2H2z"></path>
       <circle cx="8" cy="8.8" r="2.6"></circle>
@@ -400,27 +400,27 @@
 
 <aside id="sessionPanel" class="panel drawer" hidden>
   <header class="panel-head">
-    <div><span class="no">01 / SESSION</span><strong>场次与统计</strong></div>
+    <div><span class="no">01 / SESSION</span><strong data-i18n="ws.session.title">场次与统计</strong></div>
     <button aria-label="关闭" id="closeSession" class="icon" title="关闭">✕</button>
   </header>
   <section>
     <div class="row">
-      <input id="sessName" class="grow" placeholder="场次名称">
-      <button id="sessSaveName" class="btn">改名</button>
+      <input id="sessName" class="grow" placeholder="场次名称" data-i18n-placeholder="ws.session.namePlaceholder">
+      <button id="sessSaveName" class="btn" data-i18n="ws.session.rename">改名</button>
     </div>
-    <div class="row"><textarea id="sessNote" rows="2" placeholder="备注（这轮在练什么）"></textarea></div>
+    <div class="row"><textarea id="sessNote" rows="2" placeholder="备注（这轮在练什么）" data-i18n-placeholder="ws.session.notePlaceholder"></textarea></div>
     <div class="row">
-      <button id="sessNew" class="btn">新建场次</button>
-      <button id="sessEnd" class="btn">结束场次</button>
-      <button id="sessExportJson" class="btn ghost">导出 JSON</button>
-      <button id="sessExportCsv" class="btn ghost">导出 CSV</button>
+      <button id="sessNew" class="btn" data-i18n="ws.session.new">新建场次</button>
+      <button id="sessEnd" class="btn" data-i18n="ws.session.end">结束场次</button>
+      <button id="sessExportJson" class="btn ghost" data-i18n="ws.session.exportJson">导出 JSON</button>
+      <button id="sessExportCsv" class="btn ghost" data-i18n="ws.session.exportCsv">导出 CSV</button>
     </div>
     <p id="sessInfo" class="meta-line"></p>
   </section>
-  <section><h3>绩效</h3><div id="statBox" class="stats"></div></section>
-  <section><h3>逐笔明细</h3><div id="sessTrades" class="trades"></div></section>
-  <section><h3>盘面截图 <small id="shotInfo"></small></h3><div id="shotList" class="shots"></div></section>
-  <section><h3>历史场次</h3><ul id="sessList" class="list"></ul></section>
+  <section><h3 data-i18n="ws.session.performance">绩效</h3><div id="statBox" class="stats"></div></section>
+  <section><h3 data-i18n="ws.session.trades">逐笔明细</h3><div id="sessTrades" class="trades"></div></section>
+  <section><h3><span data-i18n="ws.session.screenshots">盘面截图</span> <small id="shotInfo"></small></h3><div id="shotList" class="shots"></div></section>
+  <section><h3 data-i18n="ws.session.history">历史场次</h3><ul id="sessList" class="list"></ul></section>
 </aside>
 
 <aside id="pinePanel" class="panel drawer" hidden>
