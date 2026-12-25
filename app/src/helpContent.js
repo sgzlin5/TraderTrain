@@ -1,11 +1,13 @@
-const SHORTCUTS = [
-  ['空格', '播放 / 暂停回放'],
-  ['← / →', '回放回退 / 前进一根'],
-  ['R / Shift+R', '设为起点 / 随机起点'],
-  ['Ctrl+S', '保存配置'],
-  ['Alt+T', '选择趋势线工具'],
-  ['Esc', '关闭当前面板 / 取消选择'],
-  ['?', '打开 / 关闭快捷键表']
+import { t as tr } from './i18n.js';
+
+const shortcuts = () => [
+  ['␣', tr('help.shortcut.play')],
+  ['← / →', tr('help.shortcut.step')],
+  ['R / Shift+R', tr('help.shortcut.start')],
+  ['Ctrl+S', tr('help.shortcut.save')],
+  ['Alt+T', tr('help.shortcut.trend')],
+  ['Esc', tr('help.shortcut.esc')],
+  ['?', tr('help.shortcut.help')]
 ];
 
-export const shortcutRows = SHORTCUTS.map(([key, action]) => `<tr><td>${key}</td><td>${action}</td></tr>`).join('');
+export const shortcutRows = () => shortcuts().map(([key, action]) => `<tr><td>${key}</td><td>${action}</td></tr>`).join('');

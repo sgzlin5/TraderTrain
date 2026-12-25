@@ -1,11 +1,13 @@
-const labels = {
-  unknown: '等待服务器检测',
-  healthy: '服务器已连接',
-  unreachable: '服务器连接失败',
-  degraded: '服务器暂不可用',
-  offline: '纯离线模式',
-  unconfigured: '服务器未配置',
-};
+import { t as tr } from './i18n.js';
+
+const labels = () => ({
+  unknown: tr('cloud.unknown'),
+  healthy: tr('cloud.healthy'),
+  unreachable: tr('cloud.unreachable'),
+  degraded: tr('cloud.degraded'),
+  offline: tr('cloud.offline'),
+  unconfigured: tr('cloud.unconfigured'),
+});
 
 export function watchCloudHealth(element) {
   if (!element) return;
@@ -14,14 +16,15 @@ export function watchCloudHealth(element) {
       const response = await fetch('/api/cloud/health', { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error('health');
-      element.textContent = labels[data.status] || labels.unknown;
+      const L = labels();
+      element.textContent = L[data.status] || L.unknown;
       if (data.status === 'healthy' && Number.isFinite(data.latencyMs)) {
         element.textContent += ` · ${data.latencyMs} ms`;
       }
-      const route = data.route === 'direct' ? '直连' : data.route === 'system-proxy' ? '系统代理' : '';
+      const route = data.route === 'direct' ? tr('cloud.route.direct') : data.route === 'system-proxy' ? tr('cloud.route.proxy') : '';
       element.title = [route, data.error, data.checkedAt && new Date(data.checkedAt * 1000).toLocaleString()].filter(Boolean).join(' · ');
     } catch {
-      element.textContent = '无法读取服务器状态';
+      element.textContent = tr('cloud.readFailed');
       element.title = '';
     }
     // 只查询本机缓存，避免从每个页面重复请求云端。

@@ -510,7 +510,7 @@ async function boot() {
   if (uiEnabled) initUiKit(document.body);
   wireQuickNav();
   wireReportActions();
-  $('dbShortcuts').innerHTML = shortcutRows;
+  $('dbShortcuts').innerHTML = shortcutRows();
   let view = 'home', dataReady = null;
   const titles = {
     home: t('dashboard.heading'), data: t('dashboard.data.title'),

@@ -2,6 +2,7 @@
 // 不碰 DOM，方便单测。
 import { reportSummary, equityPoints } from './report.js';
 import { sessionCursor, sessionProfile } from './sessionLaunch.js';
+import { t as tr } from './i18n.js';
 
 /** 2026/11/30 */
 export function fmtDay(ts) {
@@ -36,7 +37,7 @@ export function dailyCard(history, todayKey) {
 /** 控制台副标题：有历史会话就说清有多少天，没有就给引导语 */
 export function subtitle(history) {
   const days = new Set((history || []).map(x => x?.day).filter(Boolean)).size;
-  return days ? `${days} 天有回测记录` : '还没有回测会话';
+  return days ? tr('dashboard.subtitle.days', { days }) : tr('dashboard.subtitle.none');
 }
 
 /** +2.00R / -0.35R */
@@ -45,7 +46,7 @@ export function fmtR(r) {
   return `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`;
 }
 
-const MODE_NAMES = { continuous: '连续回放', session: '固定时段', random: '随机交易日' };
+const modeName = mode => (mode === 'session' ? tr('ws.replay.mode.session') : mode === 'random' ? tr('ws.replay.mode.random') : tr('ws.replay.mode.continuous'));
 
 export function sessionCapital(session) {
   const value = session.initialCapital ?? session.account?.equity;
@@ -56,14 +57,14 @@ export function dashboardSession(session, profiles) {
   if (!session?.id || session.account?.exam) return null;
   const trades = (session.trades || []).filter(t => Number.isFinite(t?.pnl));
   const cursor = sessionCursor(session);
-  const blankDefault = !session.name || /^场次 \d{2}-\d{2} \d{2}:\d{2}$/.test(session.name);
+  const blankDefault = !session.name || /^(?:场次|Session) \d{2}-\d{2} \d{2}:\d{2}$/.test(session.name);
   if (!session.isolatedDrawings && !session.endedAt && !trades.length && cursor == null && blankDefault && !session.note && !session.tags?.length) return null;
   const profile = sessionProfile(session, profiles);
   const initialCapital = sessionCapital(session);
   const mode = session.replayCfg?.kind || 'continuous';
   const activityAt = session.lastReviewedAt ?? session.endedAt ?? session.createdAt;
-  return { id: session.id, name: session.name || '未命名回测', symbol: session.symbol, period: session.period || '1m',
-    mode, modeLabel: MODE_NAMES[mode] ?? MODE_NAMES.continuous, tags: session.tags || [], cursor, activityAt,
+  return { id: session.id, name: session.name || tr('nb.untitled'), symbol: session.symbol, period: session.period || '1m',
+    mode, modeLabel: modeName(mode), tags: session.tags || [], cursor, activityAt,
     endedAt: session.endedAt, canResume: !!profile && session.endedAt == null &&
       (cursor == null || (cursor >= profile.first && cursor <= profile.last)), initialCapital, trades };
 }
