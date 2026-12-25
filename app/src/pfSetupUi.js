@@ -7,11 +7,12 @@ import { PF_TRADABLE, pfContractFor, pfContractLabel, pfDailyProfits, pfEasternT
 import { pfAccountCode, pfTradeDays } from './propFirmStats.js';
 import { mountPfHonors } from './pfHonorsUi.js';
 import { PF_LAUNCH_ERROR } from './sessionLaunch.js';
+import { t } from './i18n.js';
 
 const fmtDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 const profileLabel = p => p.symbol;
-const modeLabel = mode => mode === 'range' ? '区间模式' : '随机模式';
-const sizeLabel = micro => micro ? 'Micro 微型合约' : '标准合约';
+const modeLabel = mode => mode === 'range' ? t('pf.mode.range') : t('pf.mode.random');
+const sizeLabel = micro => micro ? t('pf.size.micro') : t('pf.size.standard');
 
 export function mountPfSetup(root) {
   root.innerHTML = `
@@ -19,105 +20,105 @@ export function mountPfSetup(root) {
       <section class="db-pf-rules" aria-labelledby="dbPfRulesTitle">
         <h2 id="dbPfRulesTitle">CR FLEX 50K</h2>
         <strong class="db-pf-balance">$50,000</strong>
-        <p>初始资金</p>
-        <dl><div><dt>基础盈利目标</dt><dd>$3,000</dd></div><div><dt>日终移动回撤</dt><dd>$2,000</dd></div>
-          <div><dt>盈利一致性</dt><dd>40%</dd></div><div><dt>最大仓位</dt><dd id="dbPfSize">4 手</dd></div></dl>
+        <p>${t('pf.initialBalance')}</p>
+        <dl><div><dt>${t('pf.profitTarget')}</dt><dd>$3,000</dd></div><div><dt>${t('pf.trailingDrawdown')}</dt><dd>$2,000</dd></div>
+          <div><dt>${t('pf.consistency')}</dt><dd>40%</dd></div><div><dt>${t('pf.maxPosition')}</dt><dd id="dbPfSize">${t('pf.lots', { n: 4 })}</dd></div></dl>
       </section>
       <form class="db-new-fields db-pf-form db-section" id="dbPfForm" aria-labelledby="dbPfSetupTitle">
         <header class="db-pf-form-head">
           <div>
             <span class="db-pf-eyebrow">EVALUATION SETUP</span>
-            <h2 id="dbPfSetupTitle">考试设置</h2>
-            <p>选择考核方式与起点参考行情，领取后立即生效。</p>
+            <h2 id="dbPfSetupTitle">${t('pf.setupTitle')}</h2>
+            <p>${t('pf.setupDesc')}</p>
           </div>
         </header>
         <fieldset class="db-pf-fields" id="dbPfSettings" disabled>
-          <fieldset class="db-pf-modes"><legend>考核方式</legend>
+          <fieldset class="db-pf-modes"><legend>${t('pf.modeLegend')}</legend>
             <div class="db-pf-mode-grid">
-              <label class="db-pf-option"><input type="radio" name="pfMode" value="random" checked><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>随机模式</strong><em>推荐</em></span><small>随机选择一个有行情的交易日，从当天第一根可用 K 线起连续回放。</small></span></label>
-              <label class="db-pf-option"><input type="radio" name="pfMode" value="range"><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>区间模式</strong></span><small>自行指定起止日期，区间至少一年。</small></span></label>
+              <label class="db-pf-option"><input type="radio" name="pfMode" value="random" checked><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>${t('pf.mode.random')}</strong><em>${t('pf.recommended')}</em></span><small>${t('pf.mode.randomDesc')}</small></span></label>
+              <label class="db-pf-option"><input type="radio" name="pfMode" value="range"><span class="db-pf-option-body"><span class="db-pf-option-head"><strong>${t('pf.mode.range')}</strong></span><small>${t('pf.mode.rangeDesc')}</small></span></label>
             </div>
           </fieldset>
           <div class="db-pf-field">
             <div class="db-pf-field-head">
-              <label for="dbPfSymbol">起点参考行情</label>
+              <label for="dbPfSymbol">${t('pf.referenceProfile')}</label>
               <small class="db-pf-coverage" id="dbPfCoverage"></small>
             </div>
             <select id="dbPfSymbol" required></select>
           </div>
           <div class="db-new-grid db-pf-range" id="dbPfRange" hidden>
-            <label>开始日期（纽约时间 ET）<input id="dbPfStart" type="date"></label>
-            <label>结束日期（纽约时间 ET）<input id="dbPfEnd" type="date"></label>
+            <label>${t('pf.startDate')}<input id="dbPfStart" type="date"></label>
+            <label>${t('pf.endDate')}<input id="dbPfEnd" type="date"></label>
           </div>
-          <label class="db-new-micro"><input id="dbPfMicro" type="checkbox"><span><strong>Micro 微型合约</strong><small id="dbPfContract"></small></span></label>
-          <label class="db-pf-tag-field"><span>策略标签 <em>选填</em></span><input id="dbPfTag" maxlength="80" placeholder="例如：开盘突破"></label>
+          <label class="db-new-micro"><input id="dbPfMicro" type="checkbox"><span><strong>${t('pf.micro')}</strong><small id="dbPfContract"></small></span></label>
+          <label class="db-pf-tag-field"><span>${t('pf.tag')} <em>${t('pf.optional')}</em></span><input id="dbPfTag" maxlength="80" placeholder="${t('pf.tagPlaceholder')}"></label>
         </fieldset>
         <footer class="db-new-actions">
-          <p class="db-pf-footnote">领取后账户不可重置，请确认规则后继续。</p>
-          <button type="submit" id="dbPfSubmit" disabled>领取考试号</button>
+          <p class="db-pf-footnote">${t('pf.footnote')}</p>
+          <button type="submit" id="dbPfSubmit" disabled>${t('pf.claim')}</button>
         </footer>
       </form>
     </div>
     <section id="dbPfActive" class="db-pf-account db-section" aria-labelledby="dbPfAccountCode" hidden>
       <header class="db-pf-account-head"><div><h2 id="dbPfAccountCode"></h2><p id="dbPfAccountMeta"></p></div>
-        <span class="db-pf-live">进行中</span></header>
+        <span class="db-pf-live">${t('pf.active')}</span></header>
       <section class="db-pf-choose" aria-labelledby="dbPfChooseTitle">
-        <h3 id="dbPfChooseTitle" tabindex="-1">选择品种进入图表</h3>
+        <h3 id="dbPfChooseTitle" tabindex="-1">${t('pf.chooseTitle')}</h3>
         <p id="dbPfChooseHint"></p><div id="dbPfContracts" class="db-pf-contracts"></div>
       </section>
-      <section class="db-pf-equity" aria-label="账户余额与达标进度">
-        <div><span class="db-pf-meta">账户余额</span><strong class="db-pf-balance" id="dbPfBalance"></strong></div>
+      <section class="db-pf-equity" aria-label="${t('pf.equityAria')}">
+        <div><span class="db-pf-meta">${t('pf.balance')}</span><strong class="db-pf-balance" id="dbPfBalance"></strong></div>
         <div class="db-pf-equity-scale">
-          <div><span>回撤底线 <b id="dbPfFloor"></b></span><span>通过目标 <b id="dbPfTarget"></b></span></div>
-          <progress id="dbPfEquityProgress" max="1" value="0" aria-label="账户余额在回撤底线与通过目标之间的位置"></progress>
+          <div><span>${t('pf.floor')} <b id="dbPfFloor"></b></span><span>${t('pf.target')} <b id="dbPfTarget"></b></span></div>
+          <progress id="dbPfEquityProgress" max="1" value="0" aria-label="${t('pf.progressAria')}"></progress>
         </div>
       </section>
       <dl class="db-pf-metrics">
-        <div><dt>今日已实现</dt><dd id="dbPfToday"></dd></div><div><dt>最大单日盈利</dt><dd id="dbPfBest"></dd></div>
-        <div><dt>交易天数</dt><dd id="dbPfDays"></dd></div><div><dt>当前仓位</dt><dd id="dbPfPosition"></dd></div>
+        <div><dt>${t('pf.todayRealized')}</dt><dd id="dbPfToday"></dd></div><div><dt>${t('pf.bestDay')}</dt><dd id="dbPfBest"></dd></div>
+        <div><dt>${t('pf.tradingDays')}</dt><dd id="dbPfDays"></dd></div><div><dt>${t('pf.position')}</dt><dd id="dbPfPosition"></dd></div>
       </dl>
     </section>
-    <p id="dbPfNoData" class="db-setup-no-data" hidden>请先到<a href="dashboard.html#data">数据页</a>导入考试使用的行情。</p>
-    <p id="dbPfStatus" class="db-pf-page-status" role="status">正在读取本地考试记录…</p>
+    <p id="dbPfNoData" class="db-setup-no-data" hidden>${t('pf.noData')}</p>
+    <p id="dbPfStatus" class="db-pf-page-status" role="status">${t('pf.loading')}</p>
     <section id="dbPfHonors" class="db-pf-honors" aria-labelledby="dbPfHonorsTitle" hidden></section>
     <section class="db-section db-setup-results" id="dbPfHistory" aria-labelledby="dbPfHistoryTitle">
-      <header class="db-challenge-history-head"><h2 id="dbPfHistoryTitle">最近考试成绩</h2>
-        <a href="dashboard.html" id="dbPfCancel">返回控制台</a></header>
-      <p id="dbPfHistoryEmpty" class="db-empty">正在读取成绩…</p>
+      <header class="db-challenge-history-head"><h2 id="dbPfHistoryTitle">${t('pf.historyTitle')}</h2>
+        <a href="dashboard.html" id="dbPfCancel">${t('nav.backDashboard')}</a></header>
+      <p id="dbPfHistoryEmpty" class="db-empty">${t('challenge.historyLoading')}</p>
       <ul id="dbPfHistoryList" class="db-setup-history"></ul>
     </section>
     <dialog class="db-new-dialog db-pf-dialog" id="dbPfRulesDialog" aria-labelledby="dbPfRulesDialogTitle">
       <form id="dbPfRulesForm">
-        <header class="db-new-head"><div><h2 id="dbPfRulesDialogTitle">领号前，请确认考试规则</h2><p>领取后，所选考核方式和合约规格立即生效。</p></div>
-          <button class="db-new-close" id="dbPfRulesClose" type="button" aria-label="关闭">×</button></header>
+        <header class="db-new-head"><div><h2 id="dbPfRulesDialogTitle">${t('pf.rulesTitle')}</h2><p>${t('pf.rulesDesc')}</p></div>
+          <button class="db-new-close" id="dbPfRulesClose" type="button" aria-label="${t('common.close')}">×</button></header>
         <div class="db-pf-dialog-body">
           <div class="db-pf-rule-selection"><strong id="dbPfRuleMode"></strong><p id="dbPfRuleTiming"></p><p id="dbPfRuleContracts"></p></div>
           <dl class="db-pf-rule-grid">
-            <div><dt>基础盈利目标 $3,000</dt><dd>平仓后净盈利达到目标，并满足盈利一致性，即可通过。</dd></div>
-            <div><dt>日终移动回撤 $2,000</dt><dd>盘中权益触及底线即失败，底线按最高日终余额上移。</dd></div>
-            <div><dt>底线锁定</dt><dd>日终余额达到 $52,100 后，底线锁定在 $50,100。</dd></div>
-            <div><dt>盈利一致性 40%</dt><dd>最大单日盈利不得超过总盈利的 40%。超出时需要继续达到更高的盈利目标。</dd></div>
-            <div><dt id="dbPfRuleSize"></dt><dd>所有持仓和同向挂单合计计算手数。</dd></div>
-            <div><dt>16:45 ET 强平</dt><dd>强平后撤下未成交挂单，18:00 ET 重新开放交易。</dd></div>
+            <div><dt>${t('pf.rule.profitTitle')}</dt><dd>${t('pf.rule.profitDesc')}</dd></div>
+            <div><dt>${t('pf.rule.drawdownTitle')}</dt><dd>${t('pf.rule.drawdownDesc')}</dd></div>
+            <div><dt>${t('pf.rule.lockTitle')}</dt><dd>${t('pf.rule.lockDesc')}</dd></div>
+            <div><dt>${t('pf.rule.consistencyTitle')}</dt><dd>${t('pf.rule.consistencyDesc')}</dd></div>
+            <div><dt id="dbPfRuleSize"></dt><dd>${t('pf.rule.sizeDesc')}</dd></div>
+            <div><dt>${t('pf.rule.closeTitle')}</dt><dd>${t('pf.rule.closeDesc')}</dd></div>
           </dl>
-          <p class="db-pf-rule-notice">每笔开仓必须设置止损。考试账户领取后无法重置。</p>
-          <label class="db-pf-ack"><input id="dbPfRulesAck" type="checkbox" required>我已阅读并接受本次考试规则</label>
+          <p class="db-pf-rule-notice">${t('pf.rule.notice')}</p>
+          <label class="db-pf-ack"><input id="dbPfRulesAck" type="checkbox" required>${t('pf.rule.ack')}</label>
           <p id="dbPfClaimStatus" role="status" hidden></p>
         </div>
-        <footer class="db-new-actions"><button type="button" id="dbPfRulesCancel">取消</button>
-          <button type="submit" id="dbPfRulesConfirm" disabled>确认领取</button></footer>
+        <footer class="db-new-actions"><button type="button" id="dbPfRulesCancel">${t('common.cancel')}</button>
+          <button type="submit" id="dbPfRulesConfirm" disabled>${t('pf.rule.confirmClaim')}</button></footer>
       </form>
     </dialog>
     <dialog class="db-new-dialog db-pf-dialog db-pf-success" id="dbPfSuccessDialog" aria-labelledby="dbPfSuccessTitle">
-      <header class="db-new-head"><div><h2 id="dbPfSuccessTitle">账号已开通</h2><p>选择要交易的品种，即可打开考试图表。</p></div>
-        <button class="db-new-close" id="dbPfSuccessClose" type="button" aria-label="关闭">×</button></header>
+      <header class="db-new-head"><div><h2 id="dbPfSuccessTitle">${t('pf.successTitle')}</h2><p>${t('pf.successDesc')}</p></div>
+        <button class="db-new-close" id="dbPfSuccessClose" type="button" aria-label="${t('common.close')}">×</button></header>
       <div class="db-pf-dialog-body">
-        <div class="db-pf-issued-card"><div class="db-pf-account-head"><span id="dbPfIssuedMode"></span><span class="db-pf-live">已开通</span></div>
-          <span class="db-pf-meta">评估账户</span><strong class="db-pf-balance" id="dbPfIssuedBalance"></strong><b id="dbPfIssuedCode"></b>
-          <dl><div><dt>基础盈利目标</dt><dd>$3,000</dd></div><div><dt>最大回撤</dt><dd>$2,000</dd></div><div><dt>最大仓位</dt><dd id="dbPfIssuedSize"></dd></div></dl>
+        <div class="db-pf-issued-card"><div class="db-pf-account-head"><span id="dbPfIssuedMode"></span><span class="db-pf-live">${t('pf.issued')}</span></div>
+          <span class="db-pf-meta">${t('pf.evalAccount')}</span><strong class="db-pf-balance" id="dbPfIssuedBalance"></strong><b id="dbPfIssuedCode"></b>
+          <dl><div><dt>${t('pf.profitTarget')}</dt><dd>$3,000</dd></div><div><dt>${t('pf.maxDrawdown')}</dt><dd>$2,000</dd></div><div><dt>${t('pf.maxPosition')}</dt><dd id="dbPfIssuedSize"></dd></div></dl>
         </div>
       </div>
-      <footer class="db-new-actions"><button type="button" class="db-pf-primary" id="dbPfChoose">去选品种</button></footer>
+      <footer class="db-new-actions"><button type="button" class="db-pf-primary" id="dbPfChoose">${t('pf.choose')}</button></footer>
     </dialog>`;
   const $ = id => root.querySelector(`#${id}`);
   const form = $('dbPfForm'), select = $('dbPfSymbol'), settings = $('dbPfSettings');
@@ -133,10 +134,10 @@ export function mountPfSetup(root) {
 
   function syncContract() {
     const profile = current();
-    $('dbPfSize').textContent = `${pfMaxQty(micro.checked)} 手`;
+    $('dbPfSize').textContent = t('pf.lots', { n: pfMaxQty(micro.checked) });
     if (!profile) { $('dbPfContract').textContent = ''; return; }
     const contract = pfContractFor(profile.symbol, micro.checked);
-    $('dbPfContract').textContent = `${pfContractLabel(profile.symbol, micro.checked)} 每点 $${contract.pointValue} / 手，领取后合约规格固定。`;
+    $('dbPfContract').textContent = t('pf.contractInfo', { label: pfContractLabel(profile.symbol, micro.checked), point: contract.pointValue });
   }
 
   function syncRange() {
@@ -152,7 +153,7 @@ export function mountPfSetup(root) {
       for (const field of [start, end]) { field.min = from; field.max = through; }
       if (!start.value || start.value < from || start.value > through) start.value = from;
       if (!end.value || end.value < from || end.value > through) end.value = through;
-      $('dbPfCoverage').textContent = `${from} 至 ${through}（纽约时间）`;
+      $('dbPfCoverage').textContent = t('pf.coverage', { from, to: through });
     } else $('dbPfCoverage').textContent = '';
     syncContract();
   }
@@ -192,10 +193,10 @@ export function mountPfSetup(root) {
     $('dbPfToday').textContent = fmtDollars.format(daily[exam.day] ?? 0);
     const best = Math.max(0, ...Object.values(daily));
     $('dbPfBest').textContent = best ? fmtDollars.format(best) : '—';
-    $('dbPfDays').textContent = `${pfTradeDays(trades, pos)} 天`;
-    $('dbPfPosition').textContent = `${pos?.qty ?? 0} / ${pfMaxQty(isMicro)} 手`;
+    $('dbPfDays').textContent = t('pf.days', { n: pfTradeDays(trades, pos) });
+    $('dbPfPosition').textContent = t('pf.positionValue', { n: pos?.qty ?? 0, max: pfMaxQty(isMicro) });
     const locked = !!pos || orders.some(order => !order.done);
-    $('dbPfChooseHint').textContent = locked ? '有持仓或挂单，请继续当前品种。' : '所有品种共用这个账户和已保存的回放时间。';
+    $('dbPfChooseHint').textContent = locked ? t('pf.chooseLocked') : t('pf.chooseUnlocked');
     const symbols = PF_TRADABLE;
     let available = false;
     contracts.replaceChildren(...symbols.map(symbol => {
@@ -212,8 +213,8 @@ export function mountPfSetup(root) {
       const title = document.createElement('strong');
       title.textContent = profileLabel({ symbol });
       const detail = document.createElement('span');
-      detail.textContent = blocked ? (profile ? '持仓或挂单期间不可切换' : '暂无覆盖当前进度的行情') :
-        `${pfContractLabel(symbol, isMicro)} · ${fmtDollars.format(contract.pointValue)} / 点 / 手 · ${fmtDollars.format(contract.fee)} / 手 / 单边`;
+      detail.textContent = blocked ? (profile ? t('pf.switchBlocked') : t('pf.noCoverage')) :
+        t('pf.contractDetail', { label: pfContractLabel(symbol, isMicro), point: fmtDollars.format(contract.pointValue), fee: fmtDollars.format(contract.fee) });
       button.append(title, detail);
       if (profile) button.addEventListener('click', () => enterChart(profile));
       return button;
@@ -225,7 +226,7 @@ export function mountPfSetup(root) {
     const sequence = ++readSequence;
     const version = pageVersion;
     setBusy(true);
-    say('正在读取本地考试记录…');
+    say(t('pf.loading'));
     try {
       const [saved, existing, history] = await Promise.all([getProfiles(), getActiveExam(), listExamSummaries()]);
       if (sequence !== readSequence || version !== pageVersion) return;
@@ -240,20 +241,20 @@ export function mountPfSetup(root) {
       };
       select.replaceChildren(...profiles.map(p => option(profileLabel(p), p.id)));
       if (profiles.some(profile => profile.id === selected)) select.value = selected;
-      if (!profiles.length) select.add(option('暂无可用行情', ''));
+      if (!profiles.length) select.add(option(t('strategy.noProfile'), ''));
       syncProfile();
       syncRange();
       renderAccount();
       honors.render(history);
-      const labels = { active: '进行中', passed: '通过', failed: '失败' };
+      const labels = { active: t('pf.status.active'), passed: t('pf.status.passed'), failed: t('pf.status.failed') };
       const historyEmpty = $('dbPfHistoryEmpty');
-      historyEmpty.textContent = '暂无考试成绩';
+      historyEmpty.textContent = t('pf.historyEmpty');
       historyEmpty.hidden = !!history.length;
       $('dbPfHistoryList').replaceChildren(...history.slice(0, 10).map(record => {
         const item = document.createElement('li');
         const { exam, micro: isMicro, realized } = record.account;
-        const status = exam.reason === 'symbol_retired' ? '品种下架 · 已归档' : labels[exam.status];
-        item.textContent = `${status} · ${pfContractLabel(exam.symbol, isMicro)} · 考试已实现盈亏 ${fmtDollars.format(realized)}`;
+        const status = exam.reason === 'symbol_retired' ? t('pf.status.retired') : labels[exam.status];
+        item.textContent = t('pf.historyRow', { status, label: pfContractLabel(exam.symbol, isMicro), pnl: fmtDollars.format(realized) });
         return item;
       }));
       const error = globalThis.sessionStorage.getItem(PF_LAUNCH_ERROR);
@@ -262,8 +263,8 @@ export function mountPfSetup(root) {
       setBusy(false);
     } catch (error) {
       if (sequence !== readSequence || version !== pageVersion) return;
-      say(message || `读取考试记录失败：${error.message}`, true);
-      $('dbPfHistoryEmpty').textContent = '成绩暂时无法读取';
+      say(message || t('pf.loadFailed', { error: error.message }), true);
+      $('dbPfHistoryEmpty').textContent = t('challenge.historyUnavailable');
       setBusy(false);
     }
   }
@@ -296,9 +297,9 @@ export function mountPfSetup(root) {
     say('');
     claim = { profile, options, micro: micro.checked, tag: $('dbPfTag').value.trim() };
     $('dbPfRuleMode').textContent = `${modeLabel(options.mode)} · ${sizeLabel(claim.micro)}`;
-    $('dbPfRuleTiming').textContent = options.mode === 'range' ? `${options.startDay} 至 ${options.endDay}（纽约时间）` :
-      '从本地行情抽取一日，从当天首根可用的分钟 K 线开始回放。';
-    $('dbPfRuleSize').textContent = `最多 ${pfMaxQty(claim.micro)} 手`;
+    $('dbPfRuleTiming').textContent = options.mode === 'range' ? t('pf.ruleTimingRange', { start: options.startDay, end: options.endDay }) :
+      t('pf.ruleTimingRandom');
+    $('dbPfRuleSize').textContent = t('pf.maxLots', { n: pfMaxQty(claim.micro) });
     $('dbPfRuleContracts').textContent = PF_TRADABLE.map(symbol => {
       const contract = pfContractFor(symbol, claim.micro);
       return `${pfContractLabel(symbol, claim.micro)} ${fmtDollars.format(contract.pointValue)} / 点 / 手，单边 ${fmtDollars.format(contract.fee)} / 手`;
@@ -325,11 +326,11 @@ export function mountPfSetup(root) {
       output.classList.toggle('db-new-error', error);
     };
     setBusy(true);
-    showClaimStatus('正在检查本地行情…');
+    showClaimStatus(t('pf.checkingData'));
     const controller = new PropFirmController();
     try {
       const { bar, endTs, coverage } = await preparePfStart(new BarSource(profile), profile, {
-        ...options, onScan: () => showClaimStatus('正在扫描区间行情…')
+        ...options, onScan: () => showClaimStatus(t('pf.scanningRange'))
       });
       if (version !== pageVersion) return;
       const id = `PF-${crypto.randomUUID()}`;
@@ -343,7 +344,7 @@ export function mountPfSetup(root) {
       $('dbPfIssuedMode').textContent = `${modeLabel(options.mode)} · ${sizeLabel(useMicro)}`;
       $('dbPfIssuedCode').textContent = pfAccountCode(id);
       $('dbPfIssuedBalance').textContent = fmtDollars.format(active.account.equity);
-      $('dbPfIssuedSize').textContent = `${pfMaxQty(useMicro)} 手`;
+      $('dbPfIssuedSize').textContent = t('pf.lots', { n: pfMaxQty(useMicro) });
       success.showModal();
     } catch (error) {
       await controller.close().catch(() => {});
@@ -352,7 +353,7 @@ export function mountPfSetup(root) {
       if (version !== pageVersion) return;
       if (existing) {
         rules.close();
-        await load(`领取失败：${error.message}`);
+        await load(t('pf.claimFailed', { error: error.message }));
       } else {
         showClaimStatus(error.message, true);
         setBusy(false);
@@ -370,7 +371,7 @@ export function mountPfSetup(root) {
     if (busy || !active || success.open) return;
     const version = pageVersion, expected = active;
     setBusy(true);
-    say(`正在定位 ${profile.symbol} 的考试行情…`);
+    say(t('pf.locating', { symbol: profile.symbol }));
     const controller = new PropFirmController();
     try {
       const { sim, record } = await controller.resume(active);
@@ -388,7 +389,7 @@ export function mountPfSetup(root) {
       if (version === pageVersion) openChart(record.id, profile.id);
     } catch (error) {
       await controller.close().catch(() => {});
-      if (version === pageVersion) await load(`进入考试失败：${error.message}`);
+      if (version === pageVersion) await load(t('pf.enterFailed', { error: error.message }));
     }
   }
   window.addEventListener('pagehide', () => { pageVersion++; });

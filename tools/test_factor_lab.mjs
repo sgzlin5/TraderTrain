@@ -2802,9 +2802,9 @@ test('factor lab page, routes and whitelist are wired', () => {
   const html = read('app/factor.html');
   assert.match(html, /data-setup="factor"/);
   assert.match(html, /href="factor\.css"/);
-  assert.match(read('app/src/setupPage.js'), /data-setup-route="factor">因子实验室<\/a>/);
+  assert.match(read('app/src/setupPage.js'), /data-setup-route="factor"[^>]*>.*?<\/a>/);
   assert.match(read('app/src/setupPage.js'), /mountFactorLab/);
-  assert.match(read('app/dashboard.html'), /href="factor\.html">因子实验室<\/a>/);
+  assert.match(read('app/dashboard.html'), /href="factor\.html"[^>]*>因子实验室<\/a>/);
   const dashboardHtml = read('app/dashboard.html');
   assert.match(dashboardHtml, /id="dbFactorGuide"/);
   assert.match(dashboardHtml, /因子实验室使用指南/);
@@ -2822,7 +2822,7 @@ test('factor lab page, routes and whitelist are wired', () => {
   assert.match(dashboardHtml, /完整回测汇总与已保留窗口明细统计/);
   assert.match(dashboardHtml, /实际读取行情的内容指纹/);
   assert.match(dashboardHtml, /重跑新实验/);
-  assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html">从因子实验室生成策略<\/a>/);
+  assert.match(read('app/src/strategySetupUi.js'), /href="factor\.html"[^>]*>\$\{t\('strategy\.fromFactor'\)\}/);
   const ui = read('app/src/factorLabUi.js');
   assert.match(ui, /factorSort/);
   assert.match(ui, /factorFilter/);
