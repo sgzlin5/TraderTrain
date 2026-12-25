@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fmtDay, instrumentRows, dailyCard, subtitle, fmtR, dashboardOverview, dashboardSession } from '../app/src/dashboardModel.js';
+import { initI18n } from '../app/src/i18n.js';
+await initI18n();
 
 test('instrument rows keep every local dataset and sort by symbol', () => {
   const rows = instrumentRows([
