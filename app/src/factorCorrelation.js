@@ -7,6 +7,7 @@ import { executeTokens } from './factorVm.js';
 import { validateTokens } from './factorVocab.js';
 import { pearsonCorrelation, spearmanCorrelation, rankValues } from './factorIc.js';
 import { buildAnalysisEnvelope, normalizeAnalysisParams } from './factorAnalysis.js';
+import { t as tr } from './i18n.js';
 
 const EPS = 1e-12;
 export const DEFAULT_CORRELATION_THRESHOLDS = Object.freeze({ factor: 0.9, signal: 0.85, returns: 0.9 });
@@ -14,7 +15,7 @@ export const DEFAULT_MAX_CORRELATION_CANDIDATES = 30;
 export const DEFAULT_MAX_SAMPLES = 20_000;
 
 function cancelledError() {
-  const error = new Error('相关性分析已取消');
+  const error = new Error(tr('factorCorrelation.cancelled'));
   error.name = 'Cancelled';
   return error;
 }
@@ -247,7 +248,7 @@ function isDuplicatePair(pair, threshold) {
 /** 计算前端候选池的多维相关性矩阵。visibleEndIndex 为必填因果边界。 */
 export function correlationMatrix(candidates = [], valuesById = {}, options = {}) {
   const visibleEndIndex = finite(options.visibleEndIndex);
-  if (visibleEndIndex == null) throw new Error('相关性分析缺少可见边界 visibleEndIndex');
+  if (visibleEndIndex == null) throw new Error(tr('factorCorrelation.err.missingVisibleEnd'));
   const threshold = {
     factor: finite(options.thresholds?.factor) ?? DEFAULT_CORRELATION_THRESHOLDS.factor,
     signal: finite(options.thresholds?.signal) ?? DEFAULT_CORRELATION_THRESHOLDS.signal,
@@ -268,7 +269,7 @@ export function correlationMatrix(candidates = [], valuesById = {}, options = {}
     ids.push({ id, row, values });
   }
   const warnings = [];
-  if (sampled) warnings.push(`长区间相关性按步长 ${step} 抽样（样本 ${indices.length}，最大 ${maxSamples}）`);
+  if (sampled) warnings.push(tr('factorCorrelation.warn.sampled', { step, samples: indices.length, max: maxSamples }));
   const visibleLength = Math.floor(visibleEndIndex) + 1;
   const sampleCount = indices.length;
   const prepared = ids.map(item => {
@@ -344,7 +345,7 @@ export async function correlationMatrixAsync(candidates = [], valuesById = {}, o
   const { isCancelled = null, yieldControl = null, onProgress = null } = hooks;
   await cooperativeYield(yieldControl, isCancelled);
   const visibleEndIndex = finite(options.visibleEndIndex);
-  if (visibleEndIndex == null) throw new Error('相关性分析缺少可见边界 visibleEndIndex');
+  if (visibleEndIndex == null) throw new Error(tr('factorCorrelation.err.missingVisibleEnd'));
   const threshold = {
     factor: finite(options.thresholds?.factor) ?? DEFAULT_CORRELATION_THRESHOLDS.factor,
     signal: finite(options.thresholds?.signal) ?? DEFAULT_CORRELATION_THRESHOLDS.signal,
@@ -365,7 +366,7 @@ export async function correlationMatrixAsync(candidates = [], valuesById = {}, o
     ids.push({ id, row, values });
   }
   const warnings = [];
-  if (sampled) warnings.push(`长区间相关性按步长 ${step} 抽样（样本 ${indices.length}，最大 ${maxSamples}）`);
+  if (sampled) warnings.push(tr('factorCorrelation.warn.sampled', { step, samples: indices.length, max: maxSamples }));
   const visibleLength = Math.floor(visibleEndIndex) + 1;
   const sampleCount = indices.length;
   const prepared = [];
@@ -576,7 +577,7 @@ export function runCorrelationAnalysis({
   if (end == null) {
     return buildAnalysisEnvelope({
       type: 'correlation', config, status: 'error',
-      warnings: ['相关性分析缺少可见边界 visibleEndIndex'],
+      warnings: [tr('factorCorrelation.err.missingVisibleEnd')],
       summary: groupRedundantCandidates([], {}, DEFAULT_CORRELATION_THRESHOLDS),
     });
   }
@@ -586,7 +587,7 @@ export function runCorrelationAnalysis({
     return buildAnalysisEnvelope({
       type: 'correlation', config, status: 'insufficient_data', frozen: false,
       usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-      warnings: ['候选池为空，无法计算相关性'],
+      warnings: [tr('factorCorrelation.warn.emptyPool')],
       summary: { ...groupRedundantCandidates([], {}, options.thresholds), candidateIds: [] },
     });
   }
@@ -609,7 +610,7 @@ export function runCorrelationAnalysis({
       return buildAnalysisEnvelope({
         type: 'correlation', config, frozen: false,
         usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-        status: 'error', warnings: [`计算特征矩阵失败：${String(error?.message || error).slice(0, 300)}`],
+        status: 'error', warnings: [tr('factorCorrelation.warn.matrixFailed', { error: String(error?.message || error).slice(0, 300) })],
       });
     }
   }
@@ -631,7 +632,7 @@ export function runCorrelationAnalysis({
     return buildAnalysisEnvelope({
       type: 'correlation', config, frozen: false,
       usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-      status: 'insufficient_data', warnings: ['成功计算因子值的候选不足 2 个，无法生成相关性矩阵'],
+      status: 'insufficient_data', warnings: [tr('factorCorrelation.warn.tooFewCandidates')],
       summary: { candidates: validRows.map(row => row.id), pairs: [], groups: [] },
     });
   }
@@ -645,8 +646,8 @@ export function runCorrelationAnalysis({
   });
   const grouping = groupRedundantCandidates(validRows, correlation, options.thresholds);
   warnings = [...correlation.warnings];
-  if (rows.length > maxCandidates) warnings.push(`候选池已限制为前 ${maxCandidates} / ${rows.length} 个（按训练+验证指标排序，不读取测试成绩）`);
-  if (validRows.length < pool.length) warnings.push(`有 ${pool.length - validRows.length} 个候选因公式/数据原因未参与相关性计算`);
+  if (rows.length > maxCandidates) warnings.push(tr('factorCorrelation.warn.poolLimited', { max: maxCandidates, total: rows.length }));
+  if (validRows.length < pool.length) warnings.push(tr('factorCorrelation.warn.unusedCandidates', { n: pool.length - validRows.length }));
   const summary = {
     ...grouping,
     candidateIds: correlation.candidateIds,
@@ -698,7 +699,7 @@ export async function runCorrelationAnalysisAsync({
   if (end == null) {
     return buildAnalysisEnvelope({
       type: 'correlation', config, status: 'error',
-      warnings: ['相关性分析缺少可见边界 visibleEndIndex'],
+      warnings: [tr('factorCorrelation.err.missingVisibleEnd')],
       summary: groupRedundantCandidates([], {}, DEFAULT_CORRELATION_THRESHOLDS),
     });
   }
@@ -708,7 +709,7 @@ export async function runCorrelationAnalysisAsync({
     return buildAnalysisEnvelope({
       type: 'correlation', config, status: 'insufficient_data', frozen: false,
       usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-      warnings: ['候选池为空，无法计算相关性'],
+      warnings: [tr('factorCorrelation.warn.emptyPool')],
       summary: { ...groupRedundantCandidates([], {}, options.thresholds), candidateIds: [] },
     });
   }
@@ -731,7 +732,7 @@ export async function runCorrelationAnalysisAsync({
       return buildAnalysisEnvelope({
         type: 'correlation', config, frozen: false,
         usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-        status: 'error', warnings: [`计算特征矩阵失败：${String(error?.message || error).slice(0, 300)}`],
+        status: 'error', warnings: [tr('factorCorrelation.warn.matrixFailed', { error: String(error?.message || error).slice(0, 300) })],
       });
     }
   }
@@ -756,7 +757,7 @@ export async function runCorrelationAnalysisAsync({
     return buildAnalysisEnvelope({
       type: 'correlation', config, frozen: false,
       usedRanges: options.usedRanges || ['train', 'valid'], dataSnapshot: options.dataSnapshot || null,
-      status: 'insufficient_data', warnings: ['成功计算因子值的候选不足 2 个，无法生成相关性矩阵'],
+      status: 'insufficient_data', warnings: [tr('factorCorrelation.warn.tooFewCandidates')],
       summary: { candidates: validRows.map(row => row.id), pairs: [], groups: [] },
     });
   }
@@ -771,8 +772,8 @@ export async function runCorrelationAnalysisAsync({
   await cooperativeYield(yieldControl, isCancelled);
   const grouping = groupRedundantCandidates(validRows, correlation, options.thresholds);
   warnings = [...correlation.warnings];
-  if (rows.length > maxCandidates) warnings.push(`候选池已限制为前 ${maxCandidates} / ${rows.length} 个（按训练+验证指标排序，不读取测试成绩）`);
-  if (validRows.length < pool.length) warnings.push(`有 ${pool.length - validRows.length} 个候选因公式/数据原因未参与相关性计算`);
+  if (rows.length > maxCandidates) warnings.push(tr('factorCorrelation.warn.poolLimited', { max: maxCandidates, total: rows.length }));
+  if (validRows.length < pool.length) warnings.push(tr('factorCorrelation.warn.unusedCandidates', { n: pool.length - validRows.length }));
   const summary = {
     ...grouping,
     candidateIds: correlation.candidateIds,

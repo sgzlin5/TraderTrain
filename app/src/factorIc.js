@@ -1,6 +1,7 @@
 // FL-13 IC / Rank IC：单品种时间序列上的因子预测相关性统计。
 // 严格按区间切断未来收益：任一区间只使用 t+h 仍落在该区间（且不超过可见边界）的样本。
 import { createBarAccess } from './factorBars.js';
+import { t as tr } from './i18n.js';
 import { computeSplits } from './factorScore.js';
 import {
   computeAnalysisSplits, resolveVisibleRange, benjaminiHochberg, twoSidedPValue,
@@ -10,7 +11,7 @@ const EPS = 1e-12;
 const DEFAULT_HORIZONS = [1, 3, 5, 10, 20];
 
 function cancelledError() {
-  const error = new Error('IC 分析已取消');
+  const error = new Error(tr('factorIc.cancelled'));
   error.name = 'Cancelled';
   return error;
 }
@@ -291,7 +292,7 @@ function prepareIcComputation(values, bars, options = {}) {
   const access = createBarAccess(bars);
   const n = access.length;
   if (!values || values.length !== n) {
-    return { error: { ok: false, status: 'error', error: '因子值长度与 K 线不一致', warnings: [] } };
+    return { error: { ok: false, status: 'error', error: tr('factorCorrelation.err.valueLength'), warnings: [] } };
   }
   const horizons = normalizeHorizons(options.horizons);
   const splits = resolveIcSplits({ values, options });
@@ -300,7 +301,7 @@ function prepareIcComputation(values, bars, options = {}) {
     splits, frozen, visibleEndIndex: options.visibleEndIndex, barCount: n,
   }) : null;
   if (!splits || !visible) {
-    return { error: { ok: false, status: 'insufficient_data', error: '无法确定 IC 分析的训练/验证/测试范围', warnings: ['数据长度不足以切分区间'] } };
+    return { error: { ok: false, status: 'insufficient_data', error: tr('factorIc.err.rangeUnknown'), warnings: [tr('factorIc.warn.shortForSplit')] } };
   }
   let rangeList;
   if (options.ranges && typeof options.ranges === 'object' && !Array.isArray(options.ranges)) {
@@ -319,7 +320,7 @@ function prepareIcComputation(values, bars, options = {}) {
       .map(([name, range]) => ({ name, ...range }));
   }
   if (!rangeList.length) {
-    return { error: { ok: false, status: 'insufficient_data', error: '没有可用的可见分析区间', warnings: [] } };
+    return { error: { ok: false, status: 'insufficient_data', error: tr('factorIc.err.noVisibleRange'), warnings: [] } };
   }
   const blockDefault = Math.max(20, Math.max(...horizons) * 4);
   const blockBars = Math.max(5, Math.floor(Number(options.icBlockBars) || blockDefault));
@@ -408,8 +409,8 @@ function finalizeIcResult(ctx, options = {}) {
   for (let i = 0; i < tests.length; i++) {
     if (adjusted[i]) tests[i].ref.qValue = adjusted[i].q;
   }
-  if (ctx.validEntries === 0) warnings.push('所有 horizon 均因样本不足或零方差无法计算 IC');
-  if (!frozen) warnings.push('候选未冻结：未读取独立测试段，IC 仅覆盖训练/验证可见区间');
+  if (ctx.validEntries === 0) warnings.push(tr('factorIc.warn.noHorizons'));
+  if (!frozen) warnings.push(tr('factorIc.warn.unfrozen'));
   const status = ctx.validEntries === 0 ? 'insufficient_data' : (ctx.validEntries < ctx.totalEntries ? 'partial' : 'ok');
   const summary = {
     horizons,
@@ -427,7 +428,7 @@ function finalizeIcResult(ctx, options = {}) {
       method: 'benjamini-hochberg',
       alpha: Number(options.fdrAlpha) || 0.05,
       tests: tests.length,
-      note: '重叠 horizon 的显著性使用 Newey-West 修正；IC 仅为研究报告指标，不进入搜索适应度',
+      note: tr('factorIc.note'),
     },
   };
   return {

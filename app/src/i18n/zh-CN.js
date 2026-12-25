@@ -2821,6 +2821,22 @@ const messages = {
   'factorVersion.err.recheckBarCountMismatch': '复核实际读取的行情根数与实验快照不一致（保存 {expected} / 实际 {actual}），已中止；请重新运行新实验。',
   'factorVersion.err.recheckContentMismatch': '复核实际读取的行情内容与实验快照不一致（保存 {saved} / 实际 {actual}），已中止；请重新运行新实验。',
   'factorVersion.err.recheckRangeMismatch': '复核实际读取的行情范围与实验快照不一致（保存 {savedStart}–{savedEnd} / 实际 {actualStart}–{actualEnd}），已中止；请重新运行新实验。',
+  'factorIc.cancelled': 'IC 分析已取消',
+  'factorIc.err.rangeUnknown': '无法确定 IC 分析的训练/验证/测试范围',
+  'factorIc.warn.shortForSplit': '数据长度不足以切分区间',
+  'factorIc.err.noVisibleRange': '没有可用的可见分析区间',
+  'factorIc.warn.noHorizons': '所有 horizon 均因样本不足或零方差无法计算 IC',
+  'factorIc.warn.unfrozen': '候选未冻结：未读取独立测试段，IC 仅覆盖训练/验证可见区间',
+  'factorIc.note': '重叠 horizon 的显著性使用 Newey-West 修正；IC 仅为研究报告指标，不进入搜索适应度',
+  'factorCorrelation.cancelled': '相关性分析已取消',
+  'factorCorrelation.err.missingVisibleEnd': '相关性分析缺少可见边界 visibleEndIndex',
+  'factorCorrelation.warn.sampled': '长区间相关性按步长 {step} 抽样（样本 {samples}，最大 {max}）',
+  'factorCorrelation.warn.matrixFailed': '计算特征矩阵失败：{error}',
+  'factorCorrelation.warn.poolLimited': '候选池已限制为前 {max} / {total} 个（按训练+验证指标排序，不读取测试成绩）',
+  'factorCorrelation.warn.unusedCandidates': '有 {n} 个候选因公式/数据原因未参与相关性计算',
+  'factorCorrelation.warn.tooFewCandidates': '成功计算因子值的候选不足 2 个，无法生成相关性矩阵',
+  'factorCorrelation.warn.emptyPool': '候选池为空，无法计算相关性',
+  'factorCorrelation.err.valueLength': '因子值长度与 K 线不一致',
 };
 
 export default messages;

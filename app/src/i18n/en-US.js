@@ -2821,6 +2821,22 @@ const messages = {
   'factorVersion.err.recheckBarCountMismatch': 'Bar count read by recheck differs from experiment snapshot (saved {expected} / actual {actual}); aborted. Run a new experiment.',
   'factorVersion.err.recheckContentMismatch': 'Data content read by recheck differs from experiment snapshot (saved {saved} / actual {actual}); aborted. Run a new experiment.',
   'factorVersion.err.recheckRangeMismatch': 'Data range read by recheck differs from experiment snapshot (saved {savedStart}–{savedEnd} / actual {actualStart}–{actualEnd}); aborted. Run a new experiment.',
+  'factorIc.cancelled': 'IC analysis cancelled',
+  'factorIc.err.rangeUnknown': 'Cannot determine train/valid/test ranges for IC analysis',
+  'factorIc.warn.shortForSplit': 'Data length is insufficient to split ranges',
+  'factorIc.err.noVisibleRange': 'No usable visible analysis range',
+  'factorIc.warn.noHorizons': 'All horizons could not compute IC due to insufficient samples or zero variance',
+  'factorIc.warn.unfrozen': 'Candidate is not frozen: independent test range was not read; IC covers visible train/valid range only',
+  'factorIc.note': 'Significance for overlapping horizons uses Newey-West correction; IC is a research report metric only and does not enter search fitness',
+  'factorCorrelation.cancelled': 'Correlation analysis cancelled',
+  'factorCorrelation.err.missingVisibleEnd': 'Correlation analysis is missing visible boundary visibleEndIndex',
+  'factorCorrelation.warn.sampled': 'Long-range correlation sampled every {step} steps ({samples} samples, max {max})',
+  'factorCorrelation.warn.matrixFailed': 'Failed to compute feature matrix: {error}',
+  'factorCorrelation.warn.poolLimited': 'Candidate pool limited to first {max} / {total} (sorted by train+valid metrics, test scores not read)',
+  'factorCorrelation.warn.unusedCandidates': '{n} candidates did not participate in correlation due to formula/data issues',
+  'factorCorrelation.warn.tooFewCandidates': 'Fewer than 2 candidates produced factor values; cannot build correlation matrix',
+  'factorCorrelation.warn.emptyPool': 'Candidate pool is empty; cannot compute correlation',
+  'factorCorrelation.err.valueLength': 'Factor value length does not match bars',
 };
 
 export default messages;
