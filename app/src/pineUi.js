@@ -11,6 +11,7 @@ import {
 } from './pine.js';
 import { updateIndBadge, refreshLegend } from './indUi.js';
 import { escapeHtml } from './html.js';
+import { t as tr } from './i18n.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -99,9 +100,9 @@ function renderPineApplied() {
   const box = $('pineApplied');
   const list = state.pine ? state.pine.list() : [];
   box.innerHTML = list.length
-    ? list.map(it => `<div class="t"><span>${escapeHtml(it.name)} <span class="muted">${escapeHtml((it.names || []).join('/') || '绘图对象')} · ${it.overlay ? '主图' : '子图'}</span></span>
-        <button class="ghost" data-rm="${escapeHtml(it.id)}">移除</button></div>`).join('')
-    : '<div class="muted">还没有上图的指标</div>';
+    ? list.map(it => `<div class="t"><span>${escapeHtml(it.name)} <span class="muted">${escapeHtml((it.names || []).join('/') || tr('pine.drawingObjects'))} · ${it.overlay ? tr('ind.overlay') : tr('ind.subpane')}</span></span>
+        <button class="ghost" data-rm="${escapeHtml(it.id)}">${tr('ind.remove')}</button></div>`).join('')
+    : `<div class="muted">${escapeHtml(tr('pine.noApplied'))}</div>`;
   box.querySelectorAll('button[data-rm]').forEach(b => {
     b.onclick = async () => {
       await removeAppliedPine(b.dataset.rm);
@@ -115,32 +116,32 @@ function renderPineApplied() {
 async function renderLib() {
   const list = await libList();
   const ul = $('libList');
-  ul.innerHTML = list.length ? '' : '<li class="muted">（空）保存后出现在这里</li>';
+  ul.innerHTML = list.length ? '' : `<li class="muted">${escapeHtml(tr('pine.libEmpty'))}</li>`;
   for (const e of list) {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${escapeHtml(e.name)}<div class="meta">${e.overlay ? '主图' : '子图'} · ${(e.src || '').length} 字符</div></span>`;
+    li.innerHTML = `<span>${escapeHtml(e.name)}<div class="meta">${e.overlay ? tr('ind.overlay') : tr('ind.subpane')} · ${tr('ind.charsCount', { n: (e.src || '').length })}</div></span>`;
     const box = document.createElement('span');
     const use = document.createElement('button');
-    use.textContent = '载入';
+    use.textContent = tr('pine.load');
     use.onclick = () => {
       state.pineEntry = { ...e };
       $('pineName').value = e.name;
       $('pineSrc').value = e.src;
       renderInputs(parseInputs(e.src), e.inputs || {});
-      pineMsg(`已载入「${e.name}」`);
+      pineMsg(tr('pine.loaded', { name: e.name }));
     };
     const apply = document.createElement('button');
-    apply.textContent = '上图';
+    apply.textContent = tr('pine.applyChart');
     apply.onclick = async () => {
       const pine = state.pine;
       if (!pine) return;
       const r = await pine.apply({ ...e });
-      pineMsg(r.ok ? `已上图：${r.names.join(', ')}` : `失败：${r.error}`, !r.ok);
+      pineMsg(r.ok ? tr('pine.applied', { names: r.names.join(', ') }) : tr('pine.failed', { error: r.error }), !r.ok);
       if (r.ok) await persistApplied(pine);
       renderPineApplied();
     };
     const del = document.createElement('button');
-    del.className = 'ghost'; del.textContent = '删除';
+    del.className = 'ghost'; del.textContent = tr('common.delete');
     del.onclick = async () => {
       const pine = state.pine;
       await libRemove(e.id);
@@ -199,7 +200,7 @@ function renderInputs(inputs, values = {}) {
       entry.inputs = { ...(entry.inputs || {}), [p.title]: v };
       const bars = state.app.bars.allBars();
       const r = await state.pine.apply(entry, bars);
-      pineMsg(r.ok ? `参数已应用（${p.title}=${v}）` : `应用失败：${r.error}`, !r.ok);
+      pineMsg(r.ok ? tr('pine.paramsApplied', { key: p.title, value: v }) : tr('pine.applyFailed', { error: r.error }), !r.ok);
       renderPineApplied();
     };
     box.append(label, inp);
@@ -208,11 +209,11 @@ function renderInputs(inputs, values = {}) {
 
 async function checkPine() {
   const src = $('pineSrc').value.trim();
-  if (!src) { pineMsg('源码为空', true); return null; }
-  if (!state.app) { pineMsg('先导入并加载数据', true); return null; }
-  pineMsg('检查中…');
+  if (!src) { pineMsg(tr('pine.sourceEmpty'), true); return null; }
+  if (!state.app) { pineMsg(tr('pine.importFirst'), true); return null; }
+  pineMsg(tr('pine.checking'));
   // 编辑器里的源码即当前编辑对象，参数改动要作用在这份源码上
-  state.pineEntry = { ...(state.pineEntry || {}), src, name: $('pineName').value.trim() || 'PINE 指标' };
+  state.pineEntry = { ...(state.pineEntry || {}), src, name: $('pineName').value.trim() || tr('pine.defaultName') };
   const inputs = state.pineEntry.inputs || null;
 
   const compat = scanCompat(src);
@@ -222,7 +223,7 @@ async function checkPine() {
     if (compat.versionNote) notes.push(compat.versionNote);
     for (const h of compat.hits) notes.push((h.level === 'bad' ? '✕ ' : '! ') + h.msg);
   }
-  if (!compat.hasPlot && !compat.hasDrawings) notes.push('脚本没有数值曲线或绘图对象');
+  if (!compat.hasPlot && !compat.hasDrawings) notes.push(tr('pine.noOutputsNote'));
 
   // 与「应用」同一条路：内核 PineEngine 真跑一遍再摘掉。
   // 所以检查通过 = 应用能起，不再有 PineTS 说能跑、内核说不能的第二份口径。
@@ -230,11 +231,11 @@ async function checkPine() {
     src, name: state.pineEntry.name, inputs, overlay: state.pineEntry.overlay
   });
   if (!r.ok) {
-    pineMsg([`检查失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
+    pineMsg([tr(r.line ? 'pine.checkFailedLine' : 'pine.checkFailed', { line: r.line, error: r.error }), ...notes].join('\n'), true);
     return null;
   }
-  const head = `检查通过：${r.names.length} 条数值输出${r.names.length ? `（${r.names.join(', ')}）` : ''} · ${r.overlay ? '主图' : '子图'}`;
-  if (!r.names.length && compat.hasDrawings) notes.unshift('这是绘图型脚本：没有数值曲线，框/线/标签仍可上图');
+  const head = tr('pine.checkPassed', { n: r.names.length, names: r.names.length ? tr('pine.namesParen', { names: r.names.join(', ') }) : '', pane: r.overlay ? tr('ind.overlay') : tr('ind.subpane') });
+  if (!r.names.length && compat.hasDrawings) notes.unshift(tr('pine.drawingScriptNote'));
   pineMsg([head, ...notes].join('\n'), (!isVela && compat.worst === 'bad') || (!r.names.length && !compat.hasDrawings));
   renderInputs(parseInputs(src), state.pineEntry?.inputs || {});
   return r;
@@ -243,9 +244,9 @@ async function checkPine() {
 async function applyPine() {
   const pine = state.pine;
   const src = $('pineSrc').value.trim();
-  const name = $('pineName').value.trim() || 'PINE 指标';
-  if (!src) { pineMsg('源码为空', true); return; }
-  if (!pine) { pineMsg('先导入并加载数据', true); return; }
+  const name = $('pineName').value.trim() || tr('pine.defaultName');
+  if (!src) { pineMsg(tr('pine.sourceEmpty'), true); return; }
+  if (!pine) { pineMsg(tr('pine.importFirst'), true); return; }
   const entry = {
     // 源码没变才算「重算同一个指标」；改过源码算新指标，别覆盖掉上一个指标的库记录
     id: (state.pineEntry && state.pineEntry.src === src ? state.pineEntry.id : '') || `P${Date.now().toString(36)}`,
@@ -258,7 +259,7 @@ async function applyPine() {
   const r = await pine.apply(entry);
   if (!r.ok) {
     const notes = isVela ? [] : [compat.versionNote, ...compat.hits.map(h => (h.level === 'bad' ? '✕ ' : '! ') + h.msg)].filter(Boolean);
-    pineMsg([`编译/应用失败${r.line ? `（第 ${r.line} 行）` : ''}：${r.error}`, ...notes].join('\n'), true);
+    pineMsg([tr(r.line ? 'pine.compileFailedLine' : 'pine.compileFailed', { line: r.line, error: r.error }), ...notes].join('\n'), true);
     return;
   }
   entry.overlay = r.overlay;
@@ -271,9 +272,9 @@ async function applyPine() {
   renderInputs(parseInputs(src), entry.inputs);
   renderAlerts(r.alerts || [], entry.name);
   const warn = isVela ? [] : [compat.versionNote, ...compat.hits.filter(h => h.level === 'bad').map(h => '✕ ' + h.msg)].filter(Boolean);
-  const alertNote = (r.alerts || []).length ? ` / ${r.alerts.length} 条提醒` : '';
+  const alertNote = (r.alerts || []).length ? tr('pine.alertsSuffix', { n: r.alerts.length }) : '';
   const visual = !!compat.hasDrawings;
-  pineMsg([`已保存并上图：${r.names.join(', ') || (visual ? '绘图对象' : '（无输出）')}${alertNote}`, ...warn].join('\n'), !r.names.length && !visual);
+  pineMsg([tr('pine.savedApplied', { names: r.names.join(', ') || (visual ? tr('pine.drawingObjects') : tr('pine.noOutput')) }) + alertNote, ...warn].join('\n'), !r.names.length && !visual);
 }
 
 /* ---- 对外接口：main.js 只留同名薄壳 ---- */
