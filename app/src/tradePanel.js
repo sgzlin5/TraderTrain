@@ -15,6 +15,7 @@ import { executionBar, orderPanelProtectionOptions, requestOrderConfirmation } f
 import { mountTradeTicket } from './tradeTicket.js';
 import { uiEnabled, createBadge, createButton } from './uiKit.js';
 import { pfContractLabel } from './propFirm.js';
+import { t } from './i18n.js';
 
 /* ---- 宿主注入（名字与 main.js 一致，正文因此零改动） ---- */
 let state = null;
@@ -90,7 +91,7 @@ function renderTradeMarks(s) {
     const id = chart.createOverlay({
       name: 'simpleAnnotation',
       points: [{ dataIndex: idx, value: pos.entry }],
-      extendData: `${bull ? '▲ 多' : '▼ 空'} ${pos.qty}`,
+      extendData: `${bull ? `▲ ${t('trade.side.long')}` : `▼ ${t('trade.side.short')}`} ${pos.qty}`,
       styles: { text: { color: bull ? '#5fe3c0' : '#ff6f85', size: 11, family: 'ui-monospace, Menlo, Consolas, monospace', backgroundColor: 'rgba(6,12,20,.72)' } }
     });
     if (id) state.marks.push(id);
@@ -151,7 +152,7 @@ function renderTrade(snap, { quiet = false } = {}) {
   if (quiet) { renderTradeFloatingSnapshot(s); return; }
   updateAccountStats(s);
   const label = $('tradeQtyLabel'), qty = $('qty');
-  if (label) label.textContent = s.exam || s.futures ? '数量 (手)' : '数量 (oz)';
+  if (label) label.textContent = s.exam || s.futures ? t('trade.qtyLabel.contracts') : t('trade.qtyLabel.oz');
   if (qty) {
     qty.min = s.exam || s.futures ? '1' : '0.01';
     qty.step = s.exam || s.futures ? '1' : 'any';
@@ -165,32 +166,36 @@ function renderTrade(snap, { quiet = false } = {}) {
   if (pos) {
     const fl = s.floating;
     box.className = 'box ' + (pos.side === 'long' ? 'long' : 'short');
-    box.innerHTML = `${pos.side === 'long' ? '多' : '空'} ${escapeHtml(pos.qty)} ${s.exam || s.futures ? '手' : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}
+    const unit = s.exam || s.futures ? t('trade.unit.contracts') : 'oz';
+    box.innerHTML = `${pos.side === 'long' ? t('trade.side.long') : t('trade.side.short')} ${escapeHtml(pos.qty)} ${unit} @ ${fmtPrice(pos.entry, state.profile?.symbol)}
       <br>SL ${escapeHtml(pos.sl ?? '-')} · TP ${escapeHtml(pos.tp ?? '-')}
-      <br>浮动 <b class="${(fl ?? 0) >= 0 ? 'pos' : 'neg'}">${fl == null ? '-' : fl.toFixed(2)}</b>`;
+      <br>${escapeHtml(t('trade.floating'))} <b class="${(fl ?? 0) >= 0 ? 'pos' : 'neg'}">${fl == null ? '-' : fl.toFixed(2)}</b>`;
   } else {
     box.className = 'box';
     const pend = (s.pendingOrders ?? s.orders.filter(o => !o.done)).length;
-    box.textContent = pend ? `无持仓 · 挂单 ${pend} 笔` : '无持仓';
+    box.textContent = pend ? t('trade.noPositionPending', { n: pend }) : t('trade.noPosition');
   }
   let wins = 0;
-  for (const t of s.trades) if (t.pnl > 0) wins++;
+  for (const item of s.trades) if (item.pnl > 0) wins++;
   $('tradeStats').textContent = s.trades.length
-    ? `${s.trades.length} 笔 · 胜 ${wins} · 已实现 ${s.realized.toFixed(2)}`
-    : '暂无成交';
+    ? t('trade.stats', { n: s.trades.length, wins, realized: s.realized.toFixed(2) })
+    : t('trade.noTrades');
   if (!s.trades.length) {
     $('tradeList').innerHTML = `<div class="empty-card">
-      <b>还没有成交</b><p>点上面的「市价买/卖」或「限价挂单」下单，成交后会出现在这里。</p></div>`;
+      <b>${escapeHtml(t('trade.emptyTitle'))}</b><p>${escapeHtml(t('trade.emptyHint'))}</p></div>`;
   } else
-  $('tradeList').innerHTML = s.trades.slice(-30).reverse().map(t => `
-    <div class="t"><span>${t.side === 'long' ? '多' : '空'} ${escapeHtml(t.qty)} @ ${fmtPrice(t.entry, state.profile?.symbol)} → ${fmtPrice(t.exit, state.profile?.symbol)}
-      <span class="muted">${escapeHtml(t.why)}</span></span>
-      <span class="${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)}</span></div>`).join('');
-  $('stTrade').textContent = `持仓 ${pos ? `${pos.side} ${pos.qty}${s.exam || s.futures ? '手' : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : '无'} · 已实现 ${s.realized.toFixed(2)}`;
+  $('tradeList').innerHTML = s.trades.slice(-30).reverse().map(item => `
+    <div class="t"><span>${item.side === 'long' ? t('trade.side.long') : t('trade.side.short')} ${escapeHtml(item.qty)} @ ${fmtPrice(item.entry, state.profile?.symbol)} → ${fmtPrice(item.exit, state.profile?.symbol)}
+      <span class="muted">${escapeHtml(item.why)}</span></span>
+      <span class="${item.pnl >= 0 ? 'pos' : 'neg'}">${item.pnl >= 0 ? '+' : ''}${item.pnl.toFixed(2)}</span></div>`).join('');
+  $('stTrade').textContent = t('trade.statusLine', {
+    position: pos ? `${pos.side} ${pos.qty}${s.exam || s.futures ? t('trade.unit.contracts') : 'oz'} @ ${fmtPrice(pos.entry, state.profile?.symbol)}` : t('trade.none'),
+    realized: s.realized.toFixed(2),
+  });
   renderTradeMarks(s);
   nativeTicket?.update(s, {
     symbol: s.exam || s.futures ? pfContractLabel(state.trade?.symbol || state.profile?.symbol, s.micro) : state.profile?.symbol,
-    accountLabel: s.exam ? 'PF 考试' : state.challenge?.account === state.trade ? '挑战' : '回测',
+    accountLabel: s.exam ? t('trade.account.pf') : state.challenge?.account === state.trade ? t('trade.account.challenge') : t('trade.account.backtest'),
   });
 }
 
@@ -210,8 +215,8 @@ function detectVolume() {
   const tag = $('volTag');
   if (tag) {
     tag.hidden = hasVol;
-    tag.textContent = hasVol ? '' : '无成交量';
-    tag.title = hasVol ? '' : '当前数据源没有成交量（Dukascopy 的 CSV 一般不带），依赖 volume 的脚本只能部分显示';
+    tag.textContent = hasVol ? '' : t('trade.noVolume');
+    tag.title = hasVol ? '' : t('trade.noVolumeTitle');
   }
   return hasVol;
 }
@@ -223,7 +228,7 @@ function updateAsOf() {
   // 有实时段时“数据截至”要跟着实时走（profile.last 只是导入时的历史截止）
   const liveLast = state.live?.lastTs || p?.live?.last || null;
   const last = liveLast && (!p?.last || liveLast > p.last) ? liveLast : p?.last;
-  el.textContent = last ? `数据截至 ${fmtTs(last)}${liveLast ? ' · 含实时' : ''}` : '数据截至 -';
+  el.textContent = last ? t('trade.asOf', { time: fmtTs(last) }) + (liveLast ? t('trade.asOfLive') : '') : t('trade.asOfUnknown');
 }
 
 function tradeBar() {
@@ -315,12 +320,12 @@ function wireTrade() {
     if (!state.trade || !state.app) return;
     const p = lastPrice(); if (p == null) return;
     const rec = state.trade.closePos(p, tradeBar(), 'manual');
-    if (rec) updateStatus(`平仓 ${rec.side} pnl ${rec.pnl}`);
+    if (rec) updateStatus(t('trade.closedStatus', { side: rec.side, pnl: rec.pnl }));
   };
   const ordPlace = (side) => {
     const type = $('ordKind')?.value || 'limit';
     const price = num('limitPrice') ?? lastPrice();
-    if (price == null) { updateStatus('暂无可下单价位'); return; }
+    if (price == null) { updateStatus(t('trade.noPrice')); return; }
     requestOrderConfirmation({ side, type, price, limit: type === 'stopLimit' ? (num('ordLimit') ?? price) : null,
       options: orderPanelProtectionOptions(), readBar: tradeBar
     });
@@ -330,16 +335,16 @@ function wireTrade() {
   $('ordKind')?.addEventListener('change', () => {
     const k = $('ordKind').value;
     const row = $('ordLimitRow'); if (row) row.hidden = k !== 'stopLimit';
-    const lbl = $('ordPriceLabel'); if (lbl) lbl.textContent = k === 'stop' || k === 'stopLimit' ? '触发价' : '价格';
+    const lbl = $('ordPriceLabel'); if (lbl) lbl.textContent = k === 'stop' || k === 'stopLimit' ? t('trade.triggerPrice') : t('trade.price');
   });
-  $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus('已撤未成交挂单'); };
+  $('cancelOrders').onclick = () => { state.trade?.cancelOrders(); updateStatus(t('trade.cancelOrdersDone')); };
   if (uiEnabled && $('nativeTradeTicket')) {
-    const close = createButton({ text: '✕', label: '关闭下单面板', variant: 'ghost', size: 'xs',
+    const close = createButton({ text: '✕', label: t('trade.closePanel'), variant: 'ghost', size: 'xs',
       onClick: () => { $('tradePanel').hidden = true; $('btnTrade').classList.remove('active'); } });
     close.el.id = 'closeTrade';
-    close.el.setAttribute('aria-label', '关闭下单面板');
+    close.el.setAttribute('aria-label', t('trade.closePanel'));
     $('closeTrade').replaceWith(close.el);
-    const badge = createBadge({ text: '模拟', variant: 'up' });
+    const badge = createBadge({ text: t('trade.simBadge'), variant: 'up' });
     $('tradePanel').querySelector('.ta-tag')?.replaceWith(badge.el);
     nativeTicket = mountTradeTicket($('nativeTradeTicket'), {
       readBar: tradeBar, getAccount: () => state.trade, changeQty,
@@ -350,7 +355,7 @@ function wireTrade() {
         const stillPending = typeof state.trade?.pendingOrders === 'function'
           ? state.trade.pendingOrders().some(order => order.id === id)
           : state.trade?.orders?.some(order => order.id === id && !order.done);
-        if (!stillPending) updateStatus('已撤销挂单');
+        if (!stillPending) updateStatus(t('trade.cancelOrderDone'));
       },
     });
     $('legacyTradeActions').hidden = true;

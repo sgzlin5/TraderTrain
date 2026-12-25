@@ -1,10 +1,18 @@
 import { createBadge, createButton, createDataTable, createEmpty, createNumberInput, createTabs, createToggleGroup } from './uiKit.js';
 import { cancelOrderConfirmation, confirmOrder, requestOrderConfirmation, subscribeOrderDraft, updateOrderDraft } from './trade-ui.js';
+import { t } from './i18n.js';
 
-const SIDES = [{ value: 'long', label: '买入', tone: 'up' }, { value: 'short', label: '卖出', tone: 'down' }];
-const ORDER_TYPES = [{ value: 'market', label: '市价' }, { value: 'limit', label: '限价' },
-  { value: 'stop', label: '止损单' }, { value: 'stopLimit', label: '止损限价' }];
-const orderName = type => ORDER_TYPES.find(item => item.value === type)?.label || '限价';
+const sideItems = () => [
+  { value: 'long', label: t('trade.ticket.buy'), tone: 'up' },
+  { value: 'short', label: t('trade.ticket.sell'), tone: 'down' },
+];
+const orderTypeItems = () => [
+  { value: 'market', label: t('trade.ticket.type.market') },
+  { value: 'limit', label: t('trade.ticket.type.limit') },
+  { value: 'stop', label: t('trade.ticket.type.stop') },
+  { value: 'stopLimit', label: t('trade.ticket.type.stopLimit') },
+];
+const orderName = type => orderTypeItems().find(item => item.value === type)?.label || t('trade.ticket.type.limit');
 const priceText = value => Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 8 }) : '—';
 const pnlText = value => `${value > 0 ? '+' : ''}${Number(value || 0).toFixed(2)}`;
 
@@ -34,7 +42,7 @@ function showNumber(field, value) {
 }
 
 function sideBadge(side) {
-  return createBadge({ text: side === 'long' ? '多' : '空', variant: side === 'long' ? 'up' : 'down' }).el;
+  return createBadge({ text: side === 'long' ? t('trade.side.long') : t('trade.side.short'), variant: side === 'long' ? 'up' : 'down' }).el;
 }
 
 /** Vela UI order entry and account views, driven solely by the selected local account. */
@@ -43,11 +51,11 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   const ticket = node('section', 'trade-ticket');
   const header = node('div', 'trade-ticket-header');
   const contract = node('strong', 'trade-ticket-symbol', '—');
-  const mode = createBadge({ text: '模拟', variant: 'outline' });
+  const mode = createBadge({ text: t('trade.simBadge'), variant: 'outline' });
   header.append(contract, mode.el);
   ticket.append(header);
 
-  const direction = createToggleGroup({ items: SIDES, label: '下单方向', defaultValue: side, fill: true,
+  const direction = createToggleGroup({ items: sideItems(), label: t('trade.ticket.direction'), defaultValue: side, fill: true,
     onValueChange: value => {
       if (value === side) return;
       cancelOrderConfirmation();
@@ -57,7 +65,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     } });
   direction.el.id = 'tradeTicketDirection';
   ticket.append(direction.el);
-  const orderTypes = createToggleGroup({ items: ORDER_TYPES, label: '订单类型', defaultValue: type, fill: true,
+  const orderTypes = createToggleGroup({ items: orderTypeItems(), label: t('trade.ticket.orderType'), defaultValue: type, fill: true,
     size: 'sm', onValueChange: value => {
       if (value === type) return;
       cancelOrderConfirmation();
@@ -68,16 +76,16 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   orderTypes.el.id = 'tradeTicketTypes';
   ticket.append(orderTypes.el);
 
-  const quantity = numberField('tradeTicketQty', '数量（手）', { value: 1, step: 1, steppers: true,
+  const quantity = numberField('tradeTicketQty', t('trade.ticket.qtyHands'), { value: 1, step: 1, steppers: true,
     onChange: value => applyQuantity(value) });
   const editablePrice = (id, label, placeholder, key) => numberField(id, label, {
     value: 0, emptyValue: 0, placeholder, step: 0.01, steppers: false,
     onChange: value => { if (draft) updateOrderDraft({ [key]: value === 0 ? null : value }); },
   });
-  const entry = editablePrice('tradeTicketEntry', '入场价格', '当前价格', 'price');
-  const limit = editablePrice('tradeTicketLimit', '限价', '同触发价', 'limit');
-  const stop = editablePrice('tradeTicketStop', '止损（必填）', '自动预设', 'sl');
-  const target = editablePrice('tradeTicketTarget', '止盈', '自动预设', 'tp');
+  const entry = editablePrice('tradeTicketEntry', t('trade.ticket.entryPrice'), t('trade.ticket.currentPrice'), 'price');
+  const limit = editablePrice('tradeTicketLimit', t('trade.ticket.type.limit'), t('trade.ticket.sameTrigger'), 'limit');
+  const stop = editablePrice('tradeTicketStop', t('trade.ticket.stopLoss'), t('trade.ticket.autoPreset'), 'sl');
+  const target = editablePrice('tradeTicketTarget', t('trade.ticket.takeProfit'), t('trade.ticket.autoPreset'), 'tp');
   const entries = node('div', 'trade-ticket-fields');
   entries.append(quantity.el, entry.el, limit.el);
   const exits = node('div', 'trade-ticket-fields');
@@ -85,7 +93,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   ticket.append(entries, exits);
 
   const actions = node('div', 'trade-ticket-buttons');
-  const submit = createButton({ text: '预览买入', variant: 'up', onClick: () => {
+  const submit = createButton({ text: t('trade.ticket.previewBuy'), variant: 'up', onClick: () => {
     if (!canAct()) return;
     if (draft) { confirmOrder(); return; }
     const qty = readNumber(quantity);
@@ -95,13 +103,13 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     const limitPrice = type === 'stopLimit' ? readNumber(limit) ?? price : null;
     const sl = readNumber(stop), tp = readNumber(target);
     if ((sl != null && sl <= 0) || (tp != null && tp <= 0)) {
-      notice.textContent = '止盈止损价格必须大于零'; return;
+      notice.textContent = t('trade.ticket.stopTpPositive'); return;
     }
     requestOrderConfirmation({ side, type, price, limit: limitPrice, readBar,
       options: { sl, tp } });
   } });
   submit.el.id = 'tradeTicketSubmit';
-  const cancel = createButton({ text: '取消', variant: 'outline', onClick: () => cancelOrderConfirmation() });
+  const cancel = createButton({ text: t('common.cancel'), variant: 'outline', onClick: () => cancelOrderConfirmation() });
   cancel.el.id = 'tradeTicketCancel';
   actions.append(submit.el, cancel.el);
   const notice = node('p', 'trade-ticket-notice');
@@ -110,9 +118,9 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
 
   const ledger = node('section', 'trade-ticket-ledger');
   const tabs = createTabs({ variant: 'line', defaultValue: 'positions', items: [
-    { value: 'positions', label: '持仓', count: 0 },
-    { value: 'orders', label: '挂单', count: 0 },
-    { value: 'trades', label: '成交', count: 0 },
+    { value: 'positions', label: t('trade.ticket.positions'), count: 0 },
+    { value: 'orders', label: t('trade.ticket.orders'), count: 0 },
+    { value: 'trades', label: t('trade.ticket.trades'), count: 0 },
   ] });
   tabs.el.id = 'tradeTicketTabs';
   const positions = node('div', 'trade-ticket-records');
@@ -123,10 +131,10 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   tabs.panel('trades', trades);
   ledger.append(tabs.el, positions, orders, trades);
 
-  const positionEmpty = createEmpty({ title: '当前空仓' }).el;
+  const positionEmpty = createEmpty({ title: t('trade.ticket.noPosition') }).el;
   const positionInfo = node('div', 'trade-ticket-position');
   const positionHeading = node('div', 'trade-ticket-position-heading');
-  const positionSide = createBadge({ text: '多', variant: 'up' });
+  const positionSide = createBadge({ text: t('trade.side.long'), variant: 'up' });
   const positionEntry = node('strong');
   const positionPnl = node('b', 'trade-ticket-pnl');
   positionHeading.append(positionSide.el, positionEntry, positionPnl);
@@ -137,35 +145,35 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   positions.append(positionInfo, positionEmpty);
 
   const orderTable = createDataTable({ rowKey: order => String(order.id), columns: [
-    { id: 'side', header: '方向', cell: order => sideBadge(order.side) },
-    { id: 'type', header: '类型', cell: order => orderName(order.kind) },
-    { id: 'price', header: '价格', align: 'end', cell: order => {
+    { id: 'side', header: t('trade.ticket.side'), cell: order => sideBadge(order.side) },
+    { id: 'type', header: t('trade.ticket.type'), cell: order => orderName(order.kind) },
+    { id: 'price', header: t('trade.ticket.price'), align: 'end', cell: order => {
       const box = node('div', 'trade-ticket-order-price', order.kind === 'stopLimit'
         ? `${priceText(order.price)} → ${priceText(order.limit)}` : priceText(order.price));
       box.append(node('small', '', `SL ${priceText(order.sl)} · TP ${priceText(order.tp)}`));
       return box;
     } },
-    { id: 'qty', header: '手', align: 'end', cell: order => String(order.qty) },
+    { id: 'qty', header: t('trade.ticket.qtyUnit'), align: 'end', cell: order => String(order.qty) },
     { id: 'cancel', header: '', cell: order => {
-      const button = createButton({ text: '撤', size: 'xs', variant: 'ghost', disabled: locked,
+      const button = createButton({ text: t('trade.ticket.cancelShort'), size: 'xs', variant: 'ghost', disabled: locked,
         onClick: () => { if (canAct()) cancelOrder(order.id); } }).el;
-      button.setAttribute('aria-label', `撤销挂单 ${order.id}`);
+      button.setAttribute('aria-label', t('trade.ticket.cancelAria', { id: order.id }));
       return button;
     } },
-  ], empty: () => createEmpty({ title: '暂无挂单' }).el });
+  ], empty: () => createEmpty({ title: t('trade.ticket.noOrders') }).el });
   orders.append(orderTable.el);
 
   const tradeTable = createDataTable({ rowKey: trade => String(trade.index), columns: [
-    { id: 'side', header: '方向', cell: trade => sideBadge(trade.side) },
-    { id: 'qty', header: '手', align: 'end', cell: trade => String(trade.qty) },
-    { id: 'prices', header: '入场 / 出场', cell: trade => `${priceText(trade.entry)} / ${priceText(trade.exit)}` },
-    { id: 'pnl', header: '盈亏', align: 'end', cell: trade => pnlText(trade.pnl), tone: trade => trade.pnl >= 0 ? 'profit' : 'loss' },
-  ], empty: () => createEmpty({ title: '暂无成交' }).el });
+    { id: 'side', header: t('trade.ticket.side'), cell: trade => sideBadge(trade.side) },
+    { id: 'qty', header: t('trade.ticket.qtyUnit'), align: 'end', cell: trade => String(trade.qty) },
+    { id: 'prices', header: t('trade.ticket.entryExit'), cell: trade => `${priceText(trade.entry)} / ${priceText(trade.exit)}` },
+    { id: 'pnl', header: t('trade.ticket.pnl'), align: 'end', cell: trade => pnlText(trade.pnl), tone: trade => trade.pnl >= 0 ? 'profit' : 'loss' },
+  ], empty: () => createEmpty({ title: t('trade.ticket.noTrades') }).el });
   trades.append(tradeTable.el);
 
   const management = node('div', 'trade-ticket-buttons trade-ticket-management');
-  const flat = createButton({ text: '平仓', variant: 'outline', size: 'sm', onClick: () => { if (canAct()) closePosition(); } });
-  const cancelOrders = createButton({ text: '全部撤单', variant: 'outline', size: 'sm', onClick: () => { if (canAct()) cancelAll(); } });
+  const flat = createButton({ text: t('trade.closePosition'), variant: 'outline', size: 'sm', onClick: () => { if (canAct()) closePosition(); } });
+  const cancelOrders = createButton({ text: t('trade.cancelAll'), variant: 'outline', size: 'sm', onClick: () => { if (canAct()) cancelAll(); } });
   flat.el.id = 'tradeTicketFlat'; cancelOrders.el.id = 'tradeTicketCancelAll';
   management.append(flat.el, cancelOrders.el);
   ledger.prepend(management);
@@ -180,7 +188,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
   function canAct() {
     if (accountLocked() || getAccount() !== account) {
       refreshState();
-      notice.textContent = '账户暂时无法交易';
+      notice.textContent = t('trade.ticket.accountLocked');
       return false;
     }
     return true;
@@ -190,7 +198,7 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     if (!canAct()) return false;
     const sim = getAccount();
     if (!sim || !Number.isFinite(value) || value <= 0) {
-      notice.textContent = '请输入有效数量'; return false;
+      notice.textContent = t('trade.ticket.invalidQty'); return false;
     }
     const result = value === sim.qty ? { ok: true } : changeQty(value);
     if (result?.ok === false) {
@@ -204,14 +212,16 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
 
   function updateFields() {
     entry.el.hidden = type === 'market' && !draft;
-    entry.caption.textContent = type === 'market' ? '确认价格' : type === 'stop' || type === 'stopLimit' ? '触发价格' : '入场价格';
+    entry.caption.textContent = type === 'market' ? t('trade.ticket.confirmPrice') : type === 'stop' || type === 'stopLimit' ? t('trade.ticket.triggerPrice') : t('trade.ticket.entryPrice');
     limit.el.hidden = type !== 'stopLimit';
-    target.input.input.placeholder = draft ? '可选，清空即取消' : '自动预设';
+    target.input.input.placeholder = draft ? t('trade.ticket.optionalClear') : t('trade.ticket.autoPreset');
     entries.classList.toggle('trade-ticket-fields-single', type === 'market' && !draft);
   }
 
   function refreshActions() {
-    submit.setText(`${draft ? '确认' : '预览'}${side === 'long' ? '买入' : '卖出'}`);
+    submit.setText(draft
+      ? (side === 'long' ? t('trade.ticket.confirmBuy') : t('trade.ticket.confirmSell'))
+      : (side === 'long' ? t('trade.ticket.previewBuy') : t('trade.ticket.previewSell')));
     submit.el.dataset.variant = side === 'long' ? 'up' : 'down';
     submit.setDisabled(locked || !!draft?.error);
     cancel.el.hidden = !draft;
@@ -286,8 +296,8 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     locked = accountLocked();
     if (draft && (sim?.readOnly || sim?.suspended || (sim?.exam && sim.exam.status !== 'active'))) cancelOrderConfirmation();
     contract.textContent = symbol || '—';
-    mode.setText(accountLabel || '模拟');
-    quantity.caption.textContent = snap.futures || snap.exam ? '数量（手）' : '数量';
+    mode.setText(accountLabel || t('trade.simBadge'));
+    quantity.caption.textContent = snap.futures || snap.exam ? t('trade.ticket.qtyHands') : t('trade.ticket.qty');
     if (!draft && document.activeElement !== quantity.input.input) showNumber(quantity, snap.qty);
     const activeOrders = (snap.pendingOrders ?? snap.orders.filter(order => !order.done));
     tabs.setCount('positions', snap.pos ? 1 : 0);
@@ -296,9 +306,9 @@ export function mountTradeTicket(root, { readBar, getAccount, isBlocked, changeQ
     positionInfo.hidden = !snap.pos;
     positionEmpty.hidden = !!snap.pos;
     if (snap.pos) {
-      positionSide.setText(snap.pos.side === 'long' ? '多头' : '空头');
+      positionSide.setText(snap.pos.side === 'long' ? t('trade.ticket.longPosition') : t('trade.ticket.shortPosition'));
       positionSide.setVariant(snap.pos.side === 'long' ? 'up' : 'down');
-      positionEntry.textContent = `${snap.pos.qty} 手 @ ${priceText(snap.pos.entry)}`;
+      positionEntry.textContent = t('trade.ticket.positionEntry', { qty: snap.pos.qty, price: priceText(snap.pos.entry) });
       positionStop.textContent = `SL ${priceText(snap.pos.sl)}`;
       positionTarget.textContent = `TP ${priceText(snap.pos.tp)}`;
     }
