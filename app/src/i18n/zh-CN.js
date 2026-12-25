@@ -2885,6 +2885,8 @@ const messages = {
   'factorCross.err.symbolOutOfScope': '目标品种 {symbol} 不在 ES/NQ/GC 范围内',
   'factorCross.warn.fallbackProfile': '首选档案 {first} 数据不完整或不可用，已回退到档案 {selected}',
   'factorCross.noteSummary': '仅 ES/NQ/GC 少量品种的稳定性报告，不做显著性保证；不参与原品种搜索、参数选择或冻结成绩',
+  'factorCross.stability.neutral': '中性',
+  'factorCross.stability.unstable': '不稳定',
 };
 
 export default messages;

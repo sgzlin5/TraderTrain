@@ -2885,6 +2885,8 @@ const messages = {
   'factorCross.err.symbolOutOfScope': 'Target symbol {symbol} is outside ES/NQ/GC',
   'factorCross.warn.fallbackProfile': 'Preferred profile {first} is incomplete or unavailable; fell back to profile {selected}',
   'factorCross.noteSummary': 'Stability report over a small ES/NQ/GC set; no significance guarantee; does not affect original symbol search, parameter selection or frozen scores',
+  'factorCross.stability.neutral': 'Neutral',
+  'factorCross.stability.unstable': 'Unstable',
 };
 
 export default messages;
