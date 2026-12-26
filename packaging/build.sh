@@ -5,7 +5,7 @@
 #     bash packaging/build_setup.sh               # 同上，显式 Setup 入口
 #     WITH_SETUP=0 bash packaging/build.sh        # 仅便携 EXE（调试用）
 #     WITH_DATA=1 bash packaging/build.sh         # 把 data/bin 一起打进包（+108 MB，本机演示用）
-#     VER=0.3.21 bash packaging/build.sh          # 显式版本须与入口和 Inno 脚本一致
+#     VER=0.3.22 bash packaging/build.sh          # 显式版本须与入口和 Inno 脚本一致
 #   环境变量：
 #     ISCC=...             指定 Inno Setup 6 的 ISCC.exe
 #     TT_REQUIRE_SIGNING=1 要求 Authenticode 签名与验证
@@ -14,7 +14,7 @@ set -o pipefail
 cd "$(dirname "$0")"
 ROOT="$(cygpath -m "$(pwd)/..")"
 
-VER="${VER:-0.3.21}"
+VER="${VER:-0.3.22}"
 ARCH="${ARCH:-x64}"
 WITH_DATA="${WITH_DATA:-0}"
 WITH_SETUP="${WITH_SETUP:-1}"

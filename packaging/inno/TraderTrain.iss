@@ -5,7 +5,7 @@
 ;       入口固定 TraderTrain.exe、只由安装记录清理文件（不递归删 {app}）
 
 #define MyAppName "TraderTrain"
-#define MyAppVersion "0.3.21"
+#define MyAppVersion "0.3.22"
 #ifndef MyArch
   #define MyArch "x64"
 #endif

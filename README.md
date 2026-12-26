@@ -42,7 +42,7 @@ cd TraderTrain
 
 使用在线账号登录或注册时，请先在登录页的**认证服务器**中填写管理员提供的服务器地址（域名或 IP）与端口；配置只保存在本机，之后可在登录页或个人信息页修改。
 
-也可以直接使用打包版：便携版 `packaging/dist/TraderTrain-<版本>.exe` 或 Windows x64 安装版 `packaging/dist/TraderTrain-<版本>-x64-setup.exe`（由 `packaging/build.sh` / `packaging/build_setup.sh` 同一次生成，当前版本 `0.3.21`）。安装版默认安装到 `%LOCALAPPDATA%\Programs\TraderTrain`，入口固定 `TraderTrain.exe`，与便携版共用 `%LOCALAPPDATA%\TraderTrain` 数据目录；原便携版同目录的 `data` 路径可在**数据 → 数据目录**中保存保留（也支持 `TT_DATA` / `--data-dir`）。首次启动若提示尚无行情，可在控制台打开**数据**导入。
+也可以直接使用打包版：便携版 `packaging/dist/TraderTrain-<版本>.exe` 或 Windows x64 安装版 `packaging/dist/TraderTrain-<版本>-x64-setup.exe`（由 `packaging/build.sh` / `packaging/build_setup.sh` 同一次生成，当前版本 `0.3.22`）。安装版默认安装到 `%LOCALAPPDATA%\Programs\TraderTrain`，入口固定 `TraderTrain.exe`，与便携版共用 `%LOCALAPPDATA%\TraderTrain` 数据目录；原便携版同目录的 `data` 路径可在**数据 → 数据目录**中保存保留（也支持 `TT_DATA` / `--data-dir`）。首次启动若提示尚无行情，可在控制台打开**数据**导入。
 
 在控制台打开**数据**，导入本地 CSV、ZIP，或按 `data/manifest.json` 的清单导入已放到 `data/bin` 的年分片。仓库随附行情清单和预构建的 Vela bundle，历史行情文件需自行准备。日常使用走本地行情导入，在线下载和实时采集已停用。
 

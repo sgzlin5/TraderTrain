@@ -3,7 +3,7 @@
 ## Supported Versions
 
 Security fixes are applied to the `vela` branch and the latest published
-Windows release (`0.3.x`, currently `0.3.21`). Older releases and unmaintained
+Windows release (`0.3.x`, currently `0.3.22`). Older releases and unmaintained
 forks may not receive fixes.
 
 ## Reporting a Vulnerability

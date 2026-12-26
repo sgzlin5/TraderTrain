@@ -1,10 +1,10 @@
-TraderTrain v0.3.21 —— Windows 桌面版（便携版 / x64 安装版）
+TraderTrain v0.3.22 —— Windows 桌面版（便携版 / x64 安装版）
 ============================================================
 
 一、两种发行包
-   1) 便携版：TraderTrain-0.3.21.exe
+   1) 便携版：TraderTrain-0.3.22.exe
       双击即用；默认发行包不内置历史行情（108 MB 不适合塞进 exe）。
-   2) 安装版：TraderTrain-0.3.21-x64-setup.exe（仅 Windows x64）
+   2) 安装版：TraderTrain-0.3.22-x64-setup.exe（仅 Windows x64）
       默认按当前用户安装到 %LOCALAPPDATA%\Programs\TraderTrain，
       程序目录入口固定为 TraderTrain.exe，并创建开始菜单快捷方式和可选桌面快捷方式。
       安装版沿用 %LOCALAPPDATA%\TraderTrain 作为用户数据目录，卸载时只清理安装记录内的文件，
@@ -80,9 +80,9 @@ TraderTrain v0.3.21 —— Windows 桌面版（便携版 / x64 安装版）
    bash packaging/build.sh                  （需 Python 3.12 + Inno Setup 6；默认同时生成便携版与安装版）
    bash packaging/build_setup.sh            （同上，显式 Setup 入口）
    产物：
-     packaging/dist/TraderTrain-0.3.21.exe
-     packaging/dist/TraderTrain-0.3.21-x64-setup.exe
-     packaging/dist/release-0.3.21-x64.json（构建号、大小、SHA-256、架构）
+     packaging/dist/TraderTrain-0.3.22.exe
+     packaging/dist/TraderTrain-0.3.22-x64-setup.exe
+     packaging/dist/release-0.3.22-x64.json（构建号、大小、SHA-256、架构）
    仅要用便携版（不装 Inno）：WITH_SETUP=0 bash packaging/build.sh
    要连历史行情一起打包（+108 MB）：WITH_DATA=1 bash packaging/build.sh
    指定 Inno Setup 编译器：ISCC=/path/to/ISCC.exe bash packaging/build.sh
