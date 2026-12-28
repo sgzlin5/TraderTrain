@@ -161,7 +161,7 @@ export class BarSource {
     while (ci >= 0 && count < page && guard++ < 32) {
       const chunk = this.chunks[ci];
       if (fromTs != null && chunk.last != null && chunk.last < fromTs) break;
-      const agg = await this.aggFor(chunk.year, spanMs);
+      const agg = this._cachedAggregate?.(`${chunk.year}:${spanMs}`) || await this.aggFor(chunk.year, spanMs);
       // 二分：最后一个 timestamp <= anchorTs 的位置
       let lo = 0, hi = agg.length - 1, idx = 0;
       while (lo <= hi) {
@@ -169,11 +169,20 @@ export class BarSource {
         if (agg[mid].timestamp <= anchorTs) { idx = mid + 1; lo = mid + 1; } else hi = mid - 1;
       }
       const take = Math.min(idx, page - count);
-      if (take > 0) { segs.unshift(agg.slice(idx - take, idx)); count += take; }
+      if (take > 0) { segs.push({ agg, start: idx - take, end: idx }); count += take; }
       ci--;
     }
     let out = [];
-    for (const s of segs) out = out.concat(s);   // 段间按年升序，段内本身升序
+    if (segs.length) {
+      let total = 0;
+      for (let si = segs.length - 1; si >= 0; si--) total += segs[si].end - segs[si].start;
+      out = new Array(total);
+      let k = 0;
+      for (let si = segs.length - 1; si >= 0; si--) {
+        const seg = segs[si], src = seg.agg;
+        for (let j = seg.start; j < seg.end; j++) out[k++] = src[j];   // 段间按年升序，段内本身升序
+      }
+    }
     if (this.hasLive) {
       const from = out.length ? out[0].timestamp : anchorTs - page * spanMs;
       const live1m = await this._liveRange(from, anchorTs);
@@ -211,10 +220,12 @@ export class BarSource {
   }
 
   _cachedAggregate(key) {
-    const entry = this.aggCache.get(key);
+    const cache = this.aggCache;
+    if (!cache) return null;
+    const entry = cache.get(key);
     if (!entry) return null;
-    this.aggCache.delete(key);
-    this.aggCache.set(key, entry);
+    cache.delete(key);
+    cache.set(key, entry);
     return entry.bars;
   }
 

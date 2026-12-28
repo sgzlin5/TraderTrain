@@ -83,6 +83,13 @@ export function pfResult({ balance, floor, dailyProfits }) {
   return { status: balance <= floor ? 'failed' : profit >= target ? 'passed' : 'active', profit, target, floor };
 }
 
+function pfResultFromBest(balance, floor, best) {
+  if (!Number.isFinite(balance) || !Number.isFinite(floor)) throw new RangeError('Invalid balance');
+  const target = Math.ceil((Math.max(3000, Math.max(0, best) / 0.4) - 1e-9) * 100) / 100;
+  const profit = cents(balance - 50000);
+  return { status: balance <= floor ? 'failed' : profit >= target ? 'passed' : 'active', profit, target, floor };
+}
+
 /** The conservative minute-bar examination policy is shared by replay and
  * automated strategy accounts. Opening gaps precede protective orders. A
  * reachable stop that stays above the floor protects against later extremes. */
@@ -169,7 +176,7 @@ export function pfExamResult(exam, balance) {
   if (!daily || typeof daily !== 'object') {
     const current = day ? cents((0) + balance - (exam.dayStartBalance ?? balance)) : 0;
     if (!Number.isFinite(current)) throw new RangeError('Invalid daily profits');
-    return pfResult({ balance, floor: exam.floor, dailyProfits: [Math.max(0, current)] });
+    return pfResultFromBest(balance, exam.floor, Math.max(0, current));
   }
   const meta = prepareDaily(daily);
   let entry = examCache.get(exam);
@@ -198,7 +205,7 @@ export function pfExamResult(exam, balance) {
     if (!Number.isFinite(current)) throw new RangeError('Invalid daily profits');
     best = Math.max(best, current);
   }
-  return pfResult({ balance, floor: exam.floor, dailyProfits: [best] });
+  return pfResultFromBest(balance, exam.floor, best);
 }
 
 const etClock = new Intl.DateTimeFormat('en-GB', {

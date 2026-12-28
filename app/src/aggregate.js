@@ -1,5 +1,5 @@
 // 1m → 多周期聚合（UTC 桶对齐；缺口不补空桶）
-import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, asDataView, tsAt, decode } from './record.js';
+import { RECORD_BYTES, PRICE_SCALE, FIELD, countOf, asDataView, decode, LITTLE_ENDIAN } from './record.js';
 
 export const PERIODS = [
   { key: '1m', label: '1m', spanMs: 60_000, page: 1200 },
@@ -45,27 +45,58 @@ export function aggregateBuffer(buf, spanMs, scale = PRICE_SCALE) {
   const dv = asDataView(buf);
   const n = countOf(buf);
   const out = [];
-  let bucket = 0, open = 0, high = 0, low = 0, close = 0, volume = 0;
-  const finish = () => out.push({ timestamp: bucket, open: open / scale, high: high / scale,
-    low: low / scale, close: close / scale, volume });
-  for (let i = 0; i < n; i++) {
-    const o = i * RECORD_BYTES;
-    const ts = tsAt(dv, i);
-    const hi = dv.getInt32(o + FIELD.HIGH, true);
-    const lo = dv.getInt32(o + FIELD.LOW, true);
-    const vol = dv.getFloat32(o + FIELD.VOLUME, true);
-    if (i === 0 || ts < bucket || ts >= bucket + spanMs) {
-      if (i) finish();
-      bucket = Math.floor(ts / spanMs) * spanMs;
-      open = dv.getInt32(o + FIELD.OPEN, true);
-      high = hi; low = lo; volume = vol;
-    } else {
-      if (hi > high) high = hi;
-      if (lo < low) low = lo;
-      volume += vol;
+  if (!n) return out;
+  let bucket = 0, bucketEnd = 0, open = 0, high = 0, low = 0, close = 0, volume = 0;
+  let o = 0;
+  if (LITTLE_ENDIAN && (dv.byteOffset & 3) === 0) {
+    const ints = new Int32Array(dv.buffer, dv.byteOffset, n * 7);
+    const floats = new Float32Array(dv.buffer, dv.byteOffset, n * 7);
+    let base = 0;
+    for (let i = 0; i < n; i++, base += 7) {
+      const ts = ints[base + 1] * 0x100000000 + (ints[base] >>> 0);
+      const hi = ints[base + 3];
+      const lo = ints[base + 4];
+      const vol = floats[base + 6];
+      if (i === 0 || ts < bucket || ts >= bucketEnd) {
+        if (i) {
+          out.push({ timestamp: bucket, open: open / scale, high: high / scale,
+            low: low / scale, close: close / scale, volume });
+        }
+        bucket = Math.floor(ts / spanMs) * spanMs;
+        bucketEnd = bucket + spanMs;
+        open = ints[base + 2];
+        high = hi; low = lo; volume = vol;
+      } else {
+        if (hi > high) high = hi;
+        if (lo < low) low = lo;
+        volume += vol;
+      }
+      close = ints[base + 5];
     }
-    close = dv.getInt32(o + FIELD.CLOSE, true);
+  } else {
+    for (let i = 0; i < n; i++, o += RECORD_BYTES) {
+      const ts = dv.getInt32(o + FIELD.TS + 4, true) * 0x100000000 + dv.getUint32(o + FIELD.TS, true);
+      const hi = dv.getInt32(o + FIELD.HIGH, true);
+      const lo = dv.getInt32(o + FIELD.LOW, true);
+      const vol = dv.getFloat32(o + FIELD.VOLUME, true);
+      if (i === 0 || ts < bucket || ts >= bucketEnd) {
+        if (i) {
+          out.push({ timestamp: bucket, open: open / scale, high: high / scale,
+            low: low / scale, close: close / scale, volume });
+        }
+        bucket = Math.floor(ts / spanMs) * spanMs;
+        bucketEnd = bucket + spanMs;
+        open = dv.getInt32(o + FIELD.OPEN, true);
+        high = hi; low = lo; volume = vol;
+      } else {
+        if (hi > high) high = hi;
+        if (lo < low) low = lo;
+        volume += vol;
+      }
+      close = dv.getInt32(o + FIELD.CLOSE, true);
+    }
   }
-  if (n) finish();
+  out.push({ timestamp: bucket, open: open / scale, high: high / scale,
+    low: low / scale, close: close / scale, volume });
   return out;
 }

@@ -61,20 +61,29 @@ export function journalReconcile(trades, opts = {}) {
   const { accountId = 'local-account', instrumentId = 'local-instrument', symbol = 'LOCAL',
     pointValue = 1, feePerSide = 0, initialBalance = 100000, timeZone = 'America/New_York' } = opts;
   const list = trades || [];
-  const incomplete = list.filter(t => !t || !Number.isFinite(t.pnl) || !Number.isFinite(t.openTs) ||
-    !Number.isFinite(t.closeTs) || t.closeTs < t.openTs || !Number.isFinite(t.entry) || !Number.isFinite(t.exit) ||
-    !['long', 'short'].includes(t.side) || (t.qty != null && (!Number.isFinite(t.qty) || t.qty <= 0)));
-  if (incomplete.length) return { ok: null, reason: 'incomplete trades', incomplete: incomplete.length };
-  const localNet = +list.reduce((s, t) => s + (t.pnl || 0), 0).toFixed(2);
+  let incomplete = 0, localNetRaw = 0;
+  for (const t of list) {
+    if (!t || !Number.isFinite(t.pnl) || !Number.isFinite(t.openTs) ||
+        !Number.isFinite(t.closeTs) || t.closeTs < t.openTs || !Number.isFinite(t.entry) || !Number.isFinite(t.exit) ||
+        (t.side !== 'long' && t.side !== 'short') ||
+        (t.qty != null && (!Number.isFinite(t.qty) || t.qty <= 0))) {
+      incomplete++;
+      continue;
+    }
+    localNetRaw += t.pnl || 0;
+  }
+  if (incomplete) return { ok: null, reason: 'incomplete trades', incomplete };
   if (!list.length) return { ok: null, reason: 'no trades', journalNet: 0, localNet: 0, delta: 0, closedTrades: 0 };
-  const fills = [];
-  list.forEach((t, i) => {
+  const localNet = +localNetRaw.toFixed(2);
+  const fills = new Array(list.length * 2);
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
     const qty = t.qty ?? 1;
     const fee = +(feePerSide * qty).toFixed(2);
     const base = { accountId, instrumentId, symbol, contract: 'FUT', assetClass: 'futures', quantity: qty, pointValue };
-    fills.push({ ...base, fee: t.entryFee ?? fee, id: `open-${i}`, side: t.side === 'long' ? 'buy' : 'sell', price: t.entry, timestamp: t.openTs, sequence: i * 2 });
-    fills.push({ ...base, fee: t.exitFee ?? fee, id: `close-${i}`, side: t.side === 'long' ? 'sell' : 'buy', price: t.exit, timestamp: t.closeTs, sequence: i * 2 + 1 });
-  });
+    fills[i * 2] = { ...base, fee: t.entryFee ?? fee, id: `open-${i}`, side: t.side === 'long' ? 'buy' : 'sell', price: t.entry, timestamp: t.openTs, sequence: i * 2 };
+    fills[i * 2 + 1] = { ...base, fee: t.exitFee ?? fee, id: `close-${i}`, side: t.side === 'long' ? 'sell' : 'buy', price: t.exit, timestamp: t.closeTs, sequence: i * 2 + 1 };
+  }
   const { metrics, trades: rounds } = analyzeExecutions(fills, { initialBalance, timeZone });
   const journalNet = +Number(metrics.netPnl).toFixed(2);
   return { ok: Math.abs(journalNet - localNet) <= 0.01, journalNet, localNet,

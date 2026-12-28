@@ -7,6 +7,7 @@ import { t as tr } from './i18n.js';
 // （2336.245 能精确还原）；float32 会引入 ~1.2e-4 的误差。
 export const RECORD_BYTES = 28;
 export const PRICE_SCALE = 1000;
+export const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 export function quantizePrice(price, scale = PRICE_SCALE) {
   const value = Math.round(price * scale);
@@ -39,7 +40,7 @@ export const tsAt = (dv, i) => {
 export function readAt(dv, i, scale = PRICE_SCALE) {
   const o = i * RECORD_BYTES;
   return {
-    timestamp: tsAt(dv, i),
+    timestamp: dv.getInt32(o + FIELD.TS + 4, true) * 0x100000000 + dv.getUint32(o + FIELD.TS, true),
     open: dv.getInt32(o + FIELD.OPEN, true) / scale,
     high: dv.getInt32(o + FIELD.HIGH, true) / scale,
     low: dv.getInt32(o + FIELD.LOW, true) / scale,
@@ -84,24 +85,66 @@ export function lastTs(buf) { const n = countOf(buf); return n ? tsAt(asDataView
 export function createDecoder(buf, scale = PRICE_SCALE) {
   const dv = asDataView(buf);
   const total = countOf(buf);
+  const typed = LITTLE_ENDIAN && (dv.byteOffset & 3) === 0;
+  const ints = typed ? new Int32Array(dv.buffer, dv.byteOffset, total * 7) : null;
+  const floats = typed ? new Float32Array(dv.buffer, dv.byteOffset, total * 7) : null;
   return {
     total,
-    at(i) { return readAt(dv, i, scale); },
-    tsAt(i) { return tsAt(dv, i); },
+    at(i) {
+      if (!ints) return readAt(dv, i, scale);
+      const b = i * 7;
+      return {
+        timestamp: ints[b + 1] * 0x100000000 + (ints[b] >>> 0),
+        open: ints[b + 2] / scale,
+        high: ints[b + 3] / scale,
+        low: ints[b + 4] / scale,
+        close: ints[b + 5] / scale,
+        volume: floats[b + 6]
+      };
+    },
+    tsAt(i) {
+      if (!ints) return tsAt(dv, i);
+      const b = i * 7;
+      return ints[b + 1] * 0x100000000 + (ints[b] >>> 0);
+    },
     // 第一个 >= ts 的下标
     lowerBound(ts) {
       let lo = 0, hi = total - 1, ans = total;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (tsAt(dv, mid) >= ts) { ans = mid; hi = mid - 1; }
-        else lo = mid + 1;
+      if (ints) {
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1, b = mid * 7;
+          const t = ints[b + 1] * 0x100000000 + (ints[b] >>> 0);
+          if (t >= ts) { ans = mid; hi = mid - 1; }
+          else lo = mid + 1;
+        }
+      } else {
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (tsAt(dv, mid) >= ts) { ans = mid; hi = mid - 1; }
+          else lo = mid + 1;
+        }
       }
       return ans;
     },
     slice(start, count) {
-      const out = [];
+      const from = Math.max(0, start);
       const end = Math.min(start + count, total);
-      for (let i = Math.max(0, start); i < end; i++) out.push(readAt(dv, i, scale));
+      const out = new Array(Math.max(0, end - from));
+      if (ints) {
+        for (let i = from; i < end; i++) {
+          const b = i * 7;
+          out[i - from] = {
+            timestamp: ints[b + 1] * 0x100000000 + (ints[b] >>> 0),
+            open: ints[b + 2] / scale,
+            high: ints[b + 3] / scale,
+            low: ints[b + 4] / scale,
+            close: ints[b + 5] / scale,
+            volume: floats[b + 6]
+          };
+        }
+      } else {
+        for (let i = from; i < end; i++) out[i - from] = readAt(dv, i, scale);
+      }
       return out;
     }
   };

@@ -20,7 +20,14 @@ export function windowDepthFor(span, requestedDepth, viewportBars) {
 }
 
 /** BarSource 的 1m 形状 {timestamp,...} → Vela 形状 {time,...} */
-const toVela = (b) => ({ time: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
+function toVelaBars(bars) {
+  const out = new Array(bars.length);
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    out[i] = { time: b.timestamp, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume };
+  }
+  return out;
+}
 /** Vela 形状 → 1m 形状（业务层 48 处 .timestamp 零改动） */
 const toBiz = (b) => ({ timestamp: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
 
@@ -105,7 +112,7 @@ export class TTFeed {
       bars.unshift(carry);
       if (bars.length > depth) bars.pop();
     }
-    const out = bars.map(toVela);
+    const out = toVelaBars(bars);
     this._resetMirror(out);
     this.lastReadMs = this.source.lastReadMs;
     return out;
@@ -118,7 +125,7 @@ export class TTFeed {
     let to = range.to ?? this.app.profile.last ?? 0;
     if (Number.isFinite(this.app.replayEndTs)) to = Math.min(to, this.app.replayEndTs - 1);
     const bars = await this._slice(range.from ?? to - 5000 * span, to, range.limit ?? 5000, span);
-    const out = bars.map(toVela);
+    const out = toVelaBars(bars);
     this._mergeMirror(out);
     return out;
   }

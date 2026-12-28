@@ -9,22 +9,28 @@ const WARN = '#ffc36b';
 const DAY = 86400000;
 const HOUR = 3600000;
 const barTime = bar => bar.timestamp ?? bar.time;
+const EMPTY_ROW = Object.freeze({ v: null });
+/** All-null placeholder series for payload-only overlay indicators. */
+export function emptyRows(n) { return new Array(n).fill(EMPTY_ROW); }
 
 /* ---------------------------------- 工具 ---------------------------------- */
 
 /** 拆成各自独立的一根柱子时间桶（用于把 1m 聚合成 1h 等） */
 function appendBuckets(list, span, out, start) {
-  let cur = null, tailStart = start;
+  let cur = null, tailStart = start, bucketStart = 0, bucketEnd = 0;
   for (let i = start; i < list.length; i++) {
     const b = list[i];
-    const k = Math.floor(barTime(b) / span);
-    if (!cur || cur.k !== k) {
-      cur = { k, timestamp: k * span, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, i0: out.length };
+    const ts = b.timestamp ?? b.time;
+    if (!cur || ts < bucketStart || ts >= bucketEnd) {
+      const k = Math.floor(ts / span);
+      bucketStart = k * span;
+      bucketEnd = bucketStart + span;
+      cur = { k, timestamp: bucketStart, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, i0: out.length };
       out.push(cur);
       tailStart = i;
     } else {
-      cur.high = Math.max(cur.high, b.high);
-      cur.low = Math.min(cur.low, b.low);
+      if (b.high > cur.high) cur.high = b.high;
+      if (b.low < cur.low) cur.low = b.low;
       cur.close = b.close;
       cur.volume += b.volume || 0;
     }
@@ -44,9 +50,9 @@ function pivotKind(list, i, lb) {
   let hi = true, lo = true;
   for (let k = 1; k <= lb; k++) {
     const left = list[i - k], right = list[i + k];
-    if (left.high >= high || right.high >= high) hi = false;
-    if (left.low <= low || right.low <= low) lo = false;
-    if (!hi && !lo) break;
+    if (hi && (left.high >= high || right.high >= high)) hi = false;
+    if (lo && (left.low <= low || right.low <= low)) lo = false;
+    if (!hi && !lo) return 0;
   }
   return (hi ? 1 : 0) | (lo ? 2 : 0);
 }
@@ -247,7 +253,7 @@ const FVG = {
   calc: (list, indicator) => {
     const maxN = Math.max(2, Math.min(20, Number(indicator.calcParams?.[0]) || 8));
     const zones = recentFvgs(list, list.length - 600, Math.trunc(maxN));
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: FVG.name, zones, n: list.length });
   },
 };
@@ -284,7 +290,7 @@ const MST = {
       if (a.type === b.type && Math.abs(a.price - b.price) <= tol) eq.push({ type: b.type, price: (a.price + b.price) / 2, from: a.i, to: b.i });
     }
 
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: MST.name, events: recent, eq: eq.reverse(), n: list.length });
   },
 };
@@ -312,28 +318,30 @@ const ICT = {
     const start = Math.max(0, n - 900);
     const zones = [];
     let day = -Infinity, zoneEnd = -Infinity, zoneStart = -Infinity;
+    const kzAsia = KILLZONES[0], kzLondon = KILLZONES[1], kzNyAm = KILLZONES[2], kzNyPm = KILLZONES[3];
     for (let i = start; i < n; i++) {
-      const ts = barTime(list[i]);
+      const b = list[i];
+      const ts = b.timestamp ?? b.time;
       if (ts >= zoneStart && ts < zoneEnd) {
         zones[zones.length - 1].to = i;
         continue;
       }
       if (ts < day || ts >= day + DAY) day = Math.floor(ts / DAY) * DAY;
       const h = (ts - day) / HOUR;
-      for (const kz of KILLZONES) {
-        if (h >= kz.from && h < kz.to) {
-          const key = day + '|' + kz.label;
-          const lastZ = zones[zones.length - 1];
-          if (lastZ && lastZ.key === key) lastZ.to = i;
-          else zones.push({ key, label: kz.label, color: kz.color, from: i, to: i, day });
-          zoneStart = day + kz.from * HOUR;
-          zoneEnd = day + kz.to * HOUR;
-          break;
-        }
+      const kz = (h >= kzAsia.from && h < kzAsia.to) ? kzAsia
+        : (h >= kzLondon.from && h < kzLondon.to) ? kzLondon
+          : (h >= kzNyAm.from && h < kzNyAm.to) ? kzNyAm
+            : (h >= kzNyPm.from && h < kzNyPm.to) ? kzNyPm : null;
+      if (kz) {
+        const lastZ = zones[zones.length - 1];
+        if (lastZ && lastZ.day === day && lastZ.label === kz.label) lastZ.to = i;
+        else zones.push({ key: day + '|' + kz.label, label: kz.label, color: kz.color, from: i, to: i, day });
+        zoneStart = day + kz.from * HOUR;
+        zoneEnd = day + kz.to * HOUR;
       }
     }
     const fvgs = recentFvgs(list, n - 300, 4, true);
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(n);
     return stash(list, result, { name: ICT.name, zones: zones.slice(-12), fvgs, n });
   },
 };
@@ -373,7 +381,7 @@ const HTF = {
         return { ...ob, from: tsToIndex(htf[ob.from].timestamp), to: ob.to != null ? tsToIndex(htf[ob.to].timestamp) : null };
       })()
     }));
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: HTF.name, hours, swings, events: lastEv, n: list.length });
   },
 };

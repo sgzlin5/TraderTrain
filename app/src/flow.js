@@ -3,7 +3,7 @@
 //  - 有成交量（Binance 这类）→ 按真实 volume 算；
 //  - 无量（多数外汇/金属源 volume=0）→ 自动退化成「价格停留时间 / 触及次数」，并在图例与画面上标明口径。
 // 真实挂单墙、盘口深度需要逐笔与 L2 数据，这里用「成交量/成交差」的可算代理，不做假的盘口数字。
-import { px, py, visibleIdx, inView, payloadOf, stash, drawLine, drawTag, atr, bucket } from './smc.js';
+import { px, py, visibleIdx, inView, payloadOf, stash, drawLine, drawTag, atr, bucket, emptyRows } from './smc.js';
 
 const BULL = '#5fe3c0';
 const BEAR = '#ff6f85';
@@ -31,10 +31,26 @@ function chip(ctx, x, y, text, color, align = 'right') {
 }
 
 const MEDIAN = (arr) => {
-  if (!arr.length) return 0;
-  const a = [...arr].sort((x, y) => x - y);
-  const m = a.length >> 1;
-  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  const n = arr.length;
+  if (!n) return 0;
+  const k = n >> 1;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const pivot = arr[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (arr[i] < pivot) i++;
+      while (arr[j] > pivot) j--;
+      if (i <= j) { const t = arr[i]; arr[i] = arr[j]; arr[j] = t; i++; j--; }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else break;
+  }
+  if (n % 2) return arr[k];
+  let maxLeft = arr[0];
+  for (let i = 1; i < k; i++) if (arr[i] > maxLeft) maxLeft = arr[i];
+  return (maxLeft + arr[k]) / 2;
 };
 
 /** 价格分桶：按视觉需要选一个“好看的”步长 */
@@ -49,35 +65,51 @@ function niceStep(span, target = 60) {
 /** 把一段 K 线按价格分桶统计：成交量 / 停留时间 / 触及次数 / 买卖成交差 */
 function profile(list, from, to, step, hasVolume) {
   const rows = new Map();
-  const add = (bucketPrice, vol, time, up, down, touch) => {
-    const k = Math.round(bucketPrice / step) * step;
-    const r = rows.get(k) || { price: k, vol: 0, time: 0, up: 0, down: 0, touch: 0 };
-    r.vol += vol; r.time += time; r.up += up; r.down += down; r.touch += touch;
-    rows.set(k, r);
-  };
-  for (let i = Math.max(0, from); i <= Math.min(list.length - 1, to); i++) {
+  const start = Math.max(0, from), end = Math.min(list.length - 1, to);
+  for (let i = start; i <= end; i++) {
     const b = list[i];
     const lo = Math.min(b.open, b.close), hi = Math.max(b.open, b.close);
     const up = b.close >= b.open;
     const steps = Math.max(1, Math.round((b.high - b.low) / step) || 1);
     const per = (b.high - b.low) / steps;
+    const unitTime = 1 / steps;
+    const barVolume = hasVolume ? (b.volume || 0) : 0;
     for (let s = 0; s < steps; s++) {
       const p = b.low + per * (s + 0.5);
       const inBody = p >= lo && p <= hi;
-      const vol = hasVolume ? (b.volume || 0) / steps * (inBody ? 1.6 : 1) : 0;
-      add(p, vol, 1 / steps * (inBody ? 1.6 : 1), hasVolume ? 0 : (up ? 1 : 0), hasVolume ? 0 : (up ? 0 : 1), 1);
+      const factor = inBody ? 1.6 : 1;
+      const k = Math.round(p / step) * step;
+      const r = rows.get(k) || { price: k, vol: 0, time: 0, up: 0, down: 0, touch: 0 };
+      if (hasVolume) r.vol += barVolume / steps * factor;
+      r.time += unitTime * factor;
+      if (!hasVolume) { if (up) r.up += 1; else r.down += 1; }
+      r.touch += 1;
+      rows.set(k, r);
     }
     if (hasVolume) {
       const v = b.volume || 0;
-      add((b.high + b.low) / 2, 0, 0, up ? v : 0, up ? 0 : v, 0);
+      const k = Math.round(((b.high + b.low) / 2) / step) * step;
+      const r = rows.get(k) || { price: k, vol: 0, time: 0, up: 0, down: 0, touch: 0 };
+      if (up) r.up += v; else r.down += v;
+      rows.set(k, r);
     }
   }
   const out = [...rows.values()].sort((a, b) => b.price - a.price);
   const weight = (r) => (hasVolume ? r.vol : r.time);
-  const total = out.reduce((s, r) => s + weight(r), 0) || 1;
-  const poc = out.reduce((best, r) => (weight(r) > weight(best) ? r : best), out[0] || { price: 0 });
+  let total = 0, max = 0, maxDiff = 0;
+  let poc = out[0] || { price: 0 };
+  let pocWeight = weight(poc);
+  for (const r of out) {
+    const w = weight(r);
+    total += w;
+    if (w > max) max = w;
+    const diff = Math.abs(r.up - r.down);
+    if (diff > maxDiff) maxDiff = diff;
+    if (w > pocWeight) { poc = r; pocWeight = w; }
+  }
+  total = total || 1;
   // 价值区：从 POC 向两侧扩到 70%
-  let acc = weight(poc), up = true;
+  let acc = pocWeight || 0, up = true;
   let loIdx = out.indexOf(poc), hiIdx = loIdx;
   while (acc / total < 0.7 && (loIdx > 0 || hiIdx < out.length - 1)) {
     const nextLo = loIdx > 0 ? weight(out[loIdx - 1]) : -1;
@@ -87,8 +119,8 @@ function profile(list, from, to, step, hasVolume) {
   }
   return {
     rows: out,
-    max: out.reduce((m, r) => Math.max(m, weight(r)), 0) || 1,
-    maxDiff: out.reduce((m, r) => Math.max(m, Math.abs(r.up - r.down)), 0) || 1,
+    max: max || 1,
+    maxDiff: maxDiff || 1,
     total,
     poc: poc.price,
     vah: out[Math.max(0, loIdx)]?.price ?? poc.price,
@@ -111,11 +143,16 @@ const VOL = {
     { key: 'vd', get title() { return tr('flow.vol.down'); }, type: 'bar', baseValue: 0, styles: () => ({ color: BEAR }) }
   ],
   calc: (list) => {
-    const hasVolume = list.some(b => (b.volume || 0) > 0);
-    const result = list.map(b => (b.close >= b.open
-      ? { vu: b.volume || 0, vd: null }
-      : { vu: null, vd: b.volume || 0 }));
-    return stash(list, result, { name: VOL.name, hasVolume, n: list.length });
+    const n = list.length;
+    const result = new Array(n);
+    let hasVolume = false;
+    for (let i = 0; i < n; i++) {
+      const b = list[i];
+      const volume = b.volume || 0;
+      if (volume > 0) hasVolume = true;
+      result[i] = b.close >= b.open ? { vu: volume, vd: null } : { vu: null, vd: volume };
+    }
+    return stash(list, result, { name: VOL.name, hasVolume, n });
   },
   draw: ({ ctx, indicator }) => {
     const p = payloadOf(indicator);
@@ -140,11 +177,16 @@ const VP = {
   calc: (list, indicator) => {
     const n = Math.max(60, Math.min(5000, Number(indicator.calcParams?.[0]) || 600));
     const from = Math.max(0, list.length - n);
-    const hasVolume = list.slice(from).some(b => (b.volume || 0) > 0);
-    const window = list.slice(from);
-    const span = Math.max(1e-9, Math.max(...window.map(b => b.high)) - Math.min(...window.map(b => b.low)));
+    let hasVolume = false, high = -Infinity, low = Infinity;
+    for (let i = from; i < list.length; i++) {
+      const b = list[i];
+      if ((b.volume || 0) > 0) hasVolume = true;
+      if (b.high > high) high = b.high;
+      if (b.low < low) low = b.low;
+    }
+    const span = Math.max(1e-9, high - low);
     const prof = profile(list, from, list.length - 1, niceStep(span, 70), hasVolume);
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: VP.name, prof, hasVolume, n: list.length, from });
   },
   draw: ({ ctx, bounding, xAxis, yAxis, indicator }) => {
@@ -191,23 +233,33 @@ const WALL = {
     const k = Math.max(2, Math.min(12, Number(indicator.calcParams?.[0]) || 4));
     const n = Math.min(list.length, 1200);
     const from = list.length - n;
-    const slice = list.slice(from);
-    const vols = slice.map(b => b.volume || 0).filter(v => v > 0);
-    const hasVolume = vols.length > slice.length * 0.6;
+    const vols = [];
+    for (let i = from; i < list.length; i++) {
+      const v = list[i].volume || 0;
+      if (v > 0) vols.push(v);
+    }
+    const hasVolume = vols.length > n * 0.6;
     const walls = [];
 
     if (hasVolume) {
       const med = MEDIAN(vols) || 1;
       for (let i = from; i < list.length; i++) {
-        const v = list[i].volume || 0;
+        const b = list[i];
+        const v = b.volume || 0;
         if (v >= med * k) {
-          const price = (list[i].high + list[i].low) / 2;
-          walls.push({ i, price, mult: v / med, side: list[i].close >= list[i].open ? 1 : -1, kind: 'VOL' });
+          const price = (b.high + b.low) / 2;
+          walls.push({ i, price, mult: v / med, side: b.close >= b.open ? 1 : -1, kind: 'VOL' });
         }
       }
     } else {
       // 无量：用「同一价位被反复触及」当流动性簇的代理
-      const span = Math.max(1e-9, Math.max(...slice.map(b => b.high)) - Math.min(...slice.map(b => b.low)));
+      let high = -Infinity, low = Infinity;
+      for (let i = from; i < list.length; i++) {
+        const b = list[i];
+        if (b.high > high) high = b.high;
+        if (b.low < low) low = b.low;
+      }
+      const span = Math.max(1e-9, high - low);
       const step = niceStep(span, 90);
       const hits = new Map();
       for (let i = from; i < list.length; i++) {
@@ -224,7 +276,7 @@ const WALL = {
         if (h.n >= Math.max(3, avg * k * 0.5)) walls.push({ i: h.last, price: h.price, mult: h.n / Math.max(1, avg), side: 0, kind: 'TOUCH' });
       }
     }
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: WALL.name, walls: walls.slice(-10), hasVolume, n: list.length });
   },
   draw: ({ ctx, chart, bounding, xAxis, yAxis, indicator }) => {
@@ -258,12 +310,18 @@ const DEPTH = {
   calc: (list, indicator) => {
     const n = Math.max(30, Math.min(1200, Number(indicator.calcParams?.[0]) || 120));
     const from = Math.max(0, list.length - n);
-    const hasVolume = list.slice(from).some(b => (b.volume || 0) > 0);
     const last = list[list.length - 1];
-    const span = Math.max(1e-9, Math.max(...list.slice(from).map(b => b.high)) - Math.min(...list.slice(from).map(b => b.low)));
+    let hasVolume = false, high = -Infinity, low = Infinity;
+    for (let i = from; i < list.length; i++) {
+      const b = list[i];
+      if ((b.volume || 0) > 0) hasVolume = true;
+      if (b.high > high) high = b.high;
+      if (b.low < low) low = b.low;
+    }
+    const span = Math.max(1e-9, high - low);
     const step = niceStep(span, 44);
     const prof = profile(list, from, list.length - 1, step, hasVolume);
-    const result = indicator.payloadOnly ? [] : list.map(() => ({ v: null }));
+    const result = indicator.payloadOnly ? [] : emptyRows(list.length);
     return stash(list, result, { name: DEPTH.name, prof, hasVolume, last: last?.close ?? null, n: list.length, from });
   },
   draw: ({ ctx, chart, bounding, yAxis, indicator }) => {
