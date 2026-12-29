@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+(function () {
+  try {
+    var theme = localStorage.getItem('tt:theme');
+    if (theme && ['dark', 'light', 'sky', 'amber', 'cb'].indexOf(theme) >= 0) {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.mode = theme === 'light' || theme === 'sky' || theme === 'amber' ? 'light' : 'dark';
+    }
+    if (new URLSearchParams(location.search).get('ui') !== 'legacy') document.documentElement.dataset.uiPre = 'on';
+  } catch (e) {}
+})();
+</script>
 <title data-i18n="page.dashboard.title">控制台 · TraderTrain</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
@@ -24,8 +36,14 @@
     <a href="#data" data-i18n="nav.data">数据</a>
     <a href="#help" data-i18n="nav.help">教程</a>
   </nav>
-  <select id="langSelect" class="db-lang" aria-label="Language"></select>
-  <div class="db-meta" id="dbMeta"></div>
+  <select id="langSelect" class="db-lang" aria-label="Language">
+    <option value="zh-CN">简体中文</option>
+    <option value="en-US">English</option>
+  </select>
+  <div class="db-meta" id="dbMeta">
+    <span class="db-badge" data-i18n="common.localMode">本地模式</span>
+    <span class="db-build" id="dbBuild"></span>
+  </div>
 </header>
 
 <main class="db-main" data-view="home">
@@ -40,12 +58,31 @@
   </header>
 
   <div class="db-grid">
-    <section id="dbStartCard" class="db-slot"></section>
-    <aside id="dbDailyCard" class="db-slot"></aside>
+    <section id="dbStartCard" class="db-slot">
+      <div class="db-start-copy db-section">
+        <h2 data-i18n="dashboard.startFirstTitle">开始第一场回测</h2>
+        <p class="db-sub" data-i18n="dashboard.startFirstDesc">选好合约与起点，即可回放历史行情并模拟下单。</p>
+      </div>
+    </section>
+    <aside id="dbDailyCard" class="db-slot">
+      <div class="db-card db-daily db-placeholder-daily">
+        <div class="db-daily-head">
+          <span data-i18n="dashboard.daily.title">🎯 每日一题</span>
+          <span class="db-badge" data-i18n="dashboard.daily.notStartedTag">未开始</span>
+        </div>
+        <div class="db-daily-body">
+          <p class="db-empty" data-i18n="dashboard.daily.notStartedBody">今天还没有开始挑战，每日北京时间 00:00 换题。</p>
+        </div>
+      </div>
+    </aside>
   </div>
 
-  <section id="dbPortfolio" class="db-overview-section" aria-label="累计回测统计" data-i18n-aria-label="dashboard.portfolioAria"></section>
-  <section id="dbSessions" class="db-overview-section" aria-label="回测会话" data-i18n-aria-label="dashboard.sessionsAria"></section>
+  <section id="dbPortfolio" class="db-overview-section" aria-label="累计回测统计" data-i18n-aria-label="dashboard.portfolioAria">
+    <div class="db-placeholder-slot db-placeholder-portfolio" aria-hidden="true"></div>
+  </section>
+  <section id="dbSessions" class="db-overview-section" aria-label="回测会话" data-i18n-aria-label="dashboard.sessionsAria">
+    <div class="db-placeholder-slot db-placeholder-sessions" aria-hidden="true"></div>
+  </section>
   <p id="dbSessionError" role="alert" class="db-new-error" hidden></p>
   <section class="db-instruments db-overview-section">
     <h2 data-i18n="dashboard.instruments.title">可回放的历史行情</h2>

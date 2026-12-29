@@ -4,7 +4,7 @@ import { getProfiles, kvGet } from './db.js';
 import { dailyChallengeClock, dayKeyNow, HISTORY_KEY } from './challenge.js';
 import { instrumentRows, dailyCard, dashboardOverview, dashboardSession, sessionCapital, fmtDay, fmtR } from './dashboardModel.js';
 import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
-import { loadTheme, saveTheme, applyThemeMode } from './theme.js';
+import { loadTheme, saveTheme, applyThemeMode, localTheme } from './theme.js';
 import { createBacktestDialog } from './newBacktestUi.js';
 import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport, wireDataSources } from './dataUi.js';
 import { dataSections } from './dataMarkup.js';
@@ -32,6 +32,7 @@ let activeReport = null;
 let latestReviewId = null;
 let overviewRequest = 0;
 let clearingSessions = false;
+let buildStamp = '';
 let displayedDailyDay = null;
 let dailyRefreshTimer = null;
 const money = v => {
@@ -273,15 +274,6 @@ function paintMeta(build, offline = false) {
 }
 
 async function loadDashboard() {
-  try { data.profiles = await getProfiles(); } catch { data.profiles = []; }
-  const history = await kvGet(HISTORY_KEY).catch(() => []);
-
-  let build = '';
-  try {
-    const res = await fetch('BUILD', { cache: 'no-store' });
-    if (res.ok) build = (await res.text()).trim().split('+')[1] || '';
-  } catch { /* BUILD 只是装饰 */ }
-
   const openBacktest = () => {
     newRun ??= createBacktestDialog(data.profiles);
     newRun.show();
@@ -295,6 +287,7 @@ async function loadDashboard() {
   }
   primary.id = 'dbNewRun';
   primary.setAttribute('aria-keyshortcuts', 'N');
+  primary.disabled = true;
   $('dbNewRunSlot').replaceChildren(primary);
   $('dbStartCard').innerHTML = startMarkup();
   if (uiEnabled) {
@@ -308,7 +301,21 @@ async function loadDashboard() {
     foot.outerHTML = `<a class="db-cta ghost" id="dbGoChallenge">${tr('dashboard.daily.viewChallenge')} <span aria-hidden="true">›</span></a>`;
     $('dbGoChallenge').href = launchSetup('challenge.html');
   }
-  try { licStatus = await fetchLicenseStatus({ force: true }); } catch { licStatus = null; }
+
+  const buildPromise = fetch('BUILD', { cache: 'no-store' })
+    .then(res => res.ok ? res.text() : '')
+    .then(text => text.trim().split('+')[1] || '')
+    .catch(() => '');
+  const [profiles, history, build, license] = await Promise.all([
+    getProfiles().catch(() => []),
+    kvGet(HISTORY_KEY).catch(() => []),
+    buildPromise,
+    fetchLicenseStatus({ force: true }).catch(() => null),
+  ]);
+  data.profiles = profiles;
+  buildStamp = build;
+  licStatus = license;
+  primary.disabled = false;
   const offlineMode = isOfflineStatus(licStatus);
   paintMeta(build, offlineMode);
   paintInstruments(data.profiles);
@@ -503,11 +510,15 @@ async function mountData() {
 }
 
 async function boot() {
+  const initialTheme = localTheme();
+  if (initialTheme) applyThemeMode(initialTheme);
+  if (uiEnabled) initUiKit(document.body);
+  delete document.documentElement.dataset.uiPre;
+  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
   await initI18n();
   applyDomI18n(document);
   wireLanguageSelect($('langSelect'));
-  applyThemeMode(await loadTheme());
-  if (uiEnabled) initUiKit(document.body);
+  applyThemeMode(initialTheme || await loadTheme());
   wireQuickNav();
   wireReportActions();
   $('dbShortcuts').innerHTML = shortcutRows();
@@ -571,19 +582,23 @@ async function boot() {
   }
   window.addEventListener('pageshow', async event => {
     if (!event.persisted) return;
-    const [profiles, history] = await Promise.all([getProfiles().catch(() => data.profiles), kvGet(HISTORY_KEY).catch(() => [])]);
+    const [profiles, history, license] = await Promise.all([
+      getProfiles().catch(() => data.profiles),
+      kvGet(HISTORY_KEY).catch(() => []),
+      fetchLicenseStatus({ force: true }).catch(() => licStatus),
+    ]);
     data.profiles = profiles;
+    licStatus = license;
     newRun?.dialog.remove();
     newRun = null;
+    paintMeta(buildStamp, isOfflineStatus(licStatus));
     paintInstruments(profiles);
     paintDaily(history, isOfflineStatus(licStatus));
     refreshDailyDate();
     await refreshOverview();
-    void paintAvatar(licStatus);
   });
   showSessionError(globalThis.sessionStorage.getItem(SESSION_LAUNCH_ERROR) || $('dbSessionError').textContent);
   globalThis.sessionStorage.removeItem(SESSION_LAUNCH_ERROR);
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
 }
 
 boot();

@@ -8,6 +8,23 @@
 }
 :root[data-ui-kit="on"]{--bg:#151619}
 :root[data-ui-kit="on"][data-mode="light"]{--bg:#ffffff}
+:root[data-ui-pre="on"]{
+  --bg:#151619; --panel:#1c1d20; --panel-2:#151619;
+  --line:#2a2b30; --line-2:rgba(178,181,190,.08);
+  --text:#d1d4dc; --muted:#868a96; --faint:#868a96;
+  --cyan:#2962ff; --ice:#38c0fd; --up:#089981; --down:#f23645; --gold:#e0b400;
+}
+:root[data-ui-pre="on"][data-mode="light"]{
+  --bg:#ffffff; --panel:#f4f4f5; --panel-2:#ffffff;
+  --line:#d4dae3; --line-2:rgba(30,41,59,.08);
+  --text:#1e293b; --muted:rgba(30,41,59,.62); --faint:rgba(30,41,59,.62);
+  --cyan:#2962ff; --ice:#38c0fd; --up:#089981; --down:#f23645; --gold:#e0b400;
+}
+:root[data-ui-pre="on"] .db-nav a{border-radius:4px}
+:root[data-ui-pre="on"] .db-nav a:hover,
+:root[data-ui-pre="on"] .db-nav a.on{background:rgba(255,255,255,.06);color:#f0f3fa}
+:root[data-ui-pre="on"][data-mode="light"] .db-nav a:hover,
+:root[data-ui-pre="on"][data-mode="light"] .db-nav a.on{background:rgba(30,41,59,.06);color:#000}
 body[data-ui-kit="on"]{
   --bg:var(--vela-bg);--panel:var(--vela-surface-elev);--panel-2:var(--vela-bg);
   --line:var(--vela-border);--line-2:var(--vela-border-faint);
@@ -32,7 +49,7 @@ a{color:inherit;text-decoration:none}
 body[data-ui-kit="on"] .db-nav a{border-radius:4px}
 body[data-ui-kit="on"] .db-nav a:hover,
 body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vela-fg-bright)}
-.db-meta{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--faint);font-size:12px}
+.db-meta{margin-left:auto;display:flex;align-items:center;gap:10px;min-height:32px;min-width:120px;color:var(--faint);font-size:12px}
 .db-badge{border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted)}
 .db-icon{background:transparent;border:1px solid var(--line);border-radius:8px;width:28px;height:28px;
   color:var(--muted);cursor:pointer;line-height:1}
@@ -100,6 +117,10 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 /* kit 之后：卡片由组件渲染，这里只管栅格与内嵌内容 */
 .db-slot{display:block;min-width:0}
 .db-slot > *{width:100%}
+.db-placeholder-daily{min-height:278px}
+.db-placeholder-slot{visibility:hidden;pointer-events:none}
+.db-placeholder-portfolio{min-height:232px}
+.db-placeholder-sessions{min-height:112px}
 .db-start-head{padding:2px 2px 0;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
 .db-instruments{border-top:1px solid var(--line);margin:18px 0 0;padding-top:14px}
 .db-cta-holder{margin-top:4px}
@@ -358,7 +379,7 @@ body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vel
 .upd-version{margin:0;font:12px/1.5 var(--mono);color:var(--muted);word-break:break-all}
 .upd-meta{margin:0;font-size:12px;color:var(--faint)}
 .upd-meta a{color:var(--ice,var(--vela-accent,#2962ff));text-decoration:underline}
-.db-lang{height:28px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font:12px/1 system-ui,sans-serif;padding:0 6px}
+.db-lang{height:28px;min-width:92px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font:12px/1 system-ui,sans-serif;padding:0 6px}
 .ws-lang{height:26px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font:12px/1 system-ui,sans-serif;padding:0 5px}
 .upd-notes{margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);display:grid;gap:4px}
 .upd-status{margin:0;font-size:12.5px;color:var(--muted)}

@@ -1,5 +1,5 @@
 import { initUiKit, uiEnabled } from './uiKit.js';
-import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
+import { applyThemeMode, loadTheme, saveTheme, localTheme } from './theme.js';
 import { promptUpdateIfAvailable, getUpdateStatus, recoverUpdate } from './updater.js';
 import { watchCloudHealth } from './cloudHealth.js';
 import { wireCloudConfig } from './cloudConfigUi.js';
@@ -9,12 +9,15 @@ import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
 const $ = id => document.getElementById(id);
 
 async function initPageShell() {
+  const initialTheme = localTheme();
+  if (initialTheme) applyThemeMode(initialTheme);
+  if (uiEnabled) initUiKit(document.body);
+  delete document.documentElement.dataset.uiPre;
+  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
   await initI18n();
-  applyThemeMode(await loadTheme());
   applyDomI18n(document);
   wireLanguageSelect($('langSelect'));
-  if (uiEnabled) initUiKit(document.body);
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
+  applyThemeMode(initialTheme || await loadTheme());
   const btn = $('pageTheme');
   if (btn) {
     btn.textContent = document.documentElement.dataset.mode === 'light' ? '☀' : '☾';
@@ -27,6 +30,22 @@ async function initPageShell() {
   }
 }
 
+function wireDashboardReturn() {
+  if (!document.referrer) return;
+  try {
+    const ref = new URL(document.referrer);
+    if (ref.origin !== location.origin || !/\/dashboard\.html$/.test(ref.pathname) || window.history.length < 2) return;
+  } catch { return; }
+  for (const link of document.querySelectorAll('a[data-return-dashboard]')) {
+    link.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      window.history.back();
+    });
+  }
+}
+
+wireDashboardReturn();
 await initPageShell();
 
 const PERMANENT_EXP = 253402300799;

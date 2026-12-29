@@ -43,7 +43,16 @@ export function themeMeta(key) {
   return THEMES.find(t => t.key === key) || THEMES[0];
 }
 
+export function localTheme() {
+  try {
+    const v = localStorage.getItem('tt:theme');
+    return THEME_KEYS.includes(v) ? v : null;
+  } catch { return null; }
+}
+
 export async function loadTheme() {
+  const local = localTheme();
+  if (local) return local;
   try {
     const v = await kvGet(THEME_KEY);
     return THEME_KEYS.includes(v) ? v : 'dark';
