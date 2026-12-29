@@ -54,6 +54,8 @@ import { CHALLENGE_LAUNCH_ERROR, CHALLENGE_LAUNCH_KEY } from './challengeSetupUi
 import { acquireDailyRun, claimDailyAttempt, fetchDailyQuestion, prepareDailyRun, saveDailyRun, validateDailyQuestion } from './dailyChallenge.js';
 import { submitDailyScore } from './leaderboard.js';
 import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
+import { paintHeaderAvatar } from './appHeader.js';
+import { watchCloudHealth } from './cloudHealth.js';
 import { PF_LAUNCH_ERROR, SESSION_LAUNCH_ERROR, backtestSetupUrl, sessionCursor, sessionProfile } from './sessionLaunch.js';
 import { STRATEGY_LAUNCH_ERROR, STRATEGY_LAUNCH_KEY } from './strategyLaunch.js';
 import { normalizeReplayCfg, parseHM, fmtHM, addDays, etAt, snapForward, sessionReplayDay } from './replayModes.js';
@@ -3154,11 +3156,36 @@ async function prepareForUpdate() {
 }
 registerBeforeUpdate(prepareForUpdate);
 
+function initWorkspaceHeaderMeta() {
+  const mode = $('wsMode');
+  const health = $('wsCloudHealth');
+  const build = $('wsBuild');
+  const avatar = $('wsAvatar');
+  if (mode) mode.textContent = tr('common.localMode');
+  if (health) watchCloudHealth(health);
+  fetch('BUILD', { cache: 'no-store' })
+    .then(res => res.ok ? res.text() : '')
+    .then(text => {
+      const stamp = text.trim().split('+')[1] || '';
+      if (stamp && build) { build.textContent = stamp; build.hidden = false; }
+    })
+    .catch(() => {});
+  const refresh = async () => {
+    const status = await fetchLicenseStatus({ force: true }).catch(() => null);
+    if (mode) mode.textContent = tr(isOfflineStatus(status) ? 'common.offlineMode' : 'common.localMode');
+    paintHeaderAvatar(avatar, status, true);
+    return status;
+  };
+  void refresh();
+  window.addEventListener('pageshow', event => { if (event.persisted) void refresh(); });
+}
+
 async function boot() {
   window.__BOOT_STAGE__ = 'boot:start';
   await initI18n();
   applyDomI18n(document);
   wireLanguageSelect($('langSelect'));
+  initWorkspaceHeaderMeta();
   const query = new URLSearchParams(location.search);
   const examId = query.get('exam');
   const launchChallenge = !examId && query.get('launch') === 'challenge';

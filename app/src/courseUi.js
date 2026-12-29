@@ -1,9 +1,10 @@
 import { escapeHtml } from './html.js';
 import { kvGet, kvSet } from './db.js';
-import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
 import { renderMarkdown } from './courseMarkdown.js';
-import { uiEnabled, initUiKit, createButton } from './uiKit.js';
-import { initI18n, applyDomI18n, t, getLocale, wireLanguageSelect } from './i18n.js';
+import { uiEnabled, createButton } from './uiKit.js';
+import { t, getLocale } from './i18n.js';
+import { initPageChrome } from './pageShell.js';
+import { mountAppHeader, initHeaderMeta } from './appHeader.js';
 
 const $ = id => document.getElementById(id);
 const PROGRESS_KEY = 'course:progress';
@@ -85,22 +86,6 @@ function lessonMatches(lesson) {
   return q.split(/\s+/).every(part => haystack.includes(part));
 }
 
-function syncThemeLabel() {
-  const btn = $('courseTheme');
-  if (btn) btn.textContent = document.documentElement.dataset.mode === 'light' ? '☀' : '☾';
-}
-
-function renderTheme(theme) {
-  applyThemeMode(theme);
-  syncThemeLabel();
-}
-
-async function toggleTheme() {
-  const theme = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
-  renderTheme(theme);
-  await saveTheme(theme);
-}
-
 function continueLearning() {
   const target = lessonById(state.lastId) || state.lessons.find(lesson => !state.progress[lesson.id]?.done) || state.lessons[0];
   if (target) selectLesson(target.id);
@@ -125,19 +110,6 @@ function actionButton({ id, text, variant = 'outline', size = 'sm', onClick, cla
 
 function setupKitControls() {
   if (!uiEnabled) return;
-  const themeHost = document.querySelector('.db-meta');
-  if (themeHost) {
-    const langSelect = document.createElement('select');
-    langSelect.id = 'langSelect';
-    langSelect.className = 'db-lang';
-    themeHost.append(langSelect);
-    wireLanguageSelect(langSelect);
-    applyDomI18n(themeHost);
-    const themeBtn = createButton({ text: '', size: 'icon-sm', variant: 'ghost', label: t('common.themeToggle'), onClick: toggleTheme });
-    themeBtn.el.id = 'courseTheme';
-    themeHost.append(themeBtn.el);
-    syncThemeLabel();
-  }
   const continueSlot = $('courseContinue');
   if (continueSlot) {
     const btn = createButton({ text: t('course.continue'), variant: 'default', size: 'sm', onClick: continueLearning });
@@ -343,27 +315,22 @@ function lessonFromHash() {
 }
 
 async function init() {
-  await initI18n();
-  applyDomI18n(document);
-  wireLanguageSelect($('langSelect'));
+  await initPageChrome();
+  const mounted = mountAppHeader($('courseNav'), { active: 'course', variant: 'full' });
+  initHeaderMeta(mounted.meta, { showAvatar: true });
   const ui = new URLSearchParams(location.search).get('ui');
   if (ui) {
     for (const link of document.querySelectorAll('a[href]')) {
       try {
-        const url = new URL(link.href, location.href);
+        const url = new URL(link.getAttribute('href'), location.href);
         url.searchParams.set('ui', ui);
         link.href = url.href;
       } catch {}
     }
   }
-  const theme = await loadTheme();
-  renderTheme(theme);
-  if (uiEnabled) initUiKit(document.body);
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
   if (uiEnabled) {
     setupKitControls();
   } else {
-    $('courseTheme')?.addEventListener('click', toggleTheme);
     $('courseContinue')?.addEventListener('click', continueLearning);
   }
   const search = $('courseSearch');

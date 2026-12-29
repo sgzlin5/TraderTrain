@@ -3,18 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script>
-(function () {
-  try {
-    var theme = localStorage.getItem('tt:theme');
-    if (theme && ['dark', 'light', 'sky', 'amber', 'cb'].indexOf(theme) >= 0) {
-      document.documentElement.dataset.theme = theme;
-      document.documentElement.dataset.mode = theme === 'light' || theme === 'sky' || theme === 'amber' ? 'light' : 'dark';
-    }
-    if (new URLSearchParams(location.search).get('ui') !== 'legacy') document.documentElement.dataset.uiPre = 'on';
-  } catch (e) {}
-})();
-</script>
+<script src="theme-boot.js"></script>
 <title data-i18n="page.profile.title">个人信息 · TraderTrain</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
@@ -23,22 +12,7 @@
 <link rel="stylesheet" href="profile.css">
 </head>
 <body>
-<header class="db-top">
-  <a class="db-brand" href="dashboard.html" data-return-dashboard><span class="db-mark">◧</span> TraderTrain</a>
-  <nav class="db-nav" aria-label="主导航" data-i18n-aria-label="nav.aria">
-    <a href="dashboard.html" data-return-dashboard data-i18n="nav.dashboard">控制台</a>
-    <a class="on" href="profile.html" aria-current="page" data-i18n="nav.profile">个人信息</a>
-  </nav>
-  <div class="db-meta">
-    <span id="cloudHealth" class="db-badge" role="status">服务器检测中</span>
-    <a class="prof-back" href="dashboard.html" data-return-dashboard data-i18n="nav.backDashboard">返回控制台</a>
-    <select id="langSelect" class="db-lang" aria-label="Language">
-      <option value="zh-CN">简体中文</option>
-      <option value="en-US">English</option>
-    </select>
-    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗" data-i18n-aria-label="common.themeToggle" data-i18n-title="common.themeToggle">☾</button>
-  </div>
-</header>
+<header id="appNav" class="db-top"></header>
 
 <main class="prof-main">
   <h1 data-i18n="nav.profile">个人信息</h1>

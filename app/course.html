@@ -5,35 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title data-i18n="page.course.title">课程 / 知识库 · TraderTrain</title>
 <link rel="icon" href="assets/icon.ico">
+<script src="theme-boot.js"></script>
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="course.css">
 </head>
 <body class="course-body">
-<script>
-(() => {
-  if (new URLSearchParams(location.search).get('ui') === 'legacy') return;
-  document.documentElement.dataset.uiKit = 'on';
-  document.body.dataset.uiKit = 'on';
-  try {
-    const theme = localStorage.getItem('tt:theme') || 'dark';
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.mode = ['light', 'sky', 'amber'].includes(theme) ? 'light' : 'dark';
-  } catch {}
-})();
-</script>
-<header class="db-top">
-  <a class="db-brand" href="dashboard.html"><span class="db-mark">◆</span> TraderTrain</a>
-  <nav class="db-nav" aria-label="主导航" data-i18n-aria-label="nav.aria">
-    <a href="dashboard.html" data-i18n="nav.dashboard">控制台</a>
-    <a href="challenge.html" data-i18n="nav.challenge">挑战</a>
-    <a href="propfirm.html" data-i18n="nav.pf">PF 考试</a>
-    <a href="strategy.html" data-i18n="nav.strategy">策略回测</a>
-    <a class="on" href="course.html" aria-current="page" data-i18n="nav.course">课程</a>
-    <a href="dashboard.html#data" data-i18n="nav.data">数据</a>
-    <a href="dashboard.html#help" data-i18n="nav.help">教程</a>
-  </nav>
-  <div class="db-meta"><select id="langSelect" class="db-lang" aria-label="Language"></select><button class="db-icon" type="button" id="courseTheme" aria-label="切换明暗" title="切换明暗" data-i18n-aria-label="common.themeToggle" data-i18n-title="common.themeToggle"></button></div>
-</header>
+<header id="courseNav" class="db-top"></header>
 
 <main class="db-main course-page" id="coursePage">
   <header class="course-head">

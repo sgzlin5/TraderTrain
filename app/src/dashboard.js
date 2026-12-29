@@ -3,8 +3,7 @@
 import { getProfiles, kvGet } from './db.js';
 import { dailyChallengeClock, dayKeyNow, HISTORY_KEY } from './challenge.js';
 import { instrumentRows, dailyCard, dashboardOverview, dashboardSession, sessionCapital, fmtDay, fmtR } from './dashboardModel.js';
-import { uiEnabled, initUiKit, createCard, createButton, createBadge, createEmpty, createKbd } from './uiKit.js';
-import { loadTheme, saveTheme, applyThemeMode, localTheme } from './theme.js';
+import { uiEnabled, createCard, createButton, createBadge, createEmpty } from './uiKit.js';
 import { createBacktestDialog } from './newBacktestUi.js';
 import { initDataUi, renderProfiles, renderAvail, renderUsage, wireCsvImport, wireDataSources } from './dataUi.js';
 import { dataSections } from './dataMarkup.js';
@@ -19,9 +18,10 @@ import { pfContractFor, pfSymbolSupported } from './propFirm.js';
 import { SESSION_LAUNCH_ERROR, sessionChartUrl } from './sessionLaunch.js';
 import { confirmWithKit } from './confirmKit.js';
 import { promptUpdateIfAvailable } from './updater.js';
-import { fetchLicenseStatus, isOfflineStatus } from './licenseMode.js';
-import { watchCloudHealth } from './cloudHealth.js';
-import { initI18n, applyDomI18n, t, t as tr, wireLanguageSelect } from './i18n.js';
+import { isOfflineStatus } from './licenseMode.js';
+import { applyDomI18n, t, t as tr, wireLanguageSelect } from './i18n.js';
+import { initPageChrome } from './pageShell.js';
+import { initHeaderMeta } from './appHeader.js';
 
 const $ = id => document.getElementById(id);
 const data = { profiles: [] };
@@ -32,7 +32,7 @@ let activeReport = null;
 let latestReviewId = null;
 let overviewRequest = 0;
 let clearingSessions = false;
-let buildStamp = '';
+let headerMeta = null;
 let displayedDailyDay = null;
 let dailyRefreshTimer = null;
 const money = v => {
@@ -173,106 +173,6 @@ function refreshDailyDate() {
   });
 }
 
-function avatarHue(text) {
-  let h = 0;
-  for (const ch of String(text || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return h % 360;
-}
-
-function createAvatarLink() {
-  const a = document.createElement('a');
-  a.className = 'db-avatar';
-  a.id = 'dbAvatar';
-  a.href = 'profile.html';
-  a.title = t('nav.profile');
-  a.setAttribute('aria-label', t('nav.profile'));
-  a.hidden = true;
-  const img = document.createElement('img');
-  img.alt = '';
-  img.hidden = true;
-  const fallback = document.createElement('span');
-  fallback.className = 'db-avatar-fallback';
-  fallback.setAttribute('aria-hidden', 'true');
-  a.append(img, fallback);
-  return a;
-}
-
-async function paintAvatar(statusArg) {
-  const link = $('dbAvatar');
-  if (!link) return;
-  try {
-    const status = statusArg || await fetchLicenseStatus();
-    if (!status || !status.ok || !status.licensed || status.offline || !status.user) {
-      link.hidden = true;
-      return;
-    }
-    const user = status.user;
-    const label = user.nickname || user.username || '?';
-    link.title = t('dashboard.meta.profileTitle', { name: label });
-    link.setAttribute('aria-label', t('dashboard.meta.profileAria', { name: label }));
-    const img = link.querySelector('img');
-    const fallback = link.querySelector('.db-avatar-fallback');
-    if (user.avatar) {
-      img.src = user.avatar;
-      img.hidden = false;
-      fallback.hidden = true;
-    } else {
-      img.hidden = true;
-      img.removeAttribute('src');
-      fallback.hidden = false;
-      fallback.textContent = Array.from(label.trim())[0]?.toUpperCase() || '?';
-      fallback.style.background = `hsl(${avatarHue(label)} 55% 38%)`;
-    }
-    link.hidden = false;
-  } catch {
-    link.hidden = true;
-  }
-}
-
-function paintMeta(build, offline = false) {
-  const box = $('dbMeta');
-  if (!box) return;
-  const modeText = offline ? t('common.offlineMode') : t('common.localMode');
-  const health = document.createElement('span');
-  health.className = 'db-badge';
-  health.setAttribute('role', 'status');
-  health.textContent = t('common.loading');
-  const showHealth = licStatus?.mode === 'online';
-  const toggleTheme = async button => {
-    const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
-    applyThemeMode(next);
-    button.textContent = next === 'light' ? '☀' : '☾';
-    await saveTheme(next);
-  };
-  if (!uiEnabled) {
-    box.innerHTML = `<span class="db-badge">${modeText}</span>
-      <button class="db-icon" id="dbTheme" title="${tr('common.themeToggle')}">☾</button>
-      <span class="db-build" id="dbBuild">${build}</span>`;
-    box.appendChild(createAvatarLink());
-    if (showHealth) {
-      box.prepend(health);
-      watchCloudHealth(health);
-    }
-    $('dbTheme')?.addEventListener('click', () => {
-      toggleTheme($('dbTheme'));
-    });
-    void paintAvatar(licStatus);
-    return;
-  }
-  const mode = createBadge({ text: modeText, variant: 'outline' });
-  const themeBtn = createButton({ text: document.documentElement.dataset.mode === 'light' ? '☀' : '☾', size: 'icon-sm', variant: 'ghost', label: t('common.themeToggle') });
-  const kbd = build ? createKbd({ text: build }) : null;
-  box.replaceChildren(mode.el, themeBtn.el, ...(kbd ? [kbd.el] : []), createAvatarLink());
-  if (showHealth) {
-    box.prepend(health);
-    watchCloudHealth(health);
-  }
-  themeBtn.el.addEventListener('click', () => {
-    toggleTheme(themeBtn.el);
-  });
-  void paintAvatar(licStatus);
-}
-
 async function loadDashboard() {
   const openBacktest = () => {
     newRun ??= createBacktestDialog(data.profiles);
@@ -302,22 +202,15 @@ async function loadDashboard() {
     $('dbGoChallenge').href = launchSetup('challenge.html');
   }
 
-  const buildPromise = fetch('BUILD', { cache: 'no-store' })
-    .then(res => res.ok ? res.text() : '')
-    .then(text => text.trim().split('+')[1] || '')
-    .catch(() => '');
-  const [profiles, history, build, license] = await Promise.all([
+  const [profiles, history, metaInfo] = await Promise.all([
     getProfiles().catch(() => []),
     kvGet(HISTORY_KEY).catch(() => []),
-    buildPromise,
-    fetchLicenseStatus({ force: true }).catch(() => null),
+    headerMeta?.ready || Promise.resolve({ status: licStatus, build: '' }),
   ]);
   data.profiles = profiles;
-  buildStamp = build;
-  licStatus = license;
+  licStatus = metaInfo.status;
   primary.disabled = false;
   const offlineMode = isOfflineStatus(licStatus);
-  paintMeta(build, offlineMode);
   paintInstruments(data.profiles);
   paintDaily(history, offlineMode);
   await refreshOverview();
@@ -510,15 +403,9 @@ async function mountData() {
 }
 
 async function boot() {
-  const initialTheme = localTheme();
-  if (initialTheme) applyThemeMode(initialTheme);
-  if (uiEnabled) initUiKit(document.body);
-  delete document.documentElement.dataset.uiPre;
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
-  await initI18n();
-  applyDomI18n(document);
+  await initPageChrome();
   wireLanguageSelect($('langSelect'));
-  applyThemeMode(initialTheme || await loadTheme());
+  headerMeta = initHeaderMeta($('dbMeta'), { showAvatar: true });
   wireQuickNav();
   wireReportActions();
   $('dbShortcuts').innerHTML = shortcutRows();
@@ -582,16 +469,15 @@ async function boot() {
   }
   window.addEventListener('pageshow', async event => {
     if (!event.persisted) return;
-    const [profiles, history, license] = await Promise.all([
+    const [profiles, history, metaInfo] = await Promise.all([
       getProfiles().catch(() => data.profiles),
       kvGet(HISTORY_KEY).catch(() => []),
-      fetchLicenseStatus({ force: true }).catch(() => licStatus),
+      headerMeta?.refresh({ force: true }) || Promise.resolve({ status: licStatus, build: '' }),
     ]);
     data.profiles = profiles;
-    licStatus = license;
+    licStatus = metaInfo.status;
     newRun?.dialog.remove();
     newRun = null;
-    paintMeta(buildStamp, isOfflineStatus(licStatus));
     paintInstruments(profiles);
     paintDaily(history, isOfflineStatus(licStatus));
     refreshDailyDate();

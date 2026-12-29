@@ -50,6 +50,8 @@ body[data-ui-kit="on"] .db-nav a{border-radius:4px}
 body[data-ui-kit="on"] .db-nav a:hover,
 body[data-ui-kit="on"] .db-nav a.on{background:var(--vela-hover);color:var(--vela-fg-bright)}
 .db-meta{margin-left:auto;display:flex;align-items:center;gap:10px;min-height:32px;min-width:120px;color:var(--faint);font-size:12px}
+.db-top-auth > .db-lang{margin-left:auto}
+.db-top-auth > .db-meta{margin-left:0}
 .db-badge{border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted)}
 .db-icon{background:transparent;border:1px solid var(--line);border-radius:8px;width:28px;height:28px;
   color:var(--muted);cursor:pointer;line-height:1}

@@ -25,18 +25,7 @@
 <link rel="stylesheet" href="session-print.css">
 </head>
 <body class="desk">
-<script>
-(() => {
-  if (new URLSearchParams(location.search).get('ui') === 'legacy') return;
-  document.documentElement.dataset.uiKit = 'on';
-  document.body.dataset.uiKit = 'on';
-  try {
-    const theme = localStorage.getItem('tt:theme') || 'dark';
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.mode = ['light', 'sky', 'amber'].includes(theme) ? 'light' : 'dark';
-  } catch {}
-})();
-</script>
+<script src="theme-boot.js" data-ui-kit="early"></script>
 
 <div id="reportRoot" aria-hidden="true"></div>
 
@@ -64,7 +53,15 @@
   <button class="ws-plus" id="wsPlus" title="新增图表（新 TAB）" data-i18n-title="ws.top.newChartTab" aria-label="新增图表" data-i18n-aria-label="ws.top.newChart"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
   <span class="spacer"></span>
   <button class="ws-ghost" id="wsHelp" title="快捷键（?）" data-i18n-title="ws.top.helpTitle"><span data-i18n="ws.top.helpLabel">？快捷键</span></button>
-  <span class="ws-avatar" title="本地账户" data-i18n-title="ws.top.localAccount">L</span>
+  <span class="ws-meta" id="wsMeta">
+    <span class="ws-badge" id="wsCloudHealth" role="status"></span>
+    <span class="ws-badge" id="wsMode"></span>
+    <kbd class="ws-build" id="wsBuild" hidden></kbd>
+  </span>
+  <a class="ws-avatar" id="wsAvatar" href="profile.html" title="个人信息" aria-label="个人信息" data-i18n-title="nav.profile" data-i18n-aria-label="nav.profile">
+    <img id="wsAvatarImg" alt="" hidden>
+    <span class="db-avatar-fallback" id="wsAvatarFallback">L</span>
+  </a>
 </header>
 
 <aside id="pfPreview" class="panel drawer" hidden>

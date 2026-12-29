@@ -118,18 +118,28 @@ test('applyDomI18n translates text and attributes without HTML execution', async
 });
 
 test('pages wire i18n, language selector, Vela locale and transfer persistence', () => {
+  assert.match(read('app/src/pageShell.js'), /initI18n/);
+  assert.match(read('app/src/pageShell.js'), /applyDomI18n/);
+  assert.match(read('app/src/appHeader.js'), /wireLanguageSelect/);
   for (const file of [
     'app/src/dashboard.js', 'app/src/profile.js', 'app/src/register.js',
     'app/src/setupPage.js', 'app/src/main.js',
   ]) {
     const text = read(file);
-    assert.match(text, /initI18n/, file);
-    assert.match(text, /wireLanguageSelect/, file);
+    assert.match(text, /initPageChrome|initI18n/, file);
+    assert.match(text, /wireLanguageSelect|initWorkspaceHeaderMeta|initHeaderMeta/, file);
   }
-  for (const file of ['app/dashboard.html', 'app/profile.html', 'app/register.html']) {
-    assert.match(read(file), /id="langSelect"/, file);
+  for (const file of [
+    'app/dashboard.html', 'app/profile.html', 'app/register.html', 'app/course.html',
+    'app/challenge.html', 'app/propfirm.html', 'app/strategy.html', 'app/factor.html',
+    'app/index.html',
+  ]) {
+    const text = read(file);
+    assert.match(text, /theme-boot\.js/, `${file} theme bootstrap`);
   }
+  assert.match(read('app/dashboard.html'), /id="langSelect"/);
   assert.match(read('app/index.html'), /id="langSelect"/);
+  assert.match(read('app/src/appHeader.js'), /id = 'langSelect'/);
   const vela = read('app/src/vela.js');
   assert.match(vela, /velaLocaleFor\(getLocale\(\)\)/);
   assert.match(vela, /locale,/);

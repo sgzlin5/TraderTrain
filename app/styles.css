@@ -1591,8 +1591,18 @@ body.desk .ws-plus:hover{background:var(--hover);color:var(--text);border-color:
 body.desk .ws-plus:active{transform:translateY(.5px)}
 body.desk .ws-ghost{padding:4px 8px;border-radius:5px;color:var(--muted);font-size:11px}
 body.desk .ws-ghost:hover{background:var(--hover);color:var(--text)}
-body.desk .ws-avatar{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;
-  color:#fff;background:linear-gradient(140deg,#3b82f6,#8b5cf6)}
+body.desk .ws-meta{display:flex;align-items:center;gap:5px;flex:none}
+body.desk .ws-badge{padding:2px 7px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:10px;line-height:1.4;white-space:nowrap}
+body.desk .ws-build{font:10px/1.4 var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:2px 5px;white-space:nowrap}
+body.desk .ws-avatar{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;overflow:hidden;
+  color:#fff;background:linear-gradient(140deg,#3b82f6,#8b5cf6);text-decoration:none;flex:none}
+body.desk .ws-avatar[hidden]{display:none}
+body.desk .ws-avatar:hover{border-color:var(--vela-border-strong,#34353b);filter:brightness(1.06)}
+body.desk .ws-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+body.desk .ws-avatar .db-avatar-fallback{display:grid;place-items:center;width:100%;height:100%}
+body.desk .ws-avatar [hidden]{display:none}
+@media(max-width:1120px){body.desk .ws-meta .ws-badge:nth-of-type(2),body.desk .ws-build{display:none}}
+@media(max-width:900px){body.desk .ws-meta{display:none}}
 
 body.desk #topbar2{height:40px;flex:none;padding:0 10px;gap:8px;border-bottom:1px solid var(--line)}
 body.desk .tb2-label{display:none}

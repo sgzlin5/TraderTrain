@@ -1,33 +1,15 @@
-import { initUiKit, uiEnabled } from './uiKit.js';
-import { applyThemeMode, loadTheme, saveTheme } from './theme.js';
-import { watchCloudHealth } from './cloudHealth.js';
 import { wireCloudConfig } from './cloudConfigUi.js';
-import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
+import { t } from './i18n.js';
+import { initPageChrome } from './pageShell.js';
+import { mountAppHeader, initHeaderMeta } from './appHeader.js';
 
 // 登录/注册页：账号注册、登录、租约状态展示、退出登录。
 // 所有请求走本地 serve.py（/api/auth/*），再由 Python 代理到 ECS；密码不在本地保存。
 const $ = id => document.getElementById(id);
 
-async function initPageShell() {
-  await initI18n();
-  applyThemeMode(await loadTheme());
-  applyDomI18n(document);
-  wireLanguageSelect($('langSelect'));
-  if (uiEnabled) initUiKit(document.body);
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
-  const btn = $('pageTheme');
-  if (btn) {
-    btn.textContent = document.documentElement.dataset.mode === 'light' ? '☀' : '☾';
-    btn.addEventListener('click', async () => {
-      const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
-      applyThemeMode(next);
-      btn.textContent = next === 'light' ? '☀' : '☾';
-      await saveTheme(next);
-    });
-  }
-}
-
-await initPageShell();
+await initPageChrome();
+const mounted = mountAppHeader($('appNav'), { variant: 'auth' });
+const headerMeta = initHeaderMeta(mounted.meta, { showBack: false, showAvatar: false });
 
 
 function setMessage(el, text, tone = '') {
@@ -71,6 +53,7 @@ function reasonText(status) {
 }
 
 function render(status) {
+  headerMeta.apply({ status });
   $('regDeviceCode').textContent = status.deviceCode || t('common.unknown');
   const licensed = !!status.licensed;
   const enforced = !!status.enforced;
@@ -421,4 +404,3 @@ wireCloudConfig({
   onSaved: () => { void loadStatus(); },
 });
 loadStatus();
-watchCloudHealth($('cloudHealth'));

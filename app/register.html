@@ -7,18 +7,12 @@
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
 <link rel="icon" href="assets/icon.ico">
+<script src="theme-boot.js"></script>
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="register.css">
 </head>
 <body>
-<header class="db-top">
-  <a class="db-brand" href="dashboard.html"><span class="db-mark">◧</span> TraderTrain</a>
-  <div class="db-meta">
-    <span id="cloudHealth" class="db-badge" role="status">服务器检测中</span>
-    <select id="langSelect" class="db-lang" aria-label="Language"></select>
-    <button id="pageTheme" class="db-icon" type="button" aria-label="切换明暗" title="切换明暗" data-i18n-aria-label="common.themeToggle" data-i18n-title="common.themeToggle">☾</button>
-  </div>
-</header>
+<header id="appNav" class="db-top"></header>
 
 <main class="reg-main">
   <header class="reg-head">

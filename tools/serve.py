@@ -609,7 +609,7 @@ class Handler(SimpleHTTPRequestHandler):
             allowed = (
                 rel in (["app", "index.html"], ["app", "styles.css"], ["app", "manifest.webmanifest"],
                         ["app", "native-workspace.html"], ["app", "native-workspace.css"], ["app", "vela-skin.css"],
-                        ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "BUILD"],
+                        ["app", "dashboard.html"], ["app", "dashboard.css"], ["app", "session-print.css"], ["app", "theme-boot.js"], ["app", "BUILD"],
                         ["app", "challenge.html"], ["app", "propfirm.html"], ["app", "strategy.html"], ["app", "setup.css"],
                         ["app", "strategy-editor.css"], ["app", "factor.html"], ["app", "factor.css"],
                         ["app", "course.html"], ["app", "course.css"],

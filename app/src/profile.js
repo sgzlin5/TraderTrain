@@ -1,34 +1,11 @@
-import { initUiKit, uiEnabled } from './uiKit.js';
-import { applyThemeMode, loadTheme, saveTheme, localTheme } from './theme.js';
 import { promptUpdateIfAvailable, getUpdateStatus, recoverUpdate } from './updater.js';
-import { watchCloudHealth } from './cloudHealth.js';
 import { wireCloudConfig } from './cloudConfigUi.js';
-import { initI18n, applyDomI18n, t, wireLanguageSelect } from './i18n.js';
+import { t } from './i18n.js';
+import { initPageChrome } from './pageShell.js';
+import { mountAppHeader, initHeaderMeta } from './appHeader.js';
 
 // 个人信息页：展示账号信息、修改昵称与头像（经本地 serve.py 代理到 ECS）。
 const $ = id => document.getElementById(id);
-
-async function initPageShell() {
-  const initialTheme = localTheme();
-  if (initialTheme) applyThemeMode(initialTheme);
-  if (uiEnabled) initUiKit(document.body);
-  delete document.documentElement.dataset.uiPre;
-  document.body.dataset.ui = uiEnabled ? 'vela' : 'legacy';
-  await initI18n();
-  applyDomI18n(document);
-  wireLanguageSelect($('langSelect'));
-  applyThemeMode(initialTheme || await loadTheme());
-  const btn = $('pageTheme');
-  if (btn) {
-    btn.textContent = document.documentElement.dataset.mode === 'light' ? '☀' : '☾';
-    btn.addEventListener('click', async () => {
-      const next = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light';
-      applyThemeMode(next);
-      btn.textContent = next === 'light' ? '☀' : '☾';
-      await saveTheme(next);
-    });
-  }
-}
 
 function wireDashboardReturn() {
   if (!document.referrer) return;
@@ -45,8 +22,10 @@ function wireDashboardReturn() {
   }
 }
 
+await initPageChrome();
+const mounted = mountAppHeader($('appNav'), { variant: 'full', showBack: true });
+const headerMeta = initHeaderMeta(mounted.meta, { showBack: true, showAvatar: true });
 wireDashboardReturn();
-await initPageShell();
 
 const PERMANENT_EXP = 253402300799;
 
@@ -87,6 +66,7 @@ function paintAvatar(user) {
 }
 
 function render(status) {
+  headerMeta.apply({ status });
   const banner = $('profBanner');
   const card = $('profCard');
   const offCard = $('profOfflineCard');
@@ -363,4 +343,3 @@ wireCloudConfig({
 });
 void loadStatus();
 void refreshUpdateState();
-watchCloudHealth($('cloudHealth'));

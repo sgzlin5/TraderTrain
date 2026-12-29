@@ -86,13 +86,13 @@ test('course index and lesson assets are present', () => {
   const html = read('app/course.html');
   assert.match(html, /href="course\.css"/);
   assert.match(html, /src="src\/courseUi\.js"/);
-  assert.match(html, /document\.body\.dataset\.uiKit = 'on'/);
-  assert.match(read('app/src/courseUi.js'), /initUiKit\(document\.body\)/);
-  assert.match(read('app/src/courseUi.js'), /document\.body\.dataset\.ui = uiEnabled \? 'vela' : 'legacy'/);
+  assert.match(html, /theme-boot\.js/);
+  assert.match(read('app/src/pageShell.js'), /initUiKit\(document\.body\)/);
+  assert.match(read('app/src/pageShell.js'), /document\.body\.dataset\.ui = uiEnabled \? 'vela' : 'legacy'/);
   assert.match(read('app/course.css'), /body\[data-ui-kit="on"\] \.course-reader/);
   assert.ok(!read('app/src/courseUi.js').includes('打开交易台'));
   assert.match(read('app/dashboard.html'), /href="course\.html"[^>]*data-i18n="nav\.course"/);
-  assert.match(read('app/src/setupPage.js'), /href="course\.html"[^>]*data-i18n="nav\.course"/);
+  assert.match(read('app/src/appHeader.js'), /href:\s*'course\.html',\s*label:\s*'nav\.course'/);
   assert.match(read('tools/serve.py'), /\["app", "course\.html"\]/);
   assert.match(read('tools/serve.py'), /rel\[1\] == "courses"/);
 });

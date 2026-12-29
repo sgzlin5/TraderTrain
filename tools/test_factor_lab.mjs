@@ -2804,7 +2804,7 @@ test('factor lab page, routes and whitelist are wired', () => {
   const html = read('app/factor.html');
   assert.match(html, /data-setup="factor"/);
   assert.match(html, /href="factor\.css"/);
-  assert.match(read('app/src/setupPage.js'), /data-setup-route="factor"[^>]*>.*?<\/a>/);
+  assert.match(read('app/src/appHeader.js'), /key:\s*'factor',\s*href:\s*'factor\.html'/);
   assert.match(read('app/src/setupPage.js'), /mountFactorLab/);
   assert.match(read('app/dashboard.html'), /href="factor\.html"[^>]*>因子实验室<\/a>/);
   const dashboardHtml = read('app/dashboard.html');
